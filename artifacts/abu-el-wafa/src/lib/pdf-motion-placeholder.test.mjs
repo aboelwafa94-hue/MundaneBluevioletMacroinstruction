@@ -61,9 +61,12 @@ test('thumbnail work uses the shared cache budget and queued priority ordering',
 
 test('Android fast motion renders consistent low-resolution previews for every visible page', () => {
   assert.match(src, /const motionPreviewAllowed = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*motionPreviewPriorityRef\.current <= 1;/);
-  assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*motionPreviewAllowed\s*\|\|\s*\(!isAppScrollRenderHeld\(\)\s*&&\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
+  assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*motionPreviewAllowed\s*\|\|\s*pageJumpPreviewRef\.current\s*\|\|\s*\(!isAppScrollRenderHeld\(\)\s*&&\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
   assert.match(src, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*motionPreviewPriorityRef\.current <= 1;/);
+  assert.match(src, /const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef\.current;/);
+  assert.match(src, /pageJumpPreviewRef\.current\s*\|\|\s*\(!isAppScrollRenderHeld\(\)/);
+  assert.match(src, /pageJumpPreviewRef\.current \? 'page-jump' : 'full'/);
   assert.match(src, /downsampleVisibleCanvasForMotion\(\);\s*void quickPreview\(\);/);
   assert.match(src, /motionPreviewRef\.current\?\.\(\)/);
   const previewStart = src.indexOf('const quickPreview = async () => {');
@@ -80,7 +83,7 @@ test('Android keeps adjacent full rasters during slow motion and uses previews o
   assert.match(src, /androidDiagnosticsEnabled && currentPriority <= 1\s*\?\s*0/);
   assert.match(src, /const deferForMotion = androidDiagnosticsEnabled\s*\?\s*priorityRef\.current > 1/);
   const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
-  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(isAppInteractionRenderHeld\(\) && priority !== 0\) return true;\s*if \(isAppFastScrollActive\(\)\) \{\s*return kind === 'preview' \? !Number\.isFinite\(priority\) \|\| priority >= -1 : true;\s*\}\s*return kind !== 'full' \|\| !Number\.isFinite\(priority\) \|\| priority > 1;/,
+  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(isAppInteractionRenderHeld\(\) && priority !== 0\) return true;\s*if \(isAppFastScrollActive\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*return kind === 'preview' \? !Number\.isFinite\(priority\) \|\| priority >= -1 : true;\s*\}\s*return \(kind !== 'full' && kind !== 'page-jump'\) \|\| !Number\.isFinite\(priority\) \|\| priority > 1;/,
     'slow movement keeps current/adjacent full rasters; fast movement switches them to previews');
 });
 

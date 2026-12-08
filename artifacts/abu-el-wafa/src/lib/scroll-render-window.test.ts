@@ -97,6 +97,8 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
   assert.match(workspace, /renderPriority=\{slotRenderPriority\}/);
   assert.match(workspace, /const slotMotionPreviewPriority = androidAutoInputRouting && isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(n, page, pageIsVisible, true\)/);
   assert.match(workspace, /motionPreviewPriority=\{slotMotionPreviewPriority\}/);
+  assert.match(workspace, /pageJumpPreview=\{androidAutoInputRouting && pageJumpPreview === n\}/);
+  assert.match(workspace, /pageJumpPreviewTargetRef\.current = next;\s*setPageJumpPreview\(next\);/);
   assert.match(workspace, /layer === 'page' && meta!\.kind === 'pdf' && activeTurnMode === 'continuous'/);
 });
 

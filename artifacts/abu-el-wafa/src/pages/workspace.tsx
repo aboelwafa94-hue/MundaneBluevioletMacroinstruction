@@ -2967,6 +2967,18 @@ function Workspace({
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
+  const [pageJumpPreview, setPageJumpPreview] = useState<number | null>(null);
+  const pageJumpPreviewTargetRef = useRef<number | null>(null);
+  useEffect(() => {
+    pageJumpPreviewTargetRef.current = null;
+    setPageJumpPreview(null);
+  }, [docId]);
+  useEffect(() => {
+    if (pageJumpPreviewTargetRef.current !== null && pageJumpPreviewTargetRef.current !== page) {
+      pageJumpPreviewTargetRef.current = null;
+      setPageJumpPreview(null);
+    }
+  }, [page]);
   const pageRef = useRef(page);
   pageRef.current = page;
   const currentPageRotation = pageRotationForPage(pageSettings, page);
@@ -3959,6 +3971,10 @@ function Workspace({
   }, [applySizes, scheduleSizeCacheWrite]);
 
   const onPageRendered = useCallback((renderedPage: number) => {
+    if (pageJumpPreviewTargetRef.current === renderedPage) {
+      pageJumpPreviewTargetRef.current = null;
+      setPageJumpPreview(null);
+    }
     if (renderedPage === pageRef.current) setRenderedPageDocId(docId);
     if (meta?.kind !== 'pdf') return;
     finishPdfTiming('firstPage', docId, renderedPage);
@@ -5041,6 +5057,10 @@ function Workspace({
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
     const next = Math.min(Math.max(1, Math.floor(n)), Lo?.tops.length ?? pageCount);
+    if (androidAutoInputRouting && meta?.kind === 'pdf' && next !== page) {
+      pageJumpPreviewTargetRef.current = next;
+      setPageJumpPreview(next);
+    }
     const previousTarget = navigationPageRef.current;
     const geometryJumpToken = ++pageGeometryJumpRef.current;
     navigationPageRef.current = next;
@@ -5197,7 +5217,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfFullscreen, measure, meta?.kind, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
+  }, [androidAutoInputRouting, applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfFullscreen, measure, meta?.kind, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     onWorkspaceWhiteboardChange?.(pane, nextLayer === 'board');
@@ -8597,6 +8617,7 @@ function Workspace({
                     docId={docId}
                     renderPriority={slotRenderPriority}
                     motionPreviewPriority={slotMotionPreviewPriority}
+                    pageJumpPreview={androidAutoInputRouting && pageJumpPreview === n}
                     onPageRendered={onPageRendered}
                     teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page ? teacherSelectionMode : null}
                     onTeacherSelectionComplete={finishTeacherSelection}
@@ -9383,7 +9404,7 @@ const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
 const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
 
 interface SlotProps {
-  docId: string; renderPriority: number; motionPreviewPriority: number; onPageRendered: (page: number) => void;
+  docId: string; renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean; onPageRendered: (page: number) => void;
   teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
   onTeacherSelectionCancel: () => void;
@@ -9613,7 +9634,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             pointerEvents: extendedCanvasReady ? 'none' : 'auto',
           } : undefined}
         >
-          <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} motionPreviewPriority={p.motionPreviewPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
+          <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} motionPreviewPriority={p.motionPreviewPriority} pageJumpPreview={p.pageJumpPreview} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
         </div>
         {hasMiniExtensions && <>
           <canvas ref={extendedCanvasRef} data-testid={`canvas-pdf-extended-${p.n}`}

@@ -42,6 +42,7 @@ test('zoom rasters only on quantised scale rungs, so a pinch stops restarting re
   assert.doesNotMatch(pdfCanvas, /nearestRenderedPage/);
   assert.match(workspace, /<PdfCanvas[^>]*rotation=\{p\.rotation\}/);
   assert.match(workspace, /motionPreviewPriority=\{p\.motionPreviewPriority\}/);
+  assert.match(workspace, /pageJumpPreview=\{p\.pageJumpPreview\}/);
 });
 
 test('Android zoom rerenders wait for pinch settling while page changes remain immediate', () => {

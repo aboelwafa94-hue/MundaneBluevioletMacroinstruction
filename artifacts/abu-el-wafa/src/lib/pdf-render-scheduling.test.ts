@@ -25,13 +25,15 @@ test('slow Android scrolling keeps current and adjacent pages at full quality', 
   assert.equal(shouldPausePdfRender(-1, true, 'preview'), false);
 });
 
-test('fast Android scrolling uses matching low-resolution previews then resumes full rasters', () => {
+test('fast Android scrolling prioritizes visible previews and explicit page jumps', () => {
   setAppScrollRenderHold(false);
   setAppScrollRenderHold(true, true);
   try {
     assert.equal(shouldPausePdfRender(0, true), true);
     assert.equal(shouldPausePdfRender(1, true), true);
     assert.equal(shouldPausePdfRender(2, true), true);
+    assert.equal(shouldPausePdfRender(0, true, 'page-jump'), false);
+    assert.equal(shouldPausePdfRender(1, true, 'page-jump'), true);
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), false);
     assert.equal(shouldPausePdfRender(-2, true, 'preview'), false);
     assert.equal(shouldPausePdfRender(-1, true, 'preview'), true);
