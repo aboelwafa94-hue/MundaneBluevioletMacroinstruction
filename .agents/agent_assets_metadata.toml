@@ -280,3 +280,17 @@ mtime_ms = 1795624369126
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/34782ca2-bf48-4a6e-a593-64c2af43b2f1/390fd7d8-8ceb-4839-85ff-5786fce08c44"
 storage_version_token = "1795624400763514"
 content_type = "image/png"
+
+[[outputs]]
+id = "Wz5UaZSSlsZUGJ2gUUqiE"
+uri = "file://research/notes.md"
+type = "text"
+title = "ملاحظات تقرير سلاسة Android وChrome"
+description = "خطة التقرير والنقاط التي يجب أن يجيب عنها؛ سأحدّث هذا الملف أثناء التحقق."
+logical_id = "6855079d-6772-486a-87cb-edc06d372d45"
+content_hash = "sha256:d2b895b021442276da7f429ba3270d3681a1b7a345868c4650802c8559d9155b"
+size = 3895
+mtime_ms = 1796724213334
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/6855079d-6772-486a-87cb-edc06d372d45/de4c8511-5183-4968-a94f-340866795e9b"
+storage_version_token = "1796724217337596"
+content_type = "text/markdown"
