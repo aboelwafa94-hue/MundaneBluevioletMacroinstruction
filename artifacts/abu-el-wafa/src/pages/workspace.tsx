@@ -1948,7 +1948,7 @@ export default function WorkspaceRoute() {
       </>}
       <aside data-testid="workspace-open-documents-drawer" aria-label={t('الملفات المفتوحة', 'Open documents')}
         aria-hidden={!openDocumentsDrawer} inert={!openDocumentsDrawer}
-        className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 z-[65] flex w-[min(18rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+        className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 z-[65] flex w-[min(12rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
           openDocumentsDrawerEdge === 'left' ? 'left-0 border-e' : 'right-0 border-s',
           openDocumentsDrawer ? 'translate-x-0 opacity-100' : cn('pointer-events-none opacity-0', openDocumentsDrawerEdge === 'left' ? '-translate-x-full' : 'translate-x-full'))}>
           <div className="flex items-center gap-2 border-b border-border p-3">
@@ -1957,8 +1957,8 @@ export default function WorkspaceRoute() {
             <button type="button" data-testid="button-close-open-documents-drawer" aria-label={t('إغلاق قائمة الملفات المفتوحة', 'Close open documents')}
               onClick={() => setOpenDocumentsDrawer(false)} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><X className="size-4" /></button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            <div className="grid grid-cols-2 gap-2">
+          <div className="min-h-0 flex-1 overflow-y-auto px-2">
+            <div className="flex flex-col gap-2">
             {layout.openIds.map((docId) => {
               const doc = docsById.get(docId);
               if (!doc) return null;
@@ -1971,9 +1971,9 @@ export default function WorkspaceRoute() {
                   if (suppressOpenDocumentClick.current) { event.preventDefault(); event.stopPropagation(); suppressOpenDocumentClick.current = false; return; }
                   activateTab(docId); setOpenDocumentsDrawer(false);
                 }}
-                className={cn('relative flex min-w-0 select-none flex-col rounded-lg border border-border/70 p-2 text-start transition-colors hover:bg-secondary',
+                className={cn('relative flex min-h-[10.5rem] min-w-0 select-none flex-col items-center rounded-lg border-b border-border/70 px-2 py-3 text-center transition-colors hover:bg-secondary',
                   docId === layout.primaryId && 'bg-[hsl(var(--petrol)/.15)]')}>
-                <span className="relative block aspect-[3/4] w-16 self-center overflow-hidden rounded-md border border-border/70 bg-[hsl(var(--paper))]">
+                <span className="relative block aspect-[3/4] w-24 shrink-0 self-center overflow-hidden rounded-md border border-border/70 bg-[hsl(var(--paper))]">
                   {doc.thumbnail
                     ? <img data-testid={`workspace-open-doc-cover-${docId}`} src={doc.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover object-top" />
                     : doc.kind === 'pptx'
@@ -8983,7 +8983,7 @@ function Workspace({
 
         <aside data-testid="files-sidebar" aria-label={t('ملفات المكتبة', 'Library files')}
           aria-hidden={!filesOpen} inert={!filesOpen}
-          className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 flex w-[min(18rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+          className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 flex w-[min(12rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
             filesOpen ? 'z-[90]' : 'z-[35]',
             filesPanelSide === 'end' ? 'end-0 border-s' : filesPanelSide === 'left' ? 'left-0 border-e' : 'right-0 border-s',
             filesOpen ? 'translate-x-0 opacity-100' : cn('pointer-events-none opacity-0',
@@ -9000,8 +9000,8 @@ function Workspace({
               <span className="sr-only">{t('ابحث في الملفات', 'Search files')}</span>
               <input data-testid="input-sidebar-file-search" value={fileQuery} onChange={(e) => setFileQuery(e.target.value)} placeholder={t('ابحث في ملفاتك…', 'Search your files…')} className="w-full h-9 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-ring" />
             </label>
-            <div data-testid="files-sidebar-grid" className="min-h-0 flex-1 overflow-y-auto p-2">
-              <div className="grid grid-cols-2 gap-2">
+            <div data-testid="files-sidebar-grid" className="min-h-0 flex-1 overflow-y-auto px-2">
+              <div className="flex flex-col gap-2">
               {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).map((d) => (
                 <button key={d.id} type="button" data-testid={`sidebar-file-${d.id}`}
                   onPointerDown={(event) => beginLibraryFilePointerDrag(d.id, event)}
@@ -9012,8 +9012,8 @@ function Workspace({
                   if (suppressFileOpenClick.current) { event.preventDefault(); event.stopPropagation(); suppressFileOpenClick.current = false; return; }
                   navigate(`/document/${encodeURIComponent(d.id)}`);
                 }}
-                  className={cn('relative flex min-w-0 select-none flex-col rounded-lg border border-border/70 p-2 text-start transition-colors hover:bg-secondary', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
-                <span className="relative block aspect-[3/4] w-16 self-center overflow-hidden rounded-md border border-border/70 bg-[hsl(var(--paper))]">
+                  className={cn('relative flex min-h-[10.5rem] min-w-0 select-none flex-col items-center rounded-lg border-b border-border/70 px-2 py-3 text-center transition-colors hover:bg-secondary', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
+                <span className="relative block aspect-[3/4] w-24 shrink-0 self-center overflow-hidden rounded-md border border-border/70 bg-[hsl(var(--paper))]">
                     {d.thumbnail
                       ? <img data-testid={`sidebar-file-cover-${d.id}`} src={d.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover object-top" />
                       : d.kind === 'pptx'
@@ -9039,7 +9039,7 @@ function Workspace({
                 </button>
               ))}
               {libraryDocs.filter((d) => d.title.toLocaleLowerCase().includes(fileQuery.trim().toLocaleLowerCase())).length === 0 && (
-                <p data-testid="empty-files-sidebar" className="col-span-2 p-5 text-center text-sm text-muted-foreground">{libraryDocs.length ? t('لا توجد ملفات مطابقة للبحث.', 'No matching files.') : t('مكتبتك فارغة. ارجع للمكتبة لاستيراد ملف PDF.', 'Your library is empty. Return to the library to import a PDF.')}</p>
+                <p data-testid="empty-files-sidebar" className="p-5 text-center text-sm text-muted-foreground">{libraryDocs.length ? t('لا توجد ملفات مطابقة للبحث.', 'No matching files.') : t('مكتبتك فارغة. ارجع للمكتبة لاستيراد ملف PDF.', 'Your library is empty. Return to the library to import a PDF.')}</p>
               )}
               </div>
             </div>

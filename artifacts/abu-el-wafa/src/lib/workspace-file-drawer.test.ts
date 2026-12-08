@@ -219,9 +219,24 @@ test('closing either duplicate pane keeps the other view and its saved position'
   assert.equal(keepPrimary.primaryViewSource, 'primary');
 });
 
-test('both workspace file drawers render book-cover tiles without removing drag controls', async () => {
+test('both workspace file drawers render narrow vertical book-cover rows and keep drag controls', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /data-testid="files-sidebar-grid"[\s\S]*?grid grid-cols-2/);
+  const openDrawerStart = workspace.indexOf('<aside data-testid="workspace-open-documents-drawer"');
+  const openDrawerEnd = workspace.indexOf('</aside>', openDrawerStart);
+  const libraryDrawerStart = workspace.indexOf('<aside data-testid="files-sidebar"');
+  const libraryDrawerEnd = workspace.indexOf('</aside>', libraryDrawerStart);
+  const openDrawer = workspace.slice(openDrawerStart, openDrawerEnd);
+  const libraryDrawer = workspace.slice(libraryDrawerStart, libraryDrawerEnd);
+  assert.ok(openDrawerStart >= 0 && openDrawerEnd > openDrawerStart);
+  assert.ok(libraryDrawerStart >= 0 && libraryDrawerEnd > libraryDrawerStart);
+  assert.match(openDrawer, /w-\[min\(12rem,calc\(100vw-1rem\)\)\]/);
+  assert.match(libraryDrawer, /w-\[min\(12rem,calc\(100vw-1rem\)\)\]/);
+  assert.match(openDrawer, /<div className="flex flex-col gap-2">/);
+  assert.match(libraryDrawer, /data-testid="files-sidebar-grid"[\s\S]*?<div className="flex flex-col gap-2">/);
+  assert.doesNotMatch(openDrawer, /grid grid-cols-2/);
+  assert.doesNotMatch(libraryDrawer, /grid grid-cols-2/);
+  assert.match(openDrawer, /aspect-\[3\/4\] w-24/);
+  assert.match(libraryDrawer, /aspect-\[3\/4\] w-24/);
   assert.match(workspace, /data-testid=\{`sidebar-file-cover-\$\{d\.id\}`\}/);
   assert.match(workspace, /data-testid=\{`workspace-open-doc-cover-\$\{docId\}`\}/);
   assert.match(workspace, /data-testid=\{`sidebar-file-drag-\$\{d\.id\}`\}/);
