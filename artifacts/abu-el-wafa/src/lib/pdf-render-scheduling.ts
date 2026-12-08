@@ -1,14 +1,17 @@
-import { isAppScrollRenderHeld, shouldPauseBackgroundRender } from './app-render-holds';
+import { isAppFastScrollActive, isAppScrollRenderHeld, shouldPauseBackgroundRender } from './app-render-holds';
 
 export function shouldPausePdfRender(
   priority: number,
   androidRuntime: boolean,
   kind: 'full' | 'preview' = 'full',
 ): boolean {
-  // During Android scrolling, permit low-resolution previews for the active
-  // page and its visible neighbors only. Full rasters and distant previews wait.
+  // Fast Android motion uses previews for the active page and its neighbors.
+  // Slow motion keeps those same pages at full quality; offscreen work waits.
   if (androidRuntime && isAppScrollRenderHeld()) {
-    return kind === 'preview' ? !Number.isFinite(priority) || priority >= -1 : true;
+    if (isAppFastScrollActive()) {
+      return kind === 'preview' ? !Number.isFinite(priority) || priority >= -1 : true;
+    }
+    return kind !== 'full' || !Number.isFinite(priority) || priority > 1;
   }
   return shouldPauseBackgroundRender(priority);
 }

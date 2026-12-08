@@ -11,7 +11,7 @@ import {
   subscribePdfCacheInvalidation,
 } from '@/lib/pdf-render-cache';
 import {
-  isAppScrollRenderHeld, setAppScrollRenderHold, subscribeAppRenderHolds,
+  isAppFastScrollActive, isAppScrollRenderHeld, setAppScrollRenderHold, subscribeAppRenderHolds,
 } from '@/lib/app-render-holds';
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import {
@@ -91,8 +91,8 @@ let queueSequence = 0;
 let queueDraining = false;
 let queueDrainRequested = false;
 /** Full rasters at this priority are offscreen prefetch; previews use distinct motion rules. */
-export function setPdfRenderHold(hold: boolean) {
-  setAppScrollRenderHold(hold);
+export function setPdfRenderHold(hold: boolean, fast?: boolean) {
+  setAppScrollRenderHold(hold, fast);
 }
 
 function drainQueue() {
@@ -250,6 +250,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const retryAfterHoldRef = useRef(false);
   const motionPreviewRef = useRef<(() => void) | null>(null);
   const previewInFlightRef = useRef(false);
+  const motionCanvasDownsampledRef = useRef(false);
   const [renderRetry, setRenderRetry] = useState(0);
 
   const rasterScale = quantizePdfRasterScale(scale);
@@ -267,8 +268,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
 
   useEffect(() => subscribeAppRenderHolds(() => {
     const androidRuntime = isAndroidTauriRuntime();
-    if (androidRuntime && isAppScrollRenderHeld() && priorityRef.current <= 1) {
+    if (androidRuntime && isAppFastScrollActive() && priorityRef.current <= 1) {
       motionPreviewRef.current?.();
+    }
+    if (androidRuntime && !isAppFastScrollActive() && motionCanvasDownsampledRef.current) {
+      motionCanvasDownsampledRef.current = false;
+      setRenderRetry((revision) => revision + 1);
     }
     if (!shouldPausePdfRender(1, androidRuntime) && retryAfterHoldRef.current) {
       retryAfterHoldRef.current = false;
@@ -291,6 +296,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const effectiveDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
     const key = fullPdfImageKey({ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation });
     const previewKey = previewPdfImageKey({ docId, generation, pageNumber, rotation });
+    const canUseFullRasterCache = () => androidDiagnosticsEnabled
+      ? !isAppFastScrollActive()
+      : shouldUseRenderedPageCache(false, scrollIdleFor(performance.now()));
     const documentChanged = lastDocId.current !== docId;
     const pageChanged = documentChanged || lastPage.current !== pageNumber;
     const scaleChanged = lastScale.current !== null && lastScale.current !== rasterScale;
@@ -306,6 +314,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       if (pageChanged || cacheInvalidated) {
         const c = ref.current;
         if (c) { c.width = 0; c.height = 0; }
+        motionCanvasDownsampledRef.current = false;
       }
       setBusy(true);
     }
@@ -317,7 +326,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       // thumbnail instead; the deferred render sharpens the page when
       // scrolling settles. During Android motion, do not copy a full raster
       // just because this page has no lightweight thumbnail yet.
-      const motionActive = scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS;
+      const motionActive = androidDiagnosticsEnabled
+        ? isAppFastScrollActive()
+        : scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS;
       const thumb = getCachedPdfPreview(previewKey);
       if (motionActive && thumb && thumb.width) {
         canvas.width = thumb.width;
@@ -329,10 +340,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         }
         return;
       }
-      const cacheAllowed = shouldUseRenderedPageCache(
-        androidDiagnosticsEnabled,
-        scrollIdleFor(performance.now()),
-      );
+      const cacheAllowed = canUseFullRasterCache();
       const cached = cacheAllowed ? getCachedPdfRaster(key) : undefined;
       if (!cached) {
         if (!thumb || !thumb.width) return;
@@ -433,14 +441,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           onRenderedRef.current?.(pageNumber);
           return true;
         };
-        if (shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
-          && drawCached()) return;
+        if (canUseFullRasterCache() && drawCached()) return;
         flight = joinPdfRenderFlight(key);
         while (!flight.owner) {
           const sharedRasterReady = await flight.wait;
           if (controller.signal.aborted) return;
           if (sharedRasterReady
-            && shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
+            && canUseFullRasterCache()
             && drawCached()) return;
           flight = joinPdfRenderFlight(key);
         }
@@ -465,8 +472,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           });
           return;
         }
-        if (shouldUseRenderedPageCache(androidDiagnosticsEnabled, scrollIdleFor(performance.now()))
-          && drawCached()) {
+        if (canUseFullRasterCache() && drawCached()) {
           cacheReady = true;
           return;
         }
@@ -680,7 +686,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
         const visibleMotionPreview = androidDiagnosticsEnabled
-          && isAppScrollRenderHeld()
+          && isAppFastScrollActive()
           && priorityRef.current <= 1;
         if (controller.signal.aborted
           || (androidDiagnosticsEnabled
@@ -696,7 +702,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           continueRendering,
           {
             androidRuntime: androidDiagnosticsEnabled,
-            motionActive: androidDiagnosticsEnabled && isAppScrollRenderHeld(),
+            motionActive: androidDiagnosticsEnabled && isAppFastScrollActive(),
             isAborted: () => controller.signal.aborted || cancelledForHold,
             requestFrame: (callback) => { window.requestAnimationFrame(callback); },
             scheduleTask: (callback) => { window.setTimeout(callback, 0); },
@@ -742,25 +748,45 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         small.width = 0;
         small.height = 0;
         if (cancelledForHold && !controller.signal.aborted
-          && androidDiagnosticsEnabled && isAppScrollRenderHeld() && priorityRef.current <= 1) {
+          && androidDiagnosticsEnabled && isAppFastScrollActive() && priorityRef.current <= 1) {
           window.setTimeout(() => motionPreviewRef.current?.(), 0);
         }
       }
     };
-    // During Android motion, low-resolution previews cover the active page and
-    // its visible neighbors; full rasters and farther-page previews wait.
-    // Once motion settles, the active page gets its requested-quality raster.
+    // Fast Android motion gets consistent low-resolution previews on the
+    // active page and its immediate neighbors; slow motion uses full rasters.
     const motionPreviewAllowed = androidDiagnosticsEnabled
-      && isAppScrollRenderHeld()
+      && isAppFastScrollActive()
       && priorityRef.current <= 1;
     const shouldGenerateNewPreview = !androidDiagnosticsEnabled
       || motionPreviewAllowed
       || (!isAppScrollRenderHeld() && shouldGeneratePdfQuickPreview(priorityRef.current));
     if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
       && shouldGenerateNewPreview) void quickPreview();
+    const downsampleVisibleCanvasForMotion = () => {
+      const canvas = ref.current;
+      if (!canvas || !canvas.width || !canvas.height || canvas.width <= THUMB_MAX_WIDTH) return;
+      const ratio = THUMB_MAX_WIDTH / canvas.width;
+      const preview = document.createElement('canvas');
+      preview.width = THUMB_MAX_WIDTH;
+      preview.height = Math.max(1, Math.round(canvas.height * ratio));
+      const previewContext = preview.getContext('2d');
+      if (!previewContext) return;
+      previewContext.drawImage(canvas, 0, 0, preview.width, preview.height);
+      canvas.width = preview.width;
+      canvas.height = preview.height;
+      const canvasContext = canvas.getContext('2d');
+      if (canvasContext) {
+        canvasContext.drawImage(preview, 0, 0);
+        motionCanvasDownsampledRef.current = true;
+      }
+      preview.width = 0;
+      preview.height = 0;
+    };
     const requestMotionPreview = () => {
       if (controller.signal.aborted || !androidDiagnosticsEnabled
-        || !isAppScrollRenderHeld() || priorityRef.current > 1) return;
+        || !isAppFastScrollActive() || priorityRef.current > 1) return;
+      downsampleVisibleCanvasForMotion();
       void quickPreview();
     };
     motionPreviewRef.current = requestMotionPreview;
@@ -813,7 +839,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry]);
 
   useEffect(() => {
-    if (isAndroidTauriRuntime() && isAppScrollRenderHeld() && priority <= 1) {
+    if (isAndroidTauriRuntime() && isAppFastScrollActive() && priority <= 1) {
       motionPreviewRef.current?.();
     }
   }, [priority]);

@@ -1,6 +1,7 @@
 const activeInteractions = new Set<string>();
 const listeners = new Set<() => void>();
 let scrollMotionActive = false;
+let fastScrollActive = false;
 
 function notify() {
   for (const listener of listeners) listener();
@@ -15,15 +16,21 @@ export function setAppInteractionRenderHold(interactionKey: string, active: bool
   notify();
 }
 
-/** During Android scrolling, only adjacent low-resolution previews may use PDF.js. */
-export function setAppScrollRenderHold(active: boolean): void {
-  if (scrollMotionActive === active) return;
+/** Tracks active scrolling and whether the current motion is fast. */
+export function setAppScrollRenderHold(active: boolean, fast?: boolean): void {
+  const nextFast = active ? (fast ?? (scrollMotionActive && fastScrollActive)) : false;
+  if (scrollMotionActive === active && fastScrollActive === nextFast) return;
   scrollMotionActive = active;
+  fastScrollActive = nextFast;
   notify();
 }
 
 export function isAppScrollRenderHeld(): boolean {
   return scrollMotionActive;
+}
+
+export function isAppFastScrollActive(): boolean {
+  return scrollMotionActive && fastScrollActive;
 }
 
 export function shouldPauseBackgroundRender(priority: number): boolean {

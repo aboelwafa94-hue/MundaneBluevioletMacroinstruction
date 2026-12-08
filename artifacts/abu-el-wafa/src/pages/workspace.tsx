@@ -138,7 +138,7 @@ import { selectToolPair, toggleLastSelectedTool, toggleToolPair, type ToolSelect
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { ANDROID_MOTION_PREVIEW_PADDING, BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { ANDROID_MOTION_PREVIEW_PADDING, BASE_RENDER_PADDING, FAST_SCROLL_SPEED, MAX_RENDER_AHEAD, NO_RENDER_PADDING, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { adaptivePagePadding, nextAdaptivePrefetchAhead, type PdfRenderPressure } from '@/lib/pdf-adaptive-rendering';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
@@ -3006,13 +3006,19 @@ function Workspace({
   const adaptivePrefetchAheadRef = useRef(0);
   const scrollPadResetRef = useRef<number | null>(null);
   const continuousPdfMotionRef = useRef(false);
-  const updateAndroidRenderMotion = useCallback((state: 'drag' | 'fling' | 'scroll' | null) => {
+  const updateAndroidRenderMotion = useCallback((
+    state: 'drag' | 'fling' | 'scroll' | null,
+    speedPxPerMs?: number,
+  ) => {
     if (!androidAutoInputRouting) return;
     if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
     renderHoldReleaseTimerRef.current = null;
 
     if (state !== null) {
-      if (!scrollMotionRenderHoldRef.current) setPdfRenderHold(true);
+      const fastMotion = speedPxPerMs === undefined
+        ? undefined
+        : Math.abs(speedPxPerMs) >= FAST_SCROLL_SPEED;
+      setPdfRenderHold(true, fastMotion);
       scrollMotionRenderHoldRef.current = true;
       adaptivePrefetchAheadRef.current = 0;
       setScrollPad(continuousPdfMotionRef.current
@@ -4560,6 +4566,9 @@ function Workspace({
       const last = scrollSpeedRef.current;
       const speed = smoothScrollSpeed(last.speed, pos - last.pos, nowAt - last.at);
       scrollSpeedRef.current = { at: nowAt, pos, speed };
+      if (androidAutoInputRouting && scrollMotionRenderHoldRef.current) {
+        updateAndroidRenderMotion('scroll', speed);
+      }
       if (Math.abs(speed) >= 0.05) scrollDirectionRef.current = speed < 0 ? -1 : 1;
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
       const androidRuntime = androidAutoInputRouting;
@@ -4647,7 +4656,7 @@ function Workspace({
       navigationPageRef.current = cur + 1;
       setPage(cur + 1);
     }
-  }, [activeTurnMode, isPdfFullscreen, page, meta?.kind, requestPptxTransition]);
+  }, [activeTurnMode, androidAutoInputRouting, isPdfFullscreen, page, meta?.kind, requestPptxTransition, updateAndroidRenderMotion]);
   const syncVisibleRangeOnScroll = useCallback(() => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;

@@ -3,17 +3,15 @@ import test from 'node:test';
 import { setAppScrollRenderHold } from './app-render-holds';
 import { schedulePdfRenderContinuation, shouldPausePdfRender } from './pdf-render-scheduling';
 
-test('Android scroll permits only current and adjacent low-resolution previews', () => {
+test('slow Android scrolling keeps current and adjacent pages at full quality', () => {
   setAppScrollRenderHold(false);
-  setAppScrollRenderHold(true);
+  setAppScrollRenderHold(true, false);
   try {
-    assert.equal(shouldPausePdfRender(0, true), true);
-    assert.equal(shouldPausePdfRender(1, true), true);
+    assert.equal(shouldPausePdfRender(0, true), false);
+    assert.equal(shouldPausePdfRender(1, true), false);
     assert.equal(shouldPausePdfRender(2, true), true);
-    assert.equal(shouldPausePdfRender(-1, true), true);
-    assert.equal(shouldPausePdfRender(-3, true, 'preview'), false);
-    assert.equal(shouldPausePdfRender(-2, true, 'preview'), false);
-    assert.equal(shouldPausePdfRender(-1, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(-2, true, 'preview'), true);
   } finally {
     setAppScrollRenderHold(false);
   }
@@ -21,6 +19,27 @@ test('Android scroll permits only current and adjacent low-resolution previews',
   assert.equal(shouldPausePdfRender(1, true), false);
   assert.equal(shouldPausePdfRender(2, true), false);
   assert.equal(shouldPausePdfRender(-1, true, 'preview'), false);
+});
+
+test('fast Android scrolling uses matching low-resolution previews then resumes full rasters', () => {
+  setAppScrollRenderHold(false);
+  setAppScrollRenderHold(true, true);
+  try {
+    assert.equal(shouldPausePdfRender(0, true), true);
+    assert.equal(shouldPausePdfRender(1, true), true);
+    assert.equal(shouldPausePdfRender(2, true), true);
+    assert.equal(shouldPausePdfRender(-3, true, 'preview'), false);
+    assert.equal(shouldPausePdfRender(-2, true, 'preview'), false);
+    assert.equal(shouldPausePdfRender(-1, true, 'preview'), true);
+
+    setAppScrollRenderHold(true, false);
+    assert.equal(shouldPausePdfRender(0, true), false);
+    assert.equal(shouldPausePdfRender(1, true), false);
+    assert.equal(shouldPausePdfRender(2, true), true);
+    assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
+  } finally {
+    setAppScrollRenderHold(false);
+  }
 });
 
 test('non-Android rendering keeps the shared hold behavior', () => {
