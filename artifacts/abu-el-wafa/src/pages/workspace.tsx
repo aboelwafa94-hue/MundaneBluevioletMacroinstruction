@@ -2544,7 +2544,6 @@ function Workspace({
   // Android only: hold PDF work across finger movement and momentum. The
   // coordinator below allows only the visible page's tiny preview to continue.
   const scrollMotionRenderHoldRef = useRef(false);
-  const pointerMotionRenderHoldRef = useRef(false);
   const renderHoldReleaseTimerRef = useRef<number | null>(null);
   const renderMotionUpdateRef = useRef<(state: 'drag' | 'fling' | 'scroll' | null) => void>(() => {});
   const handleScrollMotionStateChange = useCallback((state: 'drag' | 'fling' | null) => {
@@ -2553,7 +2552,6 @@ function Workspace({
   useEffect(() => () => {
     if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
     renderHoldReleaseTimerRef.current = null;
-    pointerMotionRenderHoldRef.current = false;
     scrollMotionRenderHoldRef.current = false;
     setPdfRenderHold(false);
   }, []);
@@ -3010,12 +3008,10 @@ function Workspace({
   const continuousPdfMotionRef = useRef(false);
   const updateAndroidRenderMotion = useCallback((state: 'drag' | 'fling' | 'scroll' | null) => {
     if (!androidAutoInputRouting) return;
-    if (state === 'drag' || state === 'fling') pointerMotionRenderHoldRef.current = true;
-    else if (state === null) pointerMotionRenderHoldRef.current = false;
+    if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
+    renderHoldReleaseTimerRef.current = null;
 
     if (state !== null) {
-      if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
-      renderHoldReleaseTimerRef.current = null;
       if (!scrollMotionRenderHoldRef.current) setPdfRenderHold(true);
       scrollMotionRenderHoldRef.current = true;
       adaptivePrefetchAheadRef.current = 0;
@@ -3024,22 +3020,20 @@ function Workspace({
         : NO_RENDER_PADDING);
     }
 
-    if (state === null || (state === 'scroll' && !pointerMotionRenderHoldRef.current)) {
-      if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
-      renderHoldReleaseTimerRef.current = window.setTimeout(() => {
-        renderHoldReleaseTimerRef.current = null;
-        if (pointerMotionRenderHoldRef.current) return;
-        scrollMotionRenderHoldRef.current = false;
-        adaptivePrefetchAheadRef.current = renderNeighborsRef.current ? 1 : 0;
-        setScrollPad(adaptivePagePadding(
-          renderNeighborsRef.current,
-          false,
-          scrollDirectionRef.current,
-          adaptivePrefetchAheadRef.current,
-        ));
-        setPdfRenderHold(false);
-      }, SCROLL_SETTLE_IDLE_MS);
-    }
+    // A still finger is not motion. Resume quality rendering after the surface
+    // has been idle long enough, even if pointer-up has not happened yet.
+    renderHoldReleaseTimerRef.current = window.setTimeout(() => {
+      renderHoldReleaseTimerRef.current = null;
+      scrollMotionRenderHoldRef.current = false;
+      adaptivePrefetchAheadRef.current = renderNeighborsRef.current ? 1 : 0;
+      setScrollPad(adaptivePagePadding(
+        renderNeighborsRef.current,
+        false,
+        scrollDirectionRef.current,
+        adaptivePrefetchAheadRef.current,
+      ));
+      setPdfRenderHold(false);
+    }, SCROLL_SETTLE_IDLE_MS);
   }, [androidAutoInputRouting]);
   renderMotionUpdateRef.current = updateAndroidRenderMotion;
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
@@ -4080,7 +4074,7 @@ function Workspace({
 
   /* ---------- layout ---------- */
   const activeTurnMode = layer === 'board' || isPdfFullscreen ? 'continuous' : pageSettings.turnMode;
-  continuousPdfMotionRef.current = meta?.kind === 'pdf' && activeTurnMode === 'continuous';
+  continuousPdfMotionRef.current = layer === 'page' && meta?.kind === 'pdf' && activeTurnMode === 'continuous';
   const activeNavigationStep = layer === 'board' || isPdfFullscreen ? 1 : pageSettings.navigationStep;
   const layoutSizes = useMemo(
     () => layer === 'board'

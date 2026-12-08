@@ -56,6 +56,6 @@ test('the shared hold protects writing across PDF, PowerPoint, and annotation su
   const pptx = readFileSync(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
   assert.match(annotation, /setAppInteractionRenderHold\(holdKey, true\)/);
   assert.match(annotation, /setAppInteractionRenderHold\(key, false\)/);
-  assert.match(pdf, /shouldPausePdfRender\(job\.priority\(\), androidRuntime\)/);
+  assert.match(pdf, /shouldPausePdfRender\(job\.priority\(\), androidRuntime, job\.kind\)/);
   assert.match(pptx, /!shouldPauseBackgroundRender\(1\)/);
 });

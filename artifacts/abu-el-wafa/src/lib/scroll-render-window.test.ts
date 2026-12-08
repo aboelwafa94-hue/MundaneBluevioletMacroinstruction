@@ -59,12 +59,23 @@ test('Android continuous PDF motion mounts only a one-page preview window on eac
   assert.match(workspace, /setScrollPad\(continuousPdfMotionRef\.current\s*\?\s*ANDROID_MOTION_PREVIEW_PADDING\s*:\s*NO_RENDER_PADDING\)/);
 });
 
+test('scroll settling resumes page quality without waiting for pointer-up', () => {
+  const start = workspace.indexOf('const updateAndroidRenderMotion = useCallback(');
+  const end = workspace.indexOf('renderMotionUpdateRef.current = updateAndroidRenderMotion', start);
+  assert.ok(start >= 0 && end > start);
+  const body = workspace.slice(start, end);
+  assert.match(body, /renderHoldReleaseTimerRef\.current = window\.setTimeout/);
+  assert.match(body, /SCROLL_SETTLE_IDLE_MS/);
+  assert.doesNotMatch(body, /pointerMotionRenderHoldRef/);
+});
+
 test('workspace sizes the live window from scroll speed and ranks visible pages first', () => {
   assert.match(workspace, /const rf = Math\.max\(0, range\.vf - scrollPad\.back\)/);
   assert.match(workspace, /const rl = Math\.min\(pageCount - 1, range\.vl \+ scrollPad\.fwd\)/);
   assert.match(workspace, /adaptivePagePadding\(/);
   assert.match(workspace, /MAX_RENDER_AHEAD/);
-  assert.match(workspace, /renderPriority=\{pdfPageRenderPriority\([\s\S]*?layer === 'page' && meta!\.kind === 'pdf' && activeTurnMode === 'continuous',\)/);
+  assert.match(workspace, /renderPriority=\{pdfPageRenderPriority\(/);
+  assert.match(workspace, /layer === 'page' && meta!\.kind === 'pdf' && activeTurnMode === 'continuous'/);
 });
 
 test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () => {
