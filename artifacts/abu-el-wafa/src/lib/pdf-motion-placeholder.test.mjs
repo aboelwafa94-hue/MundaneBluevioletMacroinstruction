@@ -27,9 +27,16 @@ test('fast-motion mounts prefer the cheap thumbnail over the full-resolution cop
     'a painted motion placeholder must appear instead of remaining behind the busy shimmer');
 });
 
-test('the no-blank fallback never exceeds today\'s behavior', () => {
+test('Android pages without cached pixels use a dark fallback instead of white', () => {
   assert.match(body, /if \(!thumb \|\| !thumb\.width\) return;/,
-    'without any cached pixels the placeholder still paints nothing, as today');
+    'an unavailable thumbnail does not copy unrelated page pixels');
+  assert.match(src, /androidRuntime \? 'bg-\[#101820\]' : 'bg-\[hsl\(40_20%_93%\)\]'/,
+    'Android canvas background must remain dark while a page preview is unavailable');
+  assert.match(src, /androidRuntime \? 'bg-black\/15' : 'shimmer bg-\[hsl\(40_20%_93%\)\]'/,
+    'Android loading state must not paint the bright browser placeholder');
+  const canvasIndex = src.lastIndexOf('<canvas');
+  const dimmerIndex = src.indexOf('data-testid={`pdf-motion-dimmer-${pageNumber}`}');
+  assert.ok(dimmerIndex > canvasIndex, 'the temporary dimmer must cover the visible page canvas');
   assert.match(body, /if \(!cached\) \{/,
     'with no thumbnail, the full-resolution cached copy remains the fallback');
 });
@@ -93,9 +100,10 @@ test('zoom and rotation keep the last complete page visible until the replacemen
   assert.match(src, /if \(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\) \{\s*\/\/ Keep the last complete raster[\s\S]*?if \(pageChanged \|\| cacheInvalidated\) \{\s*const c = ref\.current;\s*if \(c\) \{ c\.width = 0; c\.height = 0; \}/);
 });
 
-test('an unfinished page shows a light, non-interactive placeholder instead of black', () => {
-  assert.match(src, /pointer-events-none shimmer bg-\[hsl\(40_20%_93%\)\]/);
-  assert.match(src, /canvas[\s\S]*?bg-\[hsl\(40_20%_93%\)\]/);
+test('Android uses a dark loading surface while browser colors stay unchanged', () => {
+  assert.match(src, /androidRuntime \? 'bg-black\/15' : 'shimmer bg-\[hsl\(40_20%_93%\)\]'/);
+  assert.match(src, /androidRuntime \? 'bg-\[#101820\]' : 'bg-\[hsl\(40_20%_93%\)\]'/);
+  assert.match(src, /androidFastMotion\s*\?\s*<div data-testid=\{`pdf-motion-dimmer-\$\{pageNumber\}`\}/);
 });
 
 test('a successfully painted quick preview is visible before the full raster finishes', () => {

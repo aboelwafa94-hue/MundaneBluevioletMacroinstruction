@@ -231,6 +231,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   onCanvasRendered?: (page: number, canvas: HTMLCanvasElement) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const androidRuntime = isAndroidTauriRuntime();
+  const [androidFastMotion, setAndroidFastMotion] = useState(
+    () => androidRuntime && isAppFastScrollActive(),
+  );
   const priorityRef = useRef(priority);
   priorityRef.current = priority;
   const motionPreviewPriorityRef = useRef(motionPreviewPriority);
@@ -274,7 +278,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
 
   useEffect(() => subscribeAppRenderHolds(() => {
     const androidRuntime = isAndroidTauriRuntime();
-    if (androidRuntime && isAppFastScrollActive() && motionPreviewPriorityRef.current <= 1) {
+    const fastMotion = androidRuntime && isAppFastScrollActive();
+    setAndroidFastMotion(fastMotion);
+    if (fastMotion && motionPreviewPriorityRef.current <= 1) {
       motionPreviewRef.current?.();
     }
     if (androidRuntime && !isAppFastScrollActive() && motionCanvasDownsampledRef.current) {
@@ -876,12 +882,14 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
 
   return (
     <>
-      {busy && <div className="absolute inset-0 pointer-events-none shimmer bg-[hsl(40_20%_93%)]" aria-hidden />}
       <canvas
         ref={ref}
         data-testid={`canvas-pdf-page-${pageNumber}`}
-        className="absolute inset-0 w-full h-full bg-[hsl(40_20%_93%)]"
+        className={`absolute inset-0 w-full h-full ${androidRuntime ? 'bg-[#101820]' : 'bg-[hsl(40_20%_93%)]'}`}
       />
+      {androidFastMotion
+        ? <div data-testid={`pdf-motion-dimmer-${pageNumber}`} className="pointer-events-none absolute inset-0 z-[1] bg-black/15" aria-hidden />
+        : busy && <div className={`pointer-events-none absolute inset-0 z-[1] ${androidRuntime ? 'bg-black/15' : 'shimmer bg-[hsl(40_20%_93%)]'}`} aria-hidden />}
     </>
   );
 }
