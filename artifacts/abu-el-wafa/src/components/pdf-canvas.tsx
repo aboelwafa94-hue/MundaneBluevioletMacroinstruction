@@ -705,19 +705,17 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         small.height = 0;
       }
     };
-    // The active page goes straight to its full raster. A fresh thumbnail can
-    // take over Android's single PDF.js slot for over a second on image-heavy
-    // pages, even when the final visible raster itself takes only a few frames.
-    // Cached thumbnails remain available as instant placeholders; new previews
-    // are generated only for farther pages (priority 2+), never the active or
-    // visible-neighbor pages.
+    // The active page gets its full raster as soon as the Android scroll hold
+    // releases. A fresh thumbnail can take over Android's single PDF.js slot
+    // for over a second on image-heavy pages, so motion uses cached thumbnails
+    // and new previews remain limited to farther pages (priority 2+).
     const shouldGenerateNewPreview = !androidDiagnosticsEnabled
       || shouldGeneratePdfQuickPreview(priorityRef.current);
     if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
       && shouldGenerateNewPreview) void quickPreview();
-    // The visible page rasterises at once. A page that only entered the render
-    // window because the reader is moving waits until the surface is still, so
-    // its raster does not compete with the page the user is turning to.
+    // The visible page is queued immediately, but Android's render hold keeps
+    // its full-resolution raster from running until scrolling settles. A page
+    // that only entered the render window waits as before.
     installScrollActivityListener();
     let timer = 0;
     const scheduleRender = () => {

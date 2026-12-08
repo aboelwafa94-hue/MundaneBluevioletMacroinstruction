@@ -35,7 +35,7 @@ import {
   defaultPerformanceSettingsForRuntime, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings, type RenderQuality,
 } from '@/lib/performance-settings';
 import {
-  clearFrameTiming, FRAME_TIMING_UPDATED_EVENT, MIN_COMPARABLE_FRAME_COUNT, readFrameTimingForQuality,
+  clearFrameTiming, FRAME_TIMING_UPDATED_EVENT, MIN_COMPARABLE_FRAME_COUNT, readFrameTimingByQuality, readFrameTimingForQuality,
 } from '@/lib/frame-timing';
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import {
@@ -1321,8 +1321,13 @@ export default function SettingsCenterPage() {
       setIsolatedPdfTest({ status: 'failed', code: latest?.code ?? 'pdf-import-failed' });
     }
   };
+  const buildPdfRuntimeReport = () => pdfRuntimeReport(getPdfRuntimeInfo(), {
+    settings: readPerformanceSettings(),
+    frameTimingByQuality: readFrameTimingByQuality(),
+    pdfTimings: readPdfDiagnostics(),
+  });
   const downloadPdfRuntimeReport = () => {
-    const report = pdfRuntimeReport(getPdfRuntimeInfo());
+    const report = buildPdfRuntimeReport();
     const text = JSON.stringify(report, null, 2);
     if (isAndroidTauri) {
       setPdfRuntimeReportText(text);
@@ -1338,7 +1343,7 @@ export default function SettingsCenterPage() {
     toast({ title: 'تم تنزيل تقرير التشخيص محليًا', description: 'لا يتضمن اسم الملف أو محتوى PDF.' });
   };
   const copyPdfRuntimeReport = async () => {
-    const text = JSON.stringify(pdfRuntimeReport(getPdfRuntimeInfo()), null, 2);
+    const text = JSON.stringify(buildPdfRuntimeReport(), null, 2);
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: 'تم نسخ تقرير التشخيص', description: 'يمكنك لصقه هنا؛ لا يتضمن اسم الملف أو محتوى PDF.' });
@@ -1349,7 +1354,7 @@ export default function SettingsCenterPage() {
   };
   const sharePdfRuntimeReport = async () => {
     try {
-      const report = pdfRuntimeReport(getPdfRuntimeInfo());
+      const report = buildPdfRuntimeReport();
       const text = JSON.stringify(report, null, 2);
       const file = new File([text], 'abu-el-wafa-pdf-runtime-diagnostics.json', { type: 'application/json' });
       const share = navigator as Navigator & {
@@ -1365,7 +1370,7 @@ export default function SettingsCenterPage() {
       toast({ title: 'اختر مكان حفظ التقرير', description: 'من قائمة المشاركة اختر تطبيق الملفات أو الحفظ على الجهاز.' });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      setPdfRuntimeReportText(JSON.stringify(pdfRuntimeReport(getPdfRuntimeInfo()), null, 2));
+      setPdfRuntimeReportText(JSON.stringify(buildPdfRuntimeReport(), null, 2));
       toast({ title: 'تعذر فتح مشاركة التقرير', description: 'جرّب النسخ أو تنزيل التقرير.' });
     }
   };
@@ -3346,7 +3351,10 @@ export default function SettingsCenterPage() {
               checked={performance.frameTiming}
               onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">اختر وضع العرض لعرض قياساته المحفوظة بشكل مستقل:</span>
+              <span className="text-xs text-muted-foreground">
+                الوضع النشط الآن: {performance.renderQuality === 'balanced' ? 'توازن أعلى' : 'ذاكرة أقل'}.
+                اختر أدناه عينة وضع محفوظة؛ هذا الاختيار لا يغيّر جودة العرض.
+              </span>
               <div className="flex gap-2">
                 {([
                   { value: 'balanced', label: 'توازن أعلى' },
@@ -3532,7 +3540,7 @@ export default function SettingsCenterPage() {
             </div>
             {isAndroidTauri && (
               <p className="mt-2 text-xs text-muted-foreground">
-                للحفظ على Android جرّب «حفظ التقرير على الجهاز». إذا لم تتوفر المشاركة أو تعذر النسخ، افتح التقرير للنسخ واضغط مطولًا على النص.
+                يتضمن التقرير إعدادات الأداء الحالية وقراءات الوضعين المحفوظة. للحفظ على Android جرّب «حفظ التقرير على الجهاز»؛ وإذا لم تتوفر المشاركة أو تعذر النسخ، افتح التقرير واضغط مطولًا على النص.
               </p>
             )}
             {pdfRuntimeReportText && (

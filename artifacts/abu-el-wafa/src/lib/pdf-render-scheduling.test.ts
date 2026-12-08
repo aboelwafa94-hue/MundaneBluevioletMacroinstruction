@@ -3,17 +3,20 @@ import test from 'node:test';
 import { setAppScrollRenderHold } from './app-render-holds';
 import { schedulePdfRenderContinuation, shouldPausePdfRender } from './pdf-render-scheduling';
 
-test('Android scroll permits only the current-page raster and pauses neighbors', () => {
+test('Android scroll pauses all PDF rasters and resumes the current page after settling', () => {
   setAppScrollRenderHold(false);
   setAppScrollRenderHold(true);
   try {
-    assert.equal(shouldPausePdfRender(0, true), false);
+    assert.equal(shouldPausePdfRender(0, true), true);
     assert.equal(shouldPausePdfRender(1, true), true);
     assert.equal(shouldPausePdfRender(2, true), true);
     assert.equal(shouldPausePdfRender(-1, true), true);
   } finally {
     setAppScrollRenderHold(false);
   }
+  assert.equal(shouldPausePdfRender(0, true), false);
+  assert.equal(shouldPausePdfRender(1, true), false);
+  assert.equal(shouldPausePdfRender(2, true), false);
 });
 
 test('non-Android rendering keeps the shared hold behavior', () => {

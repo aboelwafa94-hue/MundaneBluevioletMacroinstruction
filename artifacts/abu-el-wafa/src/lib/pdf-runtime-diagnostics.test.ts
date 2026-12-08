@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { summarizeFrameIntervals } from './frame-timing';
 import {
   ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY,
   PDF_RUNTIME_DIAGNOSTICS_KEY,
@@ -113,9 +114,26 @@ test('Android page-render report is bounded, local, and excludes document identi
       nativeUint8ArrayToHex: false, effectiveUint8ArrayToHex: true, uint8ArrayToHexWorks: true,
       nativeMapGetOrInsertComputed: false, effectiveMapGetOrInsertComputed: true, mapGetOrInsertComputedWorks: true,
     };
-    const report = pdfRuntimeReport(runtime);
+    const balancedSample = summarizeFrameIntervals([11.1, 12, 16.7, 33.3], 100, { appRuntime: 'tauri-android' });
+    const economySample = summarizeFrameIntervals([16.7, 16.7, 33.3, 50], 200, { appRuntime: 'tauri-android' });
+    assert.ok(balancedSample);
+    assert.ok(economySample);
+    const pdfMetric = (lastMs: number) => ({ count: 1, lastMs, averageMs: lastMs, samplesMs: [lastMs] });
+    const report = pdfRuntimeReport(runtime, {
+      settings: { renderQuality: 'balanced', renderNeighbors: true, frameTiming: true },
+      frameTimingByQuality: { balanced: balancedSample, economy: economySample },
+      pdfTimings: {
+        open: pdfMetric(623.7), firstPage: pdfMetric(243.3), pageJump: pdfMetric(248.4),
+        documentSwitch: { count: 0, lastMs: 0, averageMs: 0, samplesMs: [] },
+      },
+    });
     assert.equal(report.androidPageRenders?.length, 3);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
+    assert.equal(report.version, 2);
+    assert.equal(report.performance?.settings.renderQuality, 'balanced');
+    assert.equal(report.performance?.frameTimingByQuality.balanced?.fps, balancedSample.fps);
+    assert.equal(report.performance?.frameTimingByQuality.economy?.fps, economySample.fps);
+    assert.equal(report.performance?.pdfTimings.open.lastMs, 623.7);
     assert.doesNotMatch(JSON.stringify(report), /private-document-id|confidential-exam|%PDF-1\.7/);
 
     Object.defineProperty(globalThis, 'navigator', {

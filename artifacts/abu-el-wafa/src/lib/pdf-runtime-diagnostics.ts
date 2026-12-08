@@ -1,3 +1,7 @@
+import type { FrameTimingByQuality } from './frame-timing';
+import type { PdfDiagnostics } from './pdf-performance';
+import type { PerformanceSettings } from './performance-settings';
+
 export const PDF_RUNTIME_DIAGNOSTICS_KEY = 'aew:pdf-runtime-diagnostics';
 export const ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY = 'aew:android-pdf-page-render-diagnostics';
 const CHANGE_EVENT = 'aew:pdf-runtime-diagnostics-changed';
@@ -18,6 +22,12 @@ export interface PdfRuntimeInfo {
   nativeMapGetOrInsertComputed: boolean;
   effectiveMapGetOrInsertComputed: boolean;
   mapGetOrInsertComputedWorks: boolean;
+}
+
+export interface PdfRuntimeReportPerformance {
+  settings: PerformanceSettings;
+  frameTimingByQuality: FrameTimingByQuality;
+  pdfTimings: PdfDiagnostics;
 }
 
 export type AndroidPdfPageRenderPhase = 'started' | 'rendered' | 'failed' | 'cancelled';
@@ -322,13 +332,14 @@ export function subscribePdfRuntimeDiagnostics(listener: () => void) {
   };
 }
 
-export function pdfRuntimeReport(runtime: PdfRuntimeInfo) {
+export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: PdfRuntimeReportPerformance) {
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: 1,
+    version: performanceSnapshot ? 2 : 1,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included; Android page events contain page numbers and render metrics only.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included. Version 2 also includes performance preferences, per-quality frame samples, and aggregate PDF timings.',
     runtime,
+    ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),
     ...(runtime.appRuntime === 'tauri-android'
       ? { androidPageRenders: readAndroidPdfPageRenderEvents() }

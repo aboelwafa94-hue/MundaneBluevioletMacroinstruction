@@ -66,10 +66,13 @@ test('the active page does not spend its only Android render slot on a new thumb
   assert.match(src, /if \(controller\.signal\.aborted\s*\|\|\s*\(androidDiagnosticsEnabled && !shouldGeneratePdfQuickPreview\(priorityRef\.current\)\)\) return;/);
 });
 
-test('Android starts final rasters for visible pages immediately and defers only offscreen pages', () => {
+test('Android queues visible final rasters while the scroll hold pauses PDF.js work', () => {
   assert.match(src, /const deferVisibleRaster = !androidDiagnosticsEnabled && shouldDeferVisiblePageRaster/);
   assert.match(src, /androidDiagnosticsEnabled && currentPriority <= 1\s*\?\s*0/);
   assert.match(src, /const deferForMotion = androidDiagnosticsEnabled\s*\?\s*priorityRef\.current > 1/);
+  const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
+  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) return true;/,
+    'Android full-resolution rasters must wait for the scroll hold to release');
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
@@ -90,7 +93,7 @@ test('a successfully painted quick preview is visible before the full raster fin
 
 test('a preview claims one render slot and releases that same slot once', () => {
   const start = src.indexOf('const quickPreview = async () => {');
-  const end = src.indexOf('    // The active page goes straight to its full raster.', start);
+  const end = src.indexOf('    // The active page gets its full raster as soon as the Android scroll hold', start);
   assert.ok(start >= 0 && end > start, 'quick preview body must be present');
   const body = src.slice(start, end);
   assert.equal((body.match(/release = await acquire\(/g) ?? []).length, 1,

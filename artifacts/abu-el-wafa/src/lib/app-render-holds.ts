@@ -15,7 +15,7 @@ export function setAppInteractionRenderHold(interactionKey: string, active: bool
   notify();
 }
 
-/** During scrolling, only visible-page rasters may compete with gesture tracking. */
+/** During scrolling, defer PDF.js rasters until cached content can stay on screen. */
 export function setAppScrollRenderHold(active: boolean): void {
   if (scrollMotionActive === active) return;
   scrollMotionActive = active;
