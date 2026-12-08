@@ -714,7 +714,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           continueRendering,
           {
             androidRuntime: androidDiagnosticsEnabled,
-            motionActive: androidDiagnosticsEnabled && isAppFastScrollActive(),
+            motionActive: androidDiagnosticsEnabled
+              && scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS,
             isAborted: () => controller.signal.aborted || cancelledForHold,
             requestFrame: (callback) => { window.requestAnimationFrame(callback); },
             scheduleTask: (callback) => { window.setTimeout(callback, 0); },

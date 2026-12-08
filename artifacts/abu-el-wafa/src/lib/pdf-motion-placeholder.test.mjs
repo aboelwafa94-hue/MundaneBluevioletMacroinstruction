@@ -74,6 +74,8 @@ test('Android fast motion renders consistent low-resolution previews for every v
   const previewBody = src.slice(previewStart, previewEnd);
   assert.match(previewBody, /previewTask\.onContinue =[\s\S]*?schedulePdfRenderContinuation/,
     'low-resolution preview rendering must yield through presented frames during motion');
+  assert.match(previewBody, /motionActive: androidDiagnosticsEnabled\s*&&\s*scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS/,
+    'preview PDF.js work must yield during both slow and fast Android scrolling');
   assert.match(previewBody, /cancelledForHold && !controller\.signal\.aborted[\s\S]*?motionPreviewRef\.current\?\.\(\)/,
     'a preview cancelled while its page is offscreen must retry if it becomes a neighbor during motion');
 });
