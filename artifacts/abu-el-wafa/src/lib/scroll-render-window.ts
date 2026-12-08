@@ -71,6 +71,19 @@ export function pdfPageRenderPriority(
   return 1;
 }
 
+/** Fast scrolling previews every page actually visible plus continuous neighbors. */
+export function pdfPageMotionPreviewPriority(
+  pageNumber: number,
+  currentPage: number,
+  isVisible: boolean,
+  continuousPdf: boolean,
+): number {
+  if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
+  if (pageNumber === currentPage) return 0;
+  if (isVisible || (continuousPdf && Math.abs(pageNumber - currentPage) === 1)) return 1;
+  return 2;
+}
+
 /** Order thumbnail tasks ahead of their matching non-active page raster. */
 export function previewRenderPriority(pagePriority: number): number {
   if (!Number.isFinite(pagePriority)) return -1;

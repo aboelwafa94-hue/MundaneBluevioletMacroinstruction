@@ -41,6 +41,7 @@ test('zoom rasters only on quantised scale rungs, so a pinch stops restarting re
   assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
   assert.doesNotMatch(pdfCanvas, /nearestRenderedPage/);
   assert.match(workspace, /<PdfCanvas[^>]*rotation=\{p\.rotation\}/);
+  assert.match(workspace, /motionPreviewPriority=\{p\.motionPreviewPriority\}/);
 });
 
 test('Android zoom rerenders wait for pinch settling while page changes remain immediate', () => {
@@ -55,7 +56,7 @@ test('changing page visibility priority does not cancel and restart an in-flight
   assert.match(pdfCanvas, /acquire\(\s*\(\) => priorityRef\.current,\s*controller\.signal,\s*\(\) => \{\s*cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true;/);
   assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
   assert.doesNotMatch(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, priority, renderRetry\]\);/);
-  assert.match(pdfCanvas, /useEffect\(\(\) => \{ drainQueue\(\); \}, \[priority\]\);/);
+  assert.match(pdfCanvas, /useEffect\(\(\) => \{ drainQueue\(\); \}, \[priority, motionPreviewPriority\]\);/);
 });
 
 test('document replacement clears old images and prevents stale async raster writes', () => {

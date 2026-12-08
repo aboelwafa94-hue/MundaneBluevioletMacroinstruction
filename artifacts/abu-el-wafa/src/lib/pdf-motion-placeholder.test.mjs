@@ -53,17 +53,17 @@ test('motion previews are clearer while their memory stays bounded', () => {
 });
 
 test('thumbnail work uses the shared cache budget and queued priority ordering', () => {
-  assert.match(src, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
-  assert.match(src, /acquire\(previewPriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, 'preview'\);/);
+  assert.match(src, /const previewQueuePriority = \(\) => previewRenderPriority\(\s*androidDiagnosticsEnabled && isAppFastScrollActive\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*priorityRef\.current,/);
+  assert.match(src, /acquire\(previewQueuePriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, 'preview'\);/);
   assert.match(src, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
 });
 
-test('Android fast motion renders consistent low-resolution previews for current and adjacent pages', () => {
-  assert.match(src, /const motionPreviewAllowed = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*priorityRef\.current <= 1;/);
+test('Android fast motion renders consistent low-resolution previews for every visible page', () => {
+  assert.match(src, /const motionPreviewAllowed = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*motionPreviewPriorityRef\.current <= 1;/);
   assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*motionPreviewAllowed\s*\|\|\s*\(!isAppScrollRenderHeld\(\)\s*&&\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
-  assert.match(src, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*priorityRef\.current <= 1;/);
+  assert.match(src, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*motionPreviewPriorityRef\.current <= 1;/);
   assert.match(src, /downsampleVisibleCanvasForMotion\(\);\s*void quickPreview\(\);/);
   assert.match(src, /motionPreviewRef\.current\?\.\(\)/);
   const previewStart = src.indexOf('const quickPreview = async () => {');

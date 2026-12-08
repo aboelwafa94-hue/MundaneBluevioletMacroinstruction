@@ -138,7 +138,7 @@ import { selectToolPair, toggleLastSelectedTool, toggleToolPair, type ToolSelect
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { ANDROID_MOTION_PREVIEW_PADDING, BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, isFastScrollSample, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { ANDROID_MOTION_PREVIEW_PADDING, BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { adaptivePagePadding, nextAdaptivePrefetchAhead, type PdfRenderPressure } from '@/lib/pdf-adaptive-rendering';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
@@ -8569,6 +8569,12 @@ function Workspace({
             <div dir="ltr" className="relative" style={{ height: layout.total, width: innerW }}>
               {slots.map((i) => {
                 const n = i + 1;
+                const pageIsVisible = i >= range.vf && i <= range.vl;
+                const isContinuousPdf = layer === 'page' && meta!.kind === 'pdf' && activeTurnMode === 'continuous';
+                const slotRenderPriority = pdfPageRenderPriority(n, page, pageIsVisible, isContinuousPdf);
+                const slotMotionPreviewPriority = androidAutoInputRouting && isContinuousPdf
+                  ? pdfPageMotionPreviewPriority(n, page, pageIsVisible, true)
+                  : slotRenderPriority;
                 const k = annotationKeyFor(layer, n);
                 const live = i >= rf && i <= rl;
                 const objs = cache.current.get(k);
@@ -8589,12 +8595,8 @@ function Workspace({
                   <PageSlot
                     key={`${docId}-${layer}-${n}`}
                     docId={docId}
-                    renderPriority={pdfPageRenderPriority(
-                      n,
-                      page,
-                      i >= range.vf && i <= range.vl,
-                      layer === 'page' && meta!.kind === 'pdf' && activeTurnMode === 'continuous',
-                    )}
+                    renderPriority={slotRenderPriority}
+                    motionPreviewPriority={slotMotionPreviewPriority}
                     onPageRendered={onPageRendered}
                     teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page ? teacherSelectionMode : null}
                     onTeacherSelectionComplete={finishTeacherSelection}
@@ -9381,7 +9383,7 @@ const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
 const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
 
 interface SlotProps {
-  docId: string; renderPriority: number; onPageRendered: (page: number) => void;
+  docId: string; renderPriority: number; motionPreviewPriority: number; onPageRendered: (page: number) => void;
   teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
   onTeacherSelectionCancel: () => void;
@@ -9611,7 +9613,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             pointerEvents: extendedCanvasReady ? 'none' : 'auto',
           } : undefined}
         >
-          <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
+          <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} motionPreviewPriority={p.motionPreviewPriority} maxDpr={p.renderMaxDpr} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
         </div>
         {hasMiniExtensions && <>
           <canvas ref={extendedCanvasRef} data-testid={`canvas-pdf-extended-${p.n}`}

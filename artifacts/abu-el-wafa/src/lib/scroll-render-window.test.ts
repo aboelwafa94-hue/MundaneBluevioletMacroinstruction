@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING,
-  isFastScrollSample, pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors,
+  isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors,
   renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
 } from './scroll-render-window';
 
@@ -65,6 +65,15 @@ test('continuous PDFs prioritize only the current page and its immediate visible
   assert.equal(pdfPageRenderPriority(10, 12, true, false), 1);
 });
 
+test('fast-scroll previews cover every visible page plus adjacent continuous pages', () => {
+  assert.equal(pdfPageMotionPreviewPriority(12, 12, true, true), 0);
+  assert.equal(pdfPageMotionPreviewPriority(11, 12, false, true), 1);
+  assert.equal(pdfPageMotionPreviewPriority(13, 12, false, true), 1);
+  assert.equal(pdfPageMotionPreviewPriority(10, 12, true, true), 1);
+  assert.equal(pdfPageMotionPreviewPriority(14, 12, false, true), 2);
+  assert.equal(pdfPageMotionPreviewPriority(14, 12, true, false), 1);
+});
+
 test('Android continuous PDF motion mounts only a one-page preview window on each side', () => {
   assert.match(workspace, /setScrollPad\(continuousPdfMotionRef\.current\s*\?\s*ANDROID_MOTION_PREVIEW_PADDING\s*:\s*NO_RENDER_PADDING\)/);
 });
@@ -84,7 +93,10 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
   assert.match(workspace, /const rl = Math\.min\(pageCount - 1, range\.vl \+ scrollPad\.fwd\)/);
   assert.match(workspace, /adaptivePagePadding\(/);
   assert.match(workspace, /MAX_RENDER_AHEAD/);
-  assert.match(workspace, /renderPriority=\{pdfPageRenderPriority\(/);
+  assert.match(workspace, /const slotRenderPriority = pdfPageRenderPriority\(n, page, pageIsVisible, isContinuousPdf\)/);
+  assert.match(workspace, /renderPriority=\{slotRenderPriority\}/);
+  assert.match(workspace, /const slotMotionPreviewPriority = androidAutoInputRouting && isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(n, page, pageIsVisible, true\)/);
+  assert.match(workspace, /motionPreviewPriority=\{slotMotionPreviewPriority\}/);
   assert.match(workspace, /layer === 'page' && meta!\.kind === 'pdf' && activeTurnMode === 'continuous'/);
 });
 
@@ -99,8 +111,8 @@ test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () =
   assert.match(canvas, /setPdfImageCacheMaximumBytes\(/);
   assert.match(canvas, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(canvas, /const quickPreview = async/);
-  assert.match(canvas, /const previewPriority = \(\) => previewRenderPriority\(priorityRef\.current\);/);
-  assert.match(canvas, /acquire\(previewPriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, 'preview'\);/);
+  assert.match(canvas, /const previewQueuePriority = \(\) => previewRenderPriority\(\s*androidDiagnosticsEnabled && isAppFastScrollActive\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*priorityRef\.current,/);
+  assert.match(canvas, /acquire\(previewQueuePriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, 'preview'\);/);
   assert.match(canvas, /storePreview\(previewKey, renderCanvas/);
   assert.match(canvas, /getCachedPdfPreview\(previewKey\)/);
 });
