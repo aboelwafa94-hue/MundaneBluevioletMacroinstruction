@@ -3,6 +3,7 @@ export interface RenderWindowPadding { back: number; fwd: number }
 
 export const BASE_RENDER_PADDING = 1;
 export const MAX_RENDER_AHEAD = 5;
+export const ANDROID_MOTION_PREVIEW_PADDING: RenderWindowPadding = { back: 1, fwd: 1 };
 /** Below this scroll speed (px/ms) the window stays at its base size. */
 export const FAST_SCROLL_SPEED = 0.8;
 /** How far ahead (ms of travel) the window should reach while scrolling fast. */
@@ -39,6 +40,20 @@ export const NO_RENDER_PADDING: RenderWindowPadding = { back: 0, fwd: 0 };
 /** The "pre-render nearby pages" toggle: off trims the window to the visible range. */
 export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPadding): RenderWindowPadding {
   return neighbors ? pad : NO_RENDER_PADDING;
+}
+
+/** On a continuous PDF, keep only the selected page and its immediate visible neighbors high-priority. */
+export function pdfPageRenderPriority(
+  pageNumber: number,
+  currentPage: number,
+  isVisible: boolean,
+  continuousPdf: boolean,
+): number {
+  if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
+  if (pageNumber === currentPage) return 0;
+  if (continuousPdf) return Math.abs(pageNumber - currentPage) === 1 ? 1 : 2;
+  if (!isVisible) return 2;
+  return 1;
 }
 
 /** Order thumbnail tasks ahead of their matching non-active page raster. */

@@ -15,7 +15,7 @@ export function setAppInteractionRenderHold(interactionKey: string, active: bool
   notify();
 }
 
-/** During scrolling, defer PDF.js rasters until cached content can stay on screen. */
+/** During Android scrolling, only adjacent low-resolution previews may use PDF.js. */
 export function setAppScrollRenderHold(active: boolean): void {
   if (scrollMotionActive === active) return;
   scrollMotionActive = active;

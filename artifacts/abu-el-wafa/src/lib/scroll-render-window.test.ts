@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING,
-  previewRenderPriority, renderWindowForNeighbors, renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
+  pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors, renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
 } from './scroll-render-window';
 
 const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
@@ -45,12 +45,26 @@ test('new quick previews never delay rendering the active page', () => {
   assert.match(canvas, /shouldGeneratePdfQuickPreview\(priorityRef\.current\)/);
 });
 
+test('continuous PDFs prioritize only the current page and its immediate visible neighbors', () => {
+  assert.equal(pdfPageRenderPriority(12, 12, true, true), 0);
+  assert.equal(pdfPageRenderPriority(11, 12, true, true), 1);
+  assert.equal(pdfPageRenderPriority(13, 12, true, true), 1);
+  assert.equal(pdfPageRenderPriority(11, 12, false, true), 1);
+  assert.equal(pdfPageRenderPriority(10, 12, true, true), 2);
+  assert.equal(pdfPageRenderPriority(14, 12, false, true), 2);
+  assert.equal(pdfPageRenderPriority(10, 12, true, false), 1);
+});
+
+test('Android continuous PDF motion mounts only a one-page preview window on each side', () => {
+  assert.match(workspace, /setScrollPad\(continuousPdfMotionRef\.current\s*\?\s*ANDROID_MOTION_PREVIEW_PADDING\s*:\s*NO_RENDER_PADDING\)/);
+});
+
 test('workspace sizes the live window from scroll speed and ranks visible pages first', () => {
   assert.match(workspace, /const rf = Math\.max\(0, range\.vf - scrollPad\.back\)/);
   assert.match(workspace, /const rl = Math\.min\(pageCount - 1, range\.vl \+ scrollPad\.fwd\)/);
   assert.match(workspace, /adaptivePagePadding\(/);
   assert.match(workspace, /MAX_RENDER_AHEAD/);
-  assert.match(workspace, /renderPriority=\{n === page \? 0 : i >= range\.vf && i <= range\.vl \? 1 : 2\}/);
+  assert.match(workspace, /renderPriority=\{pdfPageRenderPriority\([\s\S]*?layer === 'page' && meta!\.kind === 'pdf' && activeTurnMode === 'continuous',\)/);
 });
 
 test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () => {

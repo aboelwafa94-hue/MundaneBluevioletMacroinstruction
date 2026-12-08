@@ -138,7 +138,7 @@ import { selectToolPair, toggleLastSelectedTool, toggleToolPair, type ToolSelect
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { ANDROID_MOTION_PREVIEW_PADDING, BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { adaptivePagePadding, nextAdaptivePrefetchAhead, type PdfRenderPressure } from '@/lib/pdf-adaptive-rendering';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
@@ -3007,6 +3007,7 @@ function Workspace({
   const scrollDirectionRef = useRef<-1 | 1>(1);
   const adaptivePrefetchAheadRef = useRef(0);
   const scrollPadResetRef = useRef<number | null>(null);
+  const continuousPdfMotionRef = useRef(false);
   const updateAndroidRenderMotion = useCallback((state: 'drag' | 'fling' | 'scroll' | null) => {
     if (!androidAutoInputRouting) return;
     if (state === 'drag' || state === 'fling') pointerMotionRenderHoldRef.current = true;
@@ -3018,7 +3019,9 @@ function Workspace({
       if (!scrollMotionRenderHoldRef.current) setPdfRenderHold(true);
       scrollMotionRenderHoldRef.current = true;
       adaptivePrefetchAheadRef.current = 0;
-      setScrollPad(NO_RENDER_PADDING);
+      setScrollPad(continuousPdfMotionRef.current
+        ? ANDROID_MOTION_PREVIEW_PADDING
+        : NO_RENDER_PADDING);
     }
 
     if (state === null || (state === 'scroll' && !pointerMotionRenderHoldRef.current)) {
@@ -4077,6 +4080,7 @@ function Workspace({
 
   /* ---------- layout ---------- */
   const activeTurnMode = layer === 'board' || isPdfFullscreen ? 'continuous' : pageSettings.turnMode;
+  continuousPdfMotionRef.current = meta?.kind === 'pdf' && activeTurnMode === 'continuous';
   const activeNavigationStep = layer === 'board' || isPdfFullscreen ? 1 : pageSettings.navigationStep;
   const layoutSizes = useMemo(
     () => layer === 'board'
@@ -8575,7 +8579,12 @@ function Workspace({
                   <PageSlot
                     key={`${docId}-${layer}-${n}`}
                     docId={docId}
-                    renderPriority={n === page ? 0 : i >= range.vf && i <= range.vl ? 1 : 2}
+                    renderPriority={pdfPageRenderPriority(
+                      n,
+                      page,
+                      i >= range.vf && i <= range.vl,
+                      layer === 'page' && meta!.kind === 'pdf' && activeTurnMode === 'continuous',
+                    )}
                     onPageRendered={onPageRendered}
                     teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page ? teacherSelectionMode : null}
                     onTeacherSelectionComplete={finishTeacherSelection}

@@ -59,11 +59,17 @@ test('thumbnail work uses the shared cache budget and queued priority ordering',
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
 });
 
-test('the active page does not spend its only Android render slot on a new thumbnail', () => {
-  assert.match(src, /shouldGeneratePdfQuickPreview\(priorityRef\.current\)/);
-  assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\);/);
+test('Android motion renders low-resolution previews only for the active page and visible neighbors', () => {
+  assert.match(src, /const motionPreviewAllowed = androidDiagnosticsEnabled\s*&&\s*isAppScrollRenderHeld\(\)\s*&&\s*priorityRef\.current <= 1;/);
+  assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*motionPreviewAllowed\s*\|\|\s*\(!isAppScrollRenderHeld\(\)\s*&&\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
-  assert.match(src, /if \(controller\.signal\.aborted\s*\|\|\s*\(androidDiagnosticsEnabled && !shouldGeneratePdfQuickPreview\(priorityRef\.current\)\)\) return;/);
+  assert.match(src, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&&\s*isAppScrollRenderHeld\(\)\s*&&\s*priorityRef\.current <= 1;/);
+  assert.match(src, /motionPreviewRef\.current\?\.\(\)/);
+  const previewStart = src.indexOf('const quickPreview = async () => {');
+  const previewEnd = src.indexOf('    // During Android motion, low-resolution previews', previewStart);
+  const previewBody = src.slice(previewStart, previewEnd);
+  assert.match(previewBody, /previewTask\.onContinue =[\s\S]*?schedulePdfRenderContinuation/,
+    'low-resolution preview rendering must yield through presented frames during motion');
 });
 
 test('Android queues visible final rasters while the scroll hold pauses PDF.js work', () => {
@@ -71,8 +77,8 @@ test('Android queues visible final rasters while the scroll hold pauses PDF.js w
   assert.match(src, /androidDiagnosticsEnabled && currentPriority <= 1\s*\?\s*0/);
   assert.match(src, /const deferForMotion = androidDiagnosticsEnabled\s*\?\s*priorityRef\.current > 1/);
   const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
-  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) return true;/,
-    'Android full-resolution rasters must wait for the scroll hold to release');
+  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*return kind === 'preview' \? !Number\.isFinite\(priority\) \|\| priority >= -1 : true;/,
+    'Android full-resolution rasters and distant previews must wait for the scroll hold to release');
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
@@ -93,7 +99,7 @@ test('a successfully painted quick preview is visible before the full raster fin
 
 test('a preview claims one render slot and releases that same slot once', () => {
   const start = src.indexOf('const quickPreview = async () => {');
-  const end = src.indexOf('    // The active page gets its full raster as soon as the Android scroll hold', start);
+  const end = src.indexOf('    // During Android motion, low-resolution previews cover', start);
   assert.ok(start >= 0 && end > start, 'quick preview body must be present');
   const body = src.slice(start, end);
   assert.equal((body.match(/release = await acquire\(/g) ?? []).length, 1,

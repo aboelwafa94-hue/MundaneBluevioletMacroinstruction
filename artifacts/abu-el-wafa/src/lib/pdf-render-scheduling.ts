@@ -1,10 +1,15 @@
 import { isAppScrollRenderHeld, shouldPauseBackgroundRender } from './app-render-holds';
 
-export function shouldPausePdfRender(priority: number, androidRuntime: boolean): boolean {
-  // Full-resolution PDF.js work must not compete with an Android scroll,
-  // including the page currently entering the viewport. Cached pixels stay
-  // visible; queued rasters resume when the scroll hold is released.
-  if (androidRuntime && isAppScrollRenderHeld()) return true;
+export function shouldPausePdfRender(
+  priority: number,
+  androidRuntime: boolean,
+  kind: 'full' | 'preview' = 'full',
+): boolean {
+  // During Android scrolling, permit low-resolution previews for the active
+  // page and its visible neighbors only. Full rasters and distant previews wait.
+  if (androidRuntime && isAppScrollRenderHeld()) {
+    return kind === 'preview' ? !Number.isFinite(priority) || priority >= -1 : true;
+  }
   return shouldPauseBackgroundRender(priority);
 }
 export function schedulePdfRenderContinuation(
