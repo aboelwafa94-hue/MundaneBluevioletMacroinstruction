@@ -294,3 +294,17 @@ mtime_ms = 1796724213334
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/6855079d-6772-486a-87cb-edc06d372d45/de4c8511-5183-4968-a94f-340866795e9b"
 storage_version_token = "1796724217337596"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "TUVTcmeDdfBTAoA16MlE4"
+uri = "file://research/android-webview-scroll-report.md"
+type = "text"
+title = "تقرير اختلاف سلاسة Android وChrome"
+description = "تحليل موثق لـWebView وPDF.js وجدولة الرسم وبناء GitHub، مع الأدلة والقيود وخطة العزل."
+logical_id = "bcc0c9f2-e886-42a2-bbbb-1eac03ce2001"
+content_hash = "sha256:8acac947b5428c9d31d0669649fbc6b64c090068da4473908be4995738a03414"
+size = 26737
+mtime_ms = 1796744692528
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/bcc0c9f2-e886-42a2-bbbb-1eac03ce2001/1b852bd2-626b-401b-9062-7f3a4ed2800d"
+storage_version_token = "1796744808307111"
+content_type = "text/markdown"

@@ -1,0 +1,178 @@
+[
+  {
+    "key": "tauri-webview-versions",
+    "title": "Webview Versions | Tauri",
+    "url": "https://v2.tauri.app/reference/webview-versions",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/tauri-geckoview-01-page.md"
+  },
+  {
+    "key": "android-webview-overview",
+    "title": "WebView overview | Chrome for Developers",
+    "url": "https://developer.chrome.com/docs/webview",
+    "publicationDate": "2024-12-18 (updated)",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-webview-version-01-page.md"
+  },
+  {
+    "key": "android-webview-package-api",
+    "title": "WebView API reference: getCurrentWebViewPackage",
+    "url": "https://developer.android.com/reference/android/webkit/WebView#getCurrentWebViewPackage()",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-current-webview-package.md"
+  },
+  {
+    "key": "chromium-webview-providers",
+    "title": "WebView Providers | Chromium",
+    "url": "https://github.com/chromium/chromium/blob/main/android_webview/docs/webview-providers.md",
+    "publicationDate": "2026-04-14 (repository revision)",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-webview-version-04-page.md"
+  },
+  {
+    "key": "chromium-webview-architecture",
+    "title": "WebView Architecture | Chromium",
+    "url": "https://chromium.googlesource.com/chromium/src/+/HEAD/android_webview/docs/architecture.md",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-webview-version-03-page.md"
+  },
+  {
+    "key": "android-hardware-acceleration",
+    "title": "Hardware acceleration | Android Developers",
+    "url": "https://developer.android.com/develop/ui/views/graphics/hardware-accel",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-webview-performance-01-hardware-acceleration.md"
+  },
+  {
+    "key": "android-webview-memory",
+    "title": "Manage and diagnose WebView memory | Android Developers",
+    "url": "https://developer.android.com/develop/ui/views/layout/webapps/manage-webview-memory",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-webview-performance-03-memory.md"
+  },
+  {
+    "key": "android-jank-detection",
+    "title": "UI jank detection | Android Studio",
+    "url": "https://developer.android.com/studio/profile/jank-detection",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-webview-performance-04-jank-profiling.md"
+  },
+  {
+    "key": "pdfjs-65438-release",
+    "title": "Release v6.5.438 | Mozilla PDF.js",
+    "url": "https://github.com/mozilla/pdf.js/releases/tag/v6.5.438",
+    "publicationDate": "2026-11-01",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/pdfjs-6-5-438-release.md"
+  },
+  {
+    "key": "pdfjs-api-source",
+    "title": "PDF.js display API source",
+    "url": "https://github.com/mozilla/pdf.js/blob/master/src/display/api.js",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/pdfjs-performance-01-api.md"
+  },
+  {
+    "key": "pdfjs-rendering-queue",
+    "title": "PDF.js rendering queue source",
+    "url": "https://github.com/mozilla/pdf.js/blob/master/web/pdf_rendering_queue.js",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/pdfjs-performance-02-queue.md"
+  },
+  {
+    "key": "android-macrobenchmark",
+    "title": "Inspect app performance with Macrobenchmark | Android Developers",
+    "url": "https://developer.android.com/codelabs/android-macrobenchmark-inspect",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/pdfjs-performance-03-android-macrobenchmark.md"
+  },
+  {
+    "key": "github-manual-workflow",
+    "title": "Manually running a workflow | GitHub Docs",
+    "url": "https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/github-build-provenance-01-selected-ref.md"
+  },
+  {
+    "key": "github-workflow-artifacts",
+    "title": "Workflow artifacts | GitHub Docs",
+    "url": "https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/github-workflow-artifacts.md"
+  },
+  {
+    "key": "github-artifact-attestations",
+    "title": "Artifact attestations | GitHub Docs",
+    "url": "https://docs.github.com/en/actions/concepts/security/artifact-attestations",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/github-build-provenance-02-attestations.md"
+  },
+  {
+    "key": "tauri-213-release",
+    "title": "Announcing Tauri 2.13 | Tauri",
+    "url": "https://v2.tauri.app/blog/tauri-2.13/",
+    "publicationDate": "2026-12-07",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/tauri-2-13-release.md"
+  },
+  {
+    "key": "tauri-wry-android-source",
+    "title": "RustWebView.kt | Tauri Wry",
+    "url": "https://github.com/tauri-apps/wry/blob/dev/src/android/kotlin/RustWebView.kt",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/tauri-geckoview-05-page.md"
+  },
+  {
+    "key": "geckoview-quick-start",
+    "title": "Getting Started with GeckoView | Mozilla",
+    "url": "https://firefox-source-docs.mozilla.org/mobile/android/geckoview/consumer/geckoview-quick-start.html",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/tauri-geckoview-04-page.md"
+  },
+  {
+    "key": "tauri-geckoview-proof",
+    "title": "Tauri GeckoView template",
+    "url": "https://github.com/shittim-plana/tauri-geckoview-template",
+    "publicationDate": null,
+    "tier": 3,
+    "savedEvidencePath": "research/sources/tauri-geckoview-03-page.md"
+  },
+  {
+    "key": "chrome-release-channels",
+    "title": "Chrome Release Channels | Chromium",
+    "url": "https://www.chromium.org/chrome-release-channels/",
+    "publicationDate": null,
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-webview-version-06-page.md"
+  },
+  {
+    "key": "chrome-two-week-release",
+    "title": "Get features faster with Chrome's two-week release cycle | Chrome for Developers",
+    "url": "https://developer.chrome.com/blog/chrome-two-week-release",
+    "publicationDate": "2026-03-03",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/android-webview-version-07-page.md"
+  },
+  {
+    "key": "android-webview-management",
+    "title": "Manage WebView objects | Android Developers",
+    "url": "https://developer.android.com/guide/webapps/managing-webview",
+    "publicationDate": "2026-10-23 (updated)",
+    "tier": 1,
+    "savedEvidencePath": "research/sources/github-build-provenance-03-android-webview.md"
+  }
+]
