@@ -271,9 +271,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
 
   useEffect(() => {
     // Keep the current page and its immediate neighbors recent in the shared
-    // LRU so ordinary page movement reuses their rasters instead of rerendering.
-    // These keys are protected from routine eviction, but memory-pressure
-    // trimming may still evict them to keep the cache within its byte budget.
+    // LRU. Android additionally protects its last three completed page rasters
+    // for backward navigation; memory-pressure trimming still has final say.
     if (priority > 1) return;
     const generation = currentPdfCacheGeneration(docId);
     const effectiveDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
@@ -283,7 +282,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const previewKey = previewPdfImageKey({ docId, generation, pageNumber, rotation });
     const releaseRaster = retainPdfImageCacheKey(rasterKey);
     const releasePreview = retainPdfImageCacheKey(previewKey);
-    getCachedPdfRaster(rasterKey);
+    getCachedPdfRaster(rasterKey, androidRuntime);
     getCachedPdfPreview(previewKey);
     return () => {
       releaseRaster();
@@ -408,7 +407,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         return;
       }
       const cacheAllowed = canUseFullRasterCache();
-      const cached = cacheAllowed ? getCachedPdfRaster(key) : undefined;
+      const cached = cacheAllowed ? getCachedPdfRaster(key, androidRuntime) : undefined;
       if (!cached) {
         if (!thumb || !thumb.width) return;
         canvas.width = thumb.width;
@@ -487,7 +486,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       let baseHeight = 0;
       try {
         const drawCached = () => {
-          const cached = getCachedPdfRaster(key);
+          const cached = getCachedPdfRaster(key, androidDiagnosticsEnabled);
           const canvas = ref.current;
           if (!cached || !canvas) return false;
           const alreadyPainted = androidDiagnosticsEnabled
@@ -719,7 +718,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
                   baseWidth,
                   baseHeight,
                   bytes: bitmap.width * bitmap.height * 4,
-                });
+                }, androidDiagnosticsEnabled);
               } else bitmap.close();
             } catch { /* The completed raster can still be shown without caching. */ }
             renderedCanvas.width = 0;
@@ -741,7 +740,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
                 baseWidth,
                 baseHeight,
                 bytes: renderedCanvas.width * renderedCanvas.height * 4,
-              });
+              }, androidDiagnosticsEnabled);
             } else {
               renderedCanvas.width = 0;
               renderedCanvas.height = 0;

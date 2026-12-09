@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   ByteLruCache, cachePdfRaster, currentPdfCacheGeneration, fullPdfImageKey, getCachedPdfRaster,
   getPdfImageCacheStats, invalidatePdfImageCache, previewPdfImageKey, setPdfImageCacheBudgetBytes,
+  setRecentAndroidPdfPages,
 } from './pdf-render-cache';
 
 type Value = { name: string };
@@ -59,6 +60,50 @@ test('retained visible-page images survive normal LRU eviction while respecting 
   assert.equal(cache.get('current'), undefined);
   assert.equal(cache.get('previous')?.name, 'previous');
   assert.equal(cache.usedBytes, 80);
+});
+
+test('Android preserves the last three visited pages while offscreen pages are prefetched', () => {
+  const docId = `recent-pages-test-${Date.now()}`;
+  const generation = currentPdfCacheGeneration(docId);
+  const budgetBefore = getPdfImageCacheStats().budgetBytes;
+  const keys = [1, 2, 3, 4, 5, 6, 7].map((pageNumber) => fullPdfImageKey({
+    docId, generation, pageNumber, scale: 1, dpr: 1, rotation: 0,
+  }));
+  setPdfImageCacheBudgetBytes(5 * 16);
+  const cachePage = (index: number, retainRecentAndroidPage = false) => {
+    const pageNumber = index + 1;
+    const image = { width: 2, height: 2 } as unknown as CanvasImageSource;
+    assert.equal(cachePdfRaster(keys[index]!, {
+      kind: 'raster',
+      docId,
+      generation,
+      pageNumber,
+      rotation: 0,
+      scale: 1,
+      dpr: 1,
+      image,
+      width: 2,
+      height: 2,
+      baseWidth: 2,
+      baseHeight: 2,
+      bytes: 16,
+    }, retainRecentAndroidPage), true);
+  };
+  for (let index = 0; index < 5; index++) cachePage(index);
+  setRecentAndroidPdfPages(docId, [5, 4, 3]);
+  cachePage(5, true);
+  cachePage(6, true);
+
+  assert.equal(getCachedPdfRaster(keys[0]!), undefined);
+  assert.equal(getCachedPdfRaster(keys[1]!), undefined);
+  assert.ok(getCachedPdfRaster(keys[2]!));
+  assert.ok(getCachedPdfRaster(keys[3]!));
+  assert.ok(getCachedPdfRaster(keys[4]!));
+  assert.ok(getCachedPdfRaster(keys[5]!));
+  assert.ok(getCachedPdfRaster(keys[6]!));
+
+  invalidatePdfImageCache(docId);
+  setPdfImageCacheBudgetBytes(budgetBefore);
 });
 
 test('full raster keys never cross zoom, rotation, or document-generation boundaries', () => {

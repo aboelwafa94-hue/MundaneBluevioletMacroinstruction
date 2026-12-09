@@ -140,6 +140,7 @@ import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { adaptivePagePadding, nextAdaptivePrefetchAhead, type PdfRenderPressure } from '@/lib/pdf-adaptive-rendering';
+import { setRecentAndroidPdfPages } from '@/lib/pdf-render-cache';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
   ANDROID_FRAME_SAMPLE_WINDOW_MS, FRAME_TIMING_ACTIVE_WINDOW_MS, FRAME_TIMING_IDLE_MS, FRAME_TIMING_UPDATED_EVENT,
@@ -3071,8 +3072,19 @@ function Workspace({
   const scrollSpeedRef = useRef({ at: 0, pos: 0, speed: 0 });
   const scrollDirectionRef = useRef<-1 | 1>(1);
   const adaptivePrefetchAheadRef = useRef(0);
+  const recentAndroidPageHistoryRef = useRef<{ docId: string; pages: number[] }>({ docId, pages: [] });
   const scrollPadResetRef = useRef<number | null>(null);
   const continuousPdfMotionRef = useRef(false);
+  useEffect(() => {
+    if (!androidAutoInputRouting || layer !== 'page' || meta?.kind !== 'pdf') return;
+    const currentHistory = recentAndroidPageHistoryRef.current;
+    const previousPages = currentHistory.docId === docId ? currentHistory.pages : [];
+    const nextPages = previousPages[0] === page
+      ? previousPages
+      : [page, ...previousPages.filter((recentPage) => recentPage !== page)].slice(0, 3);
+    recentAndroidPageHistoryRef.current = { docId, pages: nextPages };
+    setRecentAndroidPdfPages(docId, nextPages);
+  }, [androidAutoInputRouting, docId, layer, meta?.kind, page]);
   const updateAndroidRenderMotion = useCallback((
     state: 'drag' | 'fling' | 'scroll' | null,
     fastScroll?: boolean,

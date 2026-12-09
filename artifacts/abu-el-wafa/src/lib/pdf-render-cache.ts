@@ -33,6 +33,15 @@ export class ByteLruCache<T> {
   get size() { return this.entries.size; }
   get usedBytes() { return this.bytes; }
   get maxBytes() { return this.budgetBytes; }
+  has(key: string) { return this.entries.has(key); }
+  findLast(predicate: (key: string, value: T) => boolean): { key: string; value: T } | undefined {
+    const entries = [...this.entries.entries()];
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const [key, entry] = entries[index]!;
+      if (predicate(key, entry.value)) return { key, value: entry.value };
+    }
+    return undefined;
+  }
 
   get(key: string): T | undefined {
     const entry = this.entries.get(key);
@@ -122,9 +131,67 @@ const PDF_IMAGE_CACHE_DEFAULT_BYTES = 64 * 1024 * 1024;
 const pdfImageCache = new ByteLruCache<PdfImageCacheEntry>(PDF_IMAGE_CACHE_DEFAULT_BYTES);
 const documentGenerations = new Map<string, number>();
 const invalidationListeners = new Set<(docId?: string) => void>();
+type RecentRasterReference = { key: string; release: () => void };
+const recentAndroidPageHistory = new Map<string, number[]>();
+const recentAndroidRasters = new Map<string, Map<number, RecentRasterReference>>();
 let globalGeneration = 0;
 let maxPdfImageCacheBytes = PDF_IMAGE_CACHE_DEFAULT_BYTES;
 let cacheMaximumConfigured = false;
+
+function retainRecentAndroidRasterKey(docId: string, pageNumber: number, key: string) {
+  if (!recentAndroidPageHistory.get(docId)?.includes(pageNumber) || !pdfImageCache.has(key)) return;
+  const pages = recentAndroidRasters.get(docId) ?? new Map<number, RecentRasterReference>();
+  const existing = pages.get(pageNumber);
+  if (existing?.key === key) return;
+  existing?.release();
+  pages.set(pageNumber, { key, release: pdfImageCache.retain(key) });
+  recentAndroidRasters.set(docId, pages);
+}
+
+function releaseRecentAndroidRasterPage(docId: string, pageNumber: number) {
+  const pages = recentAndroidRasters.get(docId);
+  const recent = pages?.get(pageNumber);
+  if (!recent || !pages) return;
+  recent.release();
+  pages.delete(pageNumber);
+  if (pages.size === 0) recentAndroidRasters.delete(docId);
+}
+
+export function setRecentAndroidPdfPages(docId: string, pageNumbers: number[]): void {
+  const recentPages = [...new Set(pageNumbers.filter((page) => Number.isInteger(page) && page > 0))].slice(0, 3);
+  recentAndroidPageHistory.set(docId, recentPages);
+  const retained = recentAndroidRasters.get(docId);
+  if (retained) {
+    for (const pageNumber of retained.keys()) {
+      if (!recentPages.includes(pageNumber)) releaseRecentAndroidRasterPage(docId, pageNumber);
+    }
+  }
+  for (const pageNumber of recentPages) {
+    const latest = pdfImageCache.findLast((_key, entry) => entry.kind === 'raster'
+      && entry.docId === docId && entry.pageNumber === pageNumber);
+    if (latest) retainRecentAndroidRasterKey(docId, pageNumber, latest.key);
+  }
+}
+
+function pruneMissingRecentAndroidRasters(docId?: string) {
+  for (const [trackedDocId, pages] of recentAndroidRasters) {
+    if (docId && trackedDocId !== docId) continue;
+    for (const [pageNumber, recent] of pages) {
+      if (pdfImageCache.has(recent.key)) continue;
+      recent.release();
+      pages.delete(pageNumber);
+    }
+    if (pages.size === 0) recentAndroidRasters.delete(trackedDocId);
+  }
+}
+
+function releaseRecentAndroidRasters(docId?: string) {
+  for (const [trackedDocId, pages] of recentAndroidRasters) {
+    if (docId && trackedDocId !== docId) continue;
+    for (const recent of pages.values()) recent.release();
+    recentAndroidRasters.delete(trackedDocId);
+  }
+}
 
 function disposeImage(entry: PdfImageCacheEntry) {
   const resource = entry.image as CanvasImageSource & { close?: () => void; width?: number; height?: number };
@@ -181,6 +248,7 @@ export function setPdfImageCacheMaximumBytes(bytes: number): void {
     : maxPdfImageCacheBytes;
   cacheMaximumConfigured = true;
   setPdfImageCacheBudgetBytes(nextBudget);
+  pruneMissingRecentAndroidRasters();
 }
 
 export function setPdfImageCacheBudgetBytes(bytes: number): void {
@@ -188,19 +256,25 @@ export function setPdfImageCacheBudgetBytes(bytes: number): void {
     maxPdfImageCacheBytes,
     Number.isFinite(bytes) ? Math.max(0, Math.floor(bytes)) : 0,
   ));
+  pruneMissingRecentAndroidRasters();
 }
 
 export function getPdfImageCacheBudgetBytes(): number {
   return pdfImageCache.maxBytes;
 }
 
-export function cachePdfRaster(key: string, entry: PdfImageCacheEntry): boolean {
-  return pdfImageCache.set(key, entry, entry.bytes, disposeImage);
+export function cachePdfRaster(key: string, entry: PdfImageCacheEntry, retainRecentAndroidPage = false): boolean {
+  const cached = pdfImageCache.set(key, entry, entry.bytes, disposeImage);
+  if (cached && retainRecentAndroidPage) retainRecentAndroidRasterKey(entry.docId, entry.pageNumber, key);
+  pruneMissingRecentAndroidRasters();
+  return cached;
 }
 
-export function getCachedPdfRaster(key: string): PdfImageCacheEntry | undefined {
+export function getCachedPdfRaster(key: string, retainRecentAndroidPage = false): PdfImageCacheEntry | undefined {
   const entry = pdfImageCache.get(key);
-  return entry?.kind === 'raster' ? entry : undefined;
+  if (entry?.kind !== 'raster') return undefined;
+  if (retainRecentAndroidPage) retainRecentAndroidRasterKey(entry.docId, entry.pageNumber, key);
+  return entry;
 }
 
 export function cachePdfPreview(key: string, entry: PdfImageCacheEntry): boolean {
@@ -227,6 +301,7 @@ export function invalidatePdfImageCache(docId?: string): void {
   } else {
     globalGeneration++;
   }
+  releaseRecentAndroidRasters(docId);
   pdfImageCache.deleteWhere((_key, entry) => !docId || entry.docId === docId);
   for (const listener of invalidationListeners) listener(docId);
 }
