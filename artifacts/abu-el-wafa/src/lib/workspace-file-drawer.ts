@@ -140,6 +140,15 @@ export function isWorkspaceFileDrawerDrop(
   return drawerRects.some((rect) => contains(rect, x, y));
 }
 
+export function shouldCloseWorkspaceFileDrawerOnDragOut(
+  x: number,
+  y: number,
+  sourceDrawerRect: WorkspaceFileRect | null | undefined,
+  alreadyClosed: boolean,
+) {
+  return !alreadyClosed && !!sourceDrawerRect && !contains(sourceDrawerRect, x, y);
+}
+
 export function resolveWorkspaceFileDropTarget(options: {
   mode: 'single' | 'split' | 'floating' | 'compare';
   x: number;

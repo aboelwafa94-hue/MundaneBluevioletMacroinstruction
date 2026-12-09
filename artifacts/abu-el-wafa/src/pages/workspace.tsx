@@ -119,7 +119,7 @@ import { capturePageFlowAnchor, capturePageFlowGeometryAnchor, pageFlowGeometryS
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
-  isInwardEdgeSwipe, isWithinWorkspaceEdgeSwipeZone, isWorkspaceFileDrawerDrop, resolveWorkspaceFileDropTarget, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceEdgeSwipeTuning, workspaceFileDrawerActionForEdge,
+  isInwardEdgeSwipe, isWithinWorkspaceEdgeSwipeZone, isWorkspaceFileDrawerDrop, resolveWorkspaceFileDropTarget, shouldCloseWorkspaceFileDrawerOnDragOut, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceEdgeSwipeTuning, workspaceFileDrawerActionForEdge,
   swapWorkspacePanes, toggleWorkspaceSplitOrientation, workspaceViewStorageKey,
   type WorkspaceFileDrawerAction, type WorkspaceFileDrawerEdge, type WorkspaceFileDrawerSettings,
   type WorkspaceFileDropTarget, type WorkspaceFileRect, type WorkspacePaneViewScope,
@@ -565,7 +565,7 @@ export default function WorkspaceRoute() {
   const [openDocumentsDrawer, setOpenDocumentsDrawer] = useState(false);
   const [openDocumentsDrawerEdge, setOpenDocumentsDrawerEdge] = useState<WorkspaceFileDrawerEdge>('left');
   const [libraryFileDrag, setLibraryFileDrag] = useState<{ id: string; x: number; y: number; target: WorkspaceFileDropTarget } | null>(null);
-  const openDocumentPointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean } | null>(null);
+  const openDocumentPointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean; drawerClosed: boolean } | null>(null);
   const suppressOpenDocumentClick = useRef(false);
   const workspaceTabPointer = useRef<{ docId: string; pointerId: number; x: number; y: number; startedAt: number; moved: boolean } | null>(null);
   const lastWorkspaceTabTap = useRef<{ docId: string; at: number } | null>(null);
@@ -1222,7 +1222,7 @@ export default function WorkspaceRoute() {
     suppressOpenDocumentClick.current = false;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    openDocumentPointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    openDocumentPointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, drawerClosed: false };
   };
   const moveOpenDocumentDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = openDocumentPointerDrag.current;
@@ -1231,6 +1231,16 @@ export default function WorkspaceRoute() {
     event.preventDefault();
     event.stopPropagation();
     drag.moved = true;
+    const drawer = event.currentTarget.closest<HTMLElement>('[data-testid="workspace-open-documents-drawer"]');
+    if (shouldCloseWorkspaceFileDrawerOnDragOut(
+      event.clientX,
+      event.clientY,
+      drawer?.getBoundingClientRect(),
+      drag.drawerClosed,
+    )) {
+      drag.drawerClosed = true;
+      setOpenDocumentsDrawer(false);
+    }
     handleLibraryFileDrag(drag.docId, event.clientX, event.clientY, 'move');
   };
   const finishOpenDocumentDrag = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {
@@ -2705,7 +2715,7 @@ function Workspace({
     devicePressureInputReports[inputDeviceProfile]?.pen?.status === 'variable' ? 'available' : 'undetected';
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesPanelSide, setFilesPanelSide] = useState<'end' | WorkspaceFileDrawerEdge>('end');
-  const libraryFilePointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean } | null>(null);
+  const libraryFilePointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean; drawerClosed: boolean } | null>(null);
   const suppressFileOpenClick = useRef(false);
   useEffect(() => {
     if (!shortcutOwner) return;
@@ -2741,7 +2751,7 @@ function Workspace({
     suppressFileOpenClick.current = false;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
-    libraryFilePointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+    libraryFilePointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, drawerClosed: false };
   };
   const moveLibraryFilePointerDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = libraryFilePointerDrag.current;
@@ -2750,6 +2760,16 @@ function Workspace({
     event.preventDefault();
     event.stopPropagation();
     drag.moved = true;
+    const drawer = event.currentTarget.closest<HTMLElement>('[data-testid="files-sidebar"]');
+    if (shouldCloseWorkspaceFileDrawerOnDragOut(
+      event.clientX,
+      event.clientY,
+      drawer?.getBoundingClientRect(),
+      drag.drawerClosed,
+    )) {
+      drag.drawerClosed = true;
+      setFilesOpen(false);
+    }
     onLibraryFileDrag?.(drag.docId, event.clientX, event.clientY, 'move');
   };
   const finishLibraryFilePointerDrag = (event: ReactPointerEvent<HTMLElement>, cancelled = false) => {

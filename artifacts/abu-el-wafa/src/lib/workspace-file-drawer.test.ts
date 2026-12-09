@@ -9,6 +9,7 @@ import {
   isWorkspaceFileDrawerDrop,
   normalizeWorkspaceFileDrawerSettings,
   resolveWorkspaceFileDropTarget,
+  shouldCloseWorkspaceFileDrawerOnDragOut,
   swapWorkspacePanes,
   toggleWorkspaceSplitOrientation,
   WORKSPACE_EDGE_SHORTCUT_ACTIONS,
@@ -125,6 +126,46 @@ test('dropping a dragged file back over either file drawer is a no-op, not an op
   assert.equal(isWorkspaceFileDrawerDrop(820, 320, [librarySidebar, openDocumentsDrawer]), true);
   assert.equal(isWorkspaceFileDrawerDrop(120, 320, [librarySidebar, openDocumentsDrawer]), true);
   assert.equal(isWorkspaceFileDrawerDrop(500, 320, [librarySidebar, openDocumentsDrawer]), false);
+});
+
+test('a dragged file closes only its source drawer after leaving its bounds', () => {
+  const leftDrawer = { left: 0, top: 0, right: 240, bottom: 800 };
+  const rightDrawer = { left: 760, top: 0, right: 1000, bottom: 800 };
+  assert.equal(shouldCloseWorkspaceFileDrawerOnDragOut(120, 320, leftDrawer, false), false);
+  assert.equal(shouldCloseWorkspaceFileDrawerOnDragOut(260, 320, leftDrawer, false), true);
+  assert.equal(shouldCloseWorkspaceFileDrawerOnDragOut(740, 320, rightDrawer, false), true);
+  assert.equal(shouldCloseWorkspaceFileDrawerOnDragOut(880, 320, rightDrawer, false), false);
+  assert.equal(shouldCloseWorkspaceFileDrawerOnDragOut(260, 320, leftDrawer, true), false);
+  assert.equal(shouldCloseWorkspaceFileDrawerOnDragOut(260, 320, null, false), false);
+});
+
+test('both pointer-drag flows close their own drawer without ending the captured drag', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const openDrag = workspace.slice(workspace.indexOf('const moveOpenDocumentDrag'), workspace.indexOf('const finishOpenDocumentDrag'));
+  const libraryDrag = workspace.slice(workspace.indexOf('const moveLibraryFilePointerDrag'), workspace.indexOf('const finishLibraryFilePointerDrag'));
+  const openStart = workspace.slice(workspace.indexOf('const beginOpenDocumentDrag'), workspace.indexOf('const moveOpenDocumentDrag'));
+  const libraryStart = workspace.slice(workspace.indexOf('const beginLibraryFilePointerDrag'), workspace.indexOf('const moveLibraryFilePointerDrag'));
+
+  assert.match(openStart, /setPointerCapture\(event\.pointerId\)/);
+  assert.match(openDrag, /Math\.hypot\(event\.clientX - drag\.x, event\.clientY - drag\.y\) < 8/);
+  assert.match(openDrag, /closest<HTMLElement>\('\[data-testid="workspace-open-documents-drawer"\]'\)/);
+  assert.match(openDrag, /shouldCloseWorkspaceFileDrawerOnDragOut\([\s\S]*?setOpenDocumentsDrawer\(false\)/);
+  assert.match(openDrag, /handleLibraryFileDrag\(drag\.docId, event\.clientX, event\.clientY, 'move'\)/);
+  assert.match(libraryStart, /setPointerCapture\(event\.pointerId\)/);
+  assert.match(libraryDrag, /Math\.hypot\(event\.clientX - drag\.x, event\.clientY - drag\.y\) < 8/);
+  assert.match(libraryDrag, /closest<HTMLElement>\('\[data-testid="files-sidebar"\]'\)/);
+  assert.match(libraryDrag, /shouldCloseWorkspaceFileDrawerOnDragOut\([\s\S]*?setFilesOpen\(false\)/);
+  assert.match(libraryDrag, /onLibraryFileDrag\?\.\(drag\.docId, event\.clientX, event\.clientY, 'move'\)/);
+});
+
+test('canceling a drawer drag clears its preview without applying a file drop', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const dragHandler = workspace.slice(workspace.indexOf('const handleLibraryFileDrag'), workspace.indexOf('const beginOpenDocumentDrag'));
+  const cancelBranch = dragHandler.slice(dragHandler.indexOf("if (phase === 'cancel')"), dragHandler.indexOf('const target = targetForFileDrop'));
+
+  assert.match(cancelBranch, /setLibraryFileDrag\(null\)/);
+  assert.doesNotMatch(cancelBranch, /setLayout|navigate\(/);
+  assert.match(workspace, /handleLibraryFileDrag\(drag\.docId, event\.clientX, event\.clientY, cancelled \? 'cancel' : 'drop'\)/);
 });
 
 test('dropping into the floating PDF replaces its document without deleting either library file', () => {
