@@ -181,7 +181,7 @@ import penModeLightIconUrl from '../assets/mode-switch/pen-light.png?url';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { historyChanges } from '@/lib/annotation-history.mjs';
 import {
-  collapseWorkspacePane, splitPaneToCollapseFromPointer, splitRatioFromPointer,
+  splitRatioFromPointer,
 } from '@/lib/split-divider-ratio.mjs';
 import {
   computePdfContinuousPageLayout, computePdfDisplayGeometry, getVisiblePdfPageRange,
@@ -531,7 +531,7 @@ export default function WorkspaceRoute() {
       activePane: saved.activePane === 'secondary' ? 'secondary' : 'primary',
       mode: saved.mode === 'split' || saved.mode === 'floating' || saved.mode === 'compare' ? saved.mode : 'single',
       orientation: saved.orientation === 'horizontal' ? 'horizontal' : 'vertical',
-      ratio: typeof saved.ratio === 'number' ? Math.max(0.08, Math.min(0.92, saved.ratio)) : 0.5,
+      ratio: typeof saved.ratio === 'number' ? Math.max(0.02, Math.min(0.98, saved.ratio)) : 0.5,
       syncZoom: saved.syncZoom === true,
       primaryViewSource: saved.primaryViewSource === 'primary' || saved.primaryViewSource === 'secondary'
         ? saved.primaryViewSource
@@ -1345,30 +1345,13 @@ export default function WorkspaceRoute() {
     patchLayout({ ratio: splitRatioFromPointer(axisRatio, layout.orientation, direction) });
     dividerDragMoved.current = true;
   };
-  const endDividerDrag = (event: ReactPointerEvent<HTMLDivElement>, cancelled = false) => {
+  const endDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     dividerDrag.current = false;
     setDraggingDivider(false);
     const moved = dividerDragMoved.current;
     dividerDragMoved.current = false;
-    if (!moved || !splitRef.current || !layout.secondaryId) return;
-    const rect = splitRef.current.getBoundingClientRect();
-    const axisRatio = layout.orientation === 'vertical'
-      ? (event.clientX - rect.left) / Math.max(rect.width, 1)
-      : (event.clientY - rect.top) / Math.max(rect.height, 1);
-    const direction = getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl';
-    const paneToCollapse = cancelled
-      ? null
-      : splitPaneToCollapseFromPointer(axisRatio, layout.orientation, direction);
-    if (paneToCollapse) {
-      const docId = paneToCollapse === 'primary' ? layout.primaryId : layout.secondaryId;
-      if (docId) persistPaneView(docId, paneToCollapse);
-      const next = collapseWorkspacePane(layout, paneToCollapse);
-      setLayout(next);
-      if (next.primaryId !== layout.primaryId) navigate(`/document/${encodeURIComponent(next.primaryId)}`);
-      requestAnimationFrame(() => setSplitResizeRevision((revision) => revision + 1));
-      return;
-    }
-    setSplitResizeRevision((revision) => revision + 1);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (moved && layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
   };
   const startFloatingDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (layout.floating.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button,input')) return;
@@ -1744,7 +1727,7 @@ export default function WorkspaceRoute() {
           <button type="button" data-testid="split-ratio-33" onClick={() => setSplitRatio(1 / 3)} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">1/3</button>
           <button type="button" data-testid="split-ratio-50" onClick={() => setSplitRatio(0.5)} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">50/50</button>
         </div>
-        <input aria-label={t('نسبة تقسيم مخصصة', 'Custom split ratio')} data-testid="input-split-ratio" type="range" min="8" max="92" value={Math.round(layout.ratio * 100)} onChange={(event) => patchLayout({ ratio: Number(event.target.value) / 100 })} onPointerUp={() => setSplitResizeRevision((revision) => revision + 1)} onKeyUp={() => setSplitResizeRevision((revision) => revision + 1)} className="hidden w-16 accent-[hsl(var(--gold))] xl:block" />
+        <input aria-label={t('نسبة تقسيم مخصصة', 'Custom split ratio')} data-testid="input-split-ratio" type="range" min="2" max="98" value={Math.round(layout.ratio * 100)} onChange={(event) => patchLayout({ ratio: Number(event.target.value) / 100 })} onPointerUp={() => setSplitResizeRevision((revision) => revision + 1)} onKeyUp={() => setSplitResizeRevision((revision) => revision + 1)} className="hidden w-16 accent-[hsl(var(--gold))] xl:block" />
          {layout.secondaryId && <button type="button" data-testid="button-swap-panes" aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')} onClick={swapSplitPanes}
            className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><ArrowLeftRight className="size-4" /></button>}
         <label className="hidden items-center gap-1 text-[10px] text-muted-foreground xl:flex"><input type="checkbox" checked={layout.syncScroll} onChange={(event) => patchLayout({ syncScroll: event.target.checked })} data-testid="checkbox-sync-scroll" className="accent-[hsl(var(--gold))]" />{t('مزامنة', 'Sync')}</label>
@@ -1858,9 +1841,15 @@ export default function WorkspaceRoute() {
                 aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')} data-testid="workspace-split-divider"
                 onPointerDown={startDividerDrag} onPointerMove={moveDivider}
                 onPointerUp={(event) => endDividerDrag(event)}
-                onPointerCancel={(event) => endDividerDrag(event, true)}
-                className={cn('absolute inset-0 grid place-items-center touch-none bg-border/70 hover:bg-[hsl(var(--petrol))]', layout.orientation === 'vertical' ? 'cursor-col-resize' : 'cursor-row-resize', draggingDivider && 'bg-[hsl(var(--petrol))]')}>
-                <span className={cn('rounded-full bg-foreground/35', layout.orientation === 'vertical' ? 'h-10 w-0.5' : 'h-0.5 w-10')} />
+                onPointerCancel={endDividerDrag}
+                className={cn('group absolute z-20 touch-none select-none', layout.orientation === 'vertical'
+                  ? 'inset-y-0 -left-3 -right-3 cursor-col-resize'
+                  : 'inset-x-0 -top-3 -bottom-3 cursor-row-resize')}>
+                <span className={cn('pointer-events-none absolute rounded-full transition-colors',
+                  draggingDivider ? 'bg-[hsl(var(--petrol))]' : 'bg-border/70 group-hover:bg-[hsl(var(--petrol))]',
+                  layout.orientation === 'vertical' ? 'inset-y-0 left-1/2 w-1.5 -translate-x-1/2' : 'inset-x-0 top-1/2 h-1.5 -translate-y-1/2')} />
+                <span className={cn('pointer-events-none absolute rounded-full bg-foreground/35',
+                  layout.orientation === 'vertical' ? 'left-1/2 top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2' : 'left-1/2 top-1/2 h-0.5 w-10 -translate-x-1/2 -translate-y-1/2')} />
               </div>
               {/* Same small, faint icons as before; only the spacing between them changed so they never touch. */}
               <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-12',
