@@ -1325,8 +1325,16 @@ export default function WorkspaceRoute() {
 
   const splitRef = useRef<HTMLDivElement>(null);
   const dividerDragMoved = useRef(false);
+  const dividerDragOffset = useRef(0);
   const startDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    const trackRect = event.currentTarget.parentElement?.getBoundingClientRect();
+    if (trackRect) {
+      const trackCenter = layout.orientation === 'vertical'
+        ? trackRect.left + trackRect.width / 2
+        : trackRect.top + trackRect.height / 2;
+      dividerDragOffset.current = (layout.orientation === 'vertical' ? event.clientX : event.clientY) - trackCenter;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     dividerDrag.current = true;
     dividerDragMoved.current = false;
@@ -1335,9 +1343,10 @@ export default function WorkspaceRoute() {
   const moveDivider = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!dividerDrag.current || !splitRef.current) return;
     const rect = splitRef.current.getBoundingClientRect();
+    const pointerAxis = (layout.orientation === 'vertical' ? event.clientX : event.clientY) - dividerDragOffset.current;
     const axisRatio = layout.orientation === 'vertical'
-      ? (event.clientX - rect.left) / Math.max(rect.width, 1)
-      : (event.clientY - rect.top) / Math.max(rect.height, 1);
+      ? (pointerAxis - rect.left) / Math.max(rect.width, 1)
+      : (pointerAxis - rect.top) / Math.max(rect.height, 1);
     // In an RTL row, the primary pane is laid out from the right edge. Convert
     // the pointer's left-to-right coordinate back to the primary-pane ratio so
     // the divider follows the pointer instead of moving in the opposite way.
@@ -1350,6 +1359,7 @@ export default function WorkspaceRoute() {
     setDraggingDivider(false);
     const moved = dividerDragMoved.current;
     dividerDragMoved.current = false;
+    dividerDragOffset.current = 0;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     if (moved && layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
   };
@@ -1838,7 +1848,9 @@ export default function WorkspaceRoute() {
             <div style={{ flex: `0 0 ${layout.ratio * 100}%` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
             <div className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
               <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
-                aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')} data-testid="workspace-split-divider"
+                aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')}
+                aria-valuemin={2} aria-valuemax={98} aria-valuenow={Math.round(layout.ratio * 100)}
+                data-testid="workspace-split-divider"
                 onPointerDown={startDividerDrag} onPointerMove={moveDivider}
                 onPointerUp={(event) => endDividerDrag(event)}
                 onPointerCancel={endDividerDrag}
@@ -1852,7 +1864,7 @@ export default function WorkspaceRoute() {
                   layout.orientation === 'vertical' ? 'left-1/2 top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2' : 'left-1/2 top-1/2 h-0.5 w-10 -translate-x-1/2 -translate-y-1/2')} />
               </div>
               {/* Same small, faint icons as before; only the spacing between them changed so they never touch. */}
-              <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-12',
+              {layout.ratio > 0.06 && layout.ratio < 0.94 && <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-12',
                 layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
                 <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
                   aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
@@ -1871,7 +1883,7 @@ export default function WorkspaceRoute() {
                     ? <PanelTop className="size-4" strokeWidth={2.9} style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />
                     : <PanelLeft className="size-4" strokeWidth={2.9} style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />}
                 </button>
-              </div>
+              </div>}
             </div>
             <div style={{ flex: `1 1 ${100 - layout.ratio * 100}%` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.secondaryId, 'secondary')}</div>
           </div>

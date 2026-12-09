@@ -31,4 +31,6 @@ test('edge ratios remain reversible in LTR, RTL, and top-and-bottom layouts', ()
   assert.equal(splitRatioFromPointer(1, 'vertical', 'rtl'), 0.02);
   assert.equal(splitRatioFromPointer(0, 'horizontal', 'rtl'), 0.02);
   assert.equal(splitRatioFromPointer(1, 'horizontal', 'rtl'), 0.98);
+  assert.equal(splitRatioFromPointer(0.31, 'vertical', 'ltr'), 0.31);
+  assert.equal(splitRatioFromPointer(0.31, 'horizontal', 'rtl'), 0.31);
 });

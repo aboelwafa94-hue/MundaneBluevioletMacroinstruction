@@ -20,6 +20,9 @@ test('the divider keeps its presets, stays reversible near edges, and refits bot
   assert.match(source, /data-testid="input-split-ratio" type="range" min="2" max="98"/);
   assert.match(source, /inset-y-0 -left-3 -right-3 cursor-col-resize/);
   assert.match(source, /inset-x-0 -top-3 -bottom-3 cursor-row-resize/);
+  assert.match(source, /dividerDragOffset\.current = .* - trackCenter/);
+  assert.match(source, /const pointerAxis = \(layout\.orientation === 'vertical' \? event\.clientX : event\.clientY\) - dividerDragOffset\.current/);
+  assert.match(source, /layout\.ratio > 0\.06 && layout\.ratio < 0\.94 && <div data-testid="workspace-split-divider-controls"/);
   assert.doesNotMatch(source, /collapseWorkspacePane|splitPaneToCollapseFromPointer/);
   assert.match(source, /if \(moved && layout\.secondaryId\) setSplitResizeRevision/);
   assert.match(source, /splitResizeRevision=\{splitResizeRevision\}/);
