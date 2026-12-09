@@ -52,6 +52,11 @@ export function isFastScrollSample(
 /** No neighbor pages rendered: only the visible range mounts. */
 export const NO_RENDER_PADDING: RenderWindowPadding = { back: 0, fwd: 0 };
 
+/** Keep the continuous Android preview window stable throughout active motion. */
+export function androidMotionRenderPadding(continuousPdfMotion: boolean): RenderWindowPadding {
+  return continuousPdfMotion ? ANDROID_MOTION_PREVIEW_PADDING : NO_RENDER_PADDING;
+}
+
 /** The "pre-render nearby pages" toggle: off trims the window to the visible range. */
 export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPadding): RenderWindowPadding {
   return neighbors ? pad : NO_RENDER_PADDING;

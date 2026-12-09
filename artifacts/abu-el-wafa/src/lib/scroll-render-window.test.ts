@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING,
+  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding,
   isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors,
   renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
 } from './scroll-render-window';
@@ -74,8 +74,18 @@ test('fast-scroll previews cover every visible page plus adjacent continuous pag
   assert.equal(pdfPageMotionPreviewPriority(14, 12, true, false), 1);
 });
 
-test('Android continuous PDF motion mounts only a one-page preview window on each side', () => {
-  assert.match(workspace, /setScrollPad\(continuousPdfMotionRef\.current\s*\?\s*ANDROID_MOTION_PREVIEW_PADDING\s*:\s*NO_RENDER_PADDING\)/);
+test('Android continuous PDF motion keeps a stable one-page preview window on each side', () => {
+  assert.deepEqual(androidMotionRenderPadding(true), { back: 1, fwd: 1 });
+  assert.deepEqual(androidMotionRenderPadding(false), NO_RENDER_PADDING);
+  assert.match(workspace, /setScrollPad\(androidMotionRenderPadding\(continuousPdfMotionRef\.current\)\)/,
+    'the initial motion update must use the shared Android motion window');
+  const measureStart = workspace.indexOf('const measure = useCallback(');
+  const measureEnd = workspace.indexOf('\n  }, [', measureStart);
+  const measure = workspace.slice(measureStart, measureEnd);
+  assert.match(measure, /scrollMotionRenderHoldRef\.current\s*\?\s*androidMotionRenderPadding\(continuousPdfMotionRef\.current\)\s*:\s*adaptivePagePadding/,
+    'measurement must not clear the preview window while motion is active');
+  assert.match(measure, /:\s*renderWindowForNeighbors\(/,
+    'the existing non-Android render-window path must stay unchanged');
 });
 
 test('scroll settling resumes page quality without waiting for pointer-up', () => {

@@ -138,7 +138,7 @@ import { selectToolPair, toggleLastSelectedTool, toggleToolPair, type ToolSelect
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { ANDROID_MOTION_PREVIEW_PADDING, BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import { adaptivePagePadding, nextAdaptivePrefetchAhead, type PdfRenderPressure } from '@/lib/pdf-adaptive-rendering';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
@@ -3081,9 +3081,7 @@ function Workspace({
       setPdfRenderHold(true, fastScroll);
       scrollMotionRenderHoldRef.current = true;
       adaptivePrefetchAheadRef.current = 0;
-      setScrollPad(continuousPdfMotionRef.current
-        ? ANDROID_MOTION_PREVIEW_PADDING
-        : NO_RENDER_PADDING);
+      setScrollPad(androidMotionRenderPadding(continuousPdfMotionRef.current));
     }
 
     // A still finger is not motion. Resume quality rendering after the surface
@@ -4645,12 +4643,14 @@ function Workspace({
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
       const androidRuntime = androidAutoInputRouting;
       const nextPad = androidRuntime
-        ? adaptivePagePadding(
-          renderNeighborsRef.current,
-          scrollMotionRenderHoldRef.current,
-          scrollDirectionRef.current,
-          adaptivePrefetchAheadRef.current,
-        )
+        ? scrollMotionRenderHoldRef.current
+          ? androidMotionRenderPadding(continuousPdfMotionRef.current)
+          : adaptivePagePadding(
+            renderNeighborsRef.current,
+            false,
+            scrollDirectionRef.current,
+            adaptivePrefetchAheadRef.current,
+          )
         : renderWindowForNeighbors(
           renderNeighborsRef.current,
           renderWindowPadding(speed, extent || 1, MAX_RENDER_AHEAD),
