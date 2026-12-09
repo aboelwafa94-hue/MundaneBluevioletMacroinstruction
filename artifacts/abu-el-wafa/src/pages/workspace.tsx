@@ -4624,7 +4624,8 @@ function Workspace({
 
   /* ---------- scroll tracking: visible range + active page ---------- */
   const anchor = useRef({ i: 0, off: 0 });
-  const miniWhiteboardResizeScrollTopRef = useRef<number | null>(null);
+  const miniWhiteboardResizeViewportRef = useRef<{ top: number; left: number } | null>(null);
+  const miniWhiteboardResizeReleaseFrameRef = useRef<number>(0);
   const pendingWhiteboardAxisPersist = useRef(false);
   const pendingLayoutPage = useRef<number | null>(null);
   const navLock = useRef(0);
@@ -4759,6 +4760,17 @@ function Workspace({
   const onScroll = useCallback(() => {
     const el = containerRef.current;
     const Lo = layoutRef.current;
+    const fixedResizeViewport = miniWhiteboardResizeViewportRef.current;
+    if (el && fixedResizeViewport) {
+      el.scrollTop = fixedResizeViewport.top;
+      el.scrollLeft = fixedResizeViewport.left;
+      viewDataRef.current = {
+        ...viewDataRef.current,
+        scrollTop: fixedResizeViewport.top,
+        scrollLeft: fixedResizeViewport.left,
+      };
+      return;
+    }
     let fastScroll: boolean | undefined;
     if (el && Lo) {
       const nowAt = performance.now();
@@ -5058,8 +5070,19 @@ function Workspace({
         }
       }
     } else if (miniWhiteboardResizeActive) {
-      const fixedScrollTop = miniWhiteboardResizeScrollTopRef.current;
-      if (fixedScrollTop != null) el.scrollTop = fixedScrollTop;
+      const fixedViewport = miniWhiteboardResizeViewportRef.current;
+      if (fixedViewport) {
+        el.scrollTop = fixedViewport.top;
+        el.scrollLeft = fixedViewport.left;
+      }
+    } else if (miniWhiteboardResizeViewportRef.current) {
+      const fixedViewport = miniWhiteboardResizeViewportRef.current;
+      el.scrollTop = fixedViewport.top;
+      el.scrollLeft = fixedViewport.left;
+      const pageAnchor = viewAnchor(layout, el.scrollTop, el.scrollLeft);
+      anchor.current = { i: pageAnchor.anchorPage - 1, off: pageAnchor.anchorOffset };
+      viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
+      miniWhiteboardResizeViewportRef.current = null;
     } else if (pendingZoomAnchor.current?.page === page) {
       const pending = pendingZoomAnchor.current;
       const index = page - 1;
@@ -5624,22 +5647,29 @@ function Workspace({
       : item));
   }, [updateMiniWhiteboardState]);
   const beginMiniWhiteboardResize = useCallback(() => {
-    miniWhiteboardResizeScrollTopRef.current = containerRef.current?.scrollTop ?? null;
+    if (miniWhiteboardResizeReleaseFrameRef.current) {
+      cancelAnimationFrame(miniWhiteboardResizeReleaseFrameRef.current);
+      miniWhiteboardResizeReleaseFrameRef.current = 0;
+    }
+    const el = containerRef.current;
+    miniWhiteboardResizeViewportRef.current = el
+      ? { top: el.scrollTop, left: el.scrollLeft }
+      : null;
     setMiniWhiteboardResizeActive(true);
   }, []);
   const endMiniWhiteboardResize = useCallback(() => {
-    const el = containerRef.current;
-    const fixedScrollTop = miniWhiteboardResizeScrollTopRef.current;
-    if (el && fixedScrollTop != null) {
-      el.scrollTop = fixedScrollTop;
-      if (layoutRef.current) {
-        const pageAnchor = viewAnchor(layoutRef.current, el.scrollTop, el.scrollLeft);
-        anchor.current = { i: pageAnchor.anchorPage - 1, off: pageAnchor.anchorOffset };
-      }
-      viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
+    if (miniWhiteboardResizeReleaseFrameRef.current) {
+      cancelAnimationFrame(miniWhiteboardResizeReleaseFrameRef.current);
     }
-    miniWhiteboardResizeScrollTopRef.current = null;
-    setMiniWhiteboardResizeActive(false);
+    miniWhiteboardResizeReleaseFrameRef.current = requestAnimationFrame(() => {
+      miniWhiteboardResizeReleaseFrameRef.current = 0;
+      setMiniWhiteboardResizeActive(false);
+    });
+  }, []);
+  useEffect(() => () => {
+    if (miniWhiteboardResizeReleaseFrameRef.current) {
+      cancelAnimationFrame(miniWhiteboardResizeReleaseFrameRef.current);
+    }
   }, []);
   const toggleMiniWhiteboardCollapse = useCallback((id: string) => {
     updateMiniWhiteboardState((items) => items.map((item) => item.id === id
@@ -8632,8 +8662,11 @@ function Workspace({
             touchAction: 'none',
             scrollbarGutter: layer === 'board' ? 'stable' : 'auto',
             overflowAnchor: miniWhiteboardResizeActive ? 'none' : undefined,
+            scrollBehavior: miniWhiteboardResizeActive ? 'auto' : undefined,
             cursor: surfaceCursor,
-            scrollSnapType: isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous' ? 'none' : `${layout?.horizontal ? 'x' : 'y'} mandatory`,
+            scrollSnapType: miniWhiteboardResizeActive || isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous'
+              ? 'none'
+              : `${layout?.horizontal ? 'x' : 'y'} mandatory`,
           }}
           className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}

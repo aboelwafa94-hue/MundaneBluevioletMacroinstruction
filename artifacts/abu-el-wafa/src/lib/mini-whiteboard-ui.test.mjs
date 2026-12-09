@@ -91,8 +91,18 @@ test('Mini Whiteboard resizing preserves the reader anchor and animates lightly'
   const stylesheet = await readFile(new URL('../index.css', import.meta.url), 'utf8');
   assert.match(workspace, /overflowAnchor: miniWhiteboardResizeActive \? 'none' : undefined/,
     'the reader must not scroll-anchor the page while its Mini Whiteboard grows');
-  assert.match(workspace, /else if \(miniWhiteboardResizeActive\)[\s\S]{0,180}el\.scrollTop = fixedScrollTop/,
+  assert.match(workspace, /scrollSnapType: miniWhiteboardResizeActive \|\|[\s\S]{0,180}\? 'none'/,
+    'page snapping must not move the viewport while the page height changes');
+  assert.match(workspace, /scrollBehavior: miniWhiteboardResizeActive \? 'auto' : undefined/,
+    'resize compensation must not animate the reader viewport');
+  assert.match(workspace, /const fixedResizeViewport = miniWhiteboardResizeViewportRef\.current;[\s\S]{0,360}if \(el && fixedResizeViewport\)[\s\S]{0,200}el\.scrollTop = fixedResizeViewport\.top;[\s\S]{0,300}return;/,
+    'native browser scroll adjustments must be ignored during resizing');
+  assert.match(workspace, /else if \(miniWhiteboardResizeActive\)[\s\S]{0,260}el\.scrollTop = fixedViewport\.top;[\s\S]{0,100}el\.scrollLeft = fixedViewport\.left;/,
     'layout changes must keep the reader at the captured scroll offset during resize');
+  assert.match(workspace, /else if \(miniWhiteboardResizeViewportRef\.current\)[\s\S]{0,420}viewAnchor\(layout, el\.scrollTop, el\.scrollLeft\)[\s\S]{0,220}miniWhiteboardResizeViewportRef\.current = null;/,
+    'the final resize layout must preserve the viewport and refresh its page anchor before unlocking');
+  assert.match(workspace, /miniWhiteboardResizeReleaseFrameRef\.current = requestAnimationFrame\(\(\) => \{\s*miniWhiteboardResizeReleaseFrameRef\.current = 0;\s*setMiniWhiteboardResizeActive\(false\)/,
+    'the resize lock must remain active through the final height commit');
   assert.match(workspace, /onMiniWhiteboardResizeStart=\{beginMiniWhiteboardResize\}/);
   assert.match(workspace, /onMiniWhiteboardResizeEnd=\{endMiniWhiteboardResize\}/);
   assert.match(workspace, /resize\.frame = requestAnimationFrame/);

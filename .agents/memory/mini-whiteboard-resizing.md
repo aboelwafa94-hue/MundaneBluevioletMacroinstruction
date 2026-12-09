@@ -5,12 +5,14 @@ description: Toolbar placement and motion rules for Mini Whiteboard creation, se
 
 Keep the Mini Whiteboard's top edge fixed when resizing. Increasing its height must move only content below the space downward; never shift the source content above it. Disable browser scroll anchoring for the duration of a resize so the viewport does not compensate by moving the page.
 
+Keep the resize viewport lock through the final height update and its layout commit. Pointer-up can batch the last height change with the resize-end state; releasing the lock in that same event lets the final layout restore an outdated page anchor and move content above the board. Ignore browser-generated scroll events while locked, then refresh the saved page anchor from the final layout before releasing.
+
 Allow an open Mini Whiteboard to shrink below its original 72-unit starting height. Dragging below the usable minimum collapses it to a small, accessible handle at its original anchor; keep its last expanded height and ink unchanged. Drag the handle down to reopen and reveal the same ink. Collapse is never deletion.
 
 Keep the Mini Whiteboard activation shortcut in the first bottom-left toolbar opening. Put its settings/management control in the second opening and use a Mini-specific icon rather than a generic settings gear.
 
 Keep the resize hit area at 44 CSS pixels while showing only a narrow visual grip. User-provided background images must cover the extension as it grows while retaining aspect ratio; prefer cropping over distortion.
 
-**Why:** the user needs to extend writing space while keeping the question above stationary, and wants activation easy to reach without mixing it with settings.
+**Why:** the user needs to extend writing space while keeping the question above stationary, and wants activation easy to reach without mixing it with settings. Desktop browsers may adjust scroll position on content-height changes, and a pointer-up render can otherwise release the anchor guard before its final layout commit.
 
 **How to apply:** preserve the extension's page-space anchor while changing only its height; verify the page-flow offsets above and below. Keep activation and settings in their requested toolbar openings. Use frame-synchronized resizing and brief reduced-motion-aware visual feedback, without animating ink strokes or delaying stylus input.
