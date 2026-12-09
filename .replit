@@ -1,4 +1,4 @@
-modules = ["nodejs-24", "python-base-3.13", "rust-stable", "java-graalvm22.3"]
+modules = ["nodejs-24", "python-base-3.13"]
 
 [deployment]
 router = "application"
@@ -21,4 +21,3 @@ timeoutMs = 20000
 
 [nix]
 channel = "stable-25_05"
-packages = ["rustup", "pkg-config", "glib", "gtk3", "webkitgtk_4_1", "rustc", "cargo", "rustfmt"]
