@@ -286,7 +286,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   }, [docId, pageNumber, priority, rasterScale, maxDpr, rotation, cacheRevision]);
 
   useEffect(() => {
-    const canvases = [ref.current, motionPreviewCanvasRef.current].filter(
+    const canvases = [ref.current].filter(
       (canvas): canvas is HTMLCanvasElement => !!canvas,
     );
     canvases.forEach((canvas) => livePdfCanvases.add(canvas));
@@ -323,11 +323,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const effectiveDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
     const key = fullPdfImageKey({ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation });
     const previewKey = previewPdfImageKey({ docId, generation, pageNumber, rotation });
-    const canUseFullRasterCache = () => shouldUseRenderedPageCache(
-      androidDiagnosticsEnabled,
-      scrollIdleFor(performance.now()),
-      isAppFastScrollActive(),
-    );
+    const canUseFullRasterCache = () => shouldUseRenderedPageCache();
     const documentChanged = lastDocId.current !== docId;
     const pageChanged = documentChanged || lastPage.current !== pageNumber;
     const scaleChanged = lastScale.current !== null && lastScale.current !== rasterScale;

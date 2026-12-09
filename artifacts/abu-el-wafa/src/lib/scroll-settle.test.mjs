@@ -30,11 +30,7 @@ test('new visible-page rasters wait for scroll idle while direct page views stay
 });
 
 test('a cached full-page raster stays reusable at every Android scroll speed', () => {
-  assert.equal(shouldUseRenderedPageCache(true, 0, true), true);
-  assert.equal(shouldUseRenderedPageCache(true, SCROLL_SETTLE_IDLE_MS - 1, true), true);
-  assert.equal(shouldUseRenderedPageCache(true, SCROLL_SETTLE_IDLE_MS, true), true);
-  assert.equal(shouldUseRenderedPageCache(true, 0, false), true);
-  assert.equal(shouldUseRenderedPageCache(false, 0), true);
+  assert.equal(shouldUseRenderedPageCache(), true);
 });
 
 test('scroll events update the visible page window before frame-coalesced bookkeeping', () => {

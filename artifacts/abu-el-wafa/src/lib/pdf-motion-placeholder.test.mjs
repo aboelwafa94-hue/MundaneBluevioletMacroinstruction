@@ -28,16 +28,16 @@ test('a cached full raster is reused before falling back to a low-resolution thu
 });
 
 test('Android pages without cached pixels use a dark fallback instead of white', () => {
-  assert.match(body, /if \(!thumb \|\| !thumb\.width\) return;/,
-    'an unavailable thumbnail does not copy unrelated page pixels');
+  assert.match(body, /if \(thumb\?\.width\) \{/,
+    'only a valid cached thumbnail may replace the dark fallback');
   assert.match(src, /androidRuntime \? 'bg-\[#101820\]' : 'bg-\[hsl\(40_20%_93%\)\]'/,
     'Android canvas background must remain dark while a page preview is unavailable');
   assert.match(src, /busy && !androidRuntime && <div className="pointer-events-none absolute inset-0 z-\[1\] shimmer bg-\[hsl\(40_20%_93%\)\]"/,
     'loading shimmer remains browser-only so Android page brightness does not change');
   assert.doesNotMatch(src, /pdf-motion-dimmer|bg-black\/15/,
     'Android must not place a dark overlay over rendered PDF pixels');
-  assert.match(body, /if \(!cached\) \{/,
-    'with no thumbnail, the full-resolution cached copy remains the fallback');
+  assert.match(body, /if \(cached\) \{[\s\S]*?context\.drawImage\(cached\.image, 0, 0\)/,
+    'a full-resolution cached copy is reused before considering thumbnails');
 });
 
 test('the thumbnail is stored for every rendered or previewed page', () => {

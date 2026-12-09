@@ -10,7 +10,7 @@ export const SCROLL_SETTLE_IDLE_MS = 140;
 export const SCROLL_SETTLE_MAX_WAIT_MS = 520;
 
 /** A full raster already in cache is reused at every scroll speed. */
-export function shouldUseRenderedPageCache(_androidRuntime: boolean, _idleForMs: number, _fastMotion = false) {
+export function shouldUseRenderedPageCache() {
   return true;
 }
 

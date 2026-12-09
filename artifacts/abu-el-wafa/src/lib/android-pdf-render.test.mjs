@@ -21,7 +21,7 @@ test('Android reuses full rasters during slow motion and after fast motion settl
   assert.match(pdfCanvas, /MAX_BITMAP_CACHE_BYTES = 384 \* 1024 \* 1024/);
   assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 256 \* 1024 \* 1024/);
   assert.match(pdfCanvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
-  assert.match(pdfCanvas, /const canUseFullRasterCache = \(\) => shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\),\s*isAppFastScrollActive\(\),?\s*\);/);
+  assert.match(pdfCanvas, /const canUseFullRasterCache = \(\) => shouldUseRenderedPageCache\(\);/);
   assert.match(pdfCanvas, /canUseFullRasterCache\(\)\s*&&\s*drawCached\(\)/);
   assert.match(pdfCanvas, /createImageBitmap\(off\)/);
   assert.match(pdfCanvas, /getPdfImageCacheBudgetBytes\(\)/);
@@ -46,16 +46,17 @@ test('Android keeps the current page and immediate neighbors recent in the raste
     'cache recency must follow page movement, quality, and document invalidation');
 });
 
-test('Android does not blit the same cached full-page raster twice', () => {
+test('Android does not blit the same cached full-page raster twice or blur it during motion', () => {
   assert.match(pdfCanvas, /const paintedRasterKeyRef = useRef<string \| null>\(null\)/);
   assert.match(pdfCanvas, /const alreadyPainted = androidDiagnosticsEnabled\s*&&\s*paintedRasterKeyRef\.current === key\s*&&\s*canvas\.width === cached\.width\s*&&\s*canvas\.height === cached\.height/);
   assert.match(pdfCanvas, /if \(!alreadyPainted\) \{\s*canvas\.width = cached\.width;\s*canvas\.height = cached\.height;/,
     'Android reuses the already visible pixels when the cached key and dimensions still match');
   assert.doesNotMatch(pdfCanvas, /downsampleVisibleCanvasForMotion|motionCanvasDownsampledRef/,
     'scroll previews must never destructively replace an already rendered page');
-  assert.match(pdfCanvas, /context\.drawImage\(current, 0, 0, target\.width, target\.height\)/,
-    'fast motion draws a separate low-resolution overlay instead of replacing the full raster');
-  assert.match(pdfCanvas, /opacity: androidRuntime && fastMotionPreview && motionOverlayReady \? 0 : 1/);
+  assert.doesNotMatch(pdfCanvas, /motionPreviewCanvasRef|motionOverlayReady|fastMotionPreview/,
+    'fast motion must not cover a complete page with a downsampled canvas');
+  assert.match(pdfCanvas, /context\.drawImage\(cached\.image, 0, 0\)/,
+    'a cached full raster remains the visible page image during motion');
 });
 
 test('zoom raster keys stay quantised while pinch gestures hold raster work', () => {
