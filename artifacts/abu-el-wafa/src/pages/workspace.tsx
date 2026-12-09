@@ -152,7 +152,8 @@ import { recentPdfRenderP95Ms, recentPdfRenderStats } from '@/lib/pdf-render-pre
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
 import {
   createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_DRAG_THRESHOLD_PX,
-  MINI_WHITEBOARD_MAX_HEIGHT, MINI_WHITEBOARD_MIN_HEIGHT, miniWhiteboardPageFlow,
+  MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX, MINI_WHITEBOARD_INITIAL_MIN_HEIGHT,
+  MINI_WHITEBOARD_MAX_HEIGHT, miniWhiteboardPageFlow, resizeMiniWhiteboardExtension,
   miniWhiteboardSourceYAtDisplayY, resolveMiniWhiteboardPlacement, type MiniWhiteboardExtension,
 } from '@/lib/mini-whiteboard';
 import {
@@ -4193,10 +4194,13 @@ function Workspace({
     if (layer !== 'page' || meta?.kind !== 'pdf' || !sizes) return heights;
     for (const [index, size] of sizes.entries()) {
       const extensions = miniWhiteboardExtensions.filter((item) => item.page === index + 1);
-      if (extensions.length) heights.set(index + 1, miniWhiteboardPageFlow(size.h, extensions).height - size.h);
+      if (extensions.length) {
+        const collapsedHeight = MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX / Math.max(0.1, zoom);
+        heights.set(index + 1, miniWhiteboardPageFlow(size.h, extensions, collapsedHeight).height - size.h);
+      }
     }
     return heights;
-  }, [layer, meta?.kind, miniWhiteboardExtensions, sizes]);
+  }, [layer, meta?.kind, miniWhiteboardExtensions, sizes, zoom]);
   const layout = useMemo<Layout | null>(() => {
     if (!layoutSizes) return null;
     const pages = layer === 'board'
@@ -5616,7 +5620,7 @@ function Workspace({
   }, [docId, meta, miniWhiteboardExtensions, miniWhiteboardPreset, miniWhiteboardState, sizes, updateMiniWhiteboardState]);
   const resizeMiniWhiteboard = useCallback((id: string, height: number) => {
     updateMiniWhiteboardState((items) => items.map((item) => item.id === id
-      ? { ...item, height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, Math.round(height))) }
+      ? resizeMiniWhiteboardExtension(item, height)
       : item));
   }, [updateMiniWhiteboardState]);
   const beginMiniWhiteboardResize = useCallback(() => {
@@ -9535,7 +9539,11 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const selectHere = useCallback((ids: string[]) => onSelect(annK, ids), [annK, onSelect]);
   const noteRuleSpacing = Math.max(1, Math.round((p.paper === 'lined' ? 26 : 18) * p.zoom));
   const boardRuleSpacing = Math.max(8, Math.round(p.boardLineSpacing * p.boardLineScale));
-  const miniFlow = useMemo(() => miniWhiteboardPageFlow(p.pageH, p.miniExtensions), [p.pageH, p.miniExtensions]);
+  const miniFlow = useMemo(() => miniWhiteboardPageFlow(
+    p.pageH,
+    p.miniExtensions,
+    MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX / Math.max(0.1, p.zoom),
+  ), [p.pageH, p.miniExtensions, p.zoom]);
   const hasMiniExtensions = p.kind === 'pdf' && p.layer === 'page' && miniFlow.extensions.length > 0;
   const sourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const extendedCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -9563,7 +9571,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const placementPreviewTop = placementDrag ? Math.min(placementDrag.startY, placementDrag.currentY) : 0;
   const placementPreviewHeight = Math.min(
     MINI_WHITEBOARD_MAX_HEIGHT,
-    Math.max(MINI_WHITEBOARD_MIN_HEIGHT, placementDistance),
+    Math.max(MINI_WHITEBOARD_INITIAL_MIN_HEIGHT, placementDistance),
   );
   const onPdfCanvasRendered = useCallback((_pageNumber: number, canvas: HTMLCanvasElement) => {
     sourceCanvasRef.current = canvas;
@@ -9639,7 +9647,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     resizeDragRef.current = {
       id: extension.id,
       startY: event.clientY,
-      startHeight: extension.height,
+      startHeight: extension.collapsed ? 0 : extension.height,
       pointerId: event.pointerId,
       latestY: event.clientY,
       frame: 0,
@@ -9896,19 +9904,25 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                     width: p.pageW * p.zoom,
                     height: extension.displayHeight * p.zoom,
                   }}>
-                  <div className="absolute left-0 top-0"
-                    style={{ width: p.pageW * p.zoom, height: extension.height * p.zoom }}>
-                    {renderAnnotationLayer(annotationKey, p.miniExtensionInk[extension.id] ?? [], extension.height, `mini-${extension.id}`, true)}
-                  </div>
                   {!extension.collapsed && (
-                    <button type="button" data-testid={`mini-whiteboard-resize-${extension.id}`}
-                      aria-label="اسحب لتكبير مساحة السبورة أو تصغيرها" title="اسحب الحافة لتكبير المساحة أو تصغيرها"
-                      onPointerDown={(event) => startMiniResize(event, extension)}
-                      onPointerMove={moveMiniResize}
-                      onPointerUp={finishMiniResize}
-                      onPointerCancel={finishMiniResize}
-                      onLostPointerCapture={finishMiniResize}
-                      className="group/mini-resize absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none bg-transparent p-0">
+                    <div className="absolute left-0 top-0"
+                      style={{ width: p.pageW * p.zoom, height: extension.height * p.zoom }}>
+                      {renderAnnotationLayer(annotationKey, p.miniExtensionInk[extension.id] ?? [], extension.height, `mini-${extension.id}`, true)}
+                    </div>
+                  )}
+                  <button type="button" data-testid={`mini-whiteboard-resize-${extension.id}`}
+                    aria-label={extension.collapsed ? 'اسحب لفتح مساحة السبورة المصغرة وإظهار الكتابة' : 'اسحب لتكبير مساحة السبورة أو تصغيرها'}
+                    title={extension.collapsed ? 'اسحب لأسفل لفتح المساحة' : 'اسحب الحافة لتكبير المساحة أو تصغيرها'}
+                    onPointerDown={(event) => startMiniResize(event, extension)}
+                    onPointerMove={moveMiniResize}
+                    onPointerUp={finishMiniResize}
+                    onPointerCancel={finishMiniResize}
+                    onLostPointerCapture={finishMiniResize}
+                    className="group/mini-resize absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none bg-transparent p-0">
+                    {extension.collapsed ? (
+                      <ChevronDown className="pointer-events-none absolute left-1/2 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 text-[hsl(var(--petrol))]" />
+                    ) : (
+                      <>
                       <span className={cn(
                         'pointer-events-none absolute inset-x-0 bottom-1 h-1.5 rounded-full motion-safe:transition-colors motion-safe:duration-100 motion-safe:ease-out',
                         resizingExtensionId === extension.id
@@ -9921,8 +9935,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                           ? 'bg-[hsl(var(--gold))]'
                           : 'bg-[hsl(var(--petrol))]',
                       )} />
-                    </button>
-                  )}
+                      </>
+                    )}
+                  </button>
                 </div>
               );
             })}

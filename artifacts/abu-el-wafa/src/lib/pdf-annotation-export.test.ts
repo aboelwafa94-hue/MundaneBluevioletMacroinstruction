@@ -122,10 +122,10 @@ test('Mini Whiteboard export keeps source page height and appends its extension 
       order: 0,
       preset: { template: 'blank' },
     });
-    const page = await renderMiniWhiteboardPdfPage(pdf, 1, [], [extension], async () => []);
+    const page = await renderMiniWhiteboardPdfPage(pdf, 1, [], [{ ...extension, collapsed: true }], async () => []);
     assert.equal(page.width, 100);
-    assert.equal(page.height, 172);
-    assert.equal(canvasHeightsAtExport.at(-1), 430, 'the exported copy includes a scaled blank band without dropping source page pixels');
+    assert.equal(page.height, 140);
+    assert.equal(canvasHeightsAtExport.at(-1), 350, 'the exported copy keeps the full collapsed board and its saved writing');
     assert.equal(page.format, 'jpg');
   } finally {
     if (previousDocument) Object.defineProperty(globalThis, 'document', previousDocument);

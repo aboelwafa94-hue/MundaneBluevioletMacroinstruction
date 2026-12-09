@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  MINI_WHITEBOARD_COLLAPSED_HEIGHT,
+  MINI_WHITEBOARD_INITIAL_MIN_HEIGHT,
   MINI_WHITEBOARD_MAX_HEIGHT,
   MINI_WHITEBOARD_MIN_HEIGHT,
   MINI_WHITEBOARD_DRAG_THRESHOLD_PX,
@@ -11,6 +13,7 @@ import {
   normalizeMiniWhiteboardDocumentState,
   normalizeMiniWhiteboardExtension,
   normalizeMiniWhiteboardTemplateLibrary,
+  resizeMiniWhiteboardExtension,
   resolveMiniWhiteboardPlacement,
 } from './mini-whiteboard';
 import { miniWhiteboardRasterPlan } from './mini-whiteboard-raster';
@@ -48,9 +51,9 @@ test('spaces at page boundaries and collapsed spaces preserve all source page le
   const atStart = createMiniWhiteboardExtension({ id: 'start', page: 1, anchorY: 0, height: 120, order: 0 });
   const atEnd = createMiniWhiteboardExtension({ id: 'end', page: 1, anchorY: 100, height: 200, order: 1 });
   const flow = miniWhiteboardPageFlow(100, [atEnd, { ...atStart, collapsed: true }]);
-  assert.deepEqual(flow.segments, [{ sourceTop: 0, sourceBottom: 100, displayTop: MINI_WHITEBOARD_MIN_HEIGHT }]);
-  assert.equal(flow.height, MINI_WHITEBOARD_MIN_HEIGHT + 300);
-  assert.equal(MINI_WHITEBOARD_MIN_HEIGHT, 72);
+  assert.deepEqual(flow.segments, [{ sourceTop: 0, sourceBottom: 100, displayTop: MINI_WHITEBOARD_COLLAPSED_HEIGHT }]);
+  assert.equal(flow.height, MINI_WHITEBOARD_COLLAPSED_HEIGHT + 300);
+  assert.equal(MINI_WHITEBOARD_MIN_HEIGHT, 24);
 });
 
 test('document state and personal template libraries reject invalid entries and duplicate ids', () => {
@@ -76,6 +79,23 @@ test('document state and personal template libraries reject invalid entries and 
 test('height changes never reduce a space below its usable minimum', () => {
   const extension = normalizeMiniWhiteboardExtension({ id: 'small', page: 1, anchorY: 10, height: 1 });
   assert.equal(extension?.height, MINI_WHITEBOARD_MIN_HEIGHT);
+});
+
+test('dragging below the usable minimum collapses without changing the saved height', () => {
+  const extension = createMiniWhiteboardExtension({ id: 'saved-ink', page: 1, anchorY: 10, height: 120, order: 0 });
+  const collapsed = resizeMiniWhiteboardExtension(extension, MINI_WHITEBOARD_MIN_HEIGHT - 1);
+  assert.equal(collapsed.collapsed, true);
+  assert.equal(collapsed.height, 120, 'keep the last expanded height so reopening restores the space');
+  const reopened = resizeMiniWhiteboardExtension(collapsed, 48);
+  assert.equal(reopened.collapsed, undefined);
+  assert.equal(reopened.height, 48, 'dragging from the collapsed handle can reopen below 72');
+});
+
+test('new Mini Whiteboards retain a practical starting height', () => {
+  const placement = resolveMiniWhiteboardPlacement({
+    anchorY: 120, startY: 100, endY: 110, pageHeight: 500, zoom: 1,
+  });
+  assert.equal(placement?.height, MINI_WHITEBOARD_INITIAL_MIN_HEIGHT);
 });
 
 test('resizing keeps the space top fixed and moves only content below it', () => {

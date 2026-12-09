@@ -32,6 +32,18 @@ test('Mini Whiteboard activation stays first while settings move to the second o
   assert.match(workspace, /Drag on the page to choose the space position and height; a tap alone adds nothing/);
 });
 
+test('collapsed Mini Whiteboards keep a draggable handle and hide, but retain, their ink', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /startHeight: extension\.collapsed \? 0 : extension\.height/,
+    'dragging down from a collapsed handle should size from zero');
+  assert.match(workspace, /!extension\.collapsed && \(\s*<div className="absolute left-0 top-0"/,
+    'collapsed spaces must hide the annotation layer without deleting its stored objects');
+  assert.match(workspace, /data-testid=\{`mini-whiteboard-resize-\$\{extension\.id\}`\}[\s\S]{0,500}extension\.collapsed \? 'اسحب لفتح مساحة السبورة المصغرة/,
+    'the collapsed grip remains available and explains how to restore the space');
+  assert.match(workspace, /MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX \/ Math\.max\(0\.1, p\.zoom\)/,
+    'the collapsed hit area must remain usable at different zoom levels');
+});
+
 test('PDF pages retain the last completed raster until the extended page is composed', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /const \[extendedCanvasReady, setExtendedCanvasReady\] = useState\(false\)/);

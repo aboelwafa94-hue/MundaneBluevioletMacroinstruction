@@ -1,7 +1,10 @@
 import { uid } from '@/lib/db';
 
 export const MINI_WHITEBOARD_STATE_VERSION = 1;
-export const MINI_WHITEBOARD_MIN_HEIGHT = 72;
+export const MINI_WHITEBOARD_MIN_HEIGHT = 24;
+export const MINI_WHITEBOARD_INITIAL_MIN_HEIGHT = 72;
+export const MINI_WHITEBOARD_COLLAPSED_HEIGHT = 20;
+export const MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX = 20;
 export const MINI_WHITEBOARD_MAX_HEIGHT = 4096;
 export const MINI_WHITEBOARD_DRAG_THRESHOLD_PX = 8;
 export type MiniWhiteboardTemplate = 'blank' | 'ruled' | 'grid' | 'dot-grid';
@@ -142,7 +145,24 @@ export function createMiniWhiteboardExtension(input: {
   })!;
 }
 
-export function miniWhiteboardPageFlow(pageHeight: number, extensions: MiniWhiteboardExtension[]): MiniWhiteboardPageFlow {
+export function resizeMiniWhiteboardExtension(
+  extension: MiniWhiteboardExtension,
+  requestedHeight: number,
+): MiniWhiteboardExtension {
+  const height = finite(requestedHeight, extension.height);
+  if (height < MINI_WHITEBOARD_MIN_HEIGHT) return { ...extension, collapsed: true };
+  const { collapsed: _collapsed, ...expanded } = extension;
+  return {
+    ...expanded,
+    height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, Math.round(height))),
+  };
+}
+
+export function miniWhiteboardPageFlow(
+  pageHeight: number,
+  extensions: MiniWhiteboardExtension[],
+  collapsedHeight = MINI_WHITEBOARD_COLLAPSED_HEIGHT,
+): MiniWhiteboardPageFlow {
   const safeHeight = Math.max(1, finite(pageHeight, 1));
   const ordered = extensions
     .map((extension, index) => normalizeMiniWhiteboardExtension(extension, index))
@@ -165,7 +185,9 @@ export function miniWhiteboardPageFlow(pageHeight: number, extensions: MiniWhite
       displayCursor += length;
       sourceCursor = extension.anchorY;
     }
-    const displayHeight = extension.collapsed ? MINI_WHITEBOARD_MIN_HEIGHT : extension.height;
+    const displayHeight = extension.collapsed
+      ? Math.max(1, finite(collapsedHeight, MINI_WHITEBOARD_COLLAPSED_HEIGHT))
+      : extension.height;
     placedExtensions.push({ ...extension, displayTop: displayCursor, displayHeight });
     displayCursor += displayHeight;
   }
@@ -217,7 +239,7 @@ export function resolveMiniWhiteboardPlacement(input: {
   if (dragDistance <= MINI_WHITEBOARD_DRAG_THRESHOLD_PX / zoom) return null;
   return {
     anchorRatio: Math.max(0, Math.min(1, finite(input.anchorY, 0) / pageHeight)),
-    height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, dragDistance)),
+    height: Math.max(MINI_WHITEBOARD_INITIAL_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, dragDistance)),
   };
 }
 
@@ -233,7 +255,7 @@ export function normalizeMiniWhiteboardTemplateLibrary(value: unknown): MiniWhit
       id: item.id,
       page: 1,
       anchorY: 0,
-      height: MINI_WHITEBOARD_MIN_HEIGHT,
+      height: MINI_WHITEBOARD_INITIAL_MIN_HEIGHT,
       order: index,
     }, index);
     if (!normalized) continue;

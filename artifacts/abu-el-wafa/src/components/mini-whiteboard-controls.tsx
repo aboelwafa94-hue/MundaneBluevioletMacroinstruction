@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, ImagePlus, Minus, PanelsTopLeft, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
+  MINI_WHITEBOARD_MIN_HEIGHT,
   normalizeMiniWhiteboardTemplateLibrary,
   type MiniWhiteboardExtension,
   type MiniWhiteboardTemplate,
@@ -284,13 +285,13 @@ export function MiniWhiteboardControls({
               <span className="flex-1">{t('مساحة', 'Space')} {index + 1}</span>
               <label className="flex items-center gap-1 text-muted-foreground">
                 <span className="sr-only">{t('ارتفاع المساحة', 'Space height')}</span>
-                <input aria-label={t('ارتفاع المساحة', 'Space height')} type="number" min={72} max={4096} step={24}
-                  value={resizeDrafts[extension.id] ?? String(Math.round(extension.collapsed ? 72 : extension.height))}
+                <input aria-label={t('ارتفاع المساحة', 'Space height')} type="number" min={MINI_WHITEBOARD_MIN_HEIGHT} max={4096} step={24}
+                  value={resizeDrafts[extension.id] ?? String(Math.round(extension.height))}
                   disabled={extension.collapsed}
                   onChange={(event) => setResizeDrafts((drafts) => ({ ...drafts, [extension.id]: event.currentTarget.value }))}
                   onBlur={(event) => {
                     const next = Number(event.currentTarget.value);
-                    if (Number.isFinite(next) && next >= 72) onResizeExtension(extension.id, next);
+                    if (Number.isFinite(next) && next >= MINI_WHITEBOARD_MIN_HEIGHT) onResizeExtension(extension.id, next);
                     setResizeDrafts((drafts) => {
                       const nextDrafts = { ...drafts };
                       delete nextDrafts[extension.id];

@@ -181,7 +181,10 @@ export async function renderMiniWhiteboardPdfPage(
   const base = await renderAnnotatedPdfPage(pdf, pageNumber, objects, 2400, highlightBehindInk);
   const pageExtensions = extensions.filter((extension) => extension.page === pageNumber);
   if (!pageExtensions.length) return base;
-  const flow = miniWhiteboardPageFlow(base.height, pageExtensions);
+  const flow = miniWhiteboardPageFlow(base.height, pageExtensions.map((extension) => ({
+    ...extension,
+    collapsed: false,
+  })));
   const decoded = await imageFromBytes(base.image);
   const scaleX = decoded.width / base.width;
   const scaleY = decoded.height / base.height;
