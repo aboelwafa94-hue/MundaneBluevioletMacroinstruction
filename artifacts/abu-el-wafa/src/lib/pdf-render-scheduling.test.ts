@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setAppInteractionRenderHold, setAppScrollRenderHold } from './app-render-holds';
+import {
+  setAppInteractionRenderHold, setAppPinchZoomHold, setAppScrollRenderHold,
+} from './app-render-holds';
 import { schedulePdfRenderContinuation, shouldPausePdfRender } from './pdf-render-scheduling';
 
 test('slow Android scrolling keeps current and adjacent pages at full quality', () => {
@@ -59,6 +61,17 @@ test('non-Android rendering keeps the shared hold behavior', () => {
     assert.equal(shouldPausePdfRender(2, false), true);
   } finally {
     setAppScrollRenderHold(false);
+  }
+});
+
+test('Android PDF raster work pauses during pinch zoom but other platforms do not', () => {
+  setAppPinchZoomHold(true);
+  try {
+    assert.equal(shouldPausePdfRender(0, true), true);
+    assert.equal(shouldPausePdfRender(1, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(0, false), false);
+  } finally {
+    setAppPinchZoomHold(false);
   }
 });
 

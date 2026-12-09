@@ -2,6 +2,7 @@ const activeInteractions = new Set<string>();
 const listeners = new Set<() => void>();
 let scrollMotionActive = false;
 let fastScrollActive = false;
+let pinchZoomActive = false;
 
 function notify() {
   for (const listener of listeners) listener();
@@ -31,6 +32,17 @@ export function isAppScrollRenderHeld(): boolean {
 
 export function isAppFastScrollActive(): boolean {
   return scrollMotionActive && fastScrollActive;
+}
+
+/** Prevent Android PDF raster work from competing with an active pinch gesture. */
+export function setAppPinchZoomHold(active: boolean): void {
+  if (pinchZoomActive === active) return;
+  pinchZoomActive = active;
+  notify();
+}
+
+export function isAppPinchZoomActive(): boolean {
+  return pinchZoomActive;
 }
 
 export function isAppInteractionRenderHeld(): boolean {

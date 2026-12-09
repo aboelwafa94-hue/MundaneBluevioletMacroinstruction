@@ -323,6 +323,7 @@ export function useInputMode(
   touchNavigationOnly = false,
   horizontalPanLockedRef?: { current: boolean },
   onScrollMotionStateChange?: (state: 'drag' | 'fling' | null) => void,
+  onPinchZoomStateChange?: (active: boolean) => void,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const [androidInputPreferences, setAndroidInputPreferences] = useState<AndroidInputPreferences>(() => {
@@ -411,6 +412,14 @@ export function useInputMode(
   selectedAnnotationTargetRef.current = isSelectedAnnotationTarget;
   const zoomCallback = useRef(onPinchZoom);
   zoomCallback.current = onPinchZoom;
+  const pinchZoomStateCallback = useRef(onPinchZoomStateChange);
+  pinchZoomStateCallback.current = onPinchZoomStateChange;
+  const pinchZoomActive = useRef(false);
+  const setPinchZoomActive = useCallback((active: boolean) => {
+    if (pinchZoomActive.current === active) return;
+    pinchZoomActive.current = active;
+    pinchZoomStateCallback.current?.(active);
+  }, []);
   const pendingZoom = useRef(1);
   const zoomTimer = useRef<number | null>(null);
   const lastZoomAt = useRef(0);
@@ -627,9 +636,11 @@ export function useInputMode(
     blockedTouches.current.clear();
     pinchIds.current = null;
     pinchDistance.current = 0;
+    pinchCenter.current = null;
+    setPinchZoomActive(false);
     flushPinchZoom();
     window.dispatchEvent(new Event('aew:windows-input-reset'));
-  }, [clearGestureState, flushPinchZoom, releasePanCapture]);
+  }, [clearGestureState, flushPinchZoom, releasePanCapture, setPinchZoomActive]);
   const queuePinchZoom = useCallback((factor: number) => {
     if (!Number.isFinite(factor) || factor <= 0) return;
     pendingZoom.current *= factor;
@@ -642,6 +653,7 @@ export function useInputMode(
     if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
     if (stylusGuardRecoveryTimer.current != null) window.clearTimeout(stylusGuardRecoveryTimer.current);
+    setPinchZoomActive(false);
     stylusGuardRecoveryTimer.current = null;
     screenTouchTimer.current = null;
     clearGestureState();
@@ -651,7 +663,7 @@ export function useInputMode(
       dispatchAndroidPenReplay(activePenTap.target, 'pointercancel', activePenTap.down);
     }
     androidPenTapCandidate.current = null;
-  }, [clearGestureState, flushPendingAndroidPenTap]);
+  }, [clearGestureState, flushPendingAndroidPenTap, setPinchZoomActive]);
   useEffect(() => {
     clearGestureState();
   }, [mode, tactGestureSettings, tactGesturesAvailable, clearGestureState]);
@@ -725,10 +737,11 @@ export function useInputMode(
       pinchIds.current = null;
       pinchDistance.current = 0;
       pinchCenter.current = null;
+      setPinchZoomActive(false);
     }
     flushPinchZoom();
     setMode(next);
-  }, [androidAutoRouting, cancelMomentumPan, clearActivePan, clearGestureState, flushPinchZoom, releasePanCapture, windowsDesktopInput]);
+  }, [androidAutoRouting, cancelMomentumPan, clearActivePan, clearGestureState, flushPinchZoom, releasePanCapture, setPinchZoomActive, windowsDesktopInput]);
   const clearTouchGestureTimer = useCallback(() => {
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
     screenTouchTimer.current = null;
@@ -876,6 +889,7 @@ export function useInputMode(
     pinchIds.current = null;
     pinchDistance.current = 0;
     pinchCenter.current = null;
+    setPinchZoomActive(false);
     flushPinchZoom();
   };
   const beginAndroidPenTap = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -1070,6 +1084,7 @@ export function useInputMode(
         pinchIds.current = [firstId, secondId];
         blockedTouches.current.add(firstId);
         blockedTouches.current.add(secondId);
+        setPinchZoomActive(true);
         pinchDistance.current = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
         pinchCenter.current = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, at: performance.now() };
         cancelMomentumPan();
@@ -1592,6 +1607,7 @@ export function useInputMode(
         pinchIds.current = null;
         pinchDistance.current = 0;
         pinchCenter.current = null;
+        setPinchZoomActive(false);
         flushPinchZoom();
       }
       if (!isSyntheticCancel && screenTouchGesturesAvailable && touches.current.size === 0) {

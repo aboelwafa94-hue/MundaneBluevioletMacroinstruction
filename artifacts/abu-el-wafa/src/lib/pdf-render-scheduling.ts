@@ -1,5 +1,6 @@
 import {
-  isAppFastScrollActive, isAppInteractionRenderHeld, isAppScrollRenderHeld, shouldPauseBackgroundRender,
+  isAppFastScrollActive, isAppInteractionRenderHeld, isAppPinchZoomActive, isAppScrollRenderHeld,
+  shouldPauseBackgroundRender,
 } from './app-render-holds';
 
 export function shouldPausePdfRender(
@@ -7,6 +8,7 @@ export function shouldPausePdfRender(
   androidRuntime: boolean,
   kind: 'full' | 'preview' | 'page-jump' = 'full',
 ): boolean {
+  if (androidRuntime && isAppPinchZoomActive()) return true;
   // Fast Android motion uses previews for visible pages. A direct page jump
   // may finish its active full raster after the preview; other full rasters wait.
   if (androidRuntime && isAppScrollRenderHeld()) {

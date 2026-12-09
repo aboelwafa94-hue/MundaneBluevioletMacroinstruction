@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  isAppFastScrollActive, setAppInteractionRenderHold, setAppScrollRenderHold,
-  shouldPauseBackgroundRender, subscribeAppRenderHolds,
+  isAppFastScrollActive, isAppPinchZoomActive, setAppInteractionRenderHold,
+  setAppPinchZoomHold, setAppScrollRenderHold, shouldPauseBackgroundRender,
+  subscribeAppRenderHolds,
 } from './app-render-holds';
 
 test('writing pauses neighbor work but never pauses the active page', () => {
@@ -52,6 +53,20 @@ test('fast and slow scroll modes change without releasing the motion hold', () =
   assert.equal(isAppFastScrollActive(), false);
   setAppScrollRenderHold(false);
   assert.equal(isAppFastScrollActive(), false);
+});
+
+test('pinch zoom hold notifies PDF render schedulers only when its state changes', () => {
+  setAppPinchZoomHold(false);
+  let calls = 0;
+  const unsubscribe = subscribeAppRenderHolds(() => { calls++; });
+  setAppPinchZoomHold(true);
+  setAppPinchZoomHold(true);
+  assert.equal(isAppPinchZoomActive(), true);
+  assert.equal(calls, 1);
+  setAppPinchZoomHold(false);
+  unsubscribe();
+  assert.equal(isAppPinchZoomActive(), false);
+  assert.equal(calls, 2);
 });
 
 test('hold changes wake schedulers and subscriptions can be removed', () => {

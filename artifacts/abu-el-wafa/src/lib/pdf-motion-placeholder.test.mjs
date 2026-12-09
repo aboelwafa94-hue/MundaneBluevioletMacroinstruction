@@ -73,10 +73,13 @@ test('Android fast motion renders consistent low-resolution previews for every v
   assert.match(src, /const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef\.current;/);
   assert.match(src, /pageJumpPreviewRef\.current\s*\|\|\s*\(!isAppScrollRenderHeld\(\)/);
   assert.match(src, /pageJumpPreviewRef\.current \? 'page-jump' : 'full'/);
-  assert.match(src, /downsampleVisibleCanvasForMotion\(\);\s*void quickPreview\(\);/);
+  assert.match(src, /const motionPreviewCanvasRef = useRef<HTMLCanvasElement \| null>\(null\)/);
+  assert.match(src, /context\.drawImage\(current, 0, 0, target\.width, target\.height\)/,
+    'fast motion downsamples into a separate overlay without changing the source raster');
+  assert.doesNotMatch(src, /downsampleVisibleCanvasForMotion|motionCanvasDownsampledRef/);
   assert.match(src, /motionPreviewRef\.current\?\.\(\)/);
   const previewStart = src.indexOf('const quickPreview = async () => {');
-  const previewEnd = src.indexOf('    // Fast Android motion gets consistent low-resolution previews', previewStart);
+  const previewEnd = src.indexOf('    // Fast Android motion uses low-resolution previews', previewStart);
   const previewBody = src.slice(previewStart, previewEnd);
   assert.match(previewBody, /previewTask\.onContinue =[\s\S]*?schedulePdfRenderContinuation/,
     'low-resolution preview rendering must yield through presented frames during motion');
@@ -106,14 +109,14 @@ test('Android keeps page brightness stable while browser loading colors stay unc
 
 test('a successfully painted quick preview is visible before the full raster finishes', () => {
   const start = src.indexOf('const quickPreview = async () => {');
-  const end = src.indexOf('    // Fast Android motion gets consistent low-resolution previews', start);
+  const end = src.indexOf('    // Fast Android motion uses low-resolution previews', start);
   const body = src.slice(start, end);
   assert.match(body, /context\.drawImage\(small, 0, 0\);[\s\S]*?setBusy\(false\);/);
 });
 
 test('a preview claims one render slot and releases that same slot once', () => {
   const start = src.indexOf('const quickPreview = async () => {');
-  const end = src.indexOf('    // Fast Android motion gets consistent low-resolution previews', start);
+  const end = src.indexOf('    // Fast Android motion uses low-resolution previews', start);
   assert.ok(start >= 0 && end > start, 'quick preview body must be present');
   const body = src.slice(start, end);
   assert.equal((body.match(/release = await acquire\(/g) ?? []).length, 1,

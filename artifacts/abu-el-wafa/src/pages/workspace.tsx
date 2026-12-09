@@ -100,7 +100,7 @@ import {
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
 } from '@/lib/drawing-tool-settings';
 import { isAndroidDeviceRuntime, recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
-import { isAppFastScrollActive, isAppScrollRenderHeld } from '@/lib/app-render-holds';
+import { isAppFastScrollActive, isAppScrollRenderHeld, setAppPinchZoomHold } from '@/lib/app-render-holds';
 import { cn } from '@/lib/utils';
 import {
   boardPageReferencesKey, DEFAULT_LAYER_VIEW, layerViewFor, normalizeBoardPageReferences,
@@ -2600,6 +2600,9 @@ function Workspace({
   const handleScrollMotionStateChange = useCallback((state: 'drag' | 'fling' | null) => {
     renderMotionUpdateRef.current(state);
   }, []);
+  const handlePinchZoomStateChange = useCallback((active: boolean) => {
+    if (androidAutoInputRouting) setAppPinchZoomHold(active);
+  }, [androidAutoInputRouting]);
   useEffect(() => () => {
     if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
     renderHoldReleaseTimerRef.current = null;
@@ -2625,6 +2628,7 @@ function Workspace({
     meta?.kind === 'pptx' && layer === 'page' && pageSettings.turnMode !== 'continuous',
     horizontalPanLockedRef,
     handleScrollMotionStateChange,
+    handlePinchZoomStateChange,
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
   // Edge tuck for the pen/hand toggle: near a side edge it hides half past the edge; a tap slides it out first.

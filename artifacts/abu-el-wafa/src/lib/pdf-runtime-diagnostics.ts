@@ -31,7 +31,11 @@ export interface PdfRuntimeReportPerformance {
 }
 
 export type AndroidPdfPageRenderPhase = 'started' | 'rendered' | 'failed' | 'cancelled';
-export type AndroidPdfPageCancellationReason = 'scroll-hold' | 'component-replaced' | 'pdfjs-cancel';
+export type AndroidPdfPageCancellationReason =
+  | 'scroll-hold'
+  | 'pinch-zoom-hold'
+  | 'component-replaced'
+  | 'pdfjs-cancel';
 export interface AndroidPdfPageRenderEvent {
   occurredAt: string;
   pageNumber: number;
@@ -170,7 +174,7 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   const optionalSize = (number: unknown) => bounded(number, 100_000);
   const errorName = typeof item.errorName === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(item.errorName)
     ? item.errorName : undefined;
-  const cancellationReason = ['scroll-hold', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
+  const cancellationReason = ['scroll-hold', 'pinch-zoom-hold', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
     ? item.cancellationReason as AndroidPdfPageCancellationReason : undefined;
   return {
     occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)

@@ -65,7 +65,7 @@ test('Android adapts PDF prefetch and hold state to current motion', () => {
   assert.match(workspace, /adaptivePagePadding\(/);
   assert.match(workspace, /updateAndroidRenderMotion\('scroll', fastScroll\)/);
   assert.doesNotMatch(workspace, /MAX_FLING_PREVIEW_AHEAD|ANDROID_FLING_PREVIEW_LOOKAHEAD_MS/);
-  assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*\);/);
+  assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*handlePinchZoomStateChange,\s*\);/);
   assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
   assert.match(workspace, /A still finger is not motion/);
 });
@@ -76,6 +76,9 @@ test('touch motion reports drag, fling, and release states', () => {
   assert.match(inputMode, /onScrollMotionStateChangeRef\.current\?\.\('drag'\);/);
   assert.match(inputMode, /momentumPan\.current = active;\s*onScrollMotionStateChangeRef\.current\?\.\('fling'\);/);
   assert.match(inputMode, /onScrollMotionStateChangeRef\.current\?\.\(null\);/);
+  assert.match(inputMode, /onPinchZoomStateChange\?: \(active: boolean\) => void/);
+  assert.match(inputMode, /setPinchZoomActive\(true\)/);
+  assert.match(inputMode, /setPinchZoomActive\(false\)/);
   assert.match(inputMode, /if \(activePan\.exactTouchScroll\) \{[\s\S]*?flushPendingTouchPan\(\s*activePan, e\.currentTarget/);
   assert.match(inputMode, /active\.samples = pushPointerPanSample\(active\.samples, at/);
 });

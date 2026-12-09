@@ -6,6 +6,7 @@ const pdfCanvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.me
 const pdfRuntime = readFileSync(new URL('./pdf.ts', import.meta.url), 'utf8');
 const library = readFileSync(new URL('../pages/library.tsx', import.meta.url), 'utf8');
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
 const renderCache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.url), 'utf8');
 const memoryMonitor = readFileSync(new URL('./pdf-memory-monitor.ts', import.meta.url), 'utf8');
 const nativeMemory = readFileSync(new URL('../../src-tauri/src/android_memory.rs', import.meta.url), 'utf8');
@@ -50,11 +51,14 @@ test('Android does not blit the same cached full-page raster twice', () => {
   assert.match(pdfCanvas, /const alreadyPainted = androidDiagnosticsEnabled\s*&&\s*paintedRasterKeyRef\.current === key\s*&&\s*canvas\.width === cached\.width\s*&&\s*canvas\.height === cached\.height/);
   assert.match(pdfCanvas, /if \(!alreadyPainted\) \{\s*canvas\.width = cached\.width;\s*canvas\.height = cached\.height;/,
     'Android reuses the already visible pixels when the cached key and dimensions still match');
-  assert.match(pdfCanvas, /paintedRasterKeyRef\.current = null;\s*motionCanvasDownsampledRef\.current = false/,
-    'a page change or invalidation must not treat stale pixels as a cache hit');
+  assert.doesNotMatch(pdfCanvas, /downsampleVisibleCanvasForMotion|motionCanvasDownsampledRef/,
+    'scroll previews must never destructively replace an already rendered page');
+  assert.match(pdfCanvas, /context\.drawImage\(current, 0, 0, target\.width, target\.height\)/,
+    'fast motion draws a separate low-resolution overlay instead of replacing the full raster');
+  assert.match(pdfCanvas, /opacity: androidRuntime && fastMotionPreview && motionOverlayReady \? 0 : 1/);
 });
 
-test('zoom rasters only on quantised scale rungs, so a pinch stops restarting renders', () => {
+test('zoom raster keys stay quantised while pinch gestures hold raster work', () => {
   assert.match(pdfCanvas, /const rasterScale = quantizePdfRasterScale\(scale\);/);
   assert.match(pdfCanvas, /fullPdfImageKey\(\{ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation \}\)/);
   assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
@@ -62,13 +66,24 @@ test('zoom rasters only on quantised scale rungs, so a pinch stops restarting re
   assert.match(workspace, /<PdfCanvas[^>]*rotation=\{p\.rotation\}/);
   assert.match(workspace, /motionPreviewPriority=\{p\.motionPreviewPriority\}/);
   assert.match(workspace, /pageJumpPreview=\{p\.pageJumpPreview\}/);
+  assert.match(workspace, /handlePinchZoomStateChange/);
+  assert.match(workspace, /setAppPinchZoomHold\(active\)/);
+  assert.match(pdfCanvas, /androidDiagnosticsEnabled && isAppPinchZoomActive\(\)/);
+  assert.match(inputMode, /setPinchZoomActive\(true\)/);
+  assert.match(inputMode, /setPinchZoomActive\(false\)/);
 });
 
-test('Android zoom rerenders wait for pinch settling while page changes remain immediate', () => {
+test('Android pinch keeps the old raster until the gesture releases', () => {
   assert.match(pdfCanvas, /const ANDROID_SCALE_RENDER_SETTLE_MS = 220/);
   assert.match(pdfCanvas, /const androidScaleOnlyChange = androidDiagnosticsEnabled\s*&&\s*!pageChanged/);
   assert.match(pdfCanvas, /const renderDelay = androidScaleOnlyChange[\s\S]*?Math\.max\(ANDROID_SCALE_RENDER_SETTLE_MS, normalDelay\)/);
+  assert.match(pdfCanvas, /if \(androidDiagnosticsEnabled && isAppPinchZoomActive\(\)\) \{\s*scheduleRender\(\);\s*return;/);
+  assert.match(pdfCanvas, /motionActive: androidDiagnosticsEnabled\s*&&\s*\(priorityRef\.current <= 1 \|\| scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS\)/,
+    'visible quality upgrades keep yielding after touch-up instead of blocking the final frame');
+  assert.match(pdfCanvas, /if \(!getCachedPdfPreview\(previewKey\)\) \{\s*try \{\s*storePreview/);
   assert.match(pdfCanvas, /lastPage\.current = pageNumber;\s*lastDocId\.current = docId;\s*lastScale\.current = rasterScale;\s*lastRotation\.current = rotation/);
+  assert.match(workspace, /setAppPinchZoomHold\(active\)/);
+  assert.match(workspace, /handlePinchZoomStateChange,\s*\)/);
 });
 
 test('changing page visibility priority does not cancel and restart an in-flight render', () => {
