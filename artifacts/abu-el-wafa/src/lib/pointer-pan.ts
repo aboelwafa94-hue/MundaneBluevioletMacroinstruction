@@ -65,6 +65,10 @@ export const POINTER_FLING_DECAY_MS = 325;
 export const POINTER_FLING_MAX_MS = 2600;
 /** Keep a finer low-speed tail so release does not end on a visible step. */
 export const POINTER_FLING_STOP_SPEED = 0.025;
+/** Android finger flings use a longer, gentler tail than desktop pointer pans. */
+export const ANDROID_TOUCH_FLING_DECAY_MS = 420;
+export const ANDROID_TOUCH_FLING_MAX_MS = 3300;
+export const ANDROID_TOUCH_FLING_STOP_SPEED = 0.008;
 /** Release velocity is measured over this much recent movement. */
 export const POINTER_VELOCITY_WINDOW_MS = 100;
 /** A frame that advances almost no time carries no movement; it must not consume the fling. */
@@ -207,16 +211,17 @@ export function pointerFlingStep(
   velocityY: number,
   elapsedMs: number,
   maxSpeed = MAX_POINTER_FLING_SPEED,
+  decayMs = POINTER_FLING_DECAY_MS,
 ): PointerFlingStep {
-  if (![velocityX, velocityY, elapsedMs].every(Number.isFinite)) {
+  if (![velocityX, velocityY, elapsedMs, maxSpeed, decayMs].every(Number.isFinite) || decayMs <= 0) {
     return { deltaX: 0, deltaY: 0, velocityX: 0, velocityY: 0 };
   }
   const elapsed = Math.max(0, Math.min(POINTER_FLING_MAX_FRAME_MS, elapsedMs));
-  const decay = Math.exp(-elapsed / POINTER_FLING_DECAY_MS);
+  const decay = Math.exp(-elapsed / decayMs);
   const velocity = limitVelocity(velocityX, velocityY, maxSpeed);
   return {
-    deltaX: velocity.velocityX * POINTER_FLING_DECAY_MS * (1 - decay),
-    deltaY: velocity.velocityY * POINTER_FLING_DECAY_MS * (1 - decay),
+    deltaX: velocity.velocityX * decayMs * (1 - decay),
+    deltaY: velocity.velocityY * decayMs * (1 - decay),
     velocityX: velocity.velocityX * decay,
     velocityY: velocity.velocityY * decay,
   };
@@ -259,9 +264,14 @@ export function shouldStartPointerFling(velocityX: number, velocityY: number): b
     && Math.hypot(velocityX, velocityY) >= 0.3;
 }
 
-export function isPointerFlingActive(velocityX: number, velocityY: number): boolean {
+export function isPointerFlingActive(
+  velocityX: number,
+  velocityY: number,
+  stopSpeed = POINTER_FLING_STOP_SPEED,
+): boolean {
   return Number.isFinite(velocityX) && Number.isFinite(velocityY)
-    && Math.hypot(velocityX, velocityY) >= POINTER_FLING_STOP_SPEED;
+    && Number.isFinite(stopSpeed) && stopSpeed >= 0
+    && Math.hypot(velocityX, velocityY) >= stopSpeed;
 }
 
 /** Touch can fling on tablets; Windows also supports pen and mouse drags. */

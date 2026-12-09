@@ -25,6 +25,7 @@ type WeightedEntry<T> = {
 /** A byte-bounded LRU. Lowering its budget immediately releases the oldest images. */
 export class ByteLruCache<T> {
   private readonly entries = new Map<string, WeightedEntry<T>>();
+  private readonly retainedKeys = new Map<string, number>();
   private bytes = 0;
 
   constructor(private budgetBytes: number) {}
@@ -39,6 +40,18 @@ export class ByteLruCache<T> {
     this.entries.delete(key);
     this.entries.set(key, entry);
     return entry.value;
+  }
+
+  retain(key: string): () => void {
+    this.retainedKeys.set(key, (this.retainedKeys.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const count = this.retainedKeys.get(key) ?? 0;
+      if (count <= 1) this.retainedKeys.delete(key);
+      else this.retainedKeys.set(key, count - 1);
+    };
   }
 
   set(key: string, value: T, bytes: number, dispose: (value: T) => void): boolean {
@@ -97,7 +110,8 @@ export class ByteLruCache<T> {
 
   private trim(): void {
     while (this.bytes > this.budgetBytes && this.entries.size > 0) {
-      const oldestKey = this.entries.keys().next().value as string | undefined;
+      const oldestKey = [...this.entries.keys()].find((key) => !this.retainedKeys.has(key))
+        ?? this.entries.keys().next().value as string | undefined;
       if (oldestKey === undefined) break;
       this.delete(oldestKey);
     }
@@ -196,6 +210,10 @@ export function cachePdfPreview(key: string, entry: PdfImageCacheEntry): boolean
 export function getCachedPdfPreview(key: string): PdfImageCacheEntry | undefined {
   const entry = pdfImageCache.get(key);
   return entry?.kind === 'preview' ? entry : undefined;
+}
+
+export function retainPdfImageCacheKey(key: string): () => void {
+  return pdfImageCache.retain(key);
 }
 
 export function subscribePdfCacheInvalidation(listener: (docId?: string) => void): () => void {

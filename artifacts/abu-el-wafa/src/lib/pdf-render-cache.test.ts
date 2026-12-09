@@ -38,6 +38,29 @@ test('lowering the available-memory budget immediately releases oldest cached im
   assert.deepEqual(disposed, ['older']);
 });
 
+test('retained visible-page images survive normal LRU eviction while respecting the byte budget', () => {
+  const disposed: string[] = [];
+  const cache = new ByteLruCache<Value>(100);
+  const dispose = (value: Value) => disposed.push(value.name);
+  cache.set('current', { name: 'current' }, 40, dispose);
+  const releaseCurrent = cache.retain('current');
+  cache.set('previous', { name: 'previous' }, 40, dispose);
+  cache.retain('previous');
+  cache.set('stale', { name: 'stale' }, 40, dispose);
+
+  assert.equal(cache.get('current')?.name, 'current');
+  assert.equal(cache.get('previous')?.name, 'previous');
+  assert.equal(cache.get('stale'), undefined);
+  assert.equal(cache.usedBytes, 80);
+  assert.deepEqual(disposed, ['stale']);
+
+  releaseCurrent();
+  cache.set('newer-stale', { name: 'newer-stale' }, 40, dispose);
+  assert.equal(cache.get('current'), undefined);
+  assert.equal(cache.get('previous')?.name, 'previous');
+  assert.equal(cache.usedBytes, 80);
+});
+
 test('full raster keys never cross zoom, rotation, or document-generation boundaries', () => {
   const base = { docId: 'pdf-a', generation: '0:0', pageNumber: 4, scale: 1.25, dpr: 2, rotation: 0 };
   const key = fullPdfImageKey(base);

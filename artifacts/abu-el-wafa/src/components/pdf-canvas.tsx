@@ -7,7 +7,8 @@ import { previewRenderPriority, shouldGeneratePdfQuickPreview } from '@/lib/scro
 import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor, shouldDeferVisiblePageRaster, shouldUseRenderedPageCache } from '@/lib/scroll-settle';
 import {
   cachePdfPreview, cachePdfRaster, currentPdfCacheGeneration, fullPdfImageKey, getCachedPdfPreview,
-  getCachedPdfRaster, getPdfImageCacheBudgetBytes, invalidatePdfImageCache, previewPdfImageKey, setPdfImageCacheMaximumBytes,
+  getCachedPdfRaster, getPdfImageCacheBudgetBytes, invalidatePdfImageCache, previewPdfImageKey,
+  retainPdfImageCacheKey, setPdfImageCacheMaximumBytes,
   subscribePdfCacheInvalidation,
 } from '@/lib/pdf-render-cache';
 import {
@@ -232,9 +233,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const androidRuntime = isAndroidTauriRuntime();
-  const [androidFastMotion, setAndroidFastMotion] = useState(
-    () => androidRuntime && isAppFastScrollActive(),
-  );
   const priorityRef = useRef(priority);
   priorityRef.current = priority;
   const motionPreviewPriorityRef = useRef(motionPreviewPriority);
@@ -266,6 +264,28 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const rasterScale = quantizePdfRasterScale(scale);
 
   useEffect(() => {
+    // Keep the current page and its immediate neighbors recent in the shared
+    // LRU so ordinary page movement reuses their rasters instead of rerendering.
+    // These keys are protected from routine eviction, but memory-pressure
+    // trimming may still evict them to keep the cache within its byte budget.
+    if (priority > 1) return;
+    const generation = currentPdfCacheGeneration(docId);
+    const effectiveDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
+    const rasterKey = fullPdfImageKey({
+      docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation,
+    });
+    const previewKey = previewPdfImageKey({ docId, generation, pageNumber, rotation });
+    const releaseRaster = retainPdfImageCacheKey(rasterKey);
+    const releasePreview = retainPdfImageCacheKey(previewKey);
+    getCachedPdfRaster(rasterKey);
+    getCachedPdfPreview(previewKey);
+    return () => {
+      releaseRaster();
+      releasePreview();
+    };
+  }, [docId, pageNumber, priority, rasterScale, maxDpr, rotation, cacheRevision]);
+
+  useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     livePdfCanvases.add(canvas);
@@ -279,7 +299,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   useEffect(() => subscribeAppRenderHolds(() => {
     const androidRuntime = isAndroidTauriRuntime();
     const fastMotion = androidRuntime && isAppFastScrollActive();
-    setAndroidFastMotion(fastMotion);
     if (fastMotion && motionPreviewPriorityRef.current <= 1) {
       motionPreviewRef.current?.();
     }
@@ -887,9 +906,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         data-testid={`canvas-pdf-page-${pageNumber}`}
         className={`absolute inset-0 w-full h-full ${androidRuntime ? 'bg-[#101820]' : 'bg-[hsl(40_20%_93%)]'}`}
       />
-      {androidFastMotion
-        ? <div data-testid={`pdf-motion-dimmer-${pageNumber}`} className="pointer-events-none absolute inset-0 z-[1] bg-black/15" aria-hidden />
-        : busy && <div className={`pointer-events-none absolute inset-0 z-[1] ${androidRuntime ? 'bg-black/15' : 'shimmer bg-[hsl(40_20%_93%)]'}`} aria-hidden />}
+      {busy && !androidRuntime && <div className="pointer-events-none absolute inset-0 z-[1] shimmer bg-[hsl(40_20%_93%)]" aria-hidden />}
     </>
   );
 }

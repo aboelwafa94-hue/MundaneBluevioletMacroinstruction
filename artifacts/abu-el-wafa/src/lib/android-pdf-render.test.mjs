@@ -35,6 +35,16 @@ test('Android reuses full rasters during slow motion and after fast motion settl
   assert.match(pdfRuntime, /isAndroidTauriRuntime\(\) \? \{ canvasMaxAreaInBytes: 16_000_000 \}/);
 });
 
+test('Android keeps the current page and immediate neighbors recent in the raster cache', () => {
+  assert.match(pdfCanvas, /if \(priority > 1\) return;[\s\S]*?retainPdfImageCacheKey\(rasterKey\)[\s\S]*?retainPdfImageCacheKey\(previewKey\)/,
+    'current and adjacent page cache entries must be retained as their window priority updates');
+  assert.match(renderCache, /retain\(key: string\): \(\) => void/);
+  assert.match(renderCache, /find\(\(key\) => !this\.retainedKeys\.has\(key\)\)/,
+    'unrelated pages must be evicted before pages in the active neighborhood');
+  assert.match(pdfCanvas, /\[docId, pageNumber, priority, rasterScale, maxDpr, rotation, cacheRevision\]/,
+    'cache recency must follow page movement, quality, and document invalidation');
+});
+
 test('zoom rasters only on quantised scale rungs, so a pinch stops restarting renders', () => {
   assert.match(pdfCanvas, /const rasterScale = quantizePdfRasterScale\(scale\);/);
   assert.match(pdfCanvas, /fullPdfImageKey\(\{ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation \}\)/);

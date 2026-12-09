@@ -3,27 +3,36 @@ import assert from 'node:assert/strict';
 import {
   accumulatePointerPanDelta, applyPointerPan, carryFlingSpeed, clampFlingPosition, drainPointerPanDelta,
   flingAxisVelocity, isPointerFlingActive, pointerPanGain,
-  pointerFlingStep, shouldStartPointerFling, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
+  pointerFlingStep, shouldStartPointerFling, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS,
+  ANDROID_TOUCH_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
 } from './pointer-pan.ts';
 
 /** The fling loop as the workspace runs it now: float position, one write per frame, no read-back. */
-function simulateGlide(releaseVelocity: number, frameMs: number, pageHeight = 1779) {
+function simulateGlide(
+  releaseVelocity: number,
+  frameMs: number,
+  pageHeight = 1779,
+  decayMs = POINTER_FLING_DECAY_MS,
+  stopSpeed = POINTER_FLING_STOP_SPEED,
+) {
   let velocity = releaseVelocity;
   let position = 0;
+  let elapsedTotal = 0;
   const max = pageHeight * 40;
   const frames: { delta: number; position: number }[] = [];
   for (let i = 0; i < 2000; i += 1) {
-    const step = pointerFlingStep(0, velocity, frameMs);
+    const step = pointerFlingStep(0, velocity, frameMs, MAX_POINTER_FLING_SPEED, decayMs);
     const next = clampFlingPosition(position + step.deltaY, max);
     const moved = Math.abs(next - position) > 0.0001;
     const delta = next - position;
     position = next;
+    elapsedTotal += frameMs;
     if (moved) frames.push({ delta, position });
     velocity = flingAxisVelocity(step.velocityY, step.deltaY, moved, next, max);
-    if (!isPointerFlingActive(0, velocity)) break;
+    if (!isPointerFlingActive(0, velocity, stopSpeed)) break;
   }
-  return { position, frames };
+  return { position, frames, elapsedTotal };
 }
 
 /** Run the same frame loop the workspace uses, starting with a frame that advanced no time. */
@@ -80,6 +89,20 @@ test('the finer stop threshold adds only a short, low-speed deceleration tail', 
   const addedTravelPx = (0.05 - POINTER_FLING_STOP_SPEED) * POINTER_FLING_DECAY_MS;
   assert.ok(addedTailMs > 220 && addedTailMs < 230, `extra tail ${addedTailMs}ms`);
   assert.ok(addedTravelPx < 9, `extra drift ${addedTravelPx}px`);
+});
+
+test('Android touch flings ease out longer and finish with sub-pixel movement', () => {
+  assert.equal(ANDROID_TOUCH_FLING_DECAY_MS, 420);
+  assert.equal(ANDROID_TOUCH_FLING_STOP_SPEED, 0.008);
+  assert.equal(ANDROID_TOUCH_FLING_MAX_MS, 3300);
+  const normal = simulateGlide(4, 1000 / 60);
+  const android = simulateGlide(
+    4, 1000 / 60, 1779, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
+  );
+  assert.ok(android.position > normal.position * 1.2, 'Android should not feel like the glide is braking early');
+  assert.ok(android.elapsedTotal > normal.elapsedTotal, 'Android should keep easing for longer');
+  assert.ok(android.elapsedTotal < ANDROID_TOUCH_FLING_MAX_MS, 'the extended glide must remain bounded');
+  assert.ok(Math.abs(android.frames.at(-1)!.delta) < 0.2, 'the final movement should be nearly imperceptible');
 });
 
 test('a frame that moved nothing only ends the fling at the scroll edge', () => {

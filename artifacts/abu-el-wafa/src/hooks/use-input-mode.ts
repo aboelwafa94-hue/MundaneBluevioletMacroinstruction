@@ -5,9 +5,10 @@ import {
 } from '@/lib/scroll-settings';
 import {
   accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, carryFlingSpeed, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
-  pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
+  pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
+  ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
   shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
-  isPointerFlingActive, POINTER_FLING_MAX_MS, type PointerPanSample, type PointerPanDeltaAccumulator,
+  isPointerFlingActive, type PointerPanSample, type PointerPanDeltaAccumulator,
 } from '@/lib/pointer-pan';
 import {
   resolvePointerInteractionMode, shouldAllowPointerPanning, shouldBlockTouchDuringStylusContact,
@@ -355,7 +356,7 @@ export function useInputMode(
   const panBounds = useRef<{ maxX: number; maxY: number } | null>(null);
   const momentumPan = useRef<{
     frame: number; surface: HTMLDivElement; snapType: string | null; lastAt: number; startedAt: number;
-    velocityX: number; velocityY: number; maxSpeed: number;
+    velocityX: number; velocityY: number; maxSpeed: number; decayMs: number; stopSpeed: number; maxDurationMs: number;
   } | null>(null);
   const lastFling = useRef<{ velocityX: number; velocityY: number; endedAt: number } | null>(null);
   const onScrollMotionStateChangeRef = useRef(onScrollMotionStateChange);
@@ -462,6 +463,7 @@ export function useInputMode(
     velocityX: number,
     velocityY: number,
     snapType: string | null,
+    androidTouchGlide = false,
   ) => {
     const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
     const restoreScrollSnap = () => {
@@ -483,6 +485,9 @@ export function useInputMode(
       frame: 0, surface, snapType, lastAt: startedAt, startedAt,
       velocityX: carriedX, velocityY: carriedY,
       maxSpeed: carriedFaster ? MAX_POINTER_FLING_CARRY_SPEED : MAX_POINTER_FLING_SPEED,
+      decayMs: androidTouchGlide ? ANDROID_TOUCH_FLING_DECAY_MS : POINTER_FLING_DECAY_MS,
+      stopSpeed: androidTouchGlide ? ANDROID_TOUCH_FLING_STOP_SPEED : POINTER_FLING_STOP_SPEED,
+      maxDurationMs: androidTouchGlide ? ANDROID_TOUCH_FLING_MAX_MS : POINTER_FLING_MAX_MS,
       // The fling carries its own float position and touches the surface once per frame.
       // Reading the surface back after a write forces a layout in the middle of the glide,
       // which is what made fast flings step. The limits are read once, here.
@@ -501,7 +506,7 @@ export function useInputMode(
         active.frame = requestAnimationFrame(tick);
         return;
       }
-      const step = pointerFlingStep(active.velocityX, active.velocityY, elapsed, active.maxSpeed);
+      const step = pointerFlingStep(active.velocityX, active.velocityY, elapsed, active.maxSpeed, active.decayMs);
       const nextX = clampFlingPosition(active.positionX + step.deltaX, active.maxX);
       const nextY = clampFlingPosition(active.positionY + step.deltaY, active.maxY);
       const movedX = Math.abs(nextX - active.positionX) > 0.0001;
@@ -516,8 +521,8 @@ export function useInputMode(
       active.velocityY = flingAxisVelocity(step.velocityY, step.deltaY, movedY, nextY, active.maxY);
       active.lastAt = now;
       lastFling.current = { velocityX: active.velocityX, velocityY: active.velocityY, endedAt: now };
-      if (!surface.isConnected || now - active.startedAt >= POINTER_FLING_MAX_MS
-        || !isPointerFlingActive(active.velocityX, active.velocityY)) {
+      if (!surface.isConnected || now - active.startedAt >= active.maxDurationMs
+        || !isPointerFlingActive(active.velocityX, active.velocityY, active.stopSpeed)) {
         restoreScrollSnap();
         momentumPan.current = null;
         onScrollMotionStateChangeRef.current?.(null);
@@ -1630,6 +1635,7 @@ export function useInputMode(
       );
       const flingStarted = startMomentumPan(
         e.currentTarget, releaseVelocity.velocityX, releaseVelocity.velocityY, activePan.snapType,
+        activePan.exactTouchScroll,
       );
       if (!flingStarted && activePan.motionHeld) {
         onScrollMotionStateChangeRef.current?.(null);
