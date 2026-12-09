@@ -257,7 +257,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const retryAfterHoldRef = useRef(false);
   const motionPreviewRef = useRef<(() => void) | null>(null);
   const pageJumpPreviewRequestRef = useRef<(() => void) | null>(null);
-  const previewInFlightRef = useRef(false);
+  const previewInFlightRef = useRef<{ key: string; token: object } | null>(null);
+  const paintedRasterKeyRef = useRef<string | null>(null);
   const motionCanvasDownsampledRef = useRef(false);
   const [renderRetry, setRenderRetry] = useState(0);
 
@@ -347,6 +348,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       if (pageChanged || cacheInvalidated) {
         const c = ref.current;
         if (c) { c.width = 0; c.height = 0; }
+        paintedRasterKeyRef.current = null;
         motionCanvasDownsampledRef.current = false;
       }
       setBusy(true);
@@ -366,6 +368,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const context = canvas.getContext('2d');
         if (context) {
           context.drawImage(thumb.image, 0, 0);
+          paintedRasterKeyRef.current = null;
           setBusy(false);
         }
         return;
@@ -379,6 +382,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const context = canvas.getContext('2d');
         if (context) {
           context.drawImage(thumb.image, 0, 0);
+          paintedRasterKeyRef.current = null;
           setBusy(false);
         }
         return;
@@ -388,6 +392,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       const context = canvas.getContext('2d');
       if (context) {
         context.drawImage(cached.image, 0, 0);
+        paintedRasterKeyRef.current = key;
         setBusy(false);
       }
     };
@@ -451,10 +456,19 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           const cached = getCachedPdfRaster(key);
           const canvas = ref.current;
           if (!cached || !canvas) return false;
-          canvas.width = cached.width;
-          canvas.height = cached.height;
-          const context = canvas.getContext('2d');
-          if (context) context.drawImage(cached.image, 0, 0);
+          const alreadyPainted = androidDiagnosticsEnabled
+            && paintedRasterKeyRef.current === key
+            && canvas.width === cached.width
+            && canvas.height === cached.height;
+          let context = canvas.getContext('2d');
+          if (!alreadyPainted) {
+            canvas.width = cached.width;
+            canvas.height = cached.height;
+            context = canvas.getContext('2d');
+            if (!context) return false;
+            context.drawImage(cached.image, 0, 0);
+            paintedRasterKeyRef.current = key;
+          }
           if (context) onCanvasRenderedRef.current?.(pageNumber, canvas);
           recordAndroidPageEvent({
             phase: 'rendered',
@@ -595,7 +609,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             drawTargetReady = true;
           }
         }
-        if (c && drawTargetReady) onCanvasRenderedRef.current?.(pageNumber, c);
+        if (c && drawTargetReady) {
+          paintedRasterKeyRef.current = key;
+          onCanvasRenderedRef.current?.(pageNumber, c);
+        }
         const nonWhitePixelRatio = androidDiagnosticsEnabled && c ? sampleNonWhitePixelRatio(c) : undefined;
         recordAndroidPageEvent({
           phase: 'rendered',
@@ -695,12 +712,18 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         flight?.complete(cacheReady);
       }
     };
+    let previewFlightToken: object | null = null;
     // A page that has nothing to show yet gets a tiny, very fast first raster so
     // fast scrolling never shows an empty slot; the full render sharpens it.
     const quickPreview = async () => {
       const canvas = ref.current;
-      if (!canvas || canvas.width > 0 || canvas.height > 0 || previewInFlightRef.current) return;
-      previewInFlightRef.current = true;
+      if (!canvas || canvas.width > 0 || canvas.height > 0
+        || (androidDiagnosticsEnabled
+          ? previewInFlightRef.current?.key === previewKey
+          : previewInFlightRef.current !== null)) return;
+      const flightToken = {};
+      previewFlightToken = flightToken;
+      previewInFlightRef.current = { key: previewKey, token: flightToken };
       let release: (() => void) | null = null;
       let cancelledForHold = false;
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
@@ -768,6 +791,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const context = target.getContext('2d');
         if (context) {
           context.drawImage(small, 0, 0);
+          paintedRasterKeyRef.current = null;
           setBusy(false);
         }
         storePreview(previewKey, small, {
@@ -779,7 +803,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           baseHeight: base.height,
         });
       } catch { /* Cancelled or failed previews fall back to the normal render. */ } finally {
-        previewInFlightRef.current = false;
+        if (previewInFlightRef.current?.token === flightToken) {
+          previewInFlightRef.current = null;
+          previewFlightToken = null;
+        }
         unregisterActiveTask?.();
         page?.cleanup();
         release?.();
@@ -817,6 +844,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       const canvasContext = canvas.getContext('2d');
       if (canvasContext) {
         canvasContext.drawImage(preview, 0, 0);
+        paintedRasterKeyRef.current = null;
         motionCanvasDownsampledRef.current = true;
       }
       preview.width = 0;
@@ -877,6 +905,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     return () => {
       if (motionPreviewRef.current === requestMotionPreview) motionPreviewRef.current = null;
       if (pageJumpPreviewRequestRef.current === requestPageJumpPreview) pageJumpPreviewRequestRef.current = null;
+      if (previewFlightToken && previewInFlightRef.current?.token === previewFlightToken) {
+        previewInFlightRef.current = null;
+      }
       controller.abort();
       window.clearTimeout(timer);
       task?.cancel();

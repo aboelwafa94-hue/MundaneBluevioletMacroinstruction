@@ -45,6 +45,15 @@ test('Android keeps the current page and immediate neighbors recent in the raste
     'cache recency must follow page movement, quality, and document invalidation');
 });
 
+test('Android does not blit the same cached full-page raster twice', () => {
+  assert.match(pdfCanvas, /const paintedRasterKeyRef = useRef<string \| null>\(null\)/);
+  assert.match(pdfCanvas, /const alreadyPainted = androidDiagnosticsEnabled\s*&&\s*paintedRasterKeyRef\.current === key\s*&&\s*canvas\.width === cached\.width\s*&&\s*canvas\.height === cached\.height/);
+  assert.match(pdfCanvas, /if \(!alreadyPainted\) \{\s*canvas\.width = cached\.width;\s*canvas\.height = cached\.height;/,
+    'Android reuses the already visible pixels when the cached key and dimensions still match');
+  assert.match(pdfCanvas, /paintedRasterKeyRef\.current = null;\s*motionCanvasDownsampledRef\.current = false/,
+    'a page change or invalidation must not treat stale pixels as a cache hit');
+});
+
 test('zoom rasters only on quantised scale rungs, so a pinch stops restarting renders', () => {
   assert.match(pdfCanvas, /const rasterScale = quantizePdfRasterScale\(scale\);/);
   assert.match(pdfCanvas, /fullPdfImageKey\(\{ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation \}\)/);

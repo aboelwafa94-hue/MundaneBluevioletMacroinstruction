@@ -23,7 +23,7 @@ test('fast-motion mounts prefer the cheap thumbnail over the full-resolution cop
   assert.ok(motionThumb !== -1, 'motion branch must paint the thumbnail');
   assert.ok(fullCopy !== -1, 'full-resolution copy path must still exist');
   assert.ok(motionThumb < fullCopy, 'thumbnail branch must come before the full copy');
-  assert.match(body, /context\.drawImage\(thumb\.image, 0, 0\);\s*setBusy\(false\);/,
+  assert.match(body, /context\.drawImage\(thumb\.image, 0, 0\);[\s\S]*?setBusy\(false\);/,
     'a painted motion placeholder must appear instead of remaining behind the busy shimmer');
 });
 
@@ -108,7 +108,7 @@ test('a successfully painted quick preview is visible before the full raster fin
   const start = src.indexOf('const quickPreview = async () => {');
   const end = src.indexOf('    // Fast Android motion gets consistent low-resolution previews', start);
   const body = src.slice(start, end);
-  assert.match(body, /context\.drawImage\(small, 0, 0\);\s*setBusy\(false\);/);
+  assert.match(body, /context\.drawImage\(small, 0, 0\);[\s\S]*?setBusy\(false\);/);
 });
 
 test('a preview claims one render slot and releases that same slot once', () => {
@@ -120,4 +120,14 @@ test('a preview claims one render slot and releases that same slot once', () => 
     'a preview must not wait for a second slot while holding the first one');
   assert.match(body, /release\?\.\(\);/,
     'the preview must return its single render slot in finally');
+});
+
+test('a cancelled Android page preview cannot block the next visible page preview', () => {
+  assert.match(src, /previewInFlightRef = useRef<\{ key: string; token: object \} \| null>\(null\)/);
+  assert.match(src, /previewInFlightRef\.current\?\.key === previewKey/,
+    'the active preview reservation belongs to a specific document-page key');
+  assert.match(src, /if \(previewFlightToken && previewInFlightRef\.current\?\.token === previewFlightToken\) \{\s*previewInFlightRef\.current = null;\s*\}\s*controller\.abort\(\)/,
+    'effect cleanup releases only its own reservation before a replacement page starts');
+  assert.match(src, /if \(previewInFlightRef\.current\?\.token === flightToken\) \{\s*previewInFlightRef\.current = null;\s*previewFlightToken = null;\s*\}/,
+    'late completion from an old page cannot clear a newer page reservation');
 });
