@@ -29,9 +29,9 @@ test('new visible-page rasters wait for scroll idle while direct page views stay
   assert.equal(shouldDeferVisiblePageRaster(1, true, 50), false);
 });
 
-test('fast Android motion delays full-page cache copies while slow motion keeps quality', () => {
-  assert.equal(shouldUseRenderedPageCache(true, 0, true), false);
-  assert.equal(shouldUseRenderedPageCache(true, SCROLL_SETTLE_IDLE_MS - 1, true), false);
+test('a cached full-page raster stays reusable at every Android scroll speed', () => {
+  assert.equal(shouldUseRenderedPageCache(true, 0, true), true);
+  assert.equal(shouldUseRenderedPageCache(true, SCROLL_SETTLE_IDLE_MS - 1, true), true);
   assert.equal(shouldUseRenderedPageCache(true, SCROLL_SETTLE_IDLE_MS, true), true);
   assert.equal(shouldUseRenderedPageCache(true, 0, false), true);
   assert.equal(shouldUseRenderedPageCache(false, 0), true);

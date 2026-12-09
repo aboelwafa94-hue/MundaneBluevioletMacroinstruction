@@ -15,16 +15,16 @@ const end = src.indexOf('paintPlaceholder();', start);
 assert.ok(end > start, 'paintPlaceholder body must end before its call site');
 const body = src.slice(start, end);
 
-test('fast-motion mounts prefer the cheap thumbnail over the full-resolution copy', () => {
-  assert.match(body, /const motionActive = androidDiagnosticsEnabled\s*\?\s*isAppFastScrollActive\(\)\s*:\s*scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS;/,
-    'placeholder must read the existing scroll-activity signal');
-  const motionThumb = body.indexOf('if (motionActive && thumb && thumb.width) {');
+test('a cached full raster is reused before falling back to a low-resolution thumbnail', () => {
   const fullCopy = body.indexOf('context.drawImage(cached.image, 0, 0);');
-  assert.ok(motionThumb !== -1, 'motion branch must paint the thumbnail');
-  assert.ok(fullCopy !== -1, 'full-resolution copy path must still exist');
-  assert.ok(motionThumb < fullCopy, 'thumbnail branch must come before the full copy');
+  const thumbnailCopy = body.indexOf('context.drawImage(thumb.image, 0, 0);');
+  assert.ok(fullCopy !== -1, 'the full-resolution cache path must exist');
+  assert.ok(thumbnailCopy !== -1, 'a low-resolution fallback must still exist');
+  assert.ok(fullCopy < thumbnailCopy, 'cached full-quality pixels must win over the thumbnail');
+  assert.match(body, /if \(cached\) \{[\s\S]*?setBusy\(false\);[\s\S]*?return;\s*\}\s*const thumb = getCachedPdfPreview/,
+    'a full cached page must be painted and returned before looking up its thumbnail');
   assert.match(body, /context\.drawImage\(thumb\.image, 0, 0\);[\s\S]*?setBusy\(false\);/,
-    'a painted motion placeholder must appear instead of remaining behind the busy shimmer');
+    'a thumbnail is still visible when no matching full raster is cached');
 });
 
 test('Android pages without cached pixels use a dark fallback instead of white', () => {
@@ -45,7 +45,7 @@ test('the thumbnail is stored for every rendered or previewed page', () => {
   assert.ok(stores.length >= 2, 'full render and quick preview must both store thumbnails');
 });
 
-test('motion previews are clearer while their memory stays bounded', () => {
+test('low-resolution fallback previews stay cached within the shared memory budget', () => {
   assert.match(src, /const THUMB_MAX_WIDTH = 320;/,
     'motion previews should reduce the visible pixelation of page edges');
   assert.match(src, /cachePdfPreview\(key,/,
@@ -65,7 +65,7 @@ test('thumbnail work uses the shared cache budget and queued priority ordering',
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
 });
 
-test('Android fast motion renders consistent low-resolution previews for every visible page', () => {
+test('Android fast motion preserves cached full rasters and previews pages without them', () => {
   assert.match(src, /const motionPreviewAllowed = androidDiagnosticsEnabled\s*&&\s*isAppFastScrollActive\(\)\s*&&\s*motionPreviewPriorityRef\.current <= 1;/);
   assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*motionPreviewAllowed\s*\|\|\s*pageJumpPreviewRef\.current\s*\|\|\s*\(!isAppScrollRenderHeld\(\)\s*&&\s*shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
@@ -73,10 +73,10 @@ test('Android fast motion renders consistent low-resolution previews for every v
   assert.match(src, /const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef\.current;/);
   assert.match(src, /pageJumpPreviewRef\.current\s*\|\|\s*\(!isAppScrollRenderHeld\(\)/);
   assert.match(src, /pageJumpPreviewRef\.current \? 'page-jump' : 'full'/);
-  assert.match(src, /const motionPreviewCanvasRef = useRef<HTMLCanvasElement \| null>\(null\)/);
-  assert.match(src, /context\.drawImage\(current, 0, 0, target\.width, target\.height\)/,
-    'fast motion downsamples into a separate overlay without changing the source raster');
-  assert.doesNotMatch(src, /downsampleVisibleCanvasForMotion|motionCanvasDownsampledRef/);
+  assert.doesNotMatch(src, /motionPreviewCanvasRef|motionOverlayReady|fastMotionPreview/,
+    'fast motion must not put a downsampled overlay over an already sharp page');
+  assert.doesNotMatch(src, /drawImage\(current, 0, 0, target\.width, target\.height\)/,
+    'a full page raster must not be copied into a low-resolution motion layer');
   assert.match(src, /motionPreviewRef\.current\?\.\(\)/);
   const previewStart = src.indexOf('const quickPreview = async () => {');
   const previewEnd = src.indexOf('    // Fast Android motion uses low-resolution previews', previewStart);

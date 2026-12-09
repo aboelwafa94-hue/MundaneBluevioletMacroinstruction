@@ -247,10 +247,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const lastCacheRevision = useRef(0);
   const [cacheRevision, setCacheRevision] = useState(0);
   const [busy, setBusy] = useState(true);
-  const [fastMotionPreview, setFastMotionPreview] = useState(
-    () => isAndroidTauriRuntime() && isAppFastScrollActive(),
-  );
-  const [motionOverlayReady, setMotionOverlayReady] = useState(false);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
   const onSizeRef = useRef(onSize);
@@ -264,7 +260,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const pageJumpPreviewRequestRef = useRef<(() => void) | null>(null);
   const previewInFlightRef = useRef<{ key: string; token: object } | null>(null);
   const paintedRasterKeyRef = useRef<string | null>(null);
-  const motionPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [renderRetry, setRenderRetry] = useState(0);
 
   const rasterScale = quantizePdfRasterScale(scale);
@@ -304,9 +299,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
 
   useEffect(() => subscribeAppRenderHolds(() => {
     const androidRuntime = isAndroidTauriRuntime();
-    const fastMotion = androidRuntime && isAppFastScrollActive();
-    setFastMotionPreview(fastMotion);
-    if (fastMotion && motionPreviewPriorityRef.current <= 1) {
+    if (androidRuntime && isAppFastScrollActive() && motionPreviewPriorityRef.current <= 1) {
       motionPreviewRef.current?.();
     }
     if (!shouldPausePdfRender(1, androidRuntime) && retryAfterHoldRef.current) {
@@ -314,38 +307,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       setRenderRetry((revision) => revision + 1);
     }
   }), []);
-  useEffect(() => {
-    const source = ref.current;
-    const overlay = motionPreviewCanvasRef.current;
-    const clearOverlay = () => {
-      if (overlay) { overlay.width = 0; overlay.height = 0; }
-      setMotionOverlayReady(false);
-    };
-    if (!androidRuntime || !fastMotionPreview || !source || !overlay
-      || source.width <= THUMB_MAX_WIDTH || source.height <= 0) {
-      clearOverlay();
-      return;
-    }
-    const frame = window.requestAnimationFrame(() => {
-      const current = ref.current;
-      const target = motionPreviewCanvasRef.current;
-      if (!current || !target || !fastMotionPreview || !current.width || !current.height) {
-        clearOverlay();
-        return;
-      }
-      const ratio = THUMB_MAX_WIDTH / current.width;
-      target.width = THUMB_MAX_WIDTH;
-      target.height = Math.max(1, Math.round(current.height * ratio));
-      const context = target.getContext('2d');
-      if (!context) {
-        clearOverlay();
-        return;
-      }
-      context.drawImage(current, 0, 0, target.width, target.height);
-      setMotionOverlayReady(true);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [androidRuntime, busy, fastMotionPreview, pageNumber, rasterScale, rotation]);
   useEffect(() => { drainQueue(); }, [priority, motionPreviewPriority]);
 
   useEffect(() => subscribePdfCacheInvalidation((invalidatedDocId) => {
@@ -389,27 +350,21 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const paintPlaceholder = () => {
       const canvas = ref.current;
       if (!canvas || (canvas.width > 0 && canvas.height > 0)) return;
-      // During fast Android motion, avoid copying a full-resolution cached
-      // page onto a newly mounted canvas. Slow motion may reuse it at full quality.
-      const motionActive = androidDiagnosticsEnabled
-        ? isAppFastScrollActive()
-        : scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS;
-      const thumb = getCachedPdfPreview(previewKey);
-      if (motionActive && thumb && thumb.width) {
-        canvas.width = thumb.width;
-        canvas.height = thumb.height;
-        const context = canvas.getContext('2d');
-        if (context) {
-          context.drawImage(thumb.image, 0, 0);
-          paintedRasterKeyRef.current = null;
-          setBusy(false);
-        }
-        return;
-      }
       const cacheAllowed = canUseFullRasterCache();
       const cached = cacheAllowed ? getCachedPdfRaster(key, androidRuntime) : undefined;
-      if (!cached) {
-        if (!thumb || !thumb.width) return;
+      if (cached) {
+        canvas.width = cached.width;
+        canvas.height = cached.height;
+        const context = canvas.getContext('2d');
+        if (context) {
+          context.drawImage(cached.image, 0, 0);
+          paintedRasterKeyRef.current = key;
+          setBusy(false);
+        }
+        return;
+      }
+      const thumb = getCachedPdfPreview(previewKey);
+      if (thumb?.width) {
         canvas.width = thumb.width;
         canvas.height = thumb.height;
         const context = canvas.getContext('2d');
@@ -418,15 +373,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           paintedRasterKeyRef.current = null;
           setBusy(false);
         }
-        return;
-      }
-      canvas.width = cached.width;
-      canvas.height = cached.height;
-      const context = canvas.getContext('2d');
-      if (context) {
-        context.drawImage(cached.image, 0, 0);
-        paintedRasterKeyRef.current = key;
-        setBusy(false);
       }
     };
     paintPlaceholder();
@@ -949,8 +895,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   useEffect(() => () => {
     const c = ref.current;
     if (c) { c.width = 0; c.height = 0; }
-    const overlay = motionPreviewCanvasRef.current;
-    if (overlay) { overlay.width = 0; overlay.height = 0; }
   }, []);
 
   return (
@@ -959,16 +903,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         ref={ref}
         data-testid={`canvas-pdf-page-${pageNumber}`}
         className={`absolute inset-0 w-full h-full ${androidRuntime ? 'bg-[#101820]' : 'bg-[hsl(40_20%_93%)]'}`}
-        style={{ opacity: androidRuntime && fastMotionPreview && motionOverlayReady ? 0 : 1 }}
       />
-      {androidRuntime && (
-        <canvas
-          ref={motionPreviewCanvasRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full"
-          style={{ opacity: fastMotionPreview && motionOverlayReady ? 1 : 0 }}
-        />
-      )}
       {busy && !androidRuntime && <div className="pointer-events-none absolute inset-0 z-[1] shimmer bg-[hsl(40_20%_93%)]" aria-hidden />}
     </>
   );
