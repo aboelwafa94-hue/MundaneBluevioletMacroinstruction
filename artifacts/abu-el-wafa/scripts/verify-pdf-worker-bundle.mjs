@@ -56,7 +56,9 @@ verifyMapCompatibilityPrelude(workerSource, workerAssets[0]);
 verifyIteratorCompatibility(workerSource, workerAssets[0]);
 verifyPromiseWithResolversCompatibility(workerSource, workerAssets[0]);
 
-const mainAssets = readdirSync(assetsDirectory).filter((name) => /^index-.+\.js$/.test(name));
+// The main-thread entry chunk is hashed from its HTML entry name (main-*.js
+// today, index-*.js in older layouts); lazy chunks never carry both markers.
+const mainAssets = readdirSync(assetsDirectory).filter((name) => /^(?:index|main)-.+\.js$/.test(name));
 const mainCompatibilityAssets = mainAssets.filter((name) => {
   const source = readFileSync(join(assetsDirectory, name), 'utf8');
   return source.includes('Object.defineProperty(Uint8Array.prototype,"toHex"') && source.includes('get fingerprints');

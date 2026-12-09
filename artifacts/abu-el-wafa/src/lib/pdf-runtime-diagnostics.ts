@@ -1,8 +1,13 @@
+import type { FrameTimingByQuality } from './frame-timing';
+import type { PdfDiagnostics } from './pdf-performance';
+import type { PerformanceSettings } from './performance-settings';
+
 export const PDF_RUNTIME_DIAGNOSTICS_KEY = 'aew:pdf-runtime-diagnostics';
 export const ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY = 'aew:android-pdf-page-render-diagnostics';
 const CHANGE_EVENT = 'aew:pdf-runtime-diagnostics-changed';
 const MAX_EVENTS = 12;
 const MAX_ANDROID_PAGE_RENDER_EVENTS = 60;
+const ANDROID_PAGE_RENDER_FLUSH_DELAY_MS = 180;
 
 export interface PdfRuntimeInfo {
   appRuntime: 'tauri-android' | 'tauri-desktop' | 'web-preview';
@@ -19,7 +24,14 @@ export interface PdfRuntimeInfo {
   mapGetOrInsertComputedWorks: boolean;
 }
 
+export interface PdfRuntimeReportPerformance {
+  settings: PerformanceSettings;
+  frameTimingByQuality: FrameTimingByQuality;
+  pdfTimings: PdfDiagnostics;
+}
+
 export type AndroidPdfPageRenderPhase = 'started' | 'rendered' | 'failed' | 'cancelled';
+export type AndroidPdfPageCancellationReason = 'scroll-hold' | 'component-replaced' | 'pdfjs-cancel';
 export interface AndroidPdfPageRenderEvent {
   occurredAt: string;
   pageNumber: number;
@@ -36,8 +48,12 @@ export interface AndroidPdfPageRenderEvent {
   cacheHit?: boolean;
   nonWhitePixelRatio?: number;
   durationMs?: number;
+  queueWaitMs?: number;
+  pageLookupMs?: number;
+  rasterDurationMs?: number;
   jsHeapUsedBytes?: number;
   errorName?: string;
+  cancellationReason?: AndroidPdfPageCancellationReason;
 }
 
 export function isAndroidTauriRuntime(environment?: { tauri: boolean; userAgent: string }) {
@@ -45,7 +61,13 @@ export function isAndroidTauriRuntime(environment?: { tauri: boolean; userAgent:
     ?? (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
   const userAgent = environment?.userAgent
     ?? (typeof navigator === 'undefined' ? '' : navigator.userAgent);
-  return tauri && /Android/i.test(userAgent);
+  return tauri && isAndroidDeviceRuntime({ userAgent });
+}
+
+export function isAndroidDeviceRuntime(environment?: { userAgent: string }) {
+  const userAgent = environment?.userAgent
+    ?? (typeof navigator === 'undefined' ? '' : navigator.userAgent);
+  return /Android/i.test(userAgent);
 }
 
 export interface PdfRuntimeEvent {
@@ -148,6 +170,8 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   const optionalSize = (number: unknown) => bounded(number, 100_000);
   const errorName = typeof item.errorName === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(item.errorName)
     ? item.errorName : undefined;
+  const cancellationReason = ['scroll-hold', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
+    ? item.cancellationReason as AndroidPdfPageCancellationReason : undefined;
   return {
     occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)
       ? item.occurredAt : new Date().toISOString(),
@@ -167,13 +191,17 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(Number.isFinite(item.nonWhitePixelRatio) && Number(item.nonWhitePixelRatio) >= 0 && Number(item.nonWhitePixelRatio) <= 1
       ? { nonWhitePixelRatio: Math.round(Number(item.nonWhitePixelRatio) * 1000) / 1000 } : {}),
     ...(bounded(item.durationMs, 600_000) != null ? { durationMs: bounded(item.durationMs, 600_000) } : {}),
+    ...(bounded(item.queueWaitMs, 600_000) != null ? { queueWaitMs: bounded(item.queueWaitMs, 600_000) } : {}),
+    ...(bounded(item.pageLookupMs, 600_000) != null ? { pageLookupMs: bounded(item.pageLookupMs, 600_000) } : {}),
+    ...(bounded(item.rasterDurationMs, 600_000) != null ? { rasterDurationMs: bounded(item.rasterDurationMs, 600_000) } : {}),
     ...(bounded(item.jsHeapUsedBytes, 1_000_000_000_000) != null
       ? { jsHeapUsedBytes: bounded(item.jsHeapUsedBytes, 1_000_000_000_000) } : {}),
     ...(errorName ? { errorName } : {}),
+    ...(cancellationReason ? { cancellationReason } : {}),
   };
 }
 
-export function readAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
+function readStoredAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '[]');
     if (!Array.isArray(parsed)) return [];
@@ -186,6 +214,36 @@ export function readAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
   }
 }
 
+let pendingAndroidPageRenderEvents: AndroidPdfPageRenderEvent[] = [];
+let androidPageRenderFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushAndroidPdfPageRenderEvents() {
+  if (androidPageRenderFlushTimer !== null) clearTimeout(androidPageRenderFlushTimer);
+  androidPageRenderFlushTimer = null;
+  if (!pendingAndroidPageRenderEvents.length) return;
+  const pending = pendingAndroidPageRenderEvents;
+  pendingAndroidPageRenderEvents = [];
+  try {
+    const events = [...readStoredAndroidPdfPageRenderEvents(), ...pending].slice(-MAX_ANDROID_PAGE_RENDER_EVENTS);
+    localStorage.setItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY, JSON.stringify(events));
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGE_EVENT));
+  } catch {
+    // Diagnostics are optional and must never block PDF rendering.
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushAndroidPdfPageRenderEvents);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushAndroidPdfPageRenderEvents();
+  });
+}
+
+export function readAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
+  flushAndroidPdfPageRenderEvents();
+  return readStoredAndroidPdfPageRenderEvents();
+}
+
 export function recordAndroidPdfPageRenderEvent(
   event: Omit<AndroidPdfPageRenderEvent, 'occurredAt'>,
 ) {
@@ -193,9 +251,13 @@ export function recordAndroidPdfPageRenderEvent(
   try {
     const normalized = normalizeAndroidPdfPageRenderEvent({ ...event, occurredAt: new Date().toISOString() });
     if (!normalized) return;
-    const events = [...readAndroidPdfPageRenderEvents(), normalized].slice(-MAX_ANDROID_PAGE_RENDER_EVENTS);
-    localStorage.setItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY, JSON.stringify(events));
-    window.dispatchEvent(new Event(CHANGE_EVENT));
+    pendingAndroidPageRenderEvents.push(normalized);
+    if (pendingAndroidPageRenderEvents.length > MAX_ANDROID_PAGE_RENDER_EVENTS) {
+      pendingAndroidPageRenderEvents.splice(0, pendingAndroidPageRenderEvents.length - MAX_ANDROID_PAGE_RENDER_EVENTS);
+    }
+    if (androidPageRenderFlushTimer === null) {
+      androidPageRenderFlushTimer = setTimeout(flushAndroidPdfPageRenderEvents, ANDROID_PAGE_RENDER_FLUSH_DELAY_MS);
+    }
   } catch {
     // Page diagnostics are optional and must never block PDF rendering.
   }
@@ -270,13 +332,14 @@ export function subscribePdfRuntimeDiagnostics(listener: () => void) {
   };
 }
 
-export function pdfRuntimeReport(runtime: PdfRuntimeInfo) {
+export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: PdfRuntimeReportPerformance) {
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: 1,
+    version: performanceSnapshot ? 2 : 1,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included; Android page events contain page numbers and render metrics only.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included. Version 2 also includes performance preferences, per-quality frame samples, and aggregate PDF timings.',
     runtime,
+    ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),
     ...(runtime.appRuntime === 'tauri-android'
       ? { androidPageRenders: readAndroidPdfPageRenderEvents() }

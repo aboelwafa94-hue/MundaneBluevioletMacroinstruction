@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FileDown, Image, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { parsePageSelection } from '@/lib/whiteboard-state';
 import { useSettings } from '@/lib/settings';
 
@@ -35,8 +36,9 @@ export function WhiteboardExportDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <ToolSettingsPanel asChild variant="dialog">
       <DialogContent data-testid="whiteboard-export-dialog" dir="rtl"
-        className="theme-chrome w-[min(520px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] overflow-y-auto border-border bg-card p-4 text-card-foreground sm:p-5">
+        className="theme-chrome w-[min(520px,calc(100vw-24px))] border-border bg-card text-card-foreground">
         <DialogHeader className="text-start">
           <DialogTitle className="flex items-center gap-2 font-display text-lg">
             <FileDown className="size-5 text-[hsl(var(--gold))]" />
@@ -67,7 +69,7 @@ export function WhiteboardExportDialog({
           {scope === 'selected' && (
             <label className="block space-y-1.5 text-xs">
               <span>{t(`أرقام الصفحات من 1 إلى ${pageCount}، افصل بينها بفاصلة`, `Page numbers from 1 to ${pageCount}, separated by commas`)}</span>
-              <input data-testid="whiteboard-export-selected-pages" inputMode="numeric" dir="ltr"
+              <input data-testid="whiteboard-export-selected-pages" inputMode="numeric" data-numeric-keypad-mode="page-list" dir="ltr"
                 value={selectedInput} onChange={(event) => setSelectedInput(event.currentTarget.value)}
                 className="h-10 w-full rounded-lg border border-input bg-background px-3 font-mono-num text-sm outline-none focus:border-ring" />
             </label>
@@ -113,6 +115,7 @@ export function WhiteboardExportDialog({
           </button>
         </DialogFooter>
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }

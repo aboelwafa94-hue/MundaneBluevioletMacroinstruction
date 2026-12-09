@@ -131,9 +131,12 @@ try {
   await waitForReader();
   await byTestId('canvas-pdf-page-1').waitFor();
   await waitForVisibleRenderedPage();
-  assert.match(await byTestId('text-page-count').textContent(), new RegExp(`/\\s*${PAGE_COUNT}\\b`), 'The imported local fixture has 120 pages');
+  const mainToolbar = byTestId('main-document-toolbar');
+  const pageCount = mainToolbar.getByTestId('text-page-count');
+  const pageInput = mainToolbar.getByTestId('input-page-number');
+  assert.match(await pageCount.textContent(), new RegExp(`/\\s*${PAGE_COUNT}\\b`), 'The imported local fixture has 120 pages');
 
-  await byTestId('button-quick-control-center').click();
+  await mainToolbar.getByTestId('button-quick-control-center').click();
   const presetPicker = byTestId('quick-scroll-preset');
   const results = [];
   const reader = byTestId('workspace-scroll');
@@ -150,7 +153,7 @@ try {
     await page.mouse.wheel(0, 1800);
     await waitForScrollToSettle();
     await waitForVisibleRenderedPage();
-    const forwardPage = Number(await byTestId('input-page-number').inputValue());
+    const forwardPage = Number(await pageInput.inputValue());
     assert.ok(forwardPage > 1, `${preset}: forward scrolling advances beyond page 1 (currently ${forwardPage})`);
     const forwardRenderedPages = await visibleRenderedPages();
     assert.ok(forwardRenderedPages.length > 0, `${preset}: at least one visible page has rendered ink`);
@@ -160,7 +163,7 @@ try {
     await page.mouse.wheel(0, -1800);
     await waitForScrollToSettle();
     await waitForVisibleRenderedPage();
-    const backwardPage = Number(await byTestId('input-page-number').inputValue());
+    const backwardPage = Number(await pageInput.inputValue());
     assert.ok(backwardPage < forwardPage, `${preset}: backward scrolling returns toward earlier pages (${forwardPage} → ${backwardPage})`);
     const backwardRenderedPages = await visibleRenderedPages();
     assert.ok(backwardRenderedPages.length > 0, `${preset}: a visible page remains rendered after backward navigation`);

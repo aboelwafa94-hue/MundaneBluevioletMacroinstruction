@@ -12,12 +12,15 @@ const defaults: ToolPreferences = {
   hl: '#facc15',
   level: 1,
   brush: 'pen',
+  brushPresetId: null,
   shape: 'line',
   eraserMode: 'stroke',
   eraserOnlyHighlighter: false,
   eraserPressureEnabled: false,
   eraserSensitivity: 100,
   highlightOpacity: 40,
+  shapeOpacity: 100,
+  textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: '#facc15', shape: '#111827', text: '#111827' },
 };
@@ -37,9 +40,38 @@ test('precise sizes are finite and clamped to safe per-tool ranges', () => {
   assert.deepEqual(normalized.toolSizes, { highlight: 80, eraser: 2, shape: 1.4, text: 16 });
 });
 
-test('circle and measured-angle tools survive preference normalization', () => {
+test('legacy marker brush preferences move back to the regular pen', () => {
+  assert.equal(normalizeToolPreferences({ brush: 'marker' }, defaults).brush, 'pen');
+});
+
+test('legacy pencil brushes migrate to the separate pencil tool and retain their profile choice', () => {
+  const pencil = normalizeToolPreferences({ tool: 'pen', brush: 'pencil' }, defaults);
+  const pencil2b = normalizeToolPreferences({ tool: 'pen', brush: 'pencil-2b' }, defaults);
+  const ink = normalizeToolPreferences({ tool: 'pencil', brush: 'fountain' }, defaults);
+  assert.deepEqual([pencil.tool, pencil.brush], ['pencil', 'pencil']);
+  assert.deepEqual([pencil2b.tool, pencil2b.brush], ['pencil', 'pencil-2b']);
+  assert.deepEqual([ink.tool, ink.brush], ['pencil', 'pencil']);
+});
+
+test('shape opacity defaults to opaque for legacy preferences and clamps new values', () => {
+  assert.equal(normalizeToolPreferences({}, defaults).shapeOpacity, 100);
+  assert.equal(normalizeToolPreferences({ shapeOpacity: 42 }, defaults).shapeOpacity, 42);
+  assert.equal(normalizeToolPreferences({ shapeOpacity: 180 }, defaults).shapeOpacity, 100);
+  assert.equal(normalizeToolPreferences({ shapeOpacity: Number.NaN }, defaults).shapeOpacity, 100);
+});
+
+test('text opacity defaults to opaque for legacy preferences and clamps saved values', () => {
+  assert.equal(normalizeToolPreferences({}, defaults).textOpacity, 100);
+  assert.equal(normalizeToolPreferences({ textOpacity: 42 }, defaults).textOpacity, 42);
+  assert.equal(normalizeToolPreferences({ textOpacity: 180 }, defaults).textOpacity, 100);
+  assert.equal(normalizeToolPreferences({ textOpacity: Number.NaN }, defaults).textOpacity, 100);
+});
+
+test('shape tools survive preference normalization', () => {
   assert.equal(normalizeToolPreferences({ tool: 'circle', shape: 'circle' }, defaults).tool, 'circle');
   assert.equal(normalizeToolPreferences({ tool: 'angle', shape: 'angle' }, defaults).tool, 'angle');
+  assert.equal(normalizeToolPreferences({ tool: 'cube', shape: 'cube' }, defaults).tool, 'cube');
+  assert.equal(normalizeToolPreferences({ tool: 'sphere', shape: 'sphere' }, defaults).tool, 'sphere');
 });
 
 test('eraser preferences migrate safely and preserve explicit local choices', () => {
@@ -66,6 +98,12 @@ test('per-tool colors are independently normalized without changing other tools'
     shape: '#cc3311',
     text: '#111827',
   });
+});
+
+test('brush studio selection persists as a validated local tool preference and can be cleared', () => {
+  assert.equal(normalizeToolPreferences({ brushPresetId: '6b-pencil' }, defaults).brushPresetId, '6b-pencil');
+  assert.equal(normalizeToolPreferences({ brushPresetId: 'unknown-brush' }, defaults).brushPresetId, null);
+  assert.equal(normalizeToolPreferences({ brushPresetId: null }, { ...defaults, brushPresetId: '6b-pencil' }).brushPresetId, null);
 });
 
 test('quick-color slots always normalize to three local hex colors', () => {

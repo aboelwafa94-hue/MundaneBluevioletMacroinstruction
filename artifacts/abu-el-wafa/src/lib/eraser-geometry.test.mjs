@@ -31,6 +31,32 @@ test('partial erase interpolates pressure widths at cut boundaries', () => {
   assert.ok(Math.abs(right.widths[0] - 1.58) < 1e-8);
 });
 
+test('partial erase keeps nib orientation and tilt aligned with clipped points', () => {
+  const [left, right] = eraseStrokePartially(
+    makeStroke({ width: 4, widths: [1, 2], nibRotations: [10, 110], tilts: [0.2, 0.8] }),
+    [{ x: 50, y: 0, radius: 5 }],
+    () => 'split-sensors',
+  );
+  assert.equal(left.nibRotations.length, left.points.length / 2);
+  assert.equal(left.tilts.length, left.points.length / 2);
+  assert.equal(right.nibRotations.length, right.points.length / 2);
+  assert.equal(right.tilts.length, right.points.length / 2);
+  assert.ok(Math.abs(left.nibRotations.at(-1) - 52) < 1e-8);
+  assert.ok(Math.abs(right.nibRotations[0] - 68) < 1e-8);
+  assert.ok(Math.abs(left.tilts.at(-1) - 0.452) < 1e-8);
+  assert.ok(Math.abs(right.tilts[0] - 0.548) < 1e-8);
+});
+
+test('partial erase interpolates nib rotation across the shortest angular path', () => {
+  const [left, right] = eraseStrokePartially(
+    makeStroke({ nibRotations: [350, 10] }),
+    [{ x: 50, y: 0, radius: 5 }],
+    () => 'split-rotation',
+  );
+  assert.ok(Math.abs(left.nibRotations.at(-1) - 358.8) < 1e-8);
+  assert.ok(Math.abs(right.nibRotations[0] - 361.2) < 1e-8);
+});
+
 test('partial erase leaves distant and separate broken subpaths intact', () => {
   const stroke = makeStroke({ points: [0, 0, 100, 0, 0, 20, 100, 20], breaks: [2] });
   const untouched = eraseStrokePartially(stroke, [{ x: 50, y: 40, radius: 3 }], () => 'unused');
@@ -55,7 +81,10 @@ test('multiple eraser samples create one clipped opening without losing untouche
 
 test('eraser targeting honors stroke mode and highlighter-only mode', () => {
   assert.equal(isEraserTarget({ type: 'pen' }, 'stroke'), true);
-  assert.equal(isEraserTarget({ type: 'rect' }, 'stroke'), false);
+  assert.equal(isEraserTarget({ type: 'rect' }, 'stroke'), true);
+  assert.equal(isEraserTarget({ type: 'rect' }, 'area'), true);
+  assert.equal(isEraserTarget({ type: 'rect', fillColor: '#f00' }, 'area'), false);
+  assert.equal(isEraserTarget({ type: 'cloud' }, 'area'), false);
   assert.equal(isEraserTarget({ type: 'pen' }, 'object', true), false);
   assert.equal(isEraserTarget({ type: 'highlight' }, 'object', true), true);
 });

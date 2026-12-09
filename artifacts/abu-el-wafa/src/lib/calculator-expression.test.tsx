@@ -18,7 +18,7 @@ import { evaluate } from './calc';
 const markup = (expression: string, options: Parameters<typeof renderMathExpression>[1] = {}) =>
   renderToStaticMarkup(createElement('div', null, renderMathExpression(expression, options)));
 
-test('division renders numerator and denominator as a stacked fraction', () => {
+test('the fraction representation renders numerator and denominator as a stack', () => {
   const html = markup('3/4');
   assert.match(html, /calc-expression-fraction/);
   assert.match(html, /calc-fraction-numerator[^>]*><span[^>]*data-calc-expression-index="0"[^>]*>3<\/span><\/span>/);
@@ -27,11 +27,44 @@ test('division renders numerator and denominator as a stacked fraction', () => {
   assert.doesNotMatch(html, /3\/4/);
 });
 
+test('the division symbol stays inline, including inside a fraction denominator', () => {
+  const inlineDivision = markup('1÷2');
+  assert.doesNotMatch(inlineDivision, /calc-expression-fraction/);
+  assert.match(inlineDivision, />÷</);
+
+  const fractionWithDivisionInDenominator = markup('(3)/(1÷2)');
+  assert.equal((fractionWithDivisionInDenominator.match(/calc-expression-fraction/g) ?? []).length, 1);
+  assert.match(fractionWithDivisionInDenominator, />÷</);
+
+  const vars = { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 };
+  assert.equal(evaluateCalculatorExpression('3÷4', 'deg', vars), 0.75);
+  assert.equal(evaluateCalculatorExpression('(3)/(1÷2)', 'deg', vars), 6);
+});
+
+test('the fraction key stays separate from the division key and typed slash', async () => {
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /case 'fraction': \{[\s\S]*fractionTemplateForInsertion/);
+  assert.match(source, /if \(s === '\(\)\/\(\)'\) return \{ slashIndex: start \+ 2/);
+  assert.match(source, /if \(s === '\(\(\)\/\(\)\)'\) return \{ slashIndex: start \+ 3/);
+  assert.match(source, /'\/': '÷'/);
+  assert.match(source, /if \(e\.key === '\/'\) \{ e\.preventDefault\(\); insert\('÷'\); return; \}/);
+});
+
 test('incomplete and nested division expressions remain renderable', () => {
   assert.match(markup('3/'), /calc-fraction-denominator/);
   assert.match(markup('()/()'), /calc-expression-fraction/);
   assert.match(markup('(1+2)/(3+4)'), /calc-expression-fraction/);
   assert.match(markup('3/4/5'), /calc-expression-fraction/);
+});
+
+test('multiplication keeps its fraction visually separate without changing grouping', () => {
+  const html = markup('1*((2)/(3))');
+  assert.equal((html.match(/calc-expression-fraction/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /calc-expression-group/);
+  assert.match(html, /1<\/span>.*calc-expression-operator.*×.*calc-fraction-numerator/s);
+
+  const groupedArithmetic = markup('2*(((1)/(2)+3))');
+  assert.match(groupedArithmetic, /calc-expression-group/);
 });
 
 test('a fraction remains visually stacked while its outer input group is unfinished', () => {
@@ -75,6 +108,8 @@ test('fraction and result styles reserve visible space for exponents', async () 
   assert.match(styles, /\.calc-expression-exponent\s*\{[^}]*font-size:\s*\.68em/s);
   assert.match(styles, /\.calc-expression-radicand\s*\{[^}]*border-top:\s*1px solid currentColor/s);
   assert.match(styles, /text-calc-result"\] \.calc-expression-exponent/);
+  assert.match(styles, /text-calc-result"\] \.calc-expression-exponent\s*\{[^}]*transform:\s*translateY\(\.28em\)/s);
+  assert.match(styles, /\.calculator-inline-history-result \.calc-expression-exponent,\s*\.calculator-history-result \.calc-expression-exponent \{ transform: translateY\(\.28em\); \}/);
   assert.match(styles, /\.calc-expression-radicand/);
 });
 
@@ -177,12 +212,12 @@ test('approved scientific keypad keeps the exact control, function, and number r
     ['0', '.', 'Exp', 'Ans', '='],
   ]);
   assert.deepEqual(REFERENCE_NUMBER_ROWS.map((row) => row.map((key) => key.shift ?? '')), [
-    ['CONST', 'CONV', 'SI', 'Limit', '∞'],
+    ['CONST', 'CONV', 'SI', '', ''],
     ['MATRIX', 'VECTOR', 'FUNC', 'nPr', 'nCr'],
-    ['STAT', 'CMPLX', 'DISTR', 'Pol', 'Rec'],
+    ['STAT', 'CMPLX', 'DISTR', '', ''],
     ['COPY', 'PASTE', 'π', 'PreAns', 'History'],
   ]);
-  assert.deepEqual(SCIENTIFIC_ROWS[2].map((key) => key.alpha), ['a', 'b', 'c', 'd', 'e', 'f']);
+  assert.deepEqual(SCIENTIFIC_ROWS[2].map((key) => key.alpha ?? ''), ['a', 'b', 'c', 'd', '', '']);
   assert.equal(resolveCalculatorKeyAction('up', 'primary'), 'up');
   assert.equal(resolveCalculatorKeyAction('down', 'primary'), 'down');
   assert.deepEqual(consumeCalculatorModifier(true, false), { modifier: 'shift', shift: false, alpha: false });
@@ -198,16 +233,25 @@ test('approved scientific keypad keeps the exact control, function, and number r
   assert.equal(resolveCalculatorKeyAction('integral', 'shift'), 'derivative');
   assert.equal(resolveCalculatorKeyAction('hyp', 'alpha'), 'C');
   assert.equal(resolveCalculatorKeyAction('sin', 'alpha'), 'D');
-  assert.equal(SCIENTIFIC_ALPHA_MAP.cos, 'unsupported-variable-e');
-  assert.equal(SCIENTIFIC_ALPHA_MAP.tan, 'unsupported-variable-f');
+  assert.equal(SCIENTIFIC_ALPHA_MAP.cos, undefined);
+  assert.equal(SCIENTIFIC_ALPHA_MAP.tan, undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP.fraction, undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP.del, undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP.ac, undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP['+'], undefined);
+  assert.equal(SCIENTIFIC_SHIFT_MAP['-'], undefined);
+  assert.ok([...Object.values(SCIENTIFIC_SHIFT_MAP), ...Object.values(SCIENTIFIC_ALPHA_MAP)]
+    .every((action) => !action.startsWith('unsupported-')));
   assert.equal(resolveCalculatorKeyAction('left', 'primary'), 'left');
   assert.equal(resolveCalculatorKeyAction('right', 'primary'), 'right');
   for (const key of [...SCIENTIFIC_ROWS.flat(), ...REFERENCE_NUMBER_ROWS.flat()]) {
     assert.equal(resolveCalculatorKeyAction(key.id, 'primary'), key.id, `primary ${key.label}`);
     if (key.shift) {
+      assert.ok(SCIENTIFIC_SHIFT_MAP[key.id], `SHIFT+${key.label} has an action`);
       assert.equal(resolveCalculatorKeyAction(key.id, 'shift'), SCIENTIFIC_SHIFT_MAP[key.id], `SHIFT+${key.label}`);
     }
     if (key.alpha) {
+      assert.ok(SCIENTIFIC_ALPHA_MAP[key.id], `ALPHA+${key.label} has an action`);
       assert.equal(resolveCalculatorKeyAction(key.id, 'alpha'), SCIENTIFIC_ALPHA_MAP[key.id], `ALPHA+${key.label}`);
     }
   }
@@ -215,6 +259,7 @@ test('approved scientific keypad keeps the exact control, function, and number r
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   assert.match(source, /data-testid="calc-key-mode"[\s\S]*?>MODE<\/button>/);
   assert.match(source, /data-testid="calc-key-second"[\s\S]*?disabled[^>]*>2nd<\/button>/);
+  assert.match(source, /data-calculator-theme=\{st\.theme\}/);
   assert.match(source, /onClick=\{\(\) => moveCaret\(-1\)\}/);
   assert.match(source, /onClick=\{\(\) => moveCaret\(1\)\}/);
   assert.match(source, /case 'up': moveFractionPart\('numerator'\)/);

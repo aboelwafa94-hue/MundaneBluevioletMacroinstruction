@@ -44,6 +44,32 @@ export function resolvePptxScrollAxis(direction: 'vertical' | 'horizontal' | 'au
   return direction === 'horizontal' ? 'horizontal' : 'vertical';
 }
 
+export function resolvePptxPageTurnStride(slideHeight: number, viewportHeight: number, gap: number) {
+  const safeSlideHeight = Number.isFinite(slideHeight) && slideHeight > 0 ? slideHeight : 1;
+  const safeViewportHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 1;
+  const safeGap = Number.isFinite(gap) && gap >= 0 ? gap : 0;
+  return Math.max(safeViewportHeight, safeSlideHeight + safeGap);
+}
+
+export function resolvePptxViewportFit(
+  pageWidth: number,
+  pageHeight: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  zoom = 1,
+) {
+  const safePageWidth = Number.isFinite(pageWidth) && pageWidth > 0 ? pageWidth : 1;
+  const safePageHeight = Number.isFinite(pageHeight) && pageHeight > 0 ? pageHeight : 1;
+  const safeViewportWidth = Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1;
+  const safeViewportHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 1;
+  const safeZoom = Number.isFinite(zoom) ? Math.max(0.05, zoom) : 1;
+  const width = safeViewportWidth * safeZoom;
+  const height = safeViewportHeight * safeZoom;
+  const scaleX = width / safePageWidth;
+  const scaleY = height / safePageHeight;
+  return { width, height, scaleX, scaleY, renderScale: Math.max(scaleX, scaleY) };
+}
+
 export function resolvePptxWheelDirection(
   deltaX: number,
   deltaY: number,
@@ -90,15 +116,41 @@ export function resolvePptxWheelPageSteps(
 export function resolvePptxSwipeDirection(
   deltaX: number,
   deltaY: number,
-  axis: 'horizontal' | 'vertical',
+  axis: 'horizontal' | 'vertical' | 'both',
   minDistance = 64,
   durationMs = 0,
 ): -1 | 1 | null {
   if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY) || !Number.isFinite(durationMs) || durationMs > 500) return null;
-  const primary = axis === 'horizontal' ? deltaX : deltaY;
-  const crossAxis = axis === 'horizontal' ? deltaY : deltaX;
+  const horizontal = axis === 'horizontal' || (axis === 'both' && Math.abs(deltaX) >= Math.abs(deltaY));
+  const primary = horizontal ? deltaX : deltaY;
+  const crossAxis = horizontal ? deltaY : deltaX;
   if (Math.abs(primary) < minDistance || Math.abs(primary) < Math.abs(crossAxis) * 1.2) return null;
   return primary < 0 ? 1 : -1;
+}
+
+export function canStartPptxSwipe({
+  pointerType,
+  inputMode,
+  androidAutoRouting,
+  androidFingerWritingEnabled,
+  button,
+  buttons,
+}: {
+  pointerType: string;
+  inputMode: 'scroll' | 'write';
+  androidAutoRouting: boolean;
+  androidFingerWritingEnabled: boolean;
+  button: number;
+  buttons: number;
+}): boolean {
+  if (pointerType === 'touch') {
+    return androidAutoRouting ? !androidFingerWritingEnabled : inputMode === 'scroll';
+  }
+  if (inputMode !== 'scroll') return false;
+  if (pointerType === 'mouse') return button === 0;
+  return pointerType === 'pen'
+    && !androidAutoRouting
+    && (button === 0 || (buttons & 1) === 1);
 }
 
 export type SlideAnnotationReader = (pageNumber: number) => Promise<unknown[]>;

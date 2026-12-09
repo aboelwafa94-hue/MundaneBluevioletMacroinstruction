@@ -6,6 +6,10 @@ export type TactGestureAction =
   | 'undo'
   | 'redo'
   | 'fitPage'
+  | 'fitWidth'
+  | 'previousPage'
+  | 'nextPage'
+  | 'toggleLayer'
   | 'calculator';
 
 export type TactGestureId = 'longPress' | 'doubleClick';
@@ -42,6 +46,24 @@ export const TACT_GESTURE_ACTIONS: Array<{
   { id: 'calculator', ar: 'إظهار / إخفاء الآلة الحاسبة', en: 'Show / hide calculator' },
 ];
 
+export const SCREEN_TOUCH_GESTURE_ACTIONS: Array<{
+  id: TactGestureAction;
+  ar: string;
+  en: string;
+}> = [
+  ...TACT_GESTURE_ACTIONS,
+  { id: 'fitWidth', ar: 'ملاءمة العرض', en: 'Fit width' },
+  { id: 'previousPage', ar: 'الصفحة السابقة', en: 'Previous page' },
+  { id: 'nextPage', ar: 'الصفحة التالية', en: 'Next page' },
+  { id: 'toggleLayer', ar: 'التبديل بين PDF والسبورة', en: 'Switch PDF / whiteboard' },
+];
+
+export const TACT_TEMPORARY_TOOL_ACTIONS: TactGestureAction[] = [
+  'eraser',
+  'togglePenEraser',
+  'togglePreviousTool',
+];
+
 export const DEFAULT_TACT_INPUT_SHORTCUTS: TactInputShortcutSettings = {
   longPress: { enabled: false, action: 'toggleMode' },
   doubleClick: { enabled: false, action: 'togglePenEraser' },
@@ -68,7 +90,7 @@ export function normalizeTactInputShortcutSettings(value: unknown): TactInputSho
   return {
     longPress: normalizeBinding(record.longPress, DEFAULT_TACT_INPUT_SHORTCUTS.longPress),
     doubleClick: normalizeBinding(record.doubleClick, DEFAULT_TACT_INPUT_SHORTCUTS.doubleClick),
-    longPressMs: Number.isFinite(longPressMs) ? Math.max(500, Math.min(1500, Math.round(longPressMs))) : DEFAULT_TACT_INPUT_SHORTCUTS.longPressMs,
+    longPressMs: Number.isFinite(longPressMs) ? Math.max(300, Math.min(2000, Math.round(longPressMs))) : DEFAULT_TACT_INPUT_SHORTCUTS.longPressMs,
     doubleClickMs: Number.isFinite(doubleClickMs) ? Math.max(150, Math.min(400, Math.round(doubleClickMs))) : DEFAULT_TACT_INPUT_SHORTCUTS.doubleClickMs,
   };
 }
@@ -99,17 +121,50 @@ export function isGesturePointerType(pointerType: string): pointerType is 'mouse
   return pointerType === 'mouse' || pointerType === 'pen';
 }
 
+export function isTemporaryTactToolAction(action: TactGestureAction): boolean {
+  return TACT_TEMPORARY_TOOL_ACTIONS.includes(action);
+}
+
+export function isEligibleTactPointerContact({
+  pointerType,
+  button,
+  buttons,
+  isPrimary,
+  windowsDesktopInput = false,
+}: {
+  pointerType: string;
+  button: number;
+  buttons: number;
+  isPrimary: boolean;
+  windowsDesktopInput?: boolean;
+}): boolean {
+  if (!isGesturePointerType(pointerType) || (buttons & 1) !== 1) return false;
+  if (button === 0 && isPrimary) return true;
+  return windowsDesktopInput && pointerType === 'pen' && (button === 0 || button === -1);
+}
+
+export function isTactGestureExcludedTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const candidate = target as { closest?: (selector: string) => Element | null };
+  return !!candidate.closest?.(
+    'button,input,textarea,select,a,summary,[contenteditable="true"],[role="button"],[role="menuitem"],[role="tab"],[role="switch"],[role="checkbox"],[role="slider"],[data-tact-gesture-ignore]',
+  );
+}
+
 export function canStartTactGesture(
   mode: 'scroll' | 'write',
   pointerType: string,
   primaryButton: boolean,
   settings: TactInputShortcutSettings,
 ): boolean {
-  return mode === 'scroll'
-    && isGesturePointerType(pointerType)
+  return isGesturePointerType(pointerType)
     && primaryButton
-    && ((settings.longPress.enabled && !!settings.longPress.action)
-      || (settings.doubleClick.enabled && !!settings.doubleClick.action));
+    && ((mode === 'scroll'
+      && ((settings.longPress.enabled && !!settings.longPress.action)
+        || (settings.doubleClick.enabled && !!settings.doubleClick.action)))
+      || (mode === 'write'
+        && settings.longPress.enabled
+        && isTemporaryTactToolAction(settings.longPress.action)));
 }
 
 export interface GestureTap {
@@ -127,7 +182,8 @@ export function shouldRecognizeLongPress(
   durationMs: number,
   distancePx: number,
 ): boolean {
-  return mode === 'scroll'
+  return (mode === 'scroll'
+    || (mode === 'write' && isTemporaryTactToolAction(settings.longPress.action)))
     && settings.longPress.enabled
     && isGesturePointerType(pointerType)
     && durationMs >= settings.longPressMs

@@ -3,10 +3,13 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { friendlyPptxError } from './pptx';
 import {
+  canStartPptxSwipe,
   createAnnotatedPptxRenderer,
   normalizePptxSlideTransition,
   resolvePptxScrollAxis,
   resolvePptxNavigationTransition,
+  resolvePptxPageTurnStride,
+  resolvePptxViewportFit,
   resolvePptxSwipeDirection,
   resolvePptxWheelDirection,
   resolvePptxWheelPageSteps,
@@ -100,15 +103,76 @@ test('PPTX automatic scrolling stays vertical unless horizontal is explicitly se
   assert.equal(resolvePptxScrollAxis('horizontal'), 'horizontal');
 });
 
-test('fullscreen PPTX swipe direction follows the selected axis and ignores short or diagonal gestures', () => {
+test('single-slide PPTX slots reserve one full reader viewport per slide', () => {
+  assert.equal(resolvePptxPageTurnStride(576, 680, 20), 680);
+  assert.equal(resolvePptxPageTurnStride(760, 680, 20), 780);
+  assert.equal(resolvePptxPageTurnStride(576, 500, 20), 596);
+  assert.equal(resolvePptxPageTurnStride(Number.NaN, 680, 20), 680);
+});
+
+test('single-slide PPTX fit fills the viewport without cropping slide content', () => {
+  const fit = resolvePptxViewportFit(1280, 720, 1024, 768);
+  assert.deepEqual(fit, {
+    width: 1024,
+    height: 768,
+    scaleX: 0.8,
+    scaleY: 768 / 720,
+    renderScale: 768 / 720,
+  });
+  assert.equal(resolvePptxViewportFit(1280, 720, 1024, 768, 1.25).width, 1280);
+  assert.equal(resolvePptxViewportFit(1280, 720, 1024, 768, 1.25).height, 960);
+});
+
+test('non-continuous PPTX layout separates the next slide by at least one reader viewport', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /const pageTurnSlots = meta\?\.kind === 'pptx' && activeTurnMode !== 'continuous'/);
+  assert.match(workspace, /y \+= pageTurnSlots\s*\? resolvePptxPageTurnStride\(hs\[i\], box\.h, PDF_CONTINUOUS_PAGE_GAP\)/);
+  assert.match(workspace, /total = Math\.max\(\s*box\.h,\s*lastTop \+ box\.h - pagePad,\s*lastTop \+ hs\[lastIndex\] \+ bottomPad,/);
+  assert.match(workspace, /const fullViewportPptxSlide = isPptxDocument\s*&& \(pageSettings\.turnMode === 'single' \|\| pageSettings\.turnMode === 'page'\)/);
+  assert.match(workspace, /resolvePptxViewportFit\(size\.w, size\.h, box\.w, box\.h, zoom\)/);
+});
+
+test('PPTX swipe direction supports either axis and ignores short or diagonal gestures', () => {
   assert.equal(resolvePptxSwipeDirection(4, -120, 'vertical'), 1);
   assert.equal(resolvePptxSwipeDirection(0, 120, 'vertical'), -1);
   assert.equal(resolvePptxSwipeDirection(-140, 12, 'horizontal'), 1);
   assert.equal(resolvePptxSwipeDirection(140, 12, 'horizontal'), -1);
+  assert.equal(resolvePptxSwipeDirection(-140, 12, 'both'), 1);
+  assert.equal(resolvePptxSwipeDirection(140, 12, 'both'), -1);
+  assert.equal(resolvePptxSwipeDirection(4, -120, 'both'), 1);
+  assert.equal(resolvePptxSwipeDirection(0, 120, 'both'), -1);
   assert.equal(resolvePptxSwipeDirection(8, -40, 'vertical'), null);
   assert.equal(resolvePptxSwipeDirection(90, -80, 'vertical'), null);
+  assert.equal(resolvePptxSwipeDirection(90, -80, 'both'), null);
   assert.equal(resolvePptxSwipeDirection(0, -180, 'vertical', 64, 800), null);
   assert.equal(resolvePptxSwipeDirection(0, -180, 'vertical', 64, 240), 1);
+});
+
+test('PPTX swipe input routing preserves Android pen and finger writing', () => {
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'touch', inputMode: 'scroll', androidAutoRouting: false,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), true);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'touch', inputMode: 'write', androidAutoRouting: true,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), true);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'touch', inputMode: 'scroll', androidAutoRouting: true,
+    androidFingerWritingEnabled: true, button: 0, buttons: 1,
+  }), false);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'pen', inputMode: 'scroll', androidAutoRouting: true,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), false);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'pen', inputMode: 'write', androidAutoRouting: false,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), false);
+  assert.equal(canStartPptxSwipe({
+    pointerType: 'mouse', inputMode: 'scroll', androidAutoRouting: false,
+    androidFingerWritingEnabled: false, button: 0, buttons: 1,
+  }), true);
 });
 
 test('fullscreen single-page PPTX wheel direction follows the selected axis', () => {
@@ -132,8 +196,8 @@ test('PPTX fullscreen fits each complete slide and keeps scroll layout consisten
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /else if \(meta\?\.kind === 'pptx'\) \{\s*applyFitMode\('page'\);/);
   assert.match(workspace, /const isFullscreenPptx = isFs && layer === 'page' && meta\?\.kind === 'pptx'/);
-  assert.match(workspace, /const pagePad = isFullscreenPptx \? 0 : 12/);
-  assert.match(workspace, /const bottomPad = isFullscreenPptx \? 0 : 24/);
+  assert.match(workspace, /const pagePad = isFullscreenPptx \|\| fullViewportPptxSlide \? 0 : 12/);
+  assert.match(workspace, /const bottomPad = isFullscreenPptx \|\| fullViewportPptxSlide \? 0 : 24/);
   assert.match(workspace, /const horizontalFitInset = isFullscreenPptx \? 0 : 24/);
   assert.match(workspace, /setScrollAxis\(resolvePptxScrollAxis\(pageSettings\.scrollDirection\)\)/);
   assert.match(workspace, /pageSettings\.scrollDirection === 'auto' && meta\?\.kind !== 'pptx' && pages\[0\]\.w > pages\[0\]\.h/);
@@ -148,20 +212,30 @@ test('PPTX slide changes play imported transitions and keep renders isolated fro
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const canvas = await readFile(new URL('../components/pptx-slide-canvas.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /requestPptxTransition\(previousTarget, next\)/);
+  assert.match(workspace, /data-testid="pptx-edge-navigation"/);
+  assert.match(workspace, /data-testid="pptx-edge-navigation"[\s\S]*?z-\[90\]/);
+  assert.match(workspace, /data-testid="button-pptx-next-slide-edge"/);
+  assert.match(workspace, /data-testid="button-pptx-previous-slide-edge"/);
+  assert.match(workspace, /shouldStartPointerDrag\(\{[\s\S]*?allowNonPrimaryPen: windowsDesktopInput/);
   assert.match(workspace, /beginPptxTouchSwipe\(event\)/);
   assert.match(workspace, /finishPptxTouchSwipe\(event\)/);
-  assert.match(workspace, /const quickDirection = resolvePptxSwipeDirection\(\s*deltaX,\s*deltaY,\s*axis,\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
-  assert.match(workspace, /const direction = quickDirection \?\? \(activeTurnMode !== 'continuous'/);
+  assert.match(workspace, /event\.pointerType !== 'touch'[\s\S]*?setPointerCapture\(event\.pointerId\)/);
+  assert.match(workspace, /pptxTouchSwipeStart\.current\?\.pointerId !== event\.pointerId \|\| event\.pointerType === 'touch'/);
+  assert.match(workspace, /isSelectedAnnotationTarget\(event\.target\)/);
+  assert.match(workspace, /meta\?\.kind === 'pptx' && layer === 'page' && pageSettings\.turnMode !== 'continuous'/);
+  assert.match(workspace, /const quickDirection = resolvePptxSwipeDirection\(\s*deltaX,\s*deltaY,\s*'both',\s*64,\s*performance\.now\(\) - swipe\.startedAt,\s*\);/);
+  assert.match(workspace, /resolvePptxSwipeDirection\(deltaX,\s*deltaY,\s*'both',\s*64\)/);
+  assert.match(workspace, /canStartPptxSwipe\(\{\s*pointerType: event\.pointerType,[\s\S]*?androidFingerWritingEnabled,/);
   assert.match(workspace, /resolvePptxWheelDirection\(dx, dy, wheelAxis, 0\.5\)/);
   assert.match(workspace, /resolvePptxWheelPageSteps\(signedWheelDelta, gesture\.accumulated\)/);
   assert.match(workspace, /Math\.abs\(toPage - fromPage\) !== 1/);
   assert.match(workspace, /activePptxTransitionId\.current !== null/);
   assert.doesNotMatch(workspace, /previous\.at < 1200/);
-  assert.match(workspace, /if \(isFullscreenPptx && activeTurnMode !== 'continuous'\)/);
+  assert.match(workspace, /if \(isPptxDocument && activeTurnMode !== 'continuous'\)/);
   assert.match(workspace, /navigationPageRef\.current/);
   assert.match(workspace, /const currentPage = navigationPageRef\.current;\s*if \(activeTurnMode === 'spread'\)/);
   assert.match(workspace, /goPage\(currentPage \+ direction \* activeNavigationStep\)/);
-  assert.match(workspace, /goPage\(swipe\.page \+ direction\)/);
+  assert.match(workspace, /if \(navigationPageRef\.current === swipe\.page\) stepPage\(direction\)/);
   assert.match(workspace, /transitionFromPage=\{p\.pptxTransitionFromPage\}/);
   assert.match(canvas, /const target = document\.createElement\('canvas'\)/);
   assert.match(canvas, /resolvePptxNavigationTransition\(renderer, transitionFromPage, pageNumber\)/);

@@ -23,7 +23,7 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(css, /\.toolbar-surface\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-classic\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-matepad-c-track[^}]*var\(--toolbar-surface-opacity,/s);
-  assert.match(css, /\.radial-closed-half-arc path\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
+  assert.doesNotMatch(css, /radial-closed-half-arc/);
   assert.match(css, /\.radial-closed-center\s*\{[^}]*var\(--toolbar-surface-opacity,/s);
   assert.match(css, /\.radial-closed-tool\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
   assert.match(css, /\.radial-fixed-control\s*\{[^}]*background-color:\s*hsl\(0 0% 98% \/ \.97\)/s);
@@ -40,8 +40,8 @@ test('toolbar opacity changes surfaces only and leaves tool controls fully opaqu
   assert.match(toolbar, /data-color-indicator=\{showColorIndicator \? 'true' : undefined\}/);
   assert.match(toolbar, /function radialEntryShowsColor/);
   assert.match(css, /\.radial-tool-button\[data-color-indicator="true"\]::after/);
-  assert.match(css, /\.radial-current-color-swatch\s*\{[^}]*width:\s*16px/s);
-  assert.match(css, /\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*0 0 0 4px/s);
+  assert.match(css, /\.radial-current-color-swatch\s*\{[^}]*width:\s*18px/s);
+  assert.match(css, /\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*0 0 0 1\.5px/s);
   assert.match(css, /\.radial-c-tool-button\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
   assert.match(css, /\.radial-closed-tool\s*\{[^}]*background:\s*hsl\(0 0% 98% \/ \.97\)/s);
   assert.doesNotMatch(css, /\.radial-scroll-track\s*\{/);

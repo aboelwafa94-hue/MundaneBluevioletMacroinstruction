@@ -1,28 +1,46 @@
+export function shouldStartPointerDrag(input: {
+  pointerType: string;
+  button: number;
+  buttons?: number;
+  isPrimary: boolean;
+  allowNonPrimaryPen?: boolean;
+}): boolean {
+  const penTipContact = input.pointerType === 'pen'
+    && (input.button === 0 || ((input.buttons ?? 0) & 1) === 1);
+  return (input.button === 0 || penTipContact)
+    && (input.isPrimary || (input.allowNonPrimaryPen === true && penTipContact));
+}
+
 export function shouldStartToolbarPan(input: {
   pointerType: string;
   button: number;
+  buttons?: number;
   isPrimary: boolean;
   isInteractiveTarget: boolean;
   allowInteractiveTargets?: boolean;
   allowTouch?: boolean;
+  allowNonPrimaryPen?: boolean;
 }): boolean {
   const supportedPointer = input.pointerType === 'mouse' || input.pointerType === 'pen'
     || (input.allowTouch === true && input.pointerType === 'touch');
   return supportedPointer
-    && input.button === 0
-    && input.isPrimary
+    && shouldStartPointerDrag(input)
     && (input.allowInteractiveTargets === true || !input.isInteractiveTarget);
 }
 
 export function shouldStartRadialSwipe(input: {
   pointerType: string;
   button: number;
+  buttons?: number;
   isPrimary: boolean;
   isIgnoredTarget: boolean;
+  isInteractiveTarget?: boolean;
+  allowNonPrimaryPen?: boolean;
 }): boolean {
   const supportedPointer = input.pointerType === 'mouse' || input.pointerType === 'pen'
     || input.pointerType === 'touch';
-  return supportedPointer && input.button === 0 && input.isPrimary && !input.isIgnoredTarget;
+  return supportedPointer && shouldStartPointerDrag(input)
+    && !input.isIgnoredTarget && input.isInteractiveTarget !== true;
 }
 
 export function toolbarWheelDelta(input: {
@@ -71,9 +89,10 @@ export function toolbarPanPosition(input: {
 }): { dragging: boolean; scrollLeft: number } {
   const delta = input.currentX - input.startX;
   const dragging = input.alreadyDragging || Math.abs(delta) >= input.threshold;
-  // Keep the content under the pointer in both writing directions. RTL
-  // scrollLeft values are negative in Chromium/WebView, so only the boundary
-  // changes; the pointer delta itself must not reverse.
+  // Keep the visible icons under the pointer physically. In RTL, scrollLeft
+  // moves in the opposite numeric direction (negative values from the right edge).
+  // scrollLeft moves the viewport by the same amount in both directions (RTL just counts from 0 downwards), so the
+  // content follows the finger with the same sign: finger right => scrollLeft decreases.
   const proposed = input.startScrollLeft - delta;
   return {
     dragging,
@@ -127,6 +146,45 @@ export function toolbarPopoverPosition(input: {
   return {
     left: Math.max(margin, Math.min(input.viewportWidth - width - margin, left)),
     top: Math.max(margin, Math.min(input.viewportHeight - height - margin, top)),
+    side,
+  };
+}
+
+export type RadialToolSettingsRect = { top: number; left: number; right: number; bottom: number };
+
+/** Keep the tall tool-settings panel beside the radial and inside the viewport. */
+export function radialToolSettingsPosition(input: {
+  radial: RadialToolSettingsRect;
+  panelWidth: number;
+  panelHeight: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  gap?: number;
+  margin?: number;
+}): { top: number; left: number; side: 'left' | 'right' } {
+  const gap = Math.max(0, input.gap ?? 12);
+  const margin = Math.max(0, input.margin ?? 8);
+  const width = Math.max(1, Math.min(input.panelWidth, input.viewportWidth - margin * 2));
+  const height = Math.max(1, Math.min(input.panelHeight, input.viewportHeight - margin * 2));
+  const roomLeft = Math.max(0, input.radial.left - margin);
+  const roomRight = Math.max(0, input.viewportWidth - input.radial.right - margin);
+  const preferredSide: 'left' | 'right' =
+    (input.radial.left + input.radial.right) / 2 < input.viewportWidth / 2 ? 'right' : 'left';
+  const alternateSide = preferredSide === 'right' ? 'left' : 'right';
+  const roomFor = (side: 'left' | 'right') => side === 'right' ? roomRight : roomLeft;
+  const side = roomFor(preferredSide) >= width + gap
+    ? preferredSide
+    : roomFor(alternateSide) >= width + gap
+      ? alternateSide
+      : roomFor(preferredSide) >= roomFor(alternateSide) ? preferredSide : alternateSide;
+  const proposedLeft = side === 'right'
+    ? input.radial.right + gap
+    : input.radial.left - width - gap;
+  const proposedTop = (input.radial.top + input.radial.bottom - height) / 2;
+
+  return {
+    left: Math.max(margin, Math.min(input.viewportWidth - width - margin, proposedLeft)),
+    top: Math.max(margin, Math.min(input.viewportHeight - height - margin, proposedTop)),
     side,
   };
 }

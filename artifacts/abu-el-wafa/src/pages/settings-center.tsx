@@ -1,16 +1,27 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EdgeZoneMiniPreview, EdgeZonePreview } from '@/components/edge-zone-preview';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, BookOpen, Calculator as CalculatorIcon, Check, ClipboardCopy, Database, FileText, Gauge, HardDrive, Share2, Presentation,
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Clock, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma, Sticker,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
   ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
 } from 'lucide-react';
 import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearchResult } from '@/components/settings-center-shell';
+import { scientificDocumentIdFromLocation, scientificLibraryHref } from '@/lib/scientific-library-navigation';
+import {
+  DEFAULT_LIBRARY_DENSITY, LIBRARY_PREFERENCES_KEY, normalizeLibraryDensity,
+  type LibraryDensity,
+} from '@/lib/library-display';
+import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
 import { ShortcutSettingsPanel } from '@/components/shortcut-settings';
 import { TestPenWorkspace } from '@/components/pen-settings-dialog';
 import { QuickControlCenter } from '@/components/quick-control-center';
 import { ToolSizeControl } from '@/components/tool-size-control';
+import { ThemeWallpaperEditor } from '@/components/theme-wallpaper-editor';
+import { StartupScreenEditor } from '@/components/startup-screen-editor';
+import { ThemePaletteGallery } from '@/components/theme-palette-gallery';
+import { WhiteboardSettingsEditor } from '@/components/whiteboard-settings-editor';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
@@ -18,12 +29,23 @@ import { useToast } from '@/hooks/use-toast';
 import { ACTIONS, useRemote } from '@/lib/remote';
 import { useCalculator, updateCalculatorPreferences } from '@/components/calculator';
 import { useScrollSettings, useWhiteboardScrollSettings, DEFAULT_SCROLL_SETTINGS, DEFAULT_WHITEBOARD_SCROLL_SETTINGS, type ScrollPreset } from '@/lib/scroll-settings';
-import type { WhiteboardDisplaySettings } from '@/lib/whiteboard-state';
+import type { WhiteboardCustomPreset } from '@/lib/whiteboard-state';
 import { clearPdfDiagnostics, onPdfDiagnosticsChange, readPdfDiagnostics } from '@/lib/pdf-performance';
+import {
+  defaultPerformanceSettingsForRuntime, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings, type RenderQuality,
+} from '@/lib/performance-settings';
+import {
+  clearFrameTiming, FRAME_TIMING_UPDATED_EVENT, MIN_COMPARABLE_FRAME_COUNT, readFrameTimingByQuality, readFrameTimingForQuality,
+} from '@/lib/frame-timing';
+const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import {
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
   WORKSPACE_EDGE_SHORTCUT_ACTIONS, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, type WorkspaceFileDrawerSettings,
 } from '@/lib/workspace-file-drawer';
+import {
+  DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_DESKTOP_SIDE_INSET_PX, EDGE_ZONE_LIMITS, EDGE_ZONE_SETTINGS_KEY,
+  EDGE_ZONE_SIDE_INSET_PX, normalizeEdgeZoneSettings, type EdgeZoneSettings,
+} from '@/lib/edge-zone-settings';
 import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import {
   pdfRuntimeReport, readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
@@ -49,18 +71,28 @@ import {
   DEFAULT_ANDROID_INPUT_PREFERENCES, normalizeAndroidInputPreferences,
   readAndroidInputPreferences, writeAndroidInputPreferences,
   ANDROID_INPUT_PREFERENCES_EVENT,
+  DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, mergeScreenTouchGestureSettings,
+  normalizeWindowsScreenTouchGestures, readWindowsScreenTouchGestures,
+  writeWindowsScreenTouchGestures, WINDOWS_SCREEN_TOUCH_GESTURES_EVENT,
   type AndroidInputPreferences,
+  type ScreenTouchGesturePatch, type ScreenTouchGestureSettings,
 } from '@/lib/android-input-preferences';
 import {
-  DEFAULT_SMART_SHAPE_SETTINGS, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
+  DEFAULT_SMART_SHAPE_SETTINGS, LEGACY_SMART_SHAPE_SETTINGS_KEY, loadSmartShapeSettings, normalizeSmartShapeSettings, SMART_SHAPE_SETTINGS_KEY,
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
-import { resetInputModeButtonPosition, TACT_GESTURE_ACTIONS } from '@/lib/tact-input-shortcuts';
-import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
-import { TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
 import {
-  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, normalizeToolbarPresentation,
-  type FloatingBarItem, type FloatingBarSeparator, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
+  resetInputModeButtonPosition, SCREEN_TOUCH_GESTURE_ACTIONS, TACT_GESTURE_ACTIONS,
+} from '@/lib/tact-input-shortcuts';
+import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
+import { ModeButtonPositionSettings, TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
+import { settingsPenSectionTitle, settingsPlatform, settingsSectionVisible } from '@/lib/settings-platform';
+import { SystemControlBarSettings } from '@/components/system-control-bar-settings';
+import { StealthClockSettingsCard } from '@/components/stealth-clock-settings';
+import { ExamClockSettingsCard } from '@/components/exam-clock-settings';
+import {
+  DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, RADIAL_TOOL_CATALOG, normalizeToolbarPresentation,
+  type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
   type ToolbarItem, type ToolbarPresentation, type ToolbarState,
 } from '@/components/floating-toolbar';
 import {
@@ -68,12 +100,42 @@ import {
   type SmartDockConfig, type SmartDockEntry,
 } from '@/lib/smart-dock-settings';
 import {
-  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, requestPersistence,
+  clearAllData, exportLocalBackup, formatBytes, importLocalBackup, isEncryptedBackupFile, requestPersistence, restoreDeletedDocument,
   storageEstimate,
 } from '@/lib/db';
+import type { DocMeta } from '@/lib/db';
+import {
+  AUTO_BACKUP_INTERVAL_OPTIONS, chooseAutoBackupFolder, deleteAutoBackup, describeAutoBackupFolder, folderBackupSupported, listAutoBackupMetas, loadAutoBackupSettings,
+  restoreAutoBackupSnapshot, runAutoBackup, saveAutoBackupSettings,
+  type AutoBackupMeta, type AutoBackupSettings,
+} from '@/lib/auto-backup';
+import {
+  exportLessonPackage, importLessonPackage, isEncryptedLessonFile, listLessonChoices, readLessonPackageFile,
+  type LessonImportMode,
+} from '@/lib/lesson-package';
+import { saveLessonPackageFile } from '@/lib/lesson-package-file';
+import { MIN_BACKUP_PASSPHRASE_LENGTH } from '@/lib/backup-crypto';
+import { AUDIT_LOG_LIMIT, listAuditEvents, logAuditEvent, verifyAuditChain, type AuditChainResult, type AuditEvent, type AuditEventType } from '@/lib/audit-log';
+import { clearTrash, listTrashEntries, removeTrashEntry, TRASH_ENTRY_LIMIT, type TrashEntry } from '@/lib/trash';
 import {
   DEFAULT_SETTINGS, readJSON, useSettings, writeJSON, type AppTheme, type Settings,
 } from '@/lib/settings';
+import {
+  DEFAULT_ADVICE_DISPLAY_SETTINGS, readAdviceDisplaySettings, saveAdviceDisplaySettings,
+  type AdviceDisplaySettings,
+} from '@/lib/advice-library';
+import { normalizeHexColor, readableForeground } from '@/lib/theme-appearance';
+import {
+  createDefaultStartupSplashDesign, normalizeStartupSplashDesign, type StartupSplashDesign,
+} from '@/lib/startup-splash-design';
+import {
+  isHorizontalPageScrollDisabled, normalizePageSettings,
+  readDefaultPageSettings, saveDefaultPageSettings, type PageSettings,
+} from '@/lib/page-settings';
+import {
+  THEME_PALETTE_CATALOG, themePaletteMode, toggleThemePaletteFavoriteIds,
+  type ThemePaletteColors, type ThemePaletteRecord,
+} from '@/lib/theme-palette-catalog';
 import { cn } from '@/lib/utils';
 
 const TOOLBAR_KEY = 'aew:toolbar';
@@ -81,9 +143,8 @@ const TOOLBAR_PRESENTATION_KEY = 'aew:toolbar-presentation';
 const TOOL_PREFS_KEY = 'aew:tools';
 const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
-const LIBRARY_KEY = 'aew:library';
+const LIBRARY_KEY = LIBRARY_PREFERENCES_KEY;
 const WORKSPACE_KEY = 'aew:multi-workspace';
-const PERFORMANCE_KEY = 'aew:performance';
 const INPUT_MODE_KEY = 'aew:input-mode';
 const CALCULATOR_KEY = 'aew:calculator';
 
@@ -102,12 +163,11 @@ type WorkspaceState = {
   maximizedPane: 'primary' | 'secondary' | null;
   floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
 };
-type PerformanceSettings = { renderQuality: 'economy' | 'balanced'; renderNeighbors: boolean };
 type CalculatorPreferences = { mode: 'deg' | 'rad'; fraction: boolean; showHist: boolean; history: Array<{ expr: string; value: number }> };
 
 const DEFAULT_TOOL_PREFS: ToolPrefs = {
-  tool: 'pen', ink: '#17212b', hl: '#facc15', level: 1, brush: 'pen', shape: 'line', eraserMode: 'stroke',
-  eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40,
+  tool: 'pen', ink: '#17212b', hl: '#facc15', level: 1, brush: 'pen', brushPresetId: null, shape: 'line', eraserMode: 'stroke',
+  eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100, textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: '#facc15', shape: '#17212b', text: '#17212b' },
 };
@@ -116,7 +176,6 @@ const DEFAULT_PRESETS: PenPreset[] = [
   { brush: 'pencil', color: INK_COLORS[1], level: 0, width: BRUSH_WIDTHS.pencil[0] },
   { brush: 'fountain', color: INK_COLORS[0], level: 2, width: BRUSH_WIDTHS.fountain[2] },
 ];
-const DEFAULT_PERFORMANCE: PerformanceSettings = { renderQuality: 'economy', renderNeighbors: false };
 const PDF_TIMING_METRICS = [
   { key: 'open', label: 'فتح المستند' },
   { key: 'firstPage', label: 'ظهور الصفحة الأولى' },
@@ -131,39 +190,42 @@ const DEFAULT_WORKSPACE: WorkspaceState = {
 
 const navGroups: SettingsNavigationSection[] = [
   {
-    id: 'app', title: 'التطبيق',
+    id: 'app', title: 'التطبيق', icon: Settings2,
     items: [
       { id: 'general', label: 'عام', description: 'اللغة وبدء التشغيل والتأكيدات', icon: Settings2 },
       { id: 'appearance', label: 'المظهر والتخصيص', description: 'السمة والألوان وكثافة الواجهة', icon: Palette },
       { id: 'library', label: 'المكتبة والملفات', description: 'الترتيب والمجلدات والاستيراد', icon: BookOpen },
+      { id: 'advice', label: 'إدارة النصائح', description: 'مكتبة النصائح والصور والعرض أثناء الشرح', icon: WandSparkles },
     ],
   },
   {
-    id: 'reading', title: 'القراءة والشرح',
+    id: 'reading', title: 'القراءة والشرح', icon: PenLine,
     items: [
       { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
       { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
-      { id: 'radial', label: 'الشريط العائم والراديال', description: 'التخطيط والحجم والشفافية وترتيب الراديال', icon: SlidersHorizontal },
-      { id: 'toolbar-customize', label: 'تخصيص Smart Dock', description: 'تثبيت الحواف وإدارة الأدوات والترتيب', icon: LayoutGrid },
+      { id: 'scientific-library', label: 'المكتبة العلمية', description: 'الرسوم والصور العلمية وإدراجها في السبورة', icon: Sigma },
+      { id: 'radial', label: 'الشريط والأدوات', description: 'التخطيط والراديال وFloating Bar وSmart Dock', icon: SlidersHorizontal },
       { id: 'tact', label: 'قلم TACT', description: 'السرعة والتنعيم واختبار القلم', icon: WandSparkles },
+      { id: 'clock', label: 'الساعة', description: 'الساعة الهادئة أثناء ملء الشاشة', icon: Clock },
     ],
   },
     {
-      id: 'whiteboard', title: 'السبورة',
+      id: 'whiteboard', title: 'السبورة', icon: Presentation,
       items: [
         { id: 'whiteboard', label: 'السبورة البيضاء', description: 'ملء الشاشة والعرض الافتراضي لكل الملفات', icon: Presentation },
       ],
     },
   {
-    id: 'controls', title: 'التحكم ومساحة العمل',
+    id: 'controls', title: 'التحكم ومساحة العمل', icon: LayoutGrid,
     items: [
       { id: 'shortcuts', label: 'الاختصارات والتحكم', description: 'لوحة المفاتيح وAir Mouse ومؤشر العرض', icon: Keyboard },
+      { id: 'system-control-bar', label: 'شريط النظام', description: 'إظهار أوامر سطح المكتب وإدارة الأزرار والموضع العائم', icon: Monitor },
       { id: 'calculator', label: 'الآلة الحاسبة', description: 'الدرجات والكسور والسجل والذاكرة', icon: CalculatorIcon },
       { id: 'workspace', label: 'مساحة العمل', description: 'التبويبات والتقسيم والملفات العائمة والسحب من الحواف', icon: LayoutGrid },
     ],
   },
   {
-    id: 'system', title: 'النظام والبيانات',
+    id: 'system', title: 'النظام والبيانات', icon: Database,
     items: [
       { id: 'performance', label: 'الأداء', description: 'أولوية الصفحات وجودة العرض والذاكرة', icon: Gauge },
       { id: 'data', label: 'البيانات والنسخ الاحتياطي', description: 'حفظ محلي وتصدير واستعادة', icon: Database },
@@ -180,13 +242,16 @@ const navEnglish: Record<string, [string, string]> = {
   general: ['عام', 'General'],
   appearance: ['المظهر والتخصيص', 'Appearance & customization'],
   library: ['المكتبة والملفات', 'Library & files'],
+  advice: ['إدارة النصائح', 'Advice library'],
   pdf: ['عارض PDF', 'PDF viewer'],
   annotation: ['أدوات التعليق', 'Annotation tools'],
-  radial: ['الشريط العائم والراديال', 'Floating toolbar & radial'],
+  'scientific-library': ['المكتبة العلمية', 'Scientific library'],
+  radial: ['الشريط والأدوات', 'Toolbar & tools'],
   'toolbar-customize': ['تخصيص Smart Dock', 'Customize Smart Dock'],
   tact: ['قلم TACT', 'Pen settings'],
   whiteboard: ['السبورة البيضاء', 'Whiteboard'],
   shortcuts: ['الاختصارات والتحكم', 'Shortcuts & controls'],
+  'system-control-bar': ['شريط النظام', 'System Control Bar'],
   calculator: ['الآلة الحاسبة', 'Calculator'],
   workspace: ['مساحة العمل', 'Workspace'],
   performance: ['الأداء', 'Performance'],
@@ -197,13 +262,17 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   general: ['اللغة وبدء التشغيل والتأكيدات', 'Language, startup, and confirmations'],
   appearance: ['السمة والألوان وكثافة الواجهة', 'Theme, colors, and interface density'],
   library: ['الترتيب والمجلدات والاستيراد', 'Sorting, folders, and import'],
+  advice: ['النصائح والصور والعرض أثناء الشرح', 'Advice, images, and classroom display'],
+  clock: ['الساعة الهادئة أثناء ملء الشاشة', 'Stealth clock in fullscreen'],
   pdf: ['التكبير والتمرير وعرض الصفحات', 'Zoom, scrolling, and page display'],
   annotation: ['أقلام وألوان وسماكة وأشكال', 'Pens, colors, thickness, and shapes'],
+  'scientific-library': ['الرسوم والصور العلمية وإدراجها في السبورة', 'Browse scientific diagrams and add them to the whiteboard'],
   radial: ['التخطيط والحجم والشفافية وترتيب الراديال', 'Layout, size, opacity, and radial order'],
   'toolbar-customize': ['تثبيت الحواف وإدارة الأدوات والترتيب', 'Docking, tools, and ordering'],
   tact: ['السرعة والتنعيم واختبار القلم', 'Speed, smoothing, and pen test'],
   whiteboard: ['ملء الشاشة والعرض الافتراضي لكل الملفات', 'Fullscreen and default view for all files'],
   shortcuts: ['لوحة المفاتيح وAir Mouse ومؤشر العرض', 'Keyboard, Air Mouse, and presenter pointer'],
+  'system-control-bar': ['أزرار النظام والموضع والطي والسحب', 'System buttons, position, collapse, and dragging'],
   calculator: ['الدرجات والكسور والسجل والذاكرة', 'Angles, fractions, history, and memory'],
   workspace: ['التبويبات والتقسيم والملفات العائمة والسحب من الحواف', 'Tabs, split view, floating files, and edge gestures'],
   performance: ['أولوية الصفحات وجودة العرض والذاكرة', 'Page priority, rendering quality, and memory'],
@@ -211,27 +280,35 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   about: ['الإصدار والتخزين والعمل دون اتصال', 'Version, storage, and offline use'],
 };
 const searchEnglish: Record<string, [string, string, string, string]> = {
+  'system-control-bar-settings': ['إعدادات System Control Bar', 'System Control Bar settings', 'إظهار أو إخفاء أزرار النظام، وموضع الشريط العائم واتجاهه وحجمه.', 'Show or hide system buttons and adjust the floating bar position, direction, and size.'],
+  'advice-library': ['إدارة النصائح', 'Manage advice', 'إضافة النصائح والصور وتصنيفها وتصديرها.', 'Add, categorize, manage, and export advice and images.'],
   language: ['لغة التطبيق', 'App language', 'التبديل بين العربية والإنجليزية لكل الواجهة.', 'Switch the interface between Arabic and English.'],
   english: ['تسميات إنجليزية مساعدة / English labels', 'Secondary English labels', 'إظهار الإنجليزية أسفل النصوص العربية.', 'Show English beside Arabic labels.'],
   startup: ['استعادة آخر مستند عند بدء التشغيل', 'Restore last document on startup', 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.', 'Open the library or resume the last document.'],
+  'stealth-clock': ['الساعة الهادئة', 'Stealth clock', 'ساعة صغيرة هادئة تظهر عند الحاجة في أحد الأركان أثناء ملء الشاشة، مع اختيار المدينة والمنطقة الزمنية ونظام 12/24 ساعة.', 'A small quiet clock that appears on demand in a screen corner during fullscreen, with city, timezone, and 12/24-hour options.'],
+  'exam-clock': ['ساعة الامتحان', 'Exam clock', 'عدّاد تنازلي كبير في منتصف الشاشة بمدة أو وقت انتهاء، مع تنبيه بصري هادئ عند اقتراب النهاية.', 'A large center-screen countdown by duration or end time, with a calm visual alert near the end.'],
   'confirm-delete': ['تأكيد قبل الحذف', 'Confirm before deleting', 'إظهار خطوة تأكيد قبل حذف ملف أو مجلد.', 'Ask before deleting a file or folder.'],
   'board-background': ['خلفية السبورة', 'Whiteboard background', 'اختيار السبورة البيضاء أو السوداء.', 'Choose a light or dark whiteboard.'],
   'whiteboard-display-default': ['طريقة عرض السبورة الافتراضية', 'Default whiteboard display', 'تُطبق على كل الملفات ما لم تضبط عرضًا خاصًا لملف.', 'Applies to all files unless a file has its own view settings.'],
   'whiteboard-orientation-default': ['اتجاه صفحة السبورة الافتراضي', 'Default whiteboard orientation', 'تُطبق على كل الملفات ما لم تضبط اتجاهًا خاصًا لملف.', 'Applies to all files unless a file has its own orientation.'],
   'whiteboard-axis-default': ['اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction', 'تُطبق على كل الملفات ما لم تضبط اتجاهًا خاصًا لملف.', 'Applies to all files unless a file has its own scroll direction.'],
-  theme: ['السمة الفاتحة أو الداكنة', 'Light or dark theme', 'تغيير ألوان واجهة التطبيق.', 'Change the app interface colors.'],
-  'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose a local wallpaper for the library and settings.'],
-  accent: ['لون الواجهة', 'Interface accent', 'اختيار البترولي أو الأزرق أو الذهبي.', 'Choose petrol, blue, or gold.'],
+  theme: ['السمة الفاتحة أو الداكنة', 'Theme appearance', 'اختيار السمة الفاتحة أو الداكنة أو متابعة إعداد الجهاز.', 'Choose light, dark, or follow your device.'],
+  'theme-colors': ['ألوان الثيم', 'Theme colors', 'تخصيص لون الخلفية واللوحات لكل وضع.', 'Customize the background and surface colors for each mode.'],
+  'theme-wallpapers': ['صورة خلفية لكل سمة', 'Theme wallpapers', 'اختيار صورة محلية وضبطها للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.', 'Choose and adjust a local wallpaper for the library and settings.'],
+  'startup-branding': ['محرر شاشة البداية', 'Startup screen editor', 'تخصيص الخلفية والصورة والنصوص والتخطيطات محليًا.', 'Customize the background, portrait, text, and layout locally.'],
+  accent: ['لون الواجهة', 'Interface accent', 'اختيار لون جاهز أو لون مخصص.', 'Choose a preset or custom color.'],
   density: ['كثافة الواجهة', 'Interface density', 'اختيار المسافات المريحة أو المدمجة.', 'Choose comfortable or compact spacing.'],
   'font-scale': ['حجم النص', 'Text size', 'تكبير أو تصغير عناصر الواجهة النصية.', 'Increase or decrease interface text size.'],
   'library-sort': ['ترتيب الملفات', 'Sort files', 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.', 'Sort by opened, modified, added, name, or size.'],
+  'library-density': ['كثافة بطاقات المكتبة', 'Library card density', 'اختيار حجم بطاقات الكتب مع حفظه مستقلًا عن كثافة التطبيق.', 'Choose library card size independently from the app-wide density.'],
   'library-import': ['استيراد PDF والمجلدات', 'Import PDFs and folders', 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.', 'Open the library to add a file or folder.'],
+  'sticker-library': ['مكتبة الملصقات', 'Sticker library', 'إدارة الملصقات والصور المحفوظة محليًا.', 'Manage locally stored stickers and images.'],
   zoom: ['تكبير المستند', 'Document zoom', 'تعديل مستوى التكبير للمستند الحالي.', 'Adjust zoom for the current document.'],
-  continuous: ['التمرير المتصل', 'Continuous scrolling', 'الصفحات متتابعة رأسيًا ويظل موضع كل مستند محفوظًا.', 'Scroll through pages continuously; each document keeps its own position.'],
+  continuous: ['اتجاه وطريقة تمرير PDF الافتراضيان', 'Default PDF scroll direction and mode', 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.', 'These defaults apply to new documents; each document can be customized separately.'],
   'scroll-speed': ['سرعة التمرير', 'Scroll speed', 'اختيار بطيء أو عادي أو سريع أو توربو.', 'Choose slow, normal, fast, or turbo.'],
   'pen-presets': ['إعدادات الأقلام المسبقة', 'Pen presets', 'اختيار لون وسماكة ونوع لكل قلم.', 'Choose a color, thickness, and type for each pen.'],
   'tool-defaults': ['إعدادات الأدوات للمستند', 'Document tool settings', 'لون التظليل والممحاة والأشكال للمستند الحالي.', 'Set highlight, eraser, and shape options for this document.'],
-  'smart-shape-recognition': ['التعرّف الذكي على الأشكال', 'Smart shape recognition', 'حوّل الخط أو السهم أو الشكل المرسوم بعد تثبيت القلم لفترة قصيرة.', 'Convert a drawn line, arrow, or shape after briefly holding the pen still.'],
+  'smart-shape-recognition': ['التعرّف الذكي على الأشكال', 'Smart shape recognition', 'حوّل الخط أو السهم أو الشكل عند ثبات القلم ملامسًا للشاشة.', 'Convert a drawn line, arrow, or shape when the pen pauses while still touching the screen.'],
   'toolbar-layout': ['تخطيط الشريط', 'Toolbar layout', 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.', 'Choose Smart Dock, Huawei radial, segmented radial, or horizontal toolbar.'],
   'toolbar-opacity': ['شفافية الشريط وحجمه', 'Toolbar opacity and size', 'ضبط الوضوح والحجم والموضع والقفل.', 'Adjust opacity, size, position, and lock.'],
   'matepad-icon-spacing': ['المسافة بين أيقونات Huawei Radial', 'Huawei radial icon spacing', 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.', 'Adjust spacing between colors, modes, and tool icons.'],
@@ -253,9 +330,12 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'workspace-file-drawer': ['درج الملفات والسحب من الحافة', 'File drawer and edge gestures', 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.', 'Choose a handle or edge gesture and assign each side.'],
   'render-quality': ['جودة العرض والذاكرة', 'Rendering quality and memory', 'تقليل كثافة العرض أو استخدام توازن أعلى.', 'Reduce rendering load or choose higher quality.'],
   'pdf-diagnostics': ['قياسات سرعة PDF', 'PDF performance metrics', 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.', 'Local timings for open, first page, navigation, and switching.'],
+  'frame-timing': ['قياس معدل الإطارات', 'Frame timing', 'زمن الإطار أثناء التمرير في المستند، محفوظ على هذا الجهاز فقط.', 'Frame times while scrolling a document, stored on this device only.'],
   'pdf-runtime-check': ['تشخيص استيراد PDF', 'PDF import diagnostics', 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.', 'Local PDF.js and WebView2 test; no filenames or data are sent.'],
   'backup-export': ['تصدير نسخة محلية', 'Export local backup', 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.', 'Export documents, source files, and settings as JSON.'],
   'backup-import': ['استعادة نسخة محلية', 'Restore local backup', 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.', 'Restore local data from a selected backup.'],
+  'lesson-transfer': ['نقل درس', 'Lesson transfer', 'تصدير درس واحد بكتابه وكتابتك وصفحات السبورة واستيراده دون استبدال المكتبة.', 'Export one lesson with its book, annotations and board pages and import it without replacing the library.'],
+  'auto-backup': ['نسخ احتياطي تلقائي', 'Automatic backup', 'نسخة داخلية دورية للتعليقات والسبورات وبيانات الملفات والإعدادات.', 'Periodic internal copy of annotations, boards, document records and settings.'],
   'erase-data': ['حذف بيانات المكتبة', 'Delete library data', 'حذف المستندات والتعليقات المحلية بعد التأكيد.', 'Delete local documents and annotations after confirmation.'],
   'radial-layout-note': ['ملاحظات تخطيط الراديال', 'Radial layout notes', 'التخطيطات المتاحة وإعدادات تخصيص الراديال.', 'Available layouts and radial customization options.'],
   'input-device-profile': ['ملف جهاز الإدخال', 'Input device profile', 'اختر ملف الإدخال المناسب دون افتراض خصائص غير مرصودة.', 'Choose an input profile without assuming unreported capabilities.'],
@@ -266,6 +346,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
 };
 
 const searchIndex: SettingsSearchResult[] = [
+  { id: 'advice-library', categoryId: 'advice', title: 'إدارة النصائح', description: 'إضافة النصائح والصور وتصنيفها وتصديرها.' },
   { id: 'language', categoryId: 'general', title: 'لغة التطبيق', description: 'التبديل بين العربية والإنجليزية لكل الواجهة.' },
   { id: 'english', categoryId: 'general', title: 'تسميات إنجليزية مساعدة / English labels', description: 'إظهار الإنجليزية أسفل النصوص العربية.' },
   { id: 'startup', categoryId: 'general', title: 'استعادة آخر مستند عند بدء التشغيل', description: 'ابدأ من المكتبة أو افتح آخر مستند استُخدم.' },
@@ -274,26 +355,33 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'whiteboard-display-default', categoryId: 'whiteboard', title: 'طريقة عرض السبورة الافتراضية', description: 'ملء الشاشة أو ملاءمة الصفحة أو التمديد.' },
   { id: 'whiteboard-orientation-default', categoryId: 'whiteboard', title: 'اتجاه صفحة السبورة الافتراضي', description: 'حسب الملف أو طولي أو عرضي.' },
   { id: 'whiteboard-axis-default', categoryId: 'whiteboard', title: 'اتجاه تمرير السبورة الافتراضي', description: 'تمرير رأسي أو أفقي.' },
-  { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'تغيير ألوان واجهة التطبيق.' },
+  { id: 'theme', categoryId: 'appearance', title: 'السمة الفاتحة أو الداكنة', description: 'اختيار الفاتح أو الداكن أو حسب إعداد الجهاز.' },
+  { id: 'theme-colors', categoryId: 'appearance', title: 'ألوان الثيم', description: 'تخصيص لون الخلفية واللوحات لكل وضع.' },
   { id: 'theme-wallpapers', categoryId: 'appearance', title: 'صورة خلفية لكل سمة', description: 'اختيار صورة محلية للوضع الفاتح أو الداكن خلف المكتبة والإعدادات.' },
+  { id: 'startup-branding', categoryId: 'appearance', title: 'محرر شاشة البداية', description: 'تخصيص الخلفية والصورة والنصوص والتخطيطات محليًا.' },
   { id: 'accent', categoryId: 'appearance', title: 'لون الواجهة', description: 'اختيار البترولي أو الأزرق أو الذهبي.' },
   { id: 'density', categoryId: 'appearance', title: 'كثافة الواجهة', description: 'اختيار المسافات المريحة أو المدمجة.' },
   { id: 'font-scale', categoryId: 'appearance', title: 'حجم النص', description: 'تكبير أو تصغير عناصر الواجهة النصية.' },
   { id: 'library-sort', categoryId: 'library', title: 'ترتيب الملفات', description: 'آخر فتح أو تعديل أو إضافة أو الاسم أو الحجم.' },
+  { id: 'library-density', categoryId: 'library', title: 'كثافة بطاقات المكتبة', description: 'حجم بطاقات الكتب والمسافات بينها.' },
   { id: 'library-import', categoryId: 'library', title: 'استيراد PDF والمجلدات', description: 'افتح المكتبة لإضافة ملف أو إنشاء مجلد.' },
+  { id: 'sticker-library', categoryId: 'library', title: 'مكتبة الملصقات', description: 'إضافة الملصقات وتنظيمها واستيرادها وتصديرها.' },
   { id: 'zoom', categoryId: 'pdf', title: 'تكبير المستند', description: 'تعديل مستوى التكبير للمستند الحالي.' },
-  { id: 'continuous', categoryId: 'pdf', title: 'التمرير المتصل', description: 'الصفحات متتابعة رأسيًا ويظل موضع كل مستند محفوظًا.' },
+  { id: 'continuous', categoryId: 'pdf', title: 'اتجاه وطريقة تمرير PDF الافتراضيان', description: 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.' },
   { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
   { id: 'pen-presets', categoryId: 'annotation', title: 'إعدادات الأقلام المسبقة', description: 'اختيار لون وسماكة ونوع لكل قلم.' },
   { id: 'tool-defaults', categoryId: 'annotation', title: 'إعدادات الأدوات للمستند', description: 'لون التظليل والممحاة والأشكال للمستند الحالي.' },
-  { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الخط أو السهم أو الشكل المرسوم بعد تثبيت القلم لفترة قصيرة.' },
+  { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الرسم عندما يتوقف القلم مع بقائه ملامسًا للشاشة.' },
   { id: 'toolbar-layout', categoryId: 'radial', title: 'تخطيط الشريط', description: 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.' },
+  { id: 'system-control-bar-settings', categoryId: 'system-control-bar', title: 'إعدادات System Control Bar', description: 'إظهار أو إخفاء أزرار النظام، وموضع الشريط العائم واتجاهه وحجمه.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
   { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
-  { id: 'smart-dock-tools', categoryId: 'toolbar-customize', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
-  { id: 'smart-dock-docking', categoryId: 'toolbar-customize', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
+  { id: 'smart-dock-tools', categoryId: 'radial', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
+  { id: 'smart-dock-docking', categoryId: 'radial', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
+  { id: 'stealth-clock', categoryId: 'clock', title: 'الساعة الهادئة', description: 'ساعة شفافة تظهر عند المرور على ركن الشاشة في وضع ملء الشاشة وتختفي تلقائيًا.' },
+  { id: 'exam-clock', categoryId: 'clock', title: 'ساعة الامتحان', description: 'عدّاد تنازلي كبير في منتصف الشاشة يستمر حتى عند إخفائه.' },
   { id: 'tact-speed', categoryId: 'tact', title: 'سرعة القلم والتنعيم', description: 'ضبط السرعة والتنعيم ومثبت الخط.' },
   { id: 'tact-input-shortcuts', categoryId: 'tact', title: 'اختصارات إيماءات قلم TACT', description: 'اختياري: ضغط مطوّل أو نقر مزدوج لتبديل الوضع والممحاة والتراجع والآلة الحاسبة.' },
   { id: 'button-reset-mode-button-position', categoryId: 'tact', title: 'موضع زر WRITE / SCROLL العائم', description: 'اسحب الزر إلى أي موضع، واحفظ موقعه محليًا أو أعده إلى موضعه الأول.' },
@@ -308,9 +396,12 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'workspace-file-drawer', categoryId: 'workspace', title: 'درج الملفات والسحب من الحافة', description: 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.' },
   { id: 'render-quality', categoryId: 'performance', title: 'جودة العرض والذاكرة', description: 'تقليل كثافة العرض أو استخدام توازن أعلى.' },
   { id: 'pdf-diagnostics', categoryId: 'performance', title: 'قياسات سرعة PDF', description: 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.' },
+  { id: 'frame-timing', categoryId: 'performance', title: 'قياس معدل الإطارات', description: 'زمن الإطار أثناء التمرير في المستند، محفوظ على هذا الجهاز فقط.' },
   { id: 'pdf-runtime-check', categoryId: 'performance', title: 'تشخيص استيراد PDF', description: 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.' },
   { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
   { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
+  { id: 'lesson-transfer', categoryId: 'data', title: 'نقل درس', description: 'تصدير درس واحد بكتابه وكتابتك وصفحات السبورة واستيراده على جهاز آخر دون استبدال المكتبة.' },
+  { id: 'auto-backup', categoryId: 'data', title: 'نسخ احتياطي تلقائي', description: 'نسخة داخلية دورية للتعليقات والسبورات وبيانات الملفات والإعدادات.' },
   { id: 'erase-data', categoryId: 'data', title: 'حذف بيانات المكتبة', description: 'حذف المستندات والتعليقات المحلية بعد التأكيد.' },
 ];
 
@@ -318,45 +409,192 @@ function normalizeText(value: string) {
   return value.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه');
 }
 
-function SettingCard({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
+const AUDIT_EVENT_LABELS: Record<AuditEventType, string> = {
+  'backup.export': 'تصدير نسخة احتياطية',
+  'backup.export.encrypted': 'تصدير نسخة مشفرة',
+  'backup.import': 'استعادة نسخة احتياطية',
+  'backup.import.failed': 'فشل استعادة نسخة',
+  'library.erase': 'مسح المكتبة المحلية',
+  'document.delete': 'حذف مستند',
+  'document.restore': 'استعادة مستند من سلة المحذوفات',
+  'trash.purge': 'حذف نهائي من سلة المحذوفات',
+  'trash.empty': 'تفريغ سلة المحذوفات',
+  'sync.pairing.approved': 'قبول ربط جهاز',
+  'sync.peer.removed': 'إزالة جهاز مربوط',
+};
+
+type ToolbarTab = 'layout' | 'radial' | 'dock';
+function TabOnly({ tab, current, children }: { tab: ToolbarTab; current: ToolbarTab; children: ReactNode }) {
+  return tab === current ? <>{children}</> : null;
+}
+
+function autoBackupStatusText(settings: AutoBackupSettings): string {
+  const when = settings.lastRunAt
+    ? new Date(settings.lastRunAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })
+    : null;
+  if (settings.lastStatus === 'saved' && when) return `آخر نسخة تلقائية: ${when} · ${formatBytes(settings.lastBytes)}`;
+  if (settings.lastStatus === 'skipped' && when) return `لا تغييرات جديدة منذ ${when}`;
+  if (settings.lastStatus === 'failed') return `فشلت آخر محاولة${settings.lastError ? `: ${settings.lastError}` : ''}`;
+  return 'لم تُنشأ نسخة تلقائية بعد.';
+}
+
+const AUTO_BACKUP_INTERVAL_LABELS: Record<number, string> = {
+  6: 'كل 6 ساعات',
+  12: 'كل 12 ساعة',
+  24: 'كل يوم',
+  72: 'كل 3 أيام',
+  168: 'كل أسبوع',
+};
+
+function SettingCard({
+  id, title, description, children, collapsible = false, defaultExpanded = false,
+  persistExpanded = false, collapsedSummary,
+}: {
+  id: string;
+  title: string;
+  description?: string;
+  children: ReactNode;
+  collapsible?: boolean;
+  defaultExpanded?: boolean;
+  persistExpanded?: boolean;
+  collapsedSummary?: ReactNode;
+}) {
   const { t } = useSettings();
+  const expandedStorageKey = `aew:settings-card-expanded:${id}`;
+  const [expanded, setExpanded] = useState(() => {
+    if (!persistExpanded) return defaultExpanded;
+    const saved = readJSON<boolean | null>(expandedStorageKey, null);
+    return typeof saved === 'boolean' ? saved : defaultExpanded;
+  });
   const translation = searchEnglish[id];
+  const contentId = `setting-card-content-${id}`;
+  const heading = translation ? t(translation[0], translation[1]) : title;
+  const detail = translation ? t(translation[2], translation[3]) : description;
+  const toggleExpanded = () => {
+    const next = !expanded;
+    setExpanded(next);
+    if (persistExpanded) writeJSON(expandedStorageKey, next);
+  };
   return (
-    <section data-setting-id={id} className="scroll-mt-8 rounded-xl border border-border bg-card/70 p-4 sm:p-5">
-      <div className="mb-3">
-        <h3 className="font-semibold">{translation ? t(translation[0], translation[1]) : title}</h3>
-        {(translation ? translation[2] : description) && (
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            {translation ? t(translation[2], translation[3]) : description}
-          </p>
-        )}
+    <section data-setting-id={id} className="scroll-mt-8 rounded-xl border border-border bg-card/70 p-4 text-card-foreground sm:p-5">
+      {collapsible ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={contentId}
+          onClick={toggleExpanded}
+          className="mb-3 flex min-h-10 w-full items-center justify-between gap-3 rounded-md text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="min-w-0">
+            <span className="block font-semibold">{heading}</span>
+            {detail && (!collapsedSummary || expanded) && (
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                {detail}
+              </span>
+            )}
+            {!expanded && collapsedSummary && (
+              <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                {collapsedSummary}
+              </span>
+            )}
+          </span>
+          <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-muted-foreground transition-transform ${expanded ? 'rotate-180' : ''}`} />
+        </button>
+      ) : (
+        <div className="mb-3">
+          <h3 className="font-semibold">{heading}</h3>
+          {detail && (
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              {detail}
+            </p>
+          )}
+        </div>
+      )}
+      <div id={contentId} hidden={collapsible && !expanded}>
+        {children}
       </div>
-      {children}
     </section>
   );
 }
 
 function SelectField({ label, value, onChange, options, testId }: {
   label: string; value: string; onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>; testId: string;
+  options: Array<{ value: string; label: string; disabled?: boolean }>; testId: string;
 }) {
   return (
     <label className="flex min-h-10 items-center justify-between gap-4 text-sm">
       <span>{label}</span>
       <select data-testid={testId} value={value} onChange={(event) => onChange(event.target.value)}
         className="min-h-9 min-w-36 rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring">
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        {options.map((option) => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
       </select>
     </label>
   );
 }
 
-function ToggleField({ label, description, checked, onChange, testId }: {
-  label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; testId: string;
+function MiniPage({ x, y, width, height, active = false }: {
+  x: number; y: number; width: number; height: number; active?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-background/40 p-3">
-      <input data-testid={testId} type="checkbox" role="switch" checked={checked} onChange={(event) => onChange(event.target.checked)}
+    <g>
+      <rect x={x} y={y} width={width} height={height} rx="3"
+        fill={active ? 'hsl(var(--primary) / 0.14)' : 'hsl(var(--background))'}
+        stroke={active ? 'hsl(var(--primary))' : 'hsl(var(--border))'} strokeWidth={active ? 2 : 1.5} />
+      <path d={`M${x + width * 0.2} ${y + height * 0.32}h${width * 0.6}M${x + width * 0.2} ${y + height * 0.48}h${width * 0.48}M${x + width * 0.2} ${y + height * 0.64}h${width * 0.58}`}
+        fill="none" stroke="hsl(var(--muted-foreground) / 0.62)" strokeLinecap="round" strokeWidth="1.4" />
+    </g>
+  );
+}
+
+function PageFlowPreview({ variant, title, description, testId }: {
+  variant: 'vertical' | 'horizontal' | 'auto' | 'single' | 'page' | 'spread';
+  title: string;
+  description: string;
+  testId: string;
+}) {
+  return (
+    <div data-testid={testId} className="flex min-h-[64px] items-center gap-3 rounded-lg border border-border/80 bg-background/45 px-3 py-2">
+      <svg aria-hidden="true" viewBox="0 0 100 56" className="h-12 w-[86px] shrink-0">
+        {variant === 'vertical' && <>
+          <MiniPage x={28} y={-22} width={44} height={34} />
+          <MiniPage x={28} y={12} width={44} height={34} active />
+          <MiniPage x={28} y={46} width={44} height={34} />
+        </>}
+        {variant === 'horizontal' && <>
+          <MiniPage x={-38} y={9} width={54} height={38} />
+          <MiniPage x={16} y={9} width={54} height={38} active />
+          <MiniPage x={70} y={9} width={54} height={38} />
+        </>}
+        {variant === 'auto' && <>
+          <MiniPage x={11} y={10} width={27} height={38} active />
+          <path d="M42 28h15m-5-5 5 5-5 5" fill="none" stroke="hsl(var(--primary))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <MiniPage x={62} y={15} width={31} height={26} active />
+        </>}
+        {variant === 'single' && <MiniPage x={31} y={4} width={38} height={48} active />}
+        {variant === 'page' && <>
+          <MiniPage x={31} y={4} width={38} height={48} active />
+          <path d="M23 28h-9m0 0 4-4m-4 4 4 4m62-4h9m0 0-4-4m4 4-4 4"
+            fill="none" stroke="hsl(var(--primary))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+        </>}
+        {variant === 'spread' && <>
+          <MiniPage x={13} y={9} width={36} height={39} active />
+          <MiniPage x={51} y={9} width={36} height={39} active />
+        </>}
+      </svg>
+      <span className="min-w-0">
+        <span className="block text-xs font-semibold text-foreground">{title}</span>
+        <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{description}</span>
+      </span>
+    </div>
+  );
+}
+
+function ToggleField({ label, description, checked, onChange, testId, disabled }: {
+  label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; testId: string; disabled?: boolean;
+}) {
+  return (
+    <label className={cn('flex cursor-pointer items-start gap-3 rounded-lg border border-border/80 bg-background/40 p-3', disabled && 'cursor-not-allowed opacity-50')}>
+      <input data-testid={testId} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)}
         className="mt-0.5 size-4 shrink-0 accent-[hsl(var(--petrol))]" />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium">{label}</span>
@@ -398,6 +636,29 @@ function ChoiceButtons<T extends string>({ value, options, onChange, testPrefix 
   );
 }
 
+function ThemeColorField({ label, value, testId, onChange }: {
+  label: string;
+  value: string;
+  testId: string;
+  onChange(value: string): void;
+}) {
+  const safeColor = normalizeHexColor(value, '#000000');
+  const foreground = readableForeground(safeColor);
+  return (
+    <label className="flex min-h-12 items-center justify-between gap-3 rounded-lg border border-border bg-background/70 px-3 py-2 text-sm">
+      <span className="min-w-0">{label}</span>
+      <span className="flex shrink-0 items-center gap-2">
+        <span className="font-mono-num text-[11px] text-muted-foreground">{safeColor.toUpperCase()}</span>
+        <input data-testid={testId} aria-label={label} type="color" value={safeColor}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          className="size-9 cursor-pointer rounded-md border border-border bg-background p-1" />
+        <span aria-hidden="true" className="grid size-6 place-items-center rounded-full border border-border text-[10px] font-semibold"
+          style={{ backgroundColor: safeColor, color: foreground }}>Aa</span>
+      </span>
+    </label>
+  );
+}
+
 export default function SettingsCenterPage() {
   const desktopRuntime = isTauri();
   const [, navigate] = useLocation();
@@ -415,6 +676,23 @@ export default function SettingsCenterPage() {
   const calc = useCalculator();
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
+  const [defaultPageSettings, setDefaultPageSettings] = useState<PageSettings>(() => readDefaultPageSettings());
+  const [adviceSettings, setAdviceSettings] = useState<AdviceDisplaySettings>(() => readAdviceDisplaySettings());
+  const updateAdviceSettings = (patch: Partial<AdviceDisplaySettings>) => {
+    setAdviceSettings((current) => saveAdviceDisplaySettings({ ...current, ...patch }));
+  };
+  const updateDefaultPageSettings = (patch: Partial<PageSettings>) => {
+    const requested = { ...defaultPageSettings, ...patch };
+    const next = normalizePageSettings(requested);
+    setDefaultPageSettings(next);
+    saveDefaultPageSettings(next);
+    if (requested.turnMode === 'spread' && requested.scrollDirection === 'horizontal') {
+      toast({
+        title: t('تم ضبط اتجاه التمرير', 'Scroll direction adjusted'),
+        description: t('وضع الصفحتين يستخدم صفوفًا رأسية؛ لذلك تم اختيار التمرير الرأسي.', 'Two-page spread uses vertical rows, so vertical scrolling was selected.'),
+      });
+    }
+  };
   const params = new URLSearchParams(window.location.search);
   const initialSection = params.get('section') ?? 'general';
   const docId = params.get('doc');
@@ -425,38 +703,44 @@ export default function SettingsCenterPage() {
     [],
   );
   const isAndroidTauri = detectedInputRuntime.platform === 'android' && detectedInputRuntime.runtime === 'tauri';
+  const isWindowsTauri = detectedInputRuntime.platform === 'windows' && detectedInputRuntime.runtime === 'tauri';
+  const settingsPlatformKind = settingsPlatform(detectedInputRuntime);
   const platformNavGroups = useMemo(() => {
-    if (!isAndroidTauri) return navGroups;
-    return navGroups
-      .map((group) => {
-        if (group.id === 'controls') {
-          return { ...group, items: group.items.filter((item) => item.id !== 'shortcuts') };
-        }
-        if (group.id === 'reading') {
-          return {
-            ...group,
-            items: group.items.map((item) => item.id === 'tact'
-              ? { ...item, label: 'القلم واللمس', description: 'Huawei M-Pencil واللمس والضغط الفعلي' }
-              : item),
-          };
-        }
-        return group;
-      })
+    // One visibility table decides which sections exist on this platform.
+    const visible = navGroups
+      .map((group) => ({ ...group, items: group.items.filter((item) => settingsSectionVisible(item.id, settingsPlatformKind)) }))
       .filter((group) => group.items.length > 0);
-  }, [isAndroidTauri]);
-  const localizedNavGroups = useMemo(() => platformNavGroups.map((group) => ({
-    ...group,
-    title: navEnglish[group.id] ? t(...navEnglish[group.id]) : group.title,
-    items: group.items.map((item) => ({
-      ...item,
-      label: navEnglish[item.id] ? t(...navEnglish[item.id]) : item.label,
-      description: navDescriptionEnglish[item.id] ? t(...navDescriptionEnglish[item.id]) : item.description,
-    })),
-  })), [platformNavGroups, t]);
+    if (settingsPlatformKind !== 'android') return visible;
+    const penTitle = settingsPenSectionTitle(settingsPlatformKind);
+    return visible.map((group) => group.id === 'reading'
+      ? {
+        ...group,
+        items: group.items.map((item) => item.id === 'tact'
+          ? { ...item, label: penTitle.ar, description: 'استجابة القلم واللمس وبيانات الضغط الفعلية' }
+          : item),
+      }
+      : group);
+  }, [settingsPlatformKind]);
+  const localizedNavGroups = useMemo(() => {
+    const penTitle = settingsPenSectionTitle(settingsPlatformKind);
+    return platformNavGroups.map((group) => ({
+      ...group,
+      title: navEnglish[group.id] ? t(...navEnglish[group.id]) : group.title,
+      items: group.items.map((item) => ({
+        ...item,
+        // The translation table would otherwise rename the pen page back to TACT.
+        label: item.id === 'tact' && settingsPlatformKind === 'android'
+          ? t(penTitle.ar, penTitle.en)
+          : navEnglish[item.id] ? t(...navEnglish[item.id]) : item.label,
+        description: item.id === 'tact' && settingsPlatformKind === 'android'
+          ? t('استجابة القلم واللمس وبيانات الضغط الفعلية', 'Pen and touch response with the pressure values the device actually reports')
+          : navDescriptionEnglish[item.id] ? t(...navDescriptionEnglish[item.id]) : item.description,
+      })),
+    }));
+  }, [platformNavGroups, settingsPlatformKind, t]);
   const platformSearchIndex = useMemo(() => {
-    const visibleItems = isAndroidTauri
-      ? searchIndex.filter((item) => item.categoryId !== 'shortcuts' && item.id !== 'tact-input-shortcuts')
-      : searchIndex;
+    const visibleItems = searchIndex.filter((item) => settingsSectionVisible(item.categoryId, settingsPlatformKind)
+      && !(settingsPlatformKind === 'android' && item.id === 'tact-input-shortcuts'));
     return visibleItems.map((item) => {
       if (isAndroidTauri && item.id === 'tact-speed') {
         return { ...item, title: t('سرعة القلم والتنعيم', 'Android pen speed and smoothing'), description: t('ضبط استجابة قلم Android وتنعيم المسار.', 'Adjust Android pen response and stroke smoothing.') };
@@ -469,24 +753,86 @@ export default function SettingsCenterPage() {
         ? { ...item, title: t(translation[0], translation[1]), description: t(translation[2], translation[3]) }
         : item;
     });
-  }, [isAndroidTauri, t]);
+  }, [settingsPlatformKind, t]);
   const validSections = useMemo(
-    () => new Set(localizedNavGroups.flatMap((group) => group.items.map((item) => item.id))),
+    () => new Set(localizedNavGroups.flatMap((group) => group.items.map((item) => item.id)).filter((id) => id !== 'scientific-library')),
     [localizedNavGroups],
   );
-  const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : 'general');
+  const [activeSection, setActiveSection] = useState(validSections.has(initialSection) ? initialSection : initialSection === 'toolbar-customize' ? 'radial' : 'general');
   const [dragSmartIndex, setDragSmartIndex] = useState<number | null>(null);
+  const [toolbarTab, setToolbarTab] = useState<ToolbarTab | null>(null);
+  useEffect(() => { setToolbarTab(null); }, [activeSection]);
+  const [smartPointerDrag, setSmartPointerDrag] = useState(false);
+  const smartPointerDragRef = useRef<{ index: number; pointerId: number } | null>(null);
   const [query, setQuery] = useState('');
-  const [focusTarget, setFocusTarget] = useState<string | null>(null);
+  const [focusTarget, setFocusTarget] = useState<string | null>(() => params.get('focus'));
+  useEffect(() => {
+    if (!focusTarget) return;
+    if (focusTarget === 'smart-dock-docking' || focusTarget === 'smart-dock-tools') setToolbarTab('dock');
+    else if (focusTarget === 'floating-bar-settings' || focusTarget === 'closed-radial-items' || focusTarget === 'toolbar-order') setToolbarTab('radial');
+    else if (focusTarget === 'toolbar-layout' || focusTarget === 'toolbar-opacity' || focusTarget === 'toolbar-icon-style') setToolbarTab('layout');
+  }, [focusTarget, activeSection]);
   const [saveAt, setSaveAt] = useState<number | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [stickerLibraryOpen, setStickerLibraryOpen] = useState(false);
   const [pendingBackup, setPendingBackup] = useState<File | null>(null);
   const [storage, setStorage] = useState<Awaited<ReturnType<typeof storageEstimate>>>(null);
   const [storageBusy, setStorageBusy] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [backupEncrypt, setBackupEncrypt] = useState(false);
+  const [backupPassphrase, setBackupPassphrase] = useState('');
+  const [backupPassphraseConfirm, setBackupPassphraseConfirm] = useState('');
+  const [pendingBackupEncrypted, setPendingBackupEncrypted] = useState(false);
+  const [restorePassphrase, setRestorePassphrase] = useState('');
+  const [autoBackupSettings, setAutoBackupSettings] = useState<AutoBackupSettings>(() => loadAutoBackupSettings());
+  const [autoBackupList, setAutoBackupList] = useState<AutoBackupMeta[]>([]);
+  const [autoBackupBusy, setAutoBackupBusy] = useState(false);
+  const [confirmAutoRestore, setConfirmAutoRestore] = useState<string | null>(null);
+  const [lessonChoices, setLessonChoices] = useState<DocMeta[]>([]);
+  const [lessonDocId, setLessonDocId] = useState('');
+  const [lessonBusy, setLessonBusy] = useState(false);
+  const [lessonEncrypt, setLessonEncrypt] = useState(false);
+  const [lessonPassphrase, setLessonPassphrase] = useState('');
+  const [lessonImportFile, setLessonImportFile] = useState<File | null>(null);
+  const [lessonImportEncrypted, setLessonImportEncrypted] = useState(false);
+  const [lessonImportPassphrase, setLessonImportPassphrase] = useState('');
+  const [lessonImportMode, setLessonImportMode] = useState<LessonImportMode>('copy');
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditRefresh, setAuditRefresh] = useState(0);
+  const [trashEntries, setTrashEntries] = useState<TrashEntry[]>([]);
+  const [auditChain, setAuditChain] = useState<AuditChainResult | null>(null);
+  const [confirmEmptyTrash, setConfirmEmptyTrash] = useState(false);
+
+  useEffect(() => {
+    if (activeSection !== 'data') return;
+    let alive = true;
+    listAuditEvents(20)
+      .then((events) => { if (alive) setAuditEvents(events); })
+      .catch(() => { if (alive) setAuditEvents([]); });
+    listTrashEntries()
+      .then((entries) => { if (alive) setTrashEntries(entries); })
+      .catch(() => { if (alive) setTrashEntries([]); });
+    verifyAuditChain()
+      .then((result) => { if (alive) setAuditChain(result); })
+      .catch(() => { if (alive) setAuditChain(null); });
+    listLessonChoices()
+      .then((docs) => { if (alive) { setLessonChoices(docs); setLessonDocId((current) => current || docs[0]?.id || ''); } })
+      .catch(() => { if (alive) setLessonChoices([]); });
+    listAutoBackupMetas()
+      .then((metas) => { if (alive) setAutoBackupList(metas); })
+      .catch(() => { if (alive) setAutoBackupList([]); });
+    return () => { alive = false; };
+  }, [activeSection, auditRefresh]);
   const [wallpaperSaving, setWallpaperSaving] = useState<AppTheme | null>(null);
+  const [startupSplashSaving, setStartupSplashSaving] = useState(false);
+  const [pendingStartupBackground, setPendingStartupBackground] = useState<File | null>(null);
+  const [pendingStartupPortrait, setPendingStartupPortrait] = useState<File | null>(null);
+  const [startupBackgroundPreviewUrl, setStartupBackgroundPreviewUrl] = useState<string | null>(null);
+  const [startupPortraitPreviewUrl, setStartupPortraitPreviewUrl] = useState<string | null>(null);
+  const [startupBackgroundCleared, setStartupBackgroundCleared] = useState(false);
+  const [startupPortraitCleared, setStartupPortraitCleared] = useState(false);
 
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
   const [pressureCapability, setPressureCapability] = useState<PressureCapability>(() => {
@@ -504,6 +850,11 @@ export default function SettingsCenterPage() {
     normalizeInputDeviceProfile(readJSON(INPUT_DEVICE_PROFILE_KEY, 'auto')));
   const [androidInputPreferences, setAndroidInputPreferences] = useState(() =>
     readAndroidInputPreferences(typeof window === 'undefined' ? null : window.localStorage));
+  const [windowsTouchGestures, setWindowsTouchGestures] = useState<ScreenTouchGestureSettings>(() =>
+    readWindowsScreenTouchGestures(typeof window === 'undefined' ? null : window.localStorage));
+  const screenTouchGestureSettings = isWindowsTauri
+    ? windowsTouchGestures
+    : androidInputPreferences.multiTouchGestures;
   const availableInputProfiles = inputDeviceProfilesForRuntime(detectedInputRuntime);
   const effectiveInputDeviceProfile = availableInputProfiles.some((profile) => profile.value === inputDeviceProfile)
     ? inputDeviceProfile
@@ -539,9 +890,22 @@ export default function SettingsCenterPage() {
   });
   const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0) | 0)));
   const [librarySort, setLibrarySort] = useState(() => readJSON<{ sort?: string }>(LIBRARY_KEY, { sort: 'opened' }).sort ?? 'opened');
-  const [performance, setPerformance] = useState<PerformanceSettings>(() => ({
-    ...DEFAULT_PERFORMANCE, ...readJSON<Partial<PerformanceSettings>>(PERFORMANCE_KEY, {}),
-  }));
+  const [libraryDensity, setLibraryDensity] = useState<LibraryDensity>(() =>
+    normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_KEY, {}).density));
+  const [performance, setPerformance] = useState<PerformanceSettings>(readPerformanceSettings);
+  const [frameTimingQuality, setFrameTimingQuality] = useState<RenderQuality>(() => readPerformanceSettings().renderQuality);
+  const [frameTimingSelection, setFrameTimingSelection] = useState(() => readFrameTimingForQuality(frameTimingQuality));
+  const frameTimingSummary = frameTimingSelection.summary;
+  const frameTimingSourceLabel = frameTimingSummary
+    ? [
+      frameTimingSummary.appRuntime === 'tauri-android' ? 'تطبيق Android'
+        : frameTimingSummary.appRuntime === 'tauri-desktop' ? 'تطبيق Windows'
+          : frameTimingSummary.appRuntime === 'web-preview' ? 'المتصفح'
+            : frameTimingSummary.appRuntime,
+      frameTimingSummary.os,
+      [frameTimingSummary.engine, frameTimingSummary.engineVersion].filter(Boolean).join(' '),
+    ].filter(Boolean).join(' · ')
+    : '';
   const [pdfDiagnostics, setPdfDiagnostics] = useState(() => readPdfDiagnostics());
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<PdfRuntimeEvent[]>(() => readPdfRuntimeEvents());
   const androidPageRenderEvents = isAndroidTauri ? readAndroidPdfPageRenderEvents() : [];
@@ -562,7 +926,7 @@ export default function SettingsCenterPage() {
     ? normalizeToolPreferences(readJSON<Partial<ToolPrefs>>(`aew:tools:${docId}`, {}), DEFAULT_TOOL_PREFS)
     : null);
   const [smartShapeSettings, setSmartShapeSettings] = useState<SmartShapeSettings>(() =>
-    normalizeSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, DEFAULT_SMART_SHAPE_SETTINGS)));
+    loadSmartShapeSettings(readJSON(SMART_SHAPE_SETTINGS_KEY, null), readJSON(LEGACY_SMART_SHAPE_SETTINGS_KEY, null)));
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => ({
     ...DEFAULT_WORKSPACE,
     ...readJSON<Partial<WorkspaceState>>(WORKSPACE_KEY, {}),
@@ -570,6 +934,8 @@ export default function SettingsCenterPage() {
   }));
   const [workspaceFileDrawer, setWorkspaceFileDrawer] = useState<WorkspaceFileDrawerSettings>(() =>
     normalizeWorkspaceFileDrawerSettings(readJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS)));
+  const [edgeZone, setEdgeZone] = useState<EdgeZoneSettings>(() =>
+    normalizeEdgeZoneSettings(readJSON(EDGE_ZONE_SETTINGS_KEY, DEFAULT_EDGE_ZONE_SETTINGS)));
   const [calculatorPrefs, setCalculatorPrefs] = useState<CalculatorPreferences>(() => {
     const saved = readJSON<Partial<CalculatorPreferences>>(CALCULATOR_KEY, {});
     return {
@@ -627,8 +993,13 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(SMART_DOCK_KEY, smartDock); }, [smartDock]);
   useEffect(() => { writeJSON(PEN_PRESETS_KEY, penPresets); }, [penPresets]);
   useEffect(() => { writeJSON(ACTIVE_PEN_PRESET_KEY, activePenPreset); }, [activePenPreset]);
-  useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort }); }, [librarySort]);
-  useEffect(() => { writeJSON(PERFORMANCE_KEY, performance); }, [performance]);
+  useEffect(() => { writeJSON(LIBRARY_KEY, { ...readJSON(LIBRARY_KEY, {}), sort: librarySort, density: libraryDensity }); }, [librarySort, libraryDensity]);
+  useEffect(() => { writePerformanceSettings(performance); }, [performance]);
+  useEffect(() => {
+    const refreshFrameTiming = () => setFrameTimingSelection(readFrameTimingForQuality(frameTimingQuality));
+    window.addEventListener(FRAME_TIMING_UPDATED_EVENT, refreshFrameTiming);
+    return () => window.removeEventListener(FRAME_TIMING_UPDATED_EVENT, refreshFrameTiming);
+  }, [frameTimingQuality]);
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
   useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
@@ -636,60 +1007,56 @@ export default function SettingsCenterPage() {
   useEffect(() => onPdfDiagnosticsChange(() => setPdfDiagnostics(readPdfDiagnostics())), []);
   useEffect(() => { writeJSON(WORKSPACE_KEY, workspace); }, [workspace]);
   useEffect(() => { writeJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawer); }, [workspaceFileDrawer]);
+  useEffect(() => { writeJSON(EDGE_ZONE_SETTINGS_KEY, edgeZone); }, [edgeZone]);
 
   const markSaved = () => setSaveAt(Date.now());
+  const [circuitShortcutShown, setCircuitShortcutShown] = useState(() => {
+    try { return localStorage.getItem('aew:workspace-circuit-lab-shortcut-enabled') === '1'; } catch { return false; }
+  });
+  const updateCircuitShortcutShown = (on: boolean) => {
+    setCircuitShortcutShown(on);
+    try {
+      localStorage.setItem('aew:workspace-circuit-lab-shortcut-enabled', on ? '1' : '0');
+      if (on) localStorage.removeItem('aew:workspace-circuit-lab-shortcut-dismissed');
+    } catch { /* optional preference */ }
+    markSaved();
+  };
   const updateAndroidInputPreferences = (patch: {
     fingerWritingEnabled?: boolean;
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
-    multiTouchGestures?: Partial<Pick<
-      AndroidInputPreferences['multiTouchGestures'],
-      | 'oneFingerDoubleTap' | 'oneFingerTripleTap'
-      | 'twoFingerDoubleTap' | 'twoFingerTripleTap'
-      | 'threeFingerTap' | 'threeFingerDoubleTap' | 'threeFingerTripleTap'
-      | 'tapIntervalMs'
-    >>;
+    penBodyDoubleTap?: Partial<AndroidInputPreferences['penBodyDoubleTap']>;
+    multiTouchGestures?: ScreenTouchGesturePatch;
   }) => {
     const next = normalizeAndroidInputPreferences({
       ...androidInputPreferences,
       ...patch,
       penDoubleTap: { ...androidInputPreferences.penDoubleTap, ...patch.penDoubleTap },
-      multiTouchGestures: {
-        ...androidInputPreferences.multiTouchGestures,
-        ...patch.multiTouchGestures,
-        oneFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.oneFingerDoubleTap,
-          ...patch.multiTouchGestures?.oneFingerDoubleTap,
-        },
-        oneFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.oneFingerTripleTap,
-          ...patch.multiTouchGestures?.oneFingerTripleTap,
-        },
-        twoFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.twoFingerDoubleTap,
-          ...patch.multiTouchGestures?.twoFingerDoubleTap,
-        },
-        twoFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.twoFingerTripleTap,
-          ...patch.multiTouchGestures?.twoFingerTripleTap,
-        },
-        threeFingerTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerTap,
-          ...patch.multiTouchGestures?.threeFingerTap,
-        },
-        threeFingerDoubleTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerDoubleTap,
-          ...patch.multiTouchGestures?.threeFingerDoubleTap,
-        },
-        threeFingerTripleTap: {
-          ...androidInputPreferences.multiTouchGestures.threeFingerTripleTap,
-          ...patch.multiTouchGestures?.threeFingerTripleTap,
-        },
-      },
+      penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, ...patch.penBodyDoubleTap },
+      multiTouchGestures: mergeScreenTouchGestureSettings(
+        androidInputPreferences.multiTouchGestures,
+        patch.multiTouchGestures ?? {},
+        DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures,
+      ),
     });
     setAndroidInputPreferences(next);
     writeAndroidInputPreferences(window.localStorage, next);
     window.dispatchEvent(new Event(ANDROID_INPUT_PREFERENCES_EVENT));
     markSaved();
+  };
+  const updateWindowsScreenTouchGestures = (patch: ScreenTouchGesturePatch) => {
+    const next = mergeScreenTouchGestureSettings(
+      windowsTouchGestures,
+      patch,
+      DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES,
+    );
+    setWindowsTouchGestures(next);
+    writeWindowsScreenTouchGestures(window.localStorage, next);
+    window.dispatchEvent(new Event(WINDOWS_SCREEN_TOUCH_GESTURES_EVENT));
+    markSaved();
+  };
+  const updateScreenTouchGestures = (patch: ScreenTouchGesturePatch) => {
+    if (isAndroidTauri) updateAndroidInputPreferences({ multiTouchGestures: patch });
+    else if (isWindowsTauri) updateWindowsScreenTouchGestures(patch);
   };
   const updateSetting = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     setValue(key, value);
@@ -738,6 +1105,113 @@ export default function SettingsCenterPage() {
       toast({ title: 'تعذر إزالة صورة الخلفية', variant: 'destructive' });
     } finally {
       setWallpaperSaving(null);
+    }
+  };
+  useEffect(() => () => {
+    if (startupBackgroundPreviewUrl) URL.revokeObjectURL(startupBackgroundPreviewUrl);
+  }, [startupBackgroundPreviewUrl]);
+  useEffect(() => () => {
+    if (startupPortraitPreviewUrl) URL.revokeObjectURL(startupPortraitPreviewUrl);
+  }, [startupPortraitPreviewUrl]);
+
+  const stageStartupImageFile = async (file: File, kind: 'background' | 'portrait') => {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      toast({ title: 'صيغة صورة غير مدعومة', description: 'اختر صورة PNG أو JPG أو WebP.', variant: 'destructive' });
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      toast({ title: 'الصورة أكبر من الحد المسموح', description: 'الحد الأقصى لصورة شاشة البداية 6 ميجابايت.', variant: 'destructive' });
+      return;
+    }
+    try {
+      if (typeof createImageBitmap === 'function') {
+        const bitmap = await createImageBitmap(file);
+        const pixelCount = bitmap.width * bitmap.height;
+        bitmap.close();
+        if (pixelCount > 24_000_000) throw new Error('أبعاد الصورة كبيرة جدًا. اختر صورة أصغر من 24 ميجابكسل.');
+      }
+      const previewUrl = URL.createObjectURL(file);
+      if (kind === 'background') {
+        setPendingStartupBackground(file);
+        setStartupBackgroundPreviewUrl(previewUrl);
+        setStartupBackgroundCleared(false);
+      } else {
+        setPendingStartupPortrait(file);
+        setStartupPortraitPreviewUrl(previewUrl);
+        setStartupPortraitCleared(false);
+      }
+    } catch (error) {
+      toast({
+        title: 'تعذر معاينة الصورة',
+        description: error instanceof Error ? error.message : 'تعذر فتح الصورة المختارة.',
+        variant: 'destructive',
+      });
+    }
+  };
+  const clearStartupBackgroundDraft = () => {
+    setPendingStartupBackground(null);
+    setStartupBackgroundPreviewUrl(null);
+    setStartupBackgroundCleared(true);
+  };
+  const restoreStartupPortraitDraft = () => {
+    setPendingStartupPortrait(null);
+    setStartupPortraitPreviewUrl(null);
+    setStartupPortraitCleared(true);
+  };
+  const resetStartupSplashDraft = () => {
+    setPendingStartupBackground(null);
+    setPendingStartupPortrait(null);
+    setStartupBackgroundPreviewUrl(null);
+    setStartupPortraitPreviewUrl(null);
+    setStartupBackgroundCleared(true);
+    setStartupPortraitCleared(true);
+  };
+  const saveStartupSplashDraft = async (design: StartupSplashDesign) => {
+    setStartupSplashSaving(true);
+    try {
+      if (pendingStartupBackground) await settingsApi.saveStartupBackground(pendingStartupBackground);
+      else if (startupBackgroundCleared) await settingsApi.clearStartupBackground();
+      if (pendingStartupPortrait) await settingsApi.saveStartupPortrait(pendingStartupPortrait);
+      else if (startupPortraitCleared) await settingsApi.clearStartupPortrait();
+
+      const normalizedDesign = normalizeStartupSplashDesign(design, {
+        theme: settings.theme,
+        captionAr: settings.startupCaptionAr,
+        captionEn: settings.startupCaptionEn,
+        portraitAdjustments: settings.startupPortraitAdjustments,
+        portraitOverlay: settings.startupPortraitOverlay,
+      });
+      updateSetting('startupSplashDesign', normalizedDesign);
+      updateSetting('startupCaptionAr', normalizedDesign.texts.description.textAr.slice(0, 180));
+      updateSetting('startupCaptionEn', normalizedDesign.texts.description.textEn.slice(0, 180));
+      updateSetting('startupPortraitOverlay', normalizedDesign.portrait.overlayOpacity);
+      updateSetting('startupPortraitAdjustments', {
+        ...settings.startupPortraitAdjustments,
+        fit: normalizedDesign.portrait.fit,
+        x: normalizedDesign.portrait.cropX,
+        y: normalizedDesign.portrait.cropY,
+        zoom: normalizedDesign.portrait.zoom,
+        opacity: normalizedDesign.portrait.opacity,
+        blur: normalizedDesign.portrait.blur,
+        brightness: normalizedDesign.portrait.brightness,
+        overlayColor: normalizedDesign.portrait.overlayColor,
+      });
+      markSaved();
+      setPendingStartupBackground(null);
+      setPendingStartupPortrait(null);
+      setStartupBackgroundPreviewUrl(null);
+      setStartupPortraitPreviewUrl(null);
+      setStartupBackgroundCleared(false);
+      setStartupPortraitCleared(false);
+      toast({ title: t('تم حفظ تصميم شاشة البداية على هذا الجهاز', 'Startup screen design saved on this device') });
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ تصميم شاشة البداية', 'Could not save the startup screen design'),
+        description: error instanceof Error ? error.message : undefined,
+        variant: 'destructive',
+      });
+    } finally {
+      setStartupSplashSaving(false);
     }
   };
   const updateScroll = (patch: Partial<typeof scrollSettings>) => {
@@ -807,7 +1281,7 @@ export default function SettingsCenterPage() {
   };
   const activatePenPreset = (preset: PenPreset, index: number) => {
     setActivePenPreset(index);
-    const patch: Partial<ToolPrefs> = { tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level };
+    const patch: Partial<ToolPrefs> = { tool: 'pen', brush: preset.brush, ink: preset.color, level: preset.level, brushPresetId: null };
     updateGlobalToolPrefs(patch);
     if (toolPrefs) updateToolPrefs(patch);
     markSaved();
@@ -847,8 +1321,13 @@ export default function SettingsCenterPage() {
       setIsolatedPdfTest({ status: 'failed', code: latest?.code ?? 'pdf-import-failed' });
     }
   };
+  const buildPdfRuntimeReport = () => pdfRuntimeReport(getPdfRuntimeInfo(), {
+    settings: readPerformanceSettings(),
+    frameTimingByQuality: readFrameTimingByQuality(),
+    pdfTimings: readPdfDiagnostics(),
+  });
   const downloadPdfRuntimeReport = () => {
-    const report = pdfRuntimeReport(getPdfRuntimeInfo());
+    const report = buildPdfRuntimeReport();
     const text = JSON.stringify(report, null, 2);
     if (isAndroidTauri) {
       setPdfRuntimeReportText(text);
@@ -864,7 +1343,7 @@ export default function SettingsCenterPage() {
     toast({ title: 'تم تنزيل تقرير التشخيص محليًا', description: 'لا يتضمن اسم الملف أو محتوى PDF.' });
   };
   const copyPdfRuntimeReport = async () => {
-    const text = JSON.stringify(pdfRuntimeReport(getPdfRuntimeInfo()), null, 2);
+    const text = JSON.stringify(buildPdfRuntimeReport(), null, 2);
     try {
       await navigator.clipboard.writeText(text);
       toast({ title: 'تم نسخ تقرير التشخيص', description: 'يمكنك لصقه هنا؛ لا يتضمن اسم الملف أو محتوى PDF.' });
@@ -875,7 +1354,7 @@ export default function SettingsCenterPage() {
   };
   const sharePdfRuntimeReport = async () => {
     try {
-      const report = pdfRuntimeReport(getPdfRuntimeInfo());
+      const report = buildPdfRuntimeReport();
       const text = JSON.stringify(report, null, 2);
       const file = new File([text], 'abu-el-wafa-pdf-runtime-diagnostics.json', { type: 'application/json' });
       const share = navigator as Navigator & {
@@ -891,7 +1370,7 @@ export default function SettingsCenterPage() {
       toast({ title: 'اختر مكان حفظ التقرير', description: 'من قائمة المشاركة اختر تطبيق الملفات أو الحفظ على الجهاز.' });
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') return;
-      setPdfRuntimeReportText(JSON.stringify(pdfRuntimeReport(getPdfRuntimeInfo()), null, 2));
+      setPdfRuntimeReportText(JSON.stringify(buildPdfRuntimeReport(), null, 2));
       toast({ title: 'تعذر فتح مشاركة التقرير', description: 'جرّب النسخ أو تنزيل التقرير.' });
     }
   };
@@ -912,16 +1391,46 @@ export default function SettingsCenterPage() {
         updateSetting('boardRuled', DEFAULT_SETTINGS.boardRuled);
         updateSetting('boardLineSpacing', DEFAULT_SETTINGS.boardLineSpacing);
         updateSetting('boardLineColor', DEFAULT_SETTINGS.boardLineColor);
+        updateSetting('boardLineOpacity', DEFAULT_SETTINGS.boardLineOpacity);
         setWhiteboardScrollSettings({ ...DEFAULT_WHITEBOARD_SCROLL_SETTINGS });
         break;
       case 'appearance':
         updateSetting('theme', DEFAULT_SETTINGS.theme);
+        updateSetting('themePreference', DEFAULT_SETTINGS.themePreference);
+        updateSetting('themeSurfaceColors', DEFAULT_SETTINGS.themeSurfaceColors);
+        updateSetting('themePaletteId', DEFAULT_SETTINGS.themePaletteId);
+        updateSetting('calculatorFollowsThemePalette', DEFAULT_SETTINGS.calculatorFollowsThemePalette);
+        updateSetting('customAccentColor', DEFAULT_SETTINGS.customAccentColor);
         updateSetting('themeWallpaperOverlay', DEFAULT_SETTINGS.themeWallpaperOverlay);
+        updateSetting('themeWallpaperAdjustments', DEFAULT_SETTINGS.themeWallpaperAdjustments);
+        updateSetting('startupPortraitAdjustments', DEFAULT_SETTINGS.startupPortraitAdjustments);
+        updateSetting('startupPortraitOverlay', DEFAULT_SETTINGS.startupPortraitOverlay);
+        updateSetting('startupCaptionAr', DEFAULT_SETTINGS.startupCaptionAr);
+        updateSetting('startupCaptionEn', DEFAULT_SETTINGS.startupCaptionEn);
+        updateSetting('startupSplashDesign', DEFAULT_SETTINGS.startupSplashDesign);
+        setPendingStartupBackground(null);
+        setPendingStartupPortrait(null);
+        setStartupBackgroundPreviewUrl(null);
+        setStartupPortraitPreviewUrl(null);
+        setStartupBackgroundCleared(false);
+        setStartupPortraitCleared(false);
+        void settingsApi.clearStartupPortrait().catch(() => {
+          toast({ title: 'تعذر استعادة صورة شاشة البداية', variant: 'destructive' });
+        });
+        void settingsApi.clearStartupBackground().catch(() => {
+          toast({ title: 'تعذر استعادة خلفية شاشة البداية', variant: 'destructive' });
+        });
         updateSetting('accent', DEFAULT_SETTINGS.accent);
         updateSetting('density', DEFAULT_SETTINGS.density);
         updateSetting('fontScale', DEFAULT_SETTINGS.fontScale);
         break;
-      case 'library': setLibrarySort('opened'); break;
+      case 'library':
+        setLibrarySort('opened');
+        setLibraryDensity(DEFAULT_LIBRARY_DENSITY);
+        break;
+      case 'advice':
+        updateAdviceSettings({ ...DEFAULT_ADVICE_DISPLAY_SETTINGS });
+        break;
       case 'pdf':
         updateScroll(DEFAULT_SCROLL_SETTINGS);
         if (viewState) updateView({ zoom: 1, fit: 'width' });
@@ -946,7 +1455,10 @@ export default function SettingsCenterPage() {
       case 'tact':
         setPenSettings({ ...DEFAULT_PEN_SETTINGS });
         if (isAndroidTauri) updateAndroidInputPreferences(DEFAULT_ANDROID_INPUT_PREFERENCES);
-        else resetTactInputShortcuts();
+        else {
+          resetTactInputShortcuts();
+          if (isWindowsTauri) updateWindowsScreenTouchGestures(DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES);
+        }
         resetInputModeButtonPosition(window.localStorage);
         window.dispatchEvent(new Event('aew:input-mode-button-position-change'));
         break;
@@ -960,8 +1472,9 @@ export default function SettingsCenterPage() {
           ...DEFAULT_WORKSPACE, openIds: current.openIds, primaryId: current.primaryId,
         }));
         setWorkspaceFileDrawer({ ...DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS });
+        setEdgeZone({ ...DEFAULT_EDGE_ZONE_SETTINGS });
         break;
-      case 'performance': setPerformance({ ...DEFAULT_PERFORMANCE }); break;
+      case 'performance': setPerformance(defaultPerformanceSettingsForRuntime(isAndroidTauri)); break;
       default: break;
     }
     markSaved();
@@ -972,7 +1485,8 @@ export default function SettingsCenterPage() {
     const documentKeys: Array<[string, string]> = [];
     for (let index = 0; index < localStorage.length; index++) {
       const key = localStorage.key(index);
-      if (key && (key.startsWith('aew:view:') || key.startsWith('aew:tools:') || key.startsWith('aew:psz:'))) {
+      if (key && (key.startsWith('aew:view:') || key.startsWith('aew:tools:') || key.startsWith('aew:psz:')
+        || key === 'aew:advice-library:v1')) {
         const value = localStorage.getItem(key);
         if (value !== null) documentKeys.push([key, value]);
       }
@@ -1000,17 +1514,24 @@ export default function SettingsCenterPage() {
     }
   };
 
+  const backupPassphraseReady = backupPassphrase.length >= MIN_BACKUP_PASSPHRASE_LENGTH
+    && backupPassphrase === backupPassphraseConfirm;
+
   const downloadBackup = async () => {
+    if (backupEncrypt && !backupPassphraseReady) {
+      toast({ title: t('كلمة المرور غير مكتملة', 'Passphrase incomplete'), description: t(`استخدم ${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل وطابق الحقلين.`, `Use at least ${MIN_BACKUP_PASSPHRASE_LENGTH} characters and match both fields.`), variant: 'destructive' });
+      return;
+    }
     setBackupBusy(true);
     try {
-      const blob = await exportLocalBackup();
+      const blob = await exportLocalBackup(backupEncrypt ? { passphrase: backupPassphrase } : undefined);
       const href = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
       anchor.href = href;
-      anchor.download = `abu-el-wafa-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.download = `abu-el-wafa-backup-${new Date().toISOString().slice(0, 10)}${backupEncrypt ? '-encrypted' : ''}.json`;
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-      toast({ title: t('تم إنشاء النسخة الاحتياطية', 'Backup created'), description: formatBytes(blob.size) });
+      toast({ title: backupEncrypt ? t('تم إنشاء النسخة المشفرة', 'Encrypted backup created') : t('تم إنشاء النسخة الاحتياطية', 'Backup created'), description: formatBytes(blob.size) });
     } catch (error) {
       toast({ title: t('تعذر إنشاء النسخة', 'Could not create backup'), description: (error as Error).message, variant: 'destructive' });
     } finally {
@@ -1018,11 +1539,66 @@ export default function SettingsCenterPage() {
     }
   };
 
+  const selectBackupFile = async (file: File | null) => {
+    setPendingBackup(file);
+    setRestorePassphrase('');
+    setPendingBackupEncrypted(file ? await isEncryptedBackupFile(file) : false);
+  };
+
+  const refreshTrash = async () => {
+    try { setTrashEntries(await listTrashEntries()); } catch { setTrashEntries([]); }
+  };
+
+  const restoreTrashEntry = async (entry: TrashEntry) => {
+    try {
+      await restoreDeletedDocument(entry.id);
+      await refreshTrash();
+      setAuditRefresh((value) => value + 1);
+      toast({ title: t('تمت استعادة المستند', 'Document restored'), description: entry.title });
+    } catch (error) {
+      toast({ title: t('تعذر استعادة المستند', 'Could not restore the document'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
+  const purgeTrashEntry = async (entry: TrashEntry) => {
+    await removeTrashEntry(entry.id);
+    await logAuditEvent('trash.purge', { docId: entry.docId, title: entry.title });
+    await refreshTrash();
+    setAuditRefresh((value) => value + 1);
+    toast({ title: t('تم الحذف نهائيًا', 'Permanently deleted'), description: entry.title });
+  };
+
+  const emptyTrash = async () => {
+    const count = trashEntries.length;
+    await clearTrash();
+    await logAuditEvent('trash.empty', { count });
+    setConfirmEmptyTrash(false);
+    await refreshTrash();
+    setAuditRefresh((value) => value + 1);
+    toast({ title: t('تم تفريغ سلة المحذوفات', 'Trash emptied') });
+  };
+
+  const downloadAuditLog = async () => {
+    try {
+      const events = await listAuditEvents(AUDIT_LOG_LIMIT);
+      const blob = new Blob([JSON.stringify({ format: 'abu-el-wafa-audit-log', version: 1, exportedAt: new Date().toISOString(), events }, null, 2)], { type: 'application/json' });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = `abu-el-wafa-audit-log-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+      toast({ title: t('تم تنزيل سجل الأحداث', 'Audit log downloaded'), description: `${events.length}` });
+    } catch (error) {
+      toast({ title: t('تعذر تنزيل السجل', 'Could not download the audit log'), description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
   const restoreBackup = async () => {
     if (!pendingBackup) return;
     setBackupBusy(true);
     try {
-      await importLocalBackup(pendingBackup);
+      await importLocalBackup(pendingBackup, pendingBackupEncrypted ? { passphrase: restorePassphrase } : undefined);
       toast({ title: t('تمت استعادة النسخة المحلية', 'Local backup restored') });
       setConfirmRestore(false);
       window.setTimeout(() => window.location.reload(), 120);
@@ -1033,10 +1609,124 @@ export default function SettingsCenterPage() {
     }
   };
 
+  const exportLesson = async () => {
+    if (!lessonDocId) return;
+    if (lessonEncrypt && lessonPassphrase.length < MIN_BACKUP_PASSPHRASE_LENGTH) {
+      toast({ title: 'كلمة المرور قصيرة', description: `استخدم ${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل.`, variant: 'destructive' });
+      return;
+    }
+    setLessonBusy(true);
+    try {
+      const { blob, fileName, pages } = await exportLessonPackage(lessonDocId, lessonEncrypt ? { passphrase: lessonPassphrase } : undefined);
+      const outcome = await saveLessonPackageFile(blob, fileName);
+      if (outcome !== 'cancelled') toast({ title: 'تم تصدير الدرس', description: `${pages} صفحة بكتابتها · ${formatBytes(blob.size)}` });
+    } catch (error) {
+      toast({ title: 'تعذر تصدير الدرس', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setLessonBusy(false);
+    }
+  };
+
+  const selectLessonFile = async (file: File | null) => {
+    setLessonImportFile(file);
+    setLessonImportPassphrase('');
+    setLessonImportEncrypted(file ? await isEncryptedLessonFile(file) : false);
+  };
+
+  const importLesson = async () => {
+    if (!lessonImportFile) return;
+    setLessonBusy(true);
+    try {
+      const { lesson } = await readLessonPackageFile(lessonImportFile, lessonImportPassphrase);
+      const result = await importLessonPackage(lesson, lessonImportMode);
+      toast({
+        title: result.mode === 'replace' ? 'تم تحديث الدرس' : result.existed ? 'تم استيراد الدرس كنسخة جديدة' : 'تم استيراد الدرس',
+        description: `${result.title} · ${result.pages} صفحة بكتابتها`,
+      });
+      setLessonImportFile(null);
+      setLessonChoices(await listLessonChoices());
+    } catch (error) {
+      toast({ title: 'تعذر استيراد الدرس', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setLessonBusy(false);
+    }
+  };
+
+  const refreshAutoBackups = () => {
+    listAutoBackupMetas().then(setAutoBackupList).catch(() => setAutoBackupList([]));
+  };
+
+  const createAutoBackupNow = async () => {
+    setAutoBackupBusy(true);
+    try {
+      const result = await runAutoBackup({ force: true });
+      setAutoBackupSettings(loadAutoBackupSettings());
+      refreshAutoBackups();
+      if (result.status === 'saved') {
+        toast({ title: 'تم إنشاء نسخة تلقائية', description: formatBytes(result.bytes) });
+      } else if (result.status === 'skipped') {
+        toast({ title: 'لا تغييرات جديدة', description: 'النسخة الأخيرة مطابقة للبيانات الحالية.' });
+      } else if (result.status === 'failed') {
+        toast({ title: 'تعذر إنشاء النسخة التلقائية', description: result.error, variant: 'destructive' });
+      }
+    } finally {
+      setAutoBackupBusy(false);
+    }
+  };
+
+  const restoreAutoBackup = async () => {
+    const snapshotId = confirmAutoRestore;
+    if (!snapshotId) return;
+    setAutoBackupBusy(true);
+    try {
+      const result = await restoreAutoBackupSnapshot(snapshotId);
+      const missing = result.missingDocs > 0 ? ` · ${result.missingDocs} ملف غير موجود في المكتبة` : '';
+      toast({ title: 'تمت استعادة التعليقات', description: `${result.restoredPages} صفحة في ${result.restoredDocs} ملف${missing}` });
+      setConfirmAutoRestore(null);
+      refreshAutoBackups();
+    } catch (error) {
+      toast({ title: 'تعذرت استعادة النسخة التلقائية', description: (error as Error).message, variant: 'destructive' });
+    } finally {
+      setAutoBackupBusy(false);
+    }
+  };
+
+  const pickAutoBackupFolder = async () => {
+    try {
+      const folder = await chooseAutoBackupFolder();
+      if (folder) {
+        setAutoBackupSettings(loadAutoBackupSettings());
+        toast({ title: 'تم اختيار مجلد النسخ', description: folder });
+        if (loadAutoBackupSettings().enabled) await createAutoBackupNow();
+      }
+    } catch (error) {
+      toast({ title: 'تعذر اختيار المجلد', description: (error as Error).message, variant: 'destructive' });
+    }
+  };
+
+  const clearAutoBackupFolder = () => {
+    setAutoBackupSettings(saveAutoBackupSettings({ folderPath: null, folderLastSignature: null, folderLastError: null }));
+  };
+
+  const removeAutoBackupSnapshot = async (snapshotId: string) => {
+    await deleteAutoBackup(snapshotId).catch(() => undefined);
+    refreshAutoBackups();
+  };
+
   const searchProps = {
     navigationSections: localizedNavGroups,
     activeSectionId: activeSection,
-    onActiveSectionChange: (sectionId: string) => { setActiveSection(sectionId); setFocusTarget(null); },
+    onActiveSectionChange: (sectionId: string) => {
+      if (sectionId === 'scientific-library') {
+        const routeDocumentId = scientificDocumentIdFromLocation(returnTo);
+        const targetDocumentId = routeDocumentId && (docId || routeDocumentId);
+        const targetPane = docId && routeDocumentId && docId !== routeDocumentId ? 'secondary' : 'primary';
+        navigate(scientificLibraryHref(returnTo, targetDocumentId ? { pane: targetPane, documentId: targetDocumentId } : undefined));
+        return;
+      }
+      setActiveSection(sectionId);
+      setFocusTarget(null);
+    },
     searchQuery: query,
     onSearchQueryChange: setQuery,
     searchResults: filteredResults,
@@ -1055,9 +1745,11 @@ export default function SettingsCenterPage() {
     whiteboard: 'تُستخدم هذه القيم افتراضيًا في كل الملفات. إعدادات العرض التي تغيّرها من الملف نفسه تبقى خاصة به.',
     appearance: 'خصص ألوان ومسافات الواجهة. تتطبق التغييرات فورًا وتحفظ محليًا.',
     library: 'إعدادات المكتبة لا تغيّر ملفاتك؛ أنشئ المجلدات واستورد PDF من شاشة المكتبة.',
+    advice: 'إدارة النصائح والصور محليًا، واختيار ظهورها وحركتها أثناء الشرح.',
     pdf: docId ? 'إعدادات العرض التالية تخص المستند المفتوح حاليًا فقط؛ رقم الصفحة وموضع التمرير يبقيان محفوظين.' : 'إعدادات موضع الصفحة والتكبير محفوظة لكل PDF على حدة. افتح مستندًا لتعديل عرضه هنا.',
     annotation: docId ? 'إعدادات الأداة لهذه الوثيقة منفصلة عن التعليقات المحفوظة عليها.' : 'الإعدادات العامة للأقلام تحفظ على الجهاز، بينما ألوان وأدوات كل مستند تبقى مرتبطة به.',
     radial: 'اختر تخطيطًا دائريًا أو أفقيًا. إعدادات Smart Dock وترتيبه مستقلة ولا تتغير عند التبديل.',
+    'system-control-bar': 'إعدادات مستقلة لشريط Windows العائم؛ الأزرار والموضع محفوظان محليًا ولا يغيران Floating Bar أو Smart Dock.',
     'toolbar-customize': 'اضبط Smart Dock وحده. موضعه وترتيبه وحجمه محفوظة محليًا، وإعدادات الراديال تبقى منفصلة.',
     tact: isAndroidTauri
       ? 'إعدادات قلم Android واللمس منفصلة عن إعدادات أجهزة Windows. لا يُفترض وجود الضغط أو قدرات القلم؛ تُستخدم فقط إذا أبلغ عنها الجهاز فعليًا.'
@@ -1088,93 +1780,239 @@ export default function SettingsCenterPage() {
               options={[{ value: 'library', label: t('المكتبة', 'Library') }, { value: 'last-document', label: t('آخر مستند', 'Last document') }]} />
             <p className="mt-2 text-xs text-muted-foreground">{t('عند اختيار «آخر مستند»، تحفظ المكتبة آخر مستند فُتح وتعيد فتحه في بداية الجلسة التالية.', 'When selected, the app reopens the last document in the next session.')}</p>
           </SettingCard>
+          <SettingCard id="circuit-lab-shortcut" title={t('اختصار مختبر الدوائر', 'Circuit lab shortcut')}>
+            <ToggleField testId="toggle-circuit-lab-shortcut" label={t('إظهار اختصار مختبر الدوائر بجانب تبويبات المستندات', 'Show the circuit lab shortcut next to the document tabs')} checked={circuitShortcutShown} onChange={updateCircuitShortcutShown} />
+          </SettingCard>
           <SettingCard id="confirm-delete" title={t('تأكيد قبل الحذف', 'Confirm before deleting')}>
             <ToggleField testId="toggle-confirm-delete" label={t('اطلب تأكيدًا قبل حذف مستند أو مجلد', 'Ask before deleting a document or folder')} checked={settings.confirmBeforeDelete} onChange={(v) => updateSetting('confirmBeforeDelete', v)} />
           </SettingCard>
         </div>
       );
-      case 'whiteboard': return (
-        <div className="space-y-3" data-testid="whiteboard-app-settings">
-          <SettingCard id="whiteboard-display-default" title={t('طريقة عرض السبورة الافتراضية', 'Default whiteboard display')}
-            description={t('يدخل اللوح بملء الشاشة عند فتحه. تُستخدم هذه الاختيارات لكل الملفات ما لم تحفظ استثناءً لملف بعينه.', 'The board opens fullscreen. These defaults apply to every file unless you save a file-specific override.')}>
-            <ChoiceButtons value={settings.whiteboardDisplay.displayMode} testPrefix="whiteboard-display-default"
-              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, displayMode: value as WhiteboardDisplaySettings['displayMode'] })}
-              options={[
-                { value: 'full-screen', label: t('ملء الشاشة', 'Fullscreen') },
-                { value: 'fit-page', label: t('ملاءمة الصفحة', 'Fit page') },
-                { value: 'stretch', label: t('تمديد', 'Stretch') },
-              ]} />
-          </SettingCard>
-          <SettingCard id="whiteboard-orientation-default" title={t('اتجاه صفحة السبورة الافتراضي', 'Default whiteboard orientation')}>
-            <ChoiceButtons value={settings.whiteboardDisplay.orientation} testPrefix="whiteboard-orientation-default"
-              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, orientation: value as WhiteboardDisplaySettings['orientation'] })}
-              options={[
-                { value: 'original', label: t('حسب أبعاد الملف', 'Match file') },
-                { value: 'portrait', label: t('طولي', 'Portrait') },
-                { value: 'landscape', label: t('عرضي', 'Landscape') },
-              ]} />
-          </SettingCard>
-          <SettingCard id="whiteboard-axis-default" title={t('اتجاه تمرير السبورة الافتراضي', 'Default whiteboard scroll direction')}>
-            <ChoiceButtons value={settings.whiteboardDisplay.scrollAxis} testPrefix="whiteboard-axis-default"
-              onChange={(value) => updateSetting('whiteboardDisplay', { ...settings.whiteboardDisplay, scrollAxis: value as WhiteboardDisplaySettings['scrollAxis'] })}
-              options={[
-                { value: 'vertical', label: t('رأسي', 'Vertical') },
-                { value: 'horizontal', label: t('أفقي', 'Horizontal') },
-              ]} />
-          </SettingCard>
-          <SettingCard id="board-background" title={t('الخلفية والسطور', 'Background and ruled lines')}
-            description={t('إعداد عام للسبورات كلها، منفصل عن صفحات PDF والتعليقات المحفوظة.', 'App-wide whiteboard appearance, separate from PDF pages and saved annotations.')}>
-            <div className="space-y-3">
-              <ChoiceButtons value={settings.boardBackground} testPrefix="board-background" onChange={(value) => updateSetting('boardBackground', value as Settings['boardBackground'])}
-                options={[{ value: 'light', label: t('بيضاء', 'White') }, { value: 'dark', label: t('سوداء', 'Black') }, { value: 'custom', label: t('مخصصة', 'Custom') }]} />
-              {settings.boardBackground === 'custom' && (
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  <span>{t('لون خلفية مخصص', 'Custom background color')}</span>
-                  <input data-testid="setting-board-custom-color" type="color" value={settings.boardCustomColor}
-                    onChange={(event) => updateSetting('boardCustomColor', event.currentTarget.value)}
-                    aria-label={t('لون خلفية السبورة المخصص', 'Custom whiteboard background color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
-                </label>
-              )}
-              <ToggleField testId="setting-whiteboard-ruled" label={t('إظهار سطور على السبورة', 'Show ruled lines')}
-                checked={settings.boardRuled} onChange={(value) => updateSetting('boardRuled', value)} />
-              {settings.boardRuled && <>
-                <RangeField testId="setting-whiteboard-line-spacing" label={t('المسافة بين السطور', 'Line spacing')}
-                  value={settings.boardLineSpacing} min={12} max={72} step={2}
-                  onChange={(value) => updateSetting('boardLineSpacing', value)} suffix=" px" />
-                <label className="flex items-center justify-between gap-3 text-sm">
-                  <span>{t('لون السطور', 'Line color')}</span>
-                  <input data-testid="setting-whiteboard-line-color" type="color" value={settings.boardLineColor}
-                    onChange={(event) => updateSetting('boardLineColor', event.currentTarget.value)}
-                    aria-label={t('لون سطور السبورة', 'Whiteboard line color')} className="size-10 cursor-pointer rounded-md border border-border bg-transparent p-1" />
-                </label>
-              </>}
-            </div>
-          </SettingCard>
-          <SettingCard id="whiteboard-scroll-default" title={t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}
-            description={t('سرعة مستقلة عن تمرير صفحات PDF، وتُطبق على كل الملفات.', 'Separate from PDF scrolling and shared across files.')}>
-            <div className="space-y-3">
-              <ChoiceButtons value={whiteboardScrollSettings.preset} testPrefix="whiteboard-scroll-default"
-                onChange={(value) => updateWhiteboardScroll({ preset: value as ScrollPreset })}
-                options={[
-                  { value: 'slow', label: t('بطيء', 'Slow') },
-                  { value: 'normal', label: t('عادي', 'Normal') },
-                  { value: 'fast', label: t('سريع', 'Fast') },
-                  { value: 'turbo', label: t('توربو', 'Turbo') },
-                ]} />
-              <RangeField testId="setting-whiteboard-scroll-sensitivity" label={t('حساسية إضافية', 'Fine sensitivity')}
-                value={whiteboardScrollSettings.sensitivity} min={50} max={200} step={5}
-                onChange={(value) => updateWhiteboardScroll({ sensitivity: value })} />
-            </div>
-          </SettingCard>
-        </div>
-      );
-      case 'appearance': return (
+      case 'whiteboard': {
+        const editorValues = {
+          whiteboardDisplay: settings.whiteboardDisplay,
+          boardBackground: settings.boardBackground,
+          boardCustomColor: settings.boardCustomColor,
+          boardLineSpacing: settings.boardLineSpacing,
+          boardLineColor: settings.boardLineColor,
+          boardLineOpacity: settings.boardLineOpacity,
+        };
+        return (
+          <div className="space-y-2" data-testid="whiteboard-app-settings">
+            <WhiteboardSettingsEditor
+              values={editorValues}
+              customPresets={settings.whiteboardCustomPresets as WhiteboardCustomPreset[]}
+              onApply={(values) => {
+                updateSetting('whiteboardDisplay', values.whiteboardDisplay);
+                updateSetting('boardBackground', values.boardBackground);
+                updateSetting('boardCustomColor', values.boardCustomColor);
+                updateSetting('boardLineSpacing', values.boardLineSpacing);
+                updateSetting('boardLineColor', values.boardLineColor);
+                updateSetting('boardLineOpacity', values.boardLineOpacity);
+              }}
+              onCustomPresetsChange={(presets) => updateSetting('whiteboardCustomPresets', presets)}
+            />
+            <SettingCard id="whiteboard-scroll-default" title={t('سرعة تمرير السبورة', 'Whiteboard scroll speed')}
+              description={t('سرعة مستقلة عن تمرير صفحات PDF، وتُطبق على السبورات الجديدة.', 'Separate from PDF scrolling; used by newly created boards.')}>
+              <div className="space-y-3">
+                <ChoiceButtons value={whiteboardScrollSettings.preset} testPrefix="whiteboard-scroll-default"
+                  onChange={(value) => updateWhiteboardScroll({ preset: value as ScrollPreset })}
+                  options={[
+                    { value: 'slow', label: t('بطيء', 'Slow') },
+                    { value: 'normal', label: t('عادي', 'Normal') },
+                    { value: 'fast', label: t('سريع', 'Fast') },
+                    { value: 'turbo', label: t('توربو', 'Turbo') },
+                  ]} />
+                <RangeField testId="setting-whiteboard-scroll-sensitivity" label={t('حساسية إضافية', 'Fine sensitivity')}
+                  value={whiteboardScrollSettings.sensitivity} min={50} max={200} step={5}
+                  onChange={(value) => updateWhiteboardScroll({ sensitivity: value })} />
+              </div>
+            </SettingCard>
+          </div>
+        );
+      }
+      case 'appearance': {
+        const themeModes = [
+          { theme: 'light', label: t('الثيم الفاتح', 'Light theme') },
+          { theme: 'dark', label: t('الثيم الداكن', 'Dark theme') },
+        ] as const;
+        const customizedThemeModes = themeModes
+          .filter(({ theme }) => (
+            settings.themeSurfaceColors[theme].background !== DEFAULT_SETTINGS.themeSurfaceColors[theme].background
+            || settings.themeSurfaceColors[theme].surface !== DEFAULT_SETTINGS.themeSurfaceColors[theme].surface
+          ))
+          .map(({ theme }) => theme === 'light' ? t('الفاتح', 'Light') : t('الداكن', 'Dark'));
+        const savedSelectedPalette = settings.themePaletteId
+          ? [...THEME_PALETTE_CATALOG, ...settings.customThemePalettes].find((palette) => palette.id === settings.themePaletteId)
+          : undefined;
+        const activeThemePalette = settings.appliedThemePaletteSnapshot?.id === settings.themePaletteId
+          ? settings.appliedThemePaletteSnapshot
+          : savedSelectedPalette;
+        const activeCustomPaletteWasEdited = Boolean(
+          settings.appliedThemePaletteSnapshot
+          && savedSelectedPalette
+          && (settings.appliedThemePaletteSnapshot.mode !== savedSelectedPalette.mode
+            || settings.appliedThemePaletteSnapshot.colors.some((color, index) => color !== savedSelectedPalette.colors[index])),
+        );
+        const themeColorSummary = [
+          activeThemePalette ? `${t('الثيم المختار', 'Selected theme')}: ${t(activeThemePalette.nameAr, activeThemePalette.nameEn)}` : null,
+          activeCustomPaletteWasEdited ? t('المجموعة المحفوظة عُدلت؛ النسخة الحالية لن تتغير حتى تضغط تطبيق.', 'The saved group was edited; the current version stays active until you choose Apply.') : null,
+          customizedThemeModes.length ? `${t('ألوان معدلة', 'Customized colors')}: ${customizedThemeModes.join('، ')}` : null,
+          !activeThemePalette && customizedThemeModes.length === 0 ? t('الألوان الافتراضية للوضعين', 'Default colors for both modes') : null,
+        ].filter(Boolean).join(' · ');
+        const wallpaperSummary = themeModes.map(({ theme }) => {
+          const modeName = theme === 'light' ? t('الفاتح', 'Light') : t('الداكن', 'Dark');
+          const wallpaperState = settingsApi.themeWallpaperUrls[theme]
+            ? t('صورة مخصصة', 'Custom image')
+            : t('الصورة الافتراضية', 'Default image');
+          return `${modeName}: ${wallpaperState}`;
+        }).join(' · ');
+        const startupDefaultDesign = createDefaultStartupSplashDesign(settings.theme);
+        const startupDesignCustomized = JSON.stringify(settings.startupSplashDesign) !== JSON.stringify(startupDefaultDesign);
+        const startupSummary = [
+          settingsApi.startupBackgroundUrl ? t('خلفية محلية', 'Local background image') : t('خلفية لونية', 'Color background'),
+          settingsApi.startupPortraitUrl ? t('صورة شخصية مخصصة', 'Custom portrait') : t('الصورة الأصلية', 'Original portrait'),
+          startupDesignCustomized ? t('تصميم مخصص', 'Custom design') : t('التصميم الافتراضي', 'Default design'),
+        ].filter(Boolean).join(' · ');
+        const startupEditorBackgroundUrl = startupBackgroundCleared
+          ? null
+          : startupBackgroundPreviewUrl ?? settingsApi.startupBackgroundUrl;
+        const defaultPortraitUrl = `${import.meta.env.BASE_URL}branding/portrait-crop.webp`;
+        const startupEditorPortraitUrl = startupPortraitCleared
+          ? defaultPortraitUrl
+          : startupPortraitPreviewUrl ?? settingsApi.startupPortraitUrl ?? defaultPortraitUrl;
+        return (
         <div className="space-y-3">
           <SettingCard id="theme" title="سمة الواجهة" description="تغيير ألوان الواجهة دون تغيير خلفية ملفات PDF.">
-            <ChoiceButtons value={settings.theme} testPrefix="theme" onChange={(value) => updateSetting('theme', value as Settings['theme'])}
-              options={[{ value: 'dark', label: 'داكنة' }, { value: 'light', label: 'فاتحة' }]} />
+            <ChoiceButtons value={settings.themePreference} testPrefix="theme" onChange={(value) => updateSetting('themePreference', value as Settings['themePreference'])}
+              options={[
+                { value: 'dark', label: t('داكنة', 'Dark') },
+                { value: 'light', label: t('فاتحة', 'Light') },
+                { value: 'system', label: t('حسب الجهاز', 'System') },
+              ]} />
           </SettingCard>
-          <SettingCard id="theme-wallpapers" title="صورة خلفية التطبيق" description="تظهر خلف المكتبة والإعدادات فقط. لا تتغير صفحات PDF أو السبورة أو التعليقات. تُحفظ الصور على هذا الجهاز، بحد أقصى 6 ميجابايت للصورة.">
+          <SettingCard id="theme-palette-gallery" title={t('معرض ثيمات الواجهة', 'Interface theme gallery')} collapsible persistExpanded
+            description={t('عاين الألوان قبل تطبيقها. المجموعات المخصصة تُحفظ على هذا الجهاز، والخلفيات تبقى مستقلة. ألوان PDF والسبورة والحبر والتعليقات لا تتغير.', 'Preview before applying. Custom groups are saved on this device, wallpapers stay separate, and PDF pages, whiteboard paper, ink, and annotations are untouched.')}>
+            {activeCustomPaletteWasEdited && (
+              <p role="status" className="mb-3 rounded-lg border border-[hsl(var(--gold)/.35)] bg-[hsl(var(--gold)/.08)] px-3 py-2 text-xs text-foreground">
+                {t('تم حفظ التعديلات على المجموعة. تظل ألوان الواجهة الحالية كما هي حتى تعاين المجموعة وتضغط «تطبيق».', 'Your edits are saved. The current interface colors remain unchanged until you preview and choose Apply.')}
+              </p>
+            )}
+            <ThemePaletteGallery
+              palettes={[...THEME_PALETTE_CATALOG, ...settings.customThemePalettes]}
+              selectedId={settings.themePaletteId ?? ''}
+              pendingEditedId={activeCustomPaletteWasEdited ? settings.themePaletteId : null}
+              previewId={settingsApi.previewThemePaletteId}
+              favoriteIds={settings.themePaletteFavoriteIds}
+              onPreview={settingsApi.previewThemePalette}
+              onApply={(id) => {
+                settingsApi.applyThemePalette(id);
+                markSaved();
+              }}
+              onToggleFavorite={(id) => updateSetting(
+                'themePaletteFavoriteIds',
+                toggleThemePaletteFavoriteIds(settings.themePaletteFavoriteIds, id),
+              )}
+              onSaveCustom={(nameAr, nameEn, colors) => {
+                const id = `custom-${crypto.randomUUID()}`;
+                const palette: ThemePaletteRecord = {
+                  id,
+                  nameAr,
+                  nameEn,
+                  category: 'modern',
+                  colors: colors as unknown as ThemePaletteColors,
+                  mode: themePaletteMode(colors[0]),
+                  isCustom: true,
+                };
+                updateSetting('customThemePalettes', [...settings.customThemePalettes, palette]);
+                markSaved();
+              }}
+              onEditCustom={(id, nameAr, nameEn, colors) => {
+                const previousPalette = settings.customThemePalettes.find((palette) => palette.id === id);
+                if (settings.themePaletteId === id && !settings.appliedThemePaletteSnapshot && previousPalette) {
+                  updateSetting('appliedThemePaletteSnapshot', previousPalette);
+                }
+                updateSetting('customThemePalettes', settings.customThemePalettes.map((palette) => palette.id === id
+                  ? {
+                    ...palette,
+                    nameAr,
+                    nameEn,
+                    colors: colors as unknown as ThemePaletteColors,
+                    mode: themePaletteMode(colors[0]),
+                  }
+                  : palette));
+                markSaved();
+              }}
+              onDeleteCustom={(id) => {
+                if (settingsApi.previewThemePaletteId === id) settingsApi.previewThemePalette(null);
+                updateSetting('customThemePalettes', settings.customThemePalettes.filter((palette) => palette.id !== id));
+                updateSetting('themePaletteFavoriteIds', settings.themePaletteFavoriteIds.filter((favoriteId) => favoriteId !== id));
+                if (settings.themePaletteId === id) updateSetting('themePaletteId', null);
+                markSaved();
+              }}
+              t={t}
+            />
+            <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
+              <ToggleField
+                testId="toggle-calculator-app-palette"
+                label={t('استخدم ثيم الواجهة في الآلة الحاسبة', 'Use the app palette in the calculator')}
+                description={t('تظل ثيمات الآلة الحاسبة الأربعة متاحة عند إيقاف هذا الخيار.', 'The calculator’s four existing themes remain available when this is off.')}
+                checked={settings.calculatorFollowsThemePalette}
+                onChange={(value) => updateSetting('calculatorFollowsThemePalette', value)}
+              />
+              {settings.themePaletteId && (
+                <button type="button" data-testid="button-clear-theme-palette"
+                  onClick={() => {
+                    settingsApi.previewThemePalette(null);
+                    updateSetting('themePaletteId', null);
+                  }}
+                  className="min-h-9 rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-secondary">
+                  {t('العودة إلى ألوان الواجهة السابقة', 'Return to the previous interface colors')}
+                </button>
+              )}
+            </div>
+          </SettingCard>
+          <SettingCard id="theme-colors" title="ألوان الثيم" collapsible persistExpanded
+            collapsedSummary={themeColorSummary}
+            description="تتغير المعاينة فورًا، وتُحفظ الألوان محليًا لكل وضع.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {([
+                { theme: 'light', label: 'الثيم الفاتح' },
+                { theme: 'dark', label: 'الثيم الداكن' },
+              ] as Array<{ theme: AppTheme; label: string }>).map(({ theme, label }) => (
+                <section key={theme} data-testid={`theme-colors-${theme}`} className="space-y-2 rounded-xl border border-border/80 bg-background/40 p-3">
+                  <h4 className="text-sm font-medium">{label}</h4>
+                  <ThemeColorField label="لون الخلفية" value={settings.themeSurfaceColors[theme].background}
+                    testId={`input-theme-background-${theme}`}
+                    onChange={(background) => updateSetting('themeSurfaceColors', {
+                      ...settings.themeSurfaceColors,
+                      [theme]: { ...settings.themeSurfaceColors[theme], background },
+                    })} />
+                  <ThemeColorField label="لون اللوحات والبطاقات" value={settings.themeSurfaceColors[theme].surface}
+                    testId={`input-theme-surface-${theme}`}
+                    onChange={(surface) => updateSetting('themeSurfaceColors', {
+                      ...settings.themeSurfaceColors,
+                      [theme]: { ...settings.themeSurfaceColors[theme], surface },
+                    })} />
+                  <div className="rounded-lg border border-border/70 p-3" style={{
+                    backgroundColor: settings.themeSurfaceColors[theme].background,
+                    color: readableForeground(settings.themeSurfaceColors[theme].background),
+                  }}>
+                    <div className="rounded-lg border border-border/70 p-2" style={{
+                      backgroundColor: settings.themeSurfaceColors[theme].surface,
+                      color: readableForeground(settings.themeSurfaceColors[theme].surface),
+                    }}>
+                      <span className="text-xs font-semibold">Aa</span>
+                      <span className="ms-2 text-xs">{t('معاينة تباين النص', 'Text contrast preview')}</span>
+                    </div>
+                  </div>
+                </section>
+              ))}
+            </div>
+          </SettingCard>
+          <SettingCard id="theme-wallpapers" title="صورة خلفية التطبيق" collapsible persistExpanded
+            collapsedSummary={wallpaperSummary}
+            description="تظهر خلف المكتبة والإعدادات فقط. لا تتغير صفحات PDF أو السبورة أو التعليقات. تُحفظ الصور على هذا الجهاز، بحد أقصى 6 ميجابايت للصورة.">
             <div className="grid gap-3 sm:grid-cols-2">
               {([
                 { theme: 'light', label: 'الثيم الفاتح' },
@@ -1183,74 +2021,60 @@ export default function SettingsCenterPage() {
                 const wallpaperUrl = settingsApi.themeWallpaperUrls[theme];
                 const isSaving = wallpaperSaving === theme;
                 return (
-                  <section key={theme} data-testid={`theme-wallpaper-card-${theme}`} className="space-y-3 rounded-xl border border-border/80 bg-background/40 p-3">
-                    <div className="flex items-center gap-3">
-                      <div
-                        data-testid={`theme-wallpaper-preview-${theme}`}
-                        aria-label={wallpaperUrl ? `معاينة خلفية ${label}` : `الخلفية الافتراضية ${label}`}
-                        className="h-14 w-20 shrink-0 rounded-lg border border-border bg-cover bg-center"
-                        style={{
-                          backgroundImage: wallpaperUrl
-                            ? `linear-gradient(${theme === 'dark' ? 'rgba(7,17,29,.46)' : 'rgba(248,246,239,.56)'}, ${theme === 'dark' ? 'rgba(7,17,29,.46)' : 'rgba(248,246,239,.56)'}), url("${wallpaperUrl}")`
-                            : theme === 'dark'
-                              ? 'linear-gradient(135deg, #101c2a, #247d7b)'
-                              : 'linear-gradient(135deg, #f4f0e6, #78aaa3)',
-                        }}
-                      />
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-medium">{label}</h4>
-                        <p className="text-xs text-muted-foreground">{wallpaperUrl ? 'صورة محفوظة محليًا' : 'استخدم المظهر الافتراضي'}</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-xs transition-colors hover:bg-secondary">
-                        <Upload className="size-4" />
-                        <span>{isSaving ? 'جارٍ الحفظ…' : wallpaperUrl ? 'تغيير الصورة' : 'اختيار صورة'}</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          data-testid={`input-theme-wallpaper-${theme}`}
-                          aria-label={`اختيار صورة خلفية للثيم ${label}`}
-                          disabled={wallpaperSaving !== null}
-                          className="sr-only"
-                          onChange={(event) => {
-                            const file = event.currentTarget.files?.[0];
-                            event.currentTarget.value = '';
-                            if (file) void saveWallpaperFile(theme, file);
-                          }}
-                        />
-                      </label>
-                      {wallpaperUrl && (
-                        <button
-                          type="button"
-                          data-testid={`button-reset-theme-wallpaper-${theme}`}
-                          disabled={wallpaperSaving !== null}
-                          onClick={() => void removeWallpaper(theme)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
-                        >
-                          <RotateCcw className="size-3.5" />استعادة الافتراضية
-                        </button>
-                      )}
-                    </div>
-                    {wallpaperUrl && (
-                      <RangeField
-                        testId={`slider-theme-wallpaper-overlay-${theme}`}
-                        label="تعتيم الصورة لتحسين وضوح الواجهة"
-                        value={settings.themeWallpaperOverlay[theme]}
-                        min={0}
-                        max={85}
-                        step={5}
-                        onChange={(value) => updateSetting('themeWallpaperOverlay', { ...settings.themeWallpaperOverlay, [theme]: value })}
-                      />
-                    )}
-                  </section>
+                  <ThemeWallpaperEditor key={theme} theme={theme} label={label} imageUrl={wallpaperUrl}
+                    overlayOpacity={settings.themeWallpaperOverlay[theme]}
+                    adjustments={settings.themeWallpaperAdjustments[theme]} saving={isSaving}
+                    onUpload={(file) => void saveWallpaperFile(theme, file)}
+                    onRemove={() => void removeWallpaper(theme)}
+                    onApply={(opacity, adjustments) => {
+                      updateSetting('themeWallpaperOverlay', { ...settings.themeWallpaperOverlay, [theme]: opacity });
+                      updateSetting('themeWallpaperAdjustments', { ...settings.themeWallpaperAdjustments, [theme]: adjustments });
+                      markSaved();
+                    }} />
                 );
               })}
             </div>
           </SettingCard>
+          <SettingCard id="startup-branding" title={t('محرر شاشة البداية', 'Startup screen editor')}
+            collapsible defaultExpanded={focusTarget === 'startup-branding'}
+            persistExpanded={focusTarget !== 'startup-branding'} collapsedSummary={startupSummary}
+            description={t('حرّر الخلفية والصورة والنصوص مستقلًا، وعاين النتيجة قبل حفظها محليًا. الصور لا تُرفع إلى الشبكة.', 'Edit the background, portrait, and text independently. Preview before saving locally; images are never uploaded.')}>
+            <StartupScreenEditor
+              design={settings.startupSplashDesign}
+              defaultDesign={startupDefaultDesign}
+              backgroundUrl={startupEditorBackgroundUrl}
+              portraitUrl={startupEditorPortraitUrl}
+              hasPendingImageChanges={Boolean(
+                pendingStartupBackground || pendingStartupPortrait
+                || startupBackgroundCleared || startupPortraitCleared,
+              )}
+              saving={startupSplashSaving}
+              language={settings.language}
+              onSave={(design) => void saveStartupSplashDraft(design)}
+              onReset={resetStartupSplashDraft}
+              onUploadBackground={(file) => void stageStartupImageFile(file, 'background')}
+              onClearBackground={clearStartupBackgroundDraft}
+              onUploadPortrait={(file) => void stageStartupImageFile(file, 'portrait')}
+              onRestorePortrait={restoreStartupPortraitDraft}
+            />
+            <p className="mt-3 text-[11px] text-muted-foreground">
+              {t('خلفية وصورة PNG أو JPG أو WebP حتى 6 ميجابايت لكل صورة. تبقى الملفات على هذا الجهاز فقط.', 'Background and portrait images may be PNG, JPG, or WebP up to 6 MB each. Files stay on this device.')}
+            </p>
+          </SettingCard>
           <SettingCard id="accent" title="لون الواجهة">
             <ChoiceButtons value={settings.accent} testPrefix="accent" onChange={(value) => updateSetting('accent', value as Settings['accent'])}
-              options={[{ value: 'petrol', label: 'بترولي' }, { value: 'blue', label: 'أزرق' }, { value: 'gold', label: 'ذهبي' }]} />
+              options={[
+                { value: 'petrol', label: t('بترولي', 'Petrol') },
+                { value: 'blue', label: t('أزرق', 'Blue') },
+                { value: 'gold', label: t('ذهبي', 'Gold') },
+                { value: 'custom', label: t('مخصص', 'Custom') },
+              ]} />
+            {settings.accent === 'custom' && (
+              <div className="mt-3 max-w-sm">
+                <ThemeColorField label="لون التمييز المخصص" value={settings.customAccentColor}
+                  testId="input-custom-theme-accent" onChange={(customAccentColor) => updateSetting('customAccentColor', customAccentColor)} />
+              </div>
+            )}
           </SettingCard>
           <SettingCard id="density" title="كثافة الواجهة">
             <ChoiceButtons value={settings.density} testPrefix="density" onChange={(value) => updateSetting('density', value as Settings['density'])}
@@ -1260,9 +2084,107 @@ export default function SettingsCenterPage() {
             <RangeField testId="slider-font-scale" label="حجم عناصر الواجهة" value={settings.fontScale} min={90} max={110} step={2} onChange={(v) => updateSetting('fontScale', v)} />
           </SettingCard>
         </div>
+        );
+      }
+      case 'advice': return (
+        <div className="space-y-3">
+          <SettingCard id="advice-library" title={t('مكتبة النصائح', 'Advice library')} description={t('أضف النصوص والصور وصنّفها، وأنشئ مجموعات خاصة بطلابك. تبدأ المكتبة بـ50 نصيحة محفوظة محليًا ويمكنك تعديلها أو حذفها.', 'Manage text and image advice, categories, and teacher groups. The library starts with 50 locally stored tips you can edit or remove.')}>
+            <button type="button" data-testid="button-manage-advice" onClick={() => navigate('/advice-library?from=%2Fsettings%3Fsection%3Dadvice')}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90">
+              <WandSparkles className="size-4" />{t('فتح إدارة النصائح', 'Open advice manager')}
+            </button>
+          </SettingCard>
+          <SettingCard id="inspiration-access" title={t('أماكن تشغيل لحظة إلهام', 'Inspiration Mode shortcuts')}
+            description={t('اختصار نجمة مستقل يمكن نقله باللمس أو قلم TACT بعيدًا عن مساحة الكتابة.', 'A separate star shortcut that you can move by touch or pen away from writing areas.')}>
+            <div className="space-y-3">
+              <ToggleField testId="toggle-inspiration-floating-button" label={t('إظهار الزر العائم المستقل', 'Show the independent floating button')}
+                checked={adviceSettings.floatingButtonEnabled} onChange={(value) => updateAdviceSettings({ floatingButtonEnabled: value })} />
+              <RangeField testId="slider-inspiration-button-size" label={t('حجم أيقونة النجمة', 'Star icon size')} value={adviceSettings.floatingButtonSize} min={36} max={64} step={4}
+                onChange={(value) => updateAdviceSettings({ floatingButtonSize: value })} suffix="px" />
+              <RangeField testId="slider-inspiration-button-opacity" label={t('شفافية أيقونة النجمة', 'Star icon opacity')} value={adviceSettings.floatingButtonOpacity} min={25} max={100} step={5}
+                onChange={(value) => updateAdviceSettings({ floatingButtonOpacity: value })} />
+              <ToggleField testId="toggle-inspiration-long-press-label" label={t('إظهار اسم الأداة بالضغط المطول', 'Show the tool name on long press')}
+                checked={adviceSettings.floatingButtonLongPressLabel} onChange={(value) => updateAdviceSettings({ floatingButtonLongPressLabel: value })} />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" data-testid="button-inspiration-floating-bar-settings" onClick={() => setActiveSection('radial')}
+                  className="min-h-10 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
+                  {t('تخصيص Floating Bar', 'Customize Floating Bar')}
+                </button>
+                <button type="button" data-testid="button-reset-inspiration-position" disabled={!adviceSettings.floatingButtonPosition}
+                  onClick={() => updateAdviceSettings({ floatingButtonPosition: null })}
+                  className="min-h-10 rounded-lg border border-border px-3 text-sm disabled:opacity-40 hover:bg-secondary">
+                  {t('إعادة موضع الزر', 'Reset button position')}
+                </button>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {t('اسحب النجمة نفسها باللمس أو القلم؛ تُحفظ الإحداثيات بالنسبة إلى الشاشة وتعود بعد تشغيل التطبيق.', 'Drag the star itself by touch or pen. Its normalized screen position is saved and restored after restart.')}
+              </p>
+            </div>
+          </SettingCard>
+          <SettingCard id="advice-startup" title={t('نصيحة عند بدء التشغيل', 'Startup advice')} description={t('تظهر نصيحة متغيرة عند بدء الجلسة ويمكنك تحديد مدة ظهورها قبل أن تختفي تلقائيًا.', 'Show a changing tip on startup and choose how long it stays before hiding automatically.')}>
+            <ToggleField testId="toggle-advice-startup" label={t('إظهار نصيحة عند بدء التشغيل', 'Show advice on startup')} checked={adviceSettings.showOnStartup} onChange={(value) => updateAdviceSettings({ showOnStartup: value })} />
+            <SelectField testId="select-advice-startup-duration" label={t('إخفاء النصيحة بعد', 'Hide the tip after')} value={String(adviceSettings.startupNoticeDurationSeconds)}
+              onChange={(value) => updateAdviceSettings({ startupNoticeDurationSeconds: Number(value) as AdviceDisplaySettings['startupNoticeDurationSeconds'] })}
+              options={[
+                { value: '30', label: t('30 ثانية', '30 seconds') },
+                { value: '60', label: t('دقيقة واحدة', '1 minute') },
+                { value: '90', label: t('دقيقة و30 ثانية', '1 minute 30 seconds') },
+                { value: '120', label: t('دقيقتان', '2 minutes') },
+                { value: '0', label: t('لا تختفِ تلقائيًا', 'Do not hide automatically') },
+              ]} />
+          </SettingCard>
+          <SettingCard id="advice-animation" title={t('حركة بطاقة النصيحة', 'Advice card animation')} description={t('الحركة هادئة، ويُحترم إعداد تقليل الحركة في الجهاز حتى لو كانت الحركة مفعّلة هنا.', 'Motion stays subtle and the device Reduce Motion setting takes priority.')}>
+            <div className="space-y-4">
+              <ToggleField testId="toggle-advice-animation" label={t('تفعيل الحركة', 'Enable animation')} checked={adviceSettings.animationsEnabled} onChange={(value) => updateAdviceSettings({ animationsEnabled: value })} />
+              <SelectField testId="select-advice-animation-style" label={t('نمط الانتقال', 'Transition style')} value={adviceSettings.animationStyle}
+                onChange={(value) => updateAdviceSettings({ animationStyle: value as AdviceDisplaySettings['animationStyle'] })}
+                options={[
+                  { value: 'zoom-fade', label: t('تكبير وتلاشي خفيف', 'Soft zoom and fade') },
+                  { value: 'fade', label: t('تلاشي', 'Fade') },
+                  { value: 'slide', label: t('انزلاق ناعم', 'Soft slide') },
+                ]} />
+              <SelectField testId="select-advice-animation-speed" label={t('سرعة الحركة', 'Animation speed')} value={adviceSettings.animationSpeed}
+                onChange={(value) => updateAdviceSettings({ animationSpeed: value as AdviceDisplaySettings['animationSpeed'] })}
+                options={[
+                  { value: 'slow', label: t('بطيئة', 'Slow') },
+                  { value: 'normal', label: t('متوسطة', 'Normal') },
+                  { value: 'fast', label: t('سريعة', 'Fast') },
+                ]} />
+            </div>
+          </SettingCard>
+          <SettingCard id="advice-student-display" title={t('عرض النصيحة للطلاب', 'Student presentation')}
+            description={t('في العرض الكامل تختفي أدوات المكتبة والمفضلة، ويمكن إظهار أزرار التنقل باللمس.', 'Fullscreen presentation hides library and favorite controls; touch to show navigation.')}>
+            <div className="space-y-4">
+              <ToggleField testId="toggle-advice-controls-auto-hide" label={t('إخفاء أدوات التنقل تلقائيًا', 'Auto-hide navigation controls')}
+                checked={adviceSettings.studentControlsAutoHide} onChange={(value) => updateAdviceSettings({ studentControlsAutoHide: value })} />
+              <SelectField testId="select-advice-controls-hide-delay" label={t('مدة إخفاء الأدوات', 'Hide controls after')} value={String(adviceSettings.studentControlsHideDelay)}
+                onChange={(value) => updateAdviceSettings({ studentControlsHideDelay: Number(value) as AdviceDisplaySettings['studentControlsHideDelay'] })}
+                options={[
+                  { value: '3', label: t('3 ثوانٍ', '3 seconds') },
+                  { value: '4', label: t('4 ثوانٍ', '4 seconds') },
+                  { value: '5', label: t('5 ثوانٍ', '5 seconds') },
+                ]} />
+              <RangeField testId="slider-advice-presentation-font-scale" label={t('حجم خط العرض', 'Presentation font size')}
+                value={adviceSettings.presentationFontScale} min={70} max={160} step={5}
+                onChange={(value) => updateAdviceSettings({ presentationFontScale: value })} />
+            </div>
+          </SettingCard>
+        </div>
       );
       case 'library': return (
         <div className="space-y-3">
+          <SettingCard id="library-density" title={t('كثافة بطاقات المكتبة', 'Library card density')} description={t('يتغير حجم أغلفة الكتب والمسافات بينها فقط، مع بقاء بقية واجهة التطبيق كما هي. الوضع المتوسط هو الافتراضي.', 'Changes book cover size and spacing only. The rest of the app keeps its own density. Medium is the default.')}>
+            <ChoiceButtons<LibraryDensity>
+              value={libraryDensity}
+              testPrefix="library-density"
+              onChange={setLibraryDensity}
+              options={[
+                { value: 'large', label: t('كبيرة', 'Large') },
+                { value: 'medium', label: t('متوسطة', 'Medium') },
+                { value: 'compact', label: t('مضغوطة', 'Compact') },
+              ]}
+            />
+          </SettingCard>
           <SettingCard id="library-sort" title="ترتيب الملفات" description="يُستخدم هذا الاختيار في شاشة المكتبة، ويظل زر الترتيب السريع متاحًا هناك.">
             <SelectField testId="select-library-sort" label="الترتيب الافتراضي" value={librarySort} onChange={setLibrarySort} options={[
               { value: 'opened', label: 'آخر فتح' }, { value: 'updated', label: 'آخر تعديل' }, { value: 'created', label: 'تاريخ الإضافة' },
@@ -1272,6 +2194,13 @@ export default function SettingsCenterPage() {
           <SettingCard id="library-import" title="الاستيراد والمجلدات" description="تتم إدارة ملفات PDF وإنشاء المجلدات من المكتبة، ولا تُرفع الملفات إلى أي خادم.">
             <button type="button" data-testid="button-settings-open-library" onClick={() => navigate('/')}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90"><BookOpen className="size-4" />فتح المكتبة والاستيراد</button>
+          </SettingCard>
+          <SettingCard id="sticker-library" title={t('مكتبة الملصقات', 'Sticker library')}
+            description={t('أضف الصور كملصقات، ونظّمها في مجموعات، وأدر النسخ المحفوظة على هذا الجهاز.', 'Add images as stickers, organize them into groups, and manage copies stored on this device.')}>
+            <button type="button" data-testid="button-settings-open-sticker-library" onClick={() => setStickerLibraryOpen(true)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground hover:bg-primary/90">
+              <Sticker className="size-4" />{t('إدارة مكتبة الملصقات', 'Manage sticker library')}
+            </button>
           </SettingCard>
         </div>
       );
@@ -1286,34 +2215,125 @@ export default function SettingsCenterPage() {
               </div>
             </> : <p className="text-sm text-muted-foreground">لا يوجد مستند نشط. ارجع للمكتبة وافتح PDF ثم عُد لهذه الإعدادات.</p>}
           </SettingCard>
-          <SettingCard id="continuous" title="التمرير المتصل" description="التمرير الرأسي المتصل مفعّل افتراضيًا؛ لا يوجد توقف أو انتقال إجباري بين الصفحات.">
-            <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-sm">
-              <Check className="size-4 text-[hsl(var(--petrol))]" />عرض صفحات PDF متتابعة رأسيًا
+          <SettingCard id="continuous" title="اتجاه وطريقة تمرير PDF الافتراضيان"
+            description="تؤثر هذه الاختيارات في المستندات الجديدة. المستند المفتوح يحتفظ بتخصيصه، ويمكن إعادته إلى افتراضيات التطبيق من زر «إعادة ضبط» في إعدادات الصفحة.">
+            <div className="space-y-3">
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(220px,300px)] sm:items-center">
+                <SelectField testId="select-default-page-scroll-direction"
+                  label={t('اتجاه التمرير', 'Scroll direction')}
+                  value={defaultPageSettings.scrollDirection}
+                  onChange={(value) => updateDefaultPageSettings({ scrollDirection: value as PageSettings['scrollDirection'] })}
+                  options={[
+                    { value: 'vertical', label: t('رأسي', 'Vertical') },
+                    { value: 'horizontal', label: t('أفقي', 'Horizontal'), disabled: isHorizontalPageScrollDisabled(defaultPageSettings.turnMode) },
+                    { value: 'auto', label: t('تلقائي حسب شكل الصفحة', 'Automatic by page shape') },
+                  ]} />
+                <PageFlowPreview testId="preview-default-page-scroll-direction"
+                  variant={defaultPageSettings.scrollDirection}
+                  title={defaultPageSettings.scrollDirection === 'vertical'
+                    ? t('صفحات فوق بعضها', 'Pages stacked vertically')
+                    : defaultPageSettings.scrollDirection === 'horizontal'
+                      ? t('صفحات بجوار بعضها', 'Pages side by side')
+                      : t('يتكيف مع شكل الصفحة', 'Adapts to page shape')}
+                  description={defaultPageSettings.scrollDirection === 'vertical'
+                    ? t('تظهر الصفحة الحالية وبينها أجزاء من الصفحات التالية والسابقة.', 'The current page appears between parts of the previous and next pages.')
+                    : defaultPageSettings.scrollDirection === 'horizontal'
+                      ? t('تظهر الصفحات متتابعة أفقيًا.', 'Pages appear in a horizontal sequence.')
+                      : t('يختار الاتجاه حسب أبعاد كل صفحة.', 'The direction follows each page’s dimensions.')} />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(220px,300px)] sm:items-center">
+                <SelectField testId="select-default-page-turn-mode"
+                  label={t('طريقة تقليب الصفحات', 'Page turning mode')}
+                  value={defaultPageSettings.turnMode}
+                  onChange={(value) => updateDefaultPageSettings({ turnMode: value as PageSettings['turnMode'] })}
+                  options={[
+                    { value: 'continuous', label: t('تمرير متصل', 'Continuous') },
+                    { value: 'single', label: t('صفحة واحدة', 'Single page') },
+                    { value: 'page', label: t('صفحة بصفحة', 'Page by page') },
+                    { value: 'spread', label: t('صفحتان متقابلتان', 'Two-page spread') },
+                  ]} />
+                <PageFlowPreview testId="preview-default-page-turn-mode"
+                  variant={defaultPageSettings.turnMode === 'continuous'
+                    ? defaultPageSettings.scrollDirection
+                    : defaultPageSettings.turnMode}
+                  title={defaultPageSettings.turnMode === 'continuous'
+                    ? t('عرض متتابع', 'Continuous sequence')
+                    : defaultPageSettings.turnMode === 'single'
+                      ? t('صفحة واحدة', 'One page')
+                      : defaultPageSettings.turnMode === 'page'
+                        ? t('تنقل صفحة بصفحة', 'Step through pages')
+                        : t('صفحتان متقابلتان', 'Two-page spread')}
+                  description={defaultPageSettings.turnMode === 'continuous'
+                    ? t('تبقى الصفحات المتجاورة ظاهرة في اتجاه التمرير المحدد.', 'Neighboring pages remain visible along the selected scroll direction.')
+                    : defaultPageSettings.turnMode === 'single'
+                      ? t('تظهر صفحة واحدة في مساحة العرض.', 'One page is shown in the viewing area.')
+                      : defaultPageSettings.turnMode === 'page'
+                        ? t('صفحة واحدة مع الانتقال للسابق أو التالي.', 'One page at a time, with previous and next navigation.')
+                        : t('تظهر صفحتان متجاورتان ككتاب مفتوح.', 'Two neighboring pages appear as an open book.')} />
+              </div>
+              {defaultPageSettings.turnMode === 'spread' && <p role="note" className="rounded-lg border border-[hsl(var(--gold)/.4)] bg-[hsl(var(--gold)/.08)] p-3 text-xs leading-relaxed text-muted-foreground">
+                {t('وضع الصفحتين يرتب الصفحات في صفوف رأسية، لذلك يتعطل التمرير الأفقي في هذا الوضع.', 'Two-page spread arranges pages in vertical rows, so horizontal scrolling is unavailable in this mode.')}
+              </p>}
+              <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-xs text-muted-foreground">
+                <Check className="size-4 shrink-0 text-[hsl(var(--petrol))]" />
+                {t('تُحفظ الاختيارات تلقائيًا كافتراضيات للمستندات الجديدة.', 'Changes are saved automatically as defaults for new documents.')}
+              </div>
             </div>
           </SettingCard>
-          <SettingCard id="scroll-speed" title="سرعة التمرير" description="إعداد موحد لقلم TACT في SCROLL وعجلة الماوس والريموت والتراكباد.">
+          <SettingCard id="scroll-speed" title="سرعة التمرير" description={isAndroidTauri
+            ? 'إعداد موحد لتمرير القلم واللمس وعجلة الماوس والريموت والتراكباد.'
+            : 'إعداد موحد لقلم TACT في SCROLL وعجلة الماوس والريموت والتراكباد.'}>
             <ChoiceButtons value={scrollSettings.preset} testPrefix="scroll-preset" onChange={(value) => updateScroll({ preset: value as ScrollPreset })}
               options={[{ value: 'slow', label: 'بطيء' }, { value: 'normal', label: 'عادي' }, { value: 'fast', label: 'سريع' }, { value: 'turbo', label: 'توربو' }]} />
             <div className="mt-3 space-y-3">
               <RangeField testId="slider-scroll-sensitivity" label="الحساسية الإضافية" value={scrollSettings.sensitivity} min={50} max={200} step={5} onChange={(v) => updateScroll({ sensitivity: v })} />
               <ToggleField testId="toggle-scroll-smooth" label="تمرير ناعم" description="تدرج قصير دون انجراف طويل." checked={scrollSettings.smooth} onChange={(v) => updateScroll({ smooth: v })} />
-              <ToggleField testId="toggle-scroll-acceleration" label="تسارع الإيماءة" description="الحركة الأسرع تقطع مسافة أكبر بحدود متوقعة." checked={scrollSettings.acceleration} onChange={(v) => updateScroll({ acceleration: v })} />
+              <ToggleField testId="toggle-scroll-acceleration" label="تسارع الإيماءة" description="السحبة السريعة تقطع صفحات أكثر، وتزداد السرعة مع تتابع السحبات؛ السحب البطيء يظل دقيقًا." checked={scrollSettings.acceleration} onChange={(v) => updateScroll({ acceleration: v })} />
             </div>
           </SettingCard>
         </div>
       );
       case 'annotation': return (
         <div className="space-y-3">
-          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="ارسم بالقلم وارفعه: يتعرّف التطبيق على الخط والسهم والدائرة والمربع والمثلث والنجمة ومحوري X وY. يعمل في PDF والسبورة.">
+          <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="يرسم المستخدم بحرية بالقلم أو الماوس، ثم يحوّل التطبيق الخط والأسهم والأشكال الواضحة عند التوقف لحظة قصيرة. يعمل في PDF والسبورة.">
             <div className="space-y-3">
               <ToggleField
                 testId="toggle-smart-shape-recognition"
-                label="تفعيل Gestures بالقلم"
-                description="حوّل الرسمة الواضحة بعد رفع القلم؛ وعند الإيقاف يظل الرسم الحر كما هو."
+                label="التعرّف الذكي على الأشكال"
+                description="مفعّل افتراضيًا. ارسم شكلًا بالقلم أو الماوس ثم اثبت لحظة؛ ارفع القلم أو حرّكه قبل انتهاء المهلة ليبقى الرسم حرًا."
                 checked={smartShapeSettings.enabled}
                 onChange={(enabled) => updateSmartShapeSettings({ enabled })}
               />
-              <p className="text-xs text-muted-foreground">بعد التحويل يختار التطبيق أداة التحديد ويحدد الشكل تلقائيًا. للسهم ارسم الذيل إلى الرأس ثم شرطة قصيرة مائلة عند الرأس قبل رفع القلم. اسحب إحدى نقطتي الخط أو السهم لتعديل الاتجاه والطول. لا يتحول الرسم غير الواضح، ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
+              {smartShapeSettings.enabled && (
+                  <>
+                    <SelectField
+                      testId="select-smart-shape-sensitivity"
+                      label="حساسية التعرف"
+                      value={smartShapeSettings.sensitivity}
+                      onChange={(sensitivity) => updateSmartShapeSettings({ sensitivity: sensitivity as SmartShapeSettings['sensitivity'] })}
+                      options={[
+                        { value: 'conservative', label: 'محافظ' },
+                        { value: 'balanced', label: 'متوازن' },
+                        { value: 'sensitive', label: 'حساس' },
+                      ]}
+                    />
+                    <p className="text-xs text-muted-foreground">المتوازن هو الافتراضي. اختر «محافظ» لتقليل التحويلات الخاطئة أو «حساس» لقبول الأشكال ذات الفجوات الصغيرة.</p>
+                    <RangeField
+                      testId="slider-smart-shape-hold-delay"
+                      label="الانتظار قبل تحويل الرسم"
+                      value={smartShapeSettings.holdDelayMs}
+                      min={0}
+                      max={2000}
+                      step={100}
+                      suffix=" ms"
+                      onChange={(holdDelayMs) => updateSmartShapeSettings({ holdDelayMs })}
+                    />
+                  </>
+              )}
+              {smartShapeSettings.enabled && (
+                <p className="text-xs text-muted-foreground">تبدأ المهلة عند توقف القلم مع استمرار ملامسته للشاشة. رفع القلم أو الحركة قبل انتهائها يلغي التحويل ويُبقي الرسم حرًا. اختَر 0 للتحويل بمجرد توقف القلم.</p>
+              )}
+              <p className="text-xs text-muted-foreground">يتعرف على الخطوط والأسهم والدوائر والمستطيلات والمثلثات والنجوم والمضلعات والخطوط المتصلة للمجسمات مثل متوازي المستطيلات، وكذلك الحدود السحابية الواضحة. بعد التحويل يحدد الشكل تلقائيًا؛ ويمكن استعادة آخر تحويل إلى خط حر من زر الرجوع.</p>
             </div>
           </SettingCard>
           <SettingCard id="pen-presets" title="الأقلام المسبقة" description="تُحفظ على الجهاز، ويمكن لكل مستند الاحتفاظ بأداة ولون مستقلين.">
@@ -1379,7 +2399,7 @@ export default function SettingsCenterPage() {
                 testId="document-highlight-size" label="سماكة الماركر الدقيقة" color={toolPrefs.toolColors.highlight} />
               <ToolSizeControl value={toolPrefs.toolSizes.eraser} min={2} max={128}
                 onChange={(eraser) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, eraser } })}
-                testId="document-eraser-size" label="حجم الممحاة الدقيق" color={toolPrefs.ink} />
+                testId="document-eraser-size" label="حجم الممحاة الدقيق" color={toolPrefs.ink} kind="eraser" />
               <ToolSizeControl value={toolPrefs.toolSizes.shape} min={0.25} max={24}
                 onChange={(shape) => updateToolPrefs({ toolSizes: { ...toolPrefs.toolSizes, shape } })}
                 testId="document-shape-size" label="سماكة الأشكال الدقيقة" color={toolPrefs.toolColors.shape} />
@@ -1394,8 +2414,27 @@ export default function SettingsCenterPage() {
           </SettingCard>
         </div>
       );
-      case 'radial': {
+      case 'system-control-bar': return settingsSectionVisible('system-control-bar', settingsPlatformKind) ? (
+        <div className="space-y-3">
+          <SystemControlBarSettings />
+        </div>
+      ) : null;
+      case 'clock': return (
+        <div className="space-y-3">
+          <StealthClockSettingsCard />
+          <ExamClockSettingsCard />
+        </div>
+      );
+      case 'radial':
+      case 'toolbar-customize': {
+        const toolbarTabNow: ToolbarTab = toolbarTab ?? (activeSection === 'toolbar-customize' || toolbar.style === 'smart-dock' ? 'dock' : 'layout');
+        const radialPart = (() => {
         const isRadialToolbar = toolbar.style === 'matepad' || toolbar.style === 'classic';
+        const availableRadialOrderTools = isRadialToolbar
+          ? RADIAL_TOOL_CATALOG.filter((item) => !toolbarPresentation.radialOrder.includes(item.id))
+          : [];
+        const coreRadialTools = new Set<RadialToolItem>(['select', 'pen', 'highlight', 'eraser', 'shapes', 'text']);
+        const selectedCoreRadialCount = toolbarPresentation.radialTools.filter((item) => coreRadialTools.has(item)).length;
         const activeToolbarOrder: Array<ToolbarItem | FloatingBarItem | RadialOrderItem> = toolbar.style === 'compact'
           ? toolbarPresentation.floatingBarOrder
           : isRadialToolbar ? toolbarPresentation.radialOrder : toolbarPresentation.order;
@@ -1404,6 +2443,8 @@ export default function SettingsCenterPage() {
         const isRadialOrderSeparator = (item: ToolbarItem | FloatingBarItem | RadialOrderItem): item is RadialSeparator =>
           RADIAL_SEPARATORS.includes(item as RadialSeparator);
         const toolbarOrderLabels: Record<string, string> = {
+          ...Object.fromEntries(MAIN_TOOLBAR_CATALOG.map((item) => [item.id, item.labelAr])),
+          ...Object.fromEntries(RADIAL_TOOL_CATALOG.map((item) => [item.id, item.labelAr])),
           palette: 'الألوان السريعة',
           strokeWidth: 'سماكة القلم',
           select: 'تحديد',
@@ -1417,6 +2458,8 @@ export default function SettingsCenterPage() {
           redo: 'إعادة',
           ruler: 'المسطرة والمنقلة والفرجار',
           delete: 'حذف المحدد',
+          viewControls: 'أدوات العرض والتنقل',
+          'sticker-library': 'مكتبة الملصقات',
           separator1: 'فاصل ١',
           separator2: 'فاصل ٢',
           separator3: 'فاصل ٣',
@@ -1432,15 +2475,26 @@ export default function SettingsCenterPage() {
         };
         return (
         <div className="space-y-3">
+          <TabOnly tab="layout" current={toolbarTabNow}>
           <SettingCard id="toolbar-layout" title="تخطيط الشريط" description="Smart Dock والراديال والشريط الأفقي تخطيطات منفصلة، ولكل منها موضعها وإعداداتها.">
             <ChoiceButtons value={toolbar.style} testPrefix="toolbar-style" onChange={(style) => updateToolbar({ style: style as ToolbarState['style'] })}
               options={[{ value: 'matepad', label: 'Radial Huawei' }, { value: 'classic', label: 'Radial مقسّم' }, { value: 'compact', label: 'Floating Bar' }, { value: 'smart-dock', label: 'Smart Dock' }]} />
           </SettingCard>
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
+          <SettingCard id="toolbar-icon-style" title="شكل أيقونات الأدوات" description="إعداد واحد مشترك: يغيّر أيقونات Floating Bar وHuawei Radial وSmart Dock معًا.">
+            <SelectField testId="select-toolbar-icon-style" label="رسومات الأدوات"
+              value={toolbarPresentation.floatingBarIconStyle}
+              onChange={(style) => updateToolbarPresentation({ floatingBarIconStyle: style as ToolbarPresentation['floatingBarIconStyle'], radialIconStyle: style as ToolbarPresentation['radialIconStyle'] })}
+              options={[{ value: 'modern3d', label: 'Modern 3D · أدوات واقعية' }, { value: 'classic', label: 'Classic · أيقونات خطية' }]} />
+          </SettingCard>
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style === 'compact' && <SettingCard id="floating-bar-settings" title="إعدادات Floating Bar" description="هذه الإعدادات تخص Floating Bar فقط، ولا تغيّر Huawei Radial أو Smart Dock.">
             <div className="space-y-4">
               <SelectField testId="select-floating-bar-icon-style" label="رسومات الأدوات"
                 value={toolbarPresentation.floatingBarIconStyle}
-                onChange={(floatingBarIconStyle) => updateToolbarPresentation({ floatingBarIconStyle: floatingBarIconStyle as ToolbarPresentation['floatingBarIconStyle'] })}
+                onChange={(floatingBarIconStyle) => updateToolbarPresentation({ floatingBarIconStyle: floatingBarIconStyle as ToolbarPresentation['floatingBarIconStyle'], radialIconStyle: floatingBarIconStyle as ToolbarPresentation['radialIconStyle'] })}
                 options={[{ value: 'modern3d', label: 'Modern 3D · أدوات واقعية' }, { value: 'classic', label: 'Classic · أيقونات خطية' }]} />
               <SelectField testId="select-floating-bar-theme" label="مظهر الخلفية"
                 value={toolbarPresentation.floatingBarTheme}
@@ -1457,11 +2511,13 @@ export default function SettingsCenterPage() {
                 onChange={(barVisibleCount) => updateToolbarPresentation({ barVisibleCount })} />
             </div>
           </SettingCard>}
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
           <SettingCard id="toolbar-opacity" title="حجم الأشرطة وشفافيتها وموضعها">
             <div className="space-y-4">
               {toolbar.style !== 'compact' && <SelectField testId="select-radial-icon-style" label={t('مظهر أيقونات Huawei Radial', 'Huawei radial icon style')}
                 value={toolbarPresentation.radialIconStyle}
-                onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'] })}
+                onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'], floatingBarIconStyle: radialIconStyle as ToolbarPresentation['floatingBarIconStyle'] })}
                 options={[{ value: 'classic', label: 'Classic' }, { value: 'modern3d', label: 'Modern 3D' }]} />}
               {toolbar.style !== 'compact' && <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />}
               {toolbar.style !== 'compact' && <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
@@ -1514,19 +2570,33 @@ export default function SettingsCenterPage() {
                   onChange={(floatingBarAutoCollapseDelay) => updateToolbarPresentation({ floatingBarAutoCollapseDelay })} />}
               </>}
               {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-theme" label="مظهر الشريط" value={toolbarPresentation.theme} onChange={(theme) => updateToolbarPresentation({ theme: theme as ToolbarPresentation['theme'] })}
-                options={[{ value: 'dark', label: 'داكن' }, { value: 'light', label: 'فاتح' }]} />
+                options={[{ value: 'auto', label: 'تلقائي (مثل مظهر التطبيق)' }, { value: 'light', label: 'فاتح' }, { value: 'dark', label: 'داكن' }]} />
               }
               {toolbar.style !== 'compact' && <SelectField testId="select-toolbar-animation" label="سرعة الحركة" value={toolbarPresentation.animationSpeed} onChange={(animationSpeed) => updateToolbarPresentation({ animationSpeed: animationSpeed as ToolbarPresentation['animationSpeed'] })}
                 options={[{ value: 'fast', label: 'سريعة' }, { value: 'normal', label: 'عادية' }, { value: 'slow', label: 'هادئة' }]} />
               }
             </div>
           </SettingCard>
+          </TabOnly>
+          <TabOnly tab="layout" current={toolbarTabNow}>
+          <SettingCard id="system-control-bar-shortcut" title={t('تبحث عن System Control Bar؟', 'Looking for System Control Bar?')}
+            description={t('إعداداته لها قسم مستقل في القائمة الجانبية لتسهيل الوصول إليها.', 'Its settings have a separate section in the sidebar for quick access.')}>
+            <button type="button" data-testid="button-open-system-control-bar-settings"
+              onClick={() => setActiveSection('system-control-bar')}
+              className="min-h-11 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
+              {t('فتح إعدادات شريط النظام', 'Open System Control Bar settings')}
+            </button>
+          </SettingCard>
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}
               onChange={(closedRadialItems) => updateToolbarPresentation({ closedRadialItems })}
             />
           </SettingCard>}
+          </TabOnly>
+          <TabOnly tab="radial" current={toolbarTabNow}>
           {toolbar.style !== 'smart-dock' && <SettingCard id="toolbar-order" title="ترتيب الأدوات وإظهارها"
             description={toolbar.style === 'compact'
               ? 'رتّب أدوات Floating Bar وأضف فواصل مستقلة؛ لن يتغير ترتيب الراديال.'
@@ -1560,6 +2630,18 @@ export default function SettingsCenterPage() {
                   </button>}
                 </div>
               </>}
+              {isRadialToolbar && availableRadialOrderTools.length > 0 && <div className="rounded-lg border border-dashed border-border p-3">
+                <h4 className="mb-2 text-xs font-semibold text-muted-foreground">اختصارات متاحة للراديال</h4>
+                <div className="flex flex-wrap gap-2">
+                  {availableRadialOrderTools.map((item) => (
+                    <button key={item.id} type="button" data-testid={`button-add-radial-action-${item.id}`}
+                      onClick={() => updateToolbarPresentation({ radialOrder: [...toolbarPresentation.radialOrder, item.id] })}
+                      className="rounded-lg border border-border px-3 py-2 text-xs hover:border-[hsl(var(--petrol))] hover:bg-secondary">
+                      + {item.labelAr}
+                    </button>
+                  ))}
+                </div>
+              </div>}
               {activeToolbarOrder.map((tool, index) => (
                 <div key={tool} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2">
                   <span className="min-w-0 flex-1 text-sm">{toolbarOrderLabels[tool]}</span>
@@ -1588,30 +2670,27 @@ export default function SettingsCenterPage() {
                   ) : <>
                     {isRadialToolbar && <ToggleField testId={`toggle-radial-tool-${tool}`} label="إظهار في الراديال"
                       checked={toolbarPresentation.radialTools.includes(tool as RadialToolItem)}
+                      disabled={coreRadialTools.has(tool as RadialToolItem)
+                        && toolbarPresentation.radialTools.includes(tool as RadialToolItem)
+                        && selectedCoreRadialCount <= 3}
                       onChange={(v) => updateToolbarPresentation({ radialTools: v
                         ? [...toolbarPresentation.radialTools, tool as RadialToolItem]
                         : toolbarPresentation.radialTools.filter((item) => item !== tool) })} />}
                     {toolbar.style === 'compact' && <ToggleField testId={`toggle-bar-tool-${tool}`} label="إظهار في Floating Bar"
-                      checked={toolbarPresentation.barTools.includes(tool as ToolbarItem)}
+                      checked={toolbarPresentation.barTools.includes(tool as FloatingBarTool)}
                       onChange={(v) => updateToolbarPresentation({ barTools: v
-                        ? [...toolbarPresentation.barTools, tool as ToolbarItem]
+                        ? [...toolbarPresentation.barTools, tool as FloatingBarTool]
                         : toolbarPresentation.barTools.filter((item) => item !== tool) })} />}
                   </>}
                 </div>
               ))}
             </div>
           </SettingCard>}
-          <SettingCard id="radial-layout-note" title="إدارة Smart Dock">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="max-w-xl text-sm text-muted-foreground">تخصيص Dock لا يغيّر تخطيطي Huawei MatePad أو الراديال المقسّم أو Floating Bar.</p>
-              <button type="button" data-testid="button-manage-smart-dock" onClick={() => setActiveSection('toolbar-customize')}
-                className="rounded-lg bg-secondary px-4 py-2 text-sm hover:bg-secondary/80">تخصيص Smart Dock</button>
-            </div>
-          </SettingCard>
+          </TabOnly>
         </div>
       );
-      }
-      case 'toolbar-customize': {
+        })();
+        const dockPart = (() => {
         const smartVertical = smartDock.edge === 'left' || smartDock.edge === 'right';
         const availableSmartItems = SMART_DOCK_CATALOG.filter((item) => !smartDock.items.includes(item.id));
         const smartEntryName = (entry: SmartDockEntry) => entry === 'separator'
@@ -1678,7 +2757,7 @@ export default function SettingsCenterPage() {
                 </div>
                 <div className="rounded-xl border border-border bg-secondary p-4">
                   <div className="mb-3 flex items-center justify-between text-xs text-muted-foreground"><span>معاينة مباشرة</span><span>{smartDock.edge === 'top' || smartDock.edge === 'bottom' ? 'أفقي' : 'رأسي'} · {smartDock.opacity}%</span></div>
-                  <div data-testid="smart-dock-live-preview" data-toolbar-theme={toolbarPresentation.theme} data-edge={smartDock.edge} className={cn('dock-preview mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
+                  <div data-testid="smart-dock-live-preview" data-toolbar-theme={toolbarPresentation.theme === 'auto' ? (typeof document !== 'undefined' && document.documentElement.classList.contains('dark') ? 'dark' : 'light') : toolbarPresentation.theme} data-edge={smartDock.edge} className={cn('dock-preview mx-auto flex max-h-56 max-w-full items-center justify-center overflow-auto rounded-xl border p-2', smartVertical ? 'w-fit flex-col' : 'w-fit flex-row flex-wrap')}
                     style={{ opacity: smartDock.opacity / 100, gap: `${Math.max(1, smartDock.spacing)}px` }}>
                     {smartDock.state === 'collapsed' ? <span className="rounded-full bg-[hsl(var(--gold)/.7)] px-5 py-1 text-[10px] text-background">مقبض إظهار</span> : smartDock.items.map((entry, index) => {
                       if (entry === 'separator' || entry === 'group') return <span key={`${entry}-preview-${index}`} aria-hidden className={cn('shrink-0 bg-[hsl(var(--gold)/.7)]', smartVertical ? 'h-px w-5' : 'h-5 w-px')} />;
@@ -1690,16 +2769,34 @@ export default function SettingsCenterPage() {
                   </div>
                 </div>
                 <div className="grid gap-4 lg:grid-cols-2">
-                  <div data-testid="smart-dock-current-list" onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, smartDock.items.length)}
+                  <div data-testid="smart-dock-current-list"
+                    onPointerMove={(event) => {
+                      const drag = smartPointerDragRef.current;
+                      if (!drag || event.pointerId !== drag.pointerId) return;
+                      const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-smart-row]'));
+                      let target = drag.index;
+                      rows.forEach((row, i) => { const r = row.getBoundingClientRect(); if (event.clientY >= r.top && event.clientY <= r.bottom) target = i; });
+                      if (target !== drag.index) { moveSmartDockEntry(drag.index, target); drag.index = target; setDragSmartIndex(target); }
+                    }}
+                    onPointerUp={() => { smartPointerDragRef.current = null; setSmartPointerDrag(false); setDragSmartIndex(null); }}
+                    onPointerCancel={() => { smartPointerDragRef.current = null; setSmartPointerDrag(false); setDragSmartIndex(null); }}
+                    onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, smartDock.items.length)}
                     className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
                     <h3 className="text-sm font-semibold">على الشريط · {smartDock.items.length}</h3>
                     {smartDock.items.length === 0 && <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">الشريط فارغ. أضف أدوات من القائمة المجاورة.</p>}
                     {smartDock.items.map((entry, index) => (
-                      <div key={`${entry}-${index}`} draggable data-testid={`smart-dock-current-${index}`}
+                      <div key={`${entry}-${index}`} draggable={!smartPointerDrag} data-smart-row data-testid={`smart-dock-current-${index}`}
                         onDragStart={(event) => { setDragSmartIndex(index); event.dataTransfer.setData('text/plain', `current:${index}`); event.dataTransfer.effectAllowed = 'move'; }}
                         onDragEnd={() => setDragSmartIndex(null)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => dropSmartEntry(event, index)}
                         className={cn('flex min-h-10 items-center gap-2 rounded-lg border border-border bg-card px-2', dragSmartIndex === index && 'opacity-50')}>
-                        <span aria-hidden className="cursor-grab text-muted-foreground">⠿</span>
+                        <span aria-hidden data-testid={`smart-dock-handle-${index}`} style={{ touchAction: 'none' }} className="grid size-9 shrink-0 cursor-grab place-items-center text-muted-foreground"
+                          onPointerDown={(event) => {
+                            if (event.pointerType === 'mouse') return;
+                            event.preventDefault();
+                            smartPointerDragRef.current = { index, pointerId: event.pointerId };
+                            setSmartPointerDrag(true); setDragSmartIndex(index);
+                            event.currentTarget.closest<HTMLElement>('[data-testid="smart-dock-current-list"]')?.setPointerCapture(event.pointerId);
+                          }}>⠿</span>
                         <span className="min-w-0 flex-1 truncate text-xs">{smartEntryName(entry)}</span>
                         <button type="button" data-testid={`button-smart-dock-up-${index}`} aria-label="تحريك للأعلى" disabled={index === 0}
                           onClick={() => moveSmartDockEntry(index, index - 1)} className="size-7 rounded border border-border text-xs disabled:opacity-30">↑</button>
@@ -1733,11 +2830,23 @@ export default function SettingsCenterPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
                   <button type="button" data-testid="button-smart-dock-reset-arrangement" onClick={() => updateSmartDock({ items: [...DEFAULT_SMART_DOCK.items] })}
                     className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">استعادة الترتيب الافتراضي</button>
-                  <button type="button" data-testid="button-open-radial-tools-settings" onClick={() => setActiveSection('radial')}
+                  <button type="button" data-testid="button-open-radial-tools-settings" onClick={() => setToolbarTab('radial')}
                     className="rounded-lg bg-secondary px-3 py-2 text-xs hover:bg-secondary/80">تخصيص Huawei والراديال</button>
                 </div>
               </div>
             </SettingCard>
+          </div>
+        );
+        })();
+        return (
+          <div className="space-y-3">
+            <div role="tablist" data-testid="toolbar-section-tabs" className="flex flex-wrap gap-2">
+              {([['layout', 'التخطيط والمظهر'], ['radial', 'Radial وFloating Bar'], ['dock', 'Smart Dock']] as Array<[ToolbarTab, string]>).map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={toolbarTabNow === id} data-testid={`toolbar-tab-${id}`} onClick={() => setToolbarTab(id)}
+                  className={cn('min-h-10 rounded-lg border px-4 text-sm', toolbarTabNow === id ? 'border-[hsl(var(--gold))] bg-[hsl(var(--gold)/.15)] font-medium' : 'border-border hover:bg-secondary')}>{label}</button>
+              ))}
+            </div>
+            {toolbarTabNow === 'dock' ? dockPart : radialPart}
           </div>
         );
       }
@@ -1776,7 +2885,7 @@ export default function SettingsCenterPage() {
               </label>
               <div className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed">
                 <p>{isAndroidTauri
-                  ? 'يظهر هنا Huawei M-Pencil وملفات اللمس فقط. ملفات Wacom وTACT وInterac الخاصة بـWindows لا تُعرض أو تُستخدم في نسخة Android.'
+                  ? 'يظهر هنا قلم Huawei وملفات اللمس فقط. إعدادات أجهزة Windows لا تُعرض أو تُستخدم في نسخة Android.'
                   : 'نوع الإدخال الحقيقي يأتي من Pointer Events. قد يظهر TACT كفأرة إذا لم يعرّف Windows القلم كـ pen؛ اختيار TACT هنا لا يغيّر هذا النوع ولا يحاكي الضغط.'}</p>
                 <p className="mt-2 text-muted-foreground">
                   {devicePressureInputReports[effectiveInputDeviceProfile]?.pen?.status === 'variable' ? 'رُصد ضغط متغير فعلي لهذا الملف.' : 'لم يُرصد ضغط متغير لهذا الملف؛ سيبقى السمك يدويًا وثابتًا.'}
@@ -1787,35 +2896,48 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
-          {isAndroidTauri && (
+          {(isAndroidTauri || isWindowsTauri) && (
             <>
-              <SettingCard id="android-finger-writing" title={t('القلم فقط أو القلم واللمس', 'Pen only or pen and touch')} description={t('يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.', 'The Android floating control enables finger writing; the general scroll/write mode does not change pen or finger routing.')}>
-                <ToggleField
-                  testId="toggle-android-finger-writing"
-                  label={androidInputPreferences.fingerWritingEnabled ? t('القلم واللمس يكتبان', 'Pen and touch write') : t('القلم فقط، والإصبع للتصفح', 'Pen writes, finger navigates')}
-                  description={androidInputPreferences.fingerWritingEnabled
-                    ? t('يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.', 'Allows one-finger writing while keeping pen input. Two-finger gestures still scroll and zoom; finger contact is suppressed while the pen is touching the screen.')
-                    : t('القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.', 'The pen always writes. One finger scrolls, and two fingers zoom or pan. Enable this option to write with a finger.')}
-                  checked={androidInputPreferences.fingerWritingEnabled}
-                  onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
-                />
-              </SettingCard>
+              {isAndroidTauri && (
+                <SettingCard id="android-finger-writing" title={t('القلم فقط أو القلم واللمس', 'Pen only or pen and touch')} description={t('يتحكم زر Android العائم في السماح بكتابة الإصبع؛ وضع التمرير/الكتابة العام لا يغيّر توجيه القلم أو الإصبع.', 'The Android floating control enables finger writing; the general scroll/write mode does not change pen or finger routing.')}>
+                  <ToggleField
+                    testId="toggle-android-finger-writing"
+                    label={androidInputPreferences.fingerWritingEnabled ? t('القلم واللمس يكتبان', 'Pen and touch write') : t('القلم فقط، والإصبع للتصفح', 'Pen writes, finger navigates')}
+                    description={androidInputPreferences.fingerWritingEnabled
+                      ? t('يسمح بكتابة الإصبع بلمسة واحدة مع استمرار كتابة القلم. تظل إيماءات إصبعين للتمرير والتكبير، وتُحجب لمسة الإصبع أثناء تماس القلم لتقليل اللمسات غير المقصودة.', 'Allows one-finger writing while keeping pen input. Two-finger gestures still scroll and zoom; finger contact is suppressed while the pen is touching the screen.')
+                      : t('القلم يكتب دائمًا، والإصبع يمرّر بلمسة واحدة ويستخدم إصبعين للتكبير والتحريك. تفعيل الخيار يسمح بكتابة الإصبع.', 'The pen always writes. One finger scrolls, and two fingers zoom or pan. Enable this option to write with a finger.')}
+                    checked={androidInputPreferences.fingerWritingEnabled}
+                    onChange={(checked) => updateAndroidInputPreferences({ fingerWritingEnabled: checked })}
+                  />
+                </SettingCard>
+              )}
               <SettingCard
-                id="android-multitouch-gestures"
+                id="screen-touch-gestures"
                 title={t('اختصارات نقرات الشاشة', 'Screen tap shortcuts')}
-                description={t('تعمل على Android فقط. اختر إجراءات نقر ثابت بإصبع أو إصبعين أو ثلاثة؛ السحب والتكبير بإصبعين يظلان كما هما.', 'Android only. Assign stationary taps with one, two, or three fingers; scrolling and two-finger pinch zoom remain unchanged.')}
+                description={isAndroidTauri
+                  ? t('على Android، اختر إجراءات نقر ثابت بإصبع أو إصبعين أو ثلاثة؛ السحب والتكبير بإصبعين يظلان كما هما.', 'On Android, assign stationary taps with one, two, or three fingers; scrolling and two-finger pinch zoom remain unchanged.')
+                  : t('على شاشة لمس Windows فقط؛ كل الإيماءات متوقفة افتراضيًا، والماوس والقلم لا يتأثران.', 'For Windows touchscreens only; all gestures start disabled, and mouse and pen are unaffected.')}
               >
                 <div className="space-y-3">
                   {([
                     {
                       id: 'oneFingerDoubleTap',
                       label: t('نقرتان بإصبع واحد', 'One-finger double tap'),
-                      hint: t('مطفأ افتراضيًا؛ لا يعمل أثناء كتابة الإصبع في وضع WRITE.', 'Off by default; suppressed while finger writing in WRITE mode.'),
+                      hint: isAndroidTauri
+                        ? t('مطفأ افتراضيًا؛ لا يعمل أثناء تفعيل كتابة الإصبع.', 'Off by default; suppressed whenever finger writing is enabled.')
+                        : t('في Windows يعمل في وضع SCROLL فقط حتى لا يترك نقاط كتابة.', 'On Windows, works only in SCROLL mode to avoid leaving ink dots.'),
                     },
                     {
                       id: 'oneFingerTripleTap',
                       label: t('ثلاث نقرات بإصبع واحد', 'One-finger triple tap'),
-                      hint: t('مطفأ افتراضيًا؛ لا يعمل أثناء كتابة الإصبع في وضع WRITE.', 'Off by default; suppressed while finger writing in WRITE mode.'),
+                      hint: isAndroidTauri
+                        ? t('مطفأ افتراضيًا؛ لا يعمل أثناء تفعيل كتابة الإصبع.', 'Off by default; suppressed whenever finger writing is enabled.')
+                        : t('في Windows يعمل في وضع SCROLL فقط حتى لا يترك نقاط كتابة.', 'On Windows, works only in SCROLL mode to avoid leaving ink dots.'),
+                    },
+                    {
+                      id: 'twoFingerTap',
+                      label: t('نقرة بإصبعين', 'Two-finger tap'),
+                      hint: t('مطفأ افتراضيًا؛ تُحتسب النقرة الثابتة فقط، ولا تشمل السحب أو التكبير.', 'Off by default; only stationary taps count, not scrolling or zooming.'),
                     },
                     {
                       id: 'twoFingerDoubleTap',
@@ -1843,32 +2965,30 @@ export default function SettingsCenterPage() {
                       hint: t('مطفأ افتراضيًا؛ قد يلتقط Android إيماءات الأصابع الثلاثة.', 'Off by default; Android may intercept three-finger gestures.'),
                     },
                   ] as const).map((gesture) => {
-                    const binding = androidInputPreferences.multiTouchGestures[gesture.id];
+                    const binding = screenTouchGestureSettings[gesture.id];
                     return (
                       <div key={gesture.id} className="space-y-2 rounded-lg border border-border bg-background/50 p-3">
                         <ToggleField
-                          testId={`toggle-android-${gesture.id}`}
+                          testId={`toggle-screen-touch-${gesture.id}`}
                           label={gesture.label}
                           description={gesture.hint}
                           checked={binding.enabled}
-                          onChange={(enabled) => updateAndroidInputPreferences({
-                            multiTouchGestures: { [gesture.id]: { enabled } },
+                          onChange={(enabled) => updateScreenTouchGestures({
+                            [gesture.id]: { enabled },
                           })}
                         />
                         <label className="grid gap-1.5 text-sm">
                           <span>{t('الإجراء', 'Action')}</span>
                           <select
-                            data-testid={`select-android-${gesture.id}-action`}
+                            data-testid={`select-screen-touch-${gesture.id}-action`}
                             value={binding.action}
                             disabled={!binding.enabled}
-                            onChange={(event) => updateAndroidInputPreferences({
-                              multiTouchGestures: {
-                                [gesture.id]: { action: event.target.value as AndroidInputPreferences['multiTouchGestures'][typeof gesture.id]['action'] },
-                              },
+                            onChange={(event) => updateScreenTouchGestures({
+                              [gesture.id]: { action: event.target.value as AndroidInputPreferences['multiTouchGestures'][typeof gesture.id]['action'] },
                             })}
                             className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
                           >
-                            {TACT_GESTURE_ACTIONS.map((action) => (
+                            {SCREEN_TOUCH_GESTURE_ACTIONS.map((action) => (
                               <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>
                             ))}
                           </select>
@@ -1879,24 +2999,27 @@ export default function SettingsCenterPage() {
                   <label className="grid gap-2 text-xs">
                     <span className="flex justify-between">
                       <span>{t('الفاصل الأقصى بين مجموعات النقر', 'Maximum interval between tap groups')}</span>
-                      <span className="font-mono-num">{androidInputPreferences.multiTouchGestures.tapIntervalMs} ms</span>
+                      <span className="font-mono-num">{screenTouchGestureSettings.tapIntervalMs} ms</span>
                     </span>
                     <input
                       data-testid="slider-android-multitouch-tap-interval"
                       type="range" min={220} max={500} step={20}
-                      value={androidInputPreferences.multiTouchGestures.tapIntervalMs}
-                      onChange={(event) => updateAndroidInputPreferences({
-                        multiTouchGestures: { tapIntervalMs: Number(event.target.value) },
+                      value={screenTouchGestureSettings.tapIntervalMs}
+                      onChange={(event) => updateScreenTouchGestures({
+                        tapIntervalMs: Number(event.target.value),
                       })}
                       className="w-full accent-[hsl(var(--petrol))]"
                     />
                   </label>
                   <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
-                    {t('تُحفظ اختصارات اللمس على هذا الجهاز فقط. عند تفعيل النقر المزدوج والثلاثي معًا، ينتظر التطبيق لحظة قصيرة للتمييز بينهما. قد يؤخر ذلك إجراء النقرة المفردة بثلاثة أصابع.', 'Touch shortcuts are saved on this device. When double and triple taps are both enabled, the app waits briefly to distinguish them; this may delay the single three-finger action.')}
+                    {isAndroidTauri
+                      ? t('تُحفظ اختصارات اللمس على Android فقط. عند تفعيل النقر المزدوج والثلاثي معًا، ينتظر التطبيق قليلًا للتمييز بينهما.', 'Touch shortcuts are saved on this Android device. When double and triple taps are enabled together, the app waits briefly to distinguish them.')
+                      : t('تُحفظ إعدادات Windows منفصلة. قد يعترض Windows إيماءات ثلاثة أصابع؛ يعتمد تشغيلها على وصول اللمسات إلى التطبيق.', 'Windows settings are stored separately. Windows may intercept three-finger gestures before they reach the app.')}
                   </p>
                 </div>
               </SettingCard>
-              <SettingCard id="android-pen-shortcut" title={t('اختصار النقر المزدوج بطرف القلم', 'Pen-tip double-tap shortcut')} description={t('يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.', 'Works only when the device reports stylus input; it does not rely on a side button or private Huawei API.')}>
+              {isAndroidTauri && (
+                <SettingCard id="android-pen-shortcut" title={t('اختصار النقر المزدوج بطرف القلم', 'Pen-tip double-tap shortcut')} description={t('يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.', 'Works only when the device reports stylus input; it does not rely on a side button or private Huawei API.')}>
                 <div className="space-y-3">
                   <ToggleField
                     testId="toggle-android-pen-double-tap"
@@ -1933,11 +3056,45 @@ export default function SettingsCenterPage() {
                       className="w-full accent-[hsl(var(--petrol))] disabled:opacity-50"
                     />
                   </label>
+                  <p data-testid="warning-pen-double-tap-arabic-dots" className="rounded-lg border border-[hsl(var(--gold)/0.5)] bg-[hsl(var(--gold)/0.08)] p-3 text-xs leading-relaxed text-foreground">
+                    {t('تحذير: نقطتان سريعتان متتاليتان (مثل نقطتي ت ي ث ن ق ة) قد تُحسبان نقرة مزدوجة. الاختصار صارم: نقرتان قصيرتان جدًا في نفس الموضع تقريبًا. اتركه متوقفًا إذا كنت تكتب بالعربية.', 'Warning: two quick dots in a row (like the dots of ت ي ث ن ق ة) can count as a double-tap. The shortcut is strict: two very short taps on almost the same spot. Keep it off if you write Arabic.')}
+                  </p>
                   <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
                     {t('لا يُفترض اكتشاف اتصال القلم أو رفض راحة اليد من هذا الاختصار. فعّل الخيار بعد اختيار إجراء؛ عند إيقافه لا يتغير سلوك الكتابة.', 'This shortcut does not detect pen proximity or provide palm rejection. Choose an action before enabling it; writing is unchanged when disabled.')}
                   </p>
                 </div>
-              </SettingCard>
+                </SettingCard>
+              )}
+              {isAndroidTauri && (
+                <SettingCard id="android-pen-body-double-tap" title={t('النقر المزدوج على جسم القلم', 'Pen body double-tap')} description={t('نقرتان على جسم قلم MatePad. يعتمد على وصول الحدث من النظام (Huawei) للتطبيق.', 'Double-tap on the MatePad pen body. It depends on the system (Huawei) delivering the event to the app.')}>
+                  <div className="space-y-3">
+                    <ToggleField
+                      testId="toggle-android-pen-body-double-tap"
+                      label={t('تفعيل الاختصار', 'Enable shortcut')}
+                      description={t('يعمل فقط إذا أرسل النظام الحدث للتطبيق.', 'Works only if the system delivers the event to the app.')}
+                      checked={androidInputPreferences.penBodyDoubleTap.enabled}
+                      onChange={(enabled) => updateAndroidInputPreferences({ penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, enabled } })}
+                    />
+                    <label className="grid gap-1.5 text-sm">
+                      <span>{t('الإجراء', 'Action')}</span>
+                      <select
+                        data-testid="select-android-pen-body-double-tap-action"
+                        value={androidInputPreferences.penBodyDoubleTap.action}
+                        onChange={(event) => updateAndroidInputPreferences({
+                          penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, action: event.target.value as AndroidInputPreferences['penBodyDoubleTap']['action'] },
+                        })}
+                        disabled={!androidInputPreferences.penBodyDoubleTap.enabled}
+                        className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
+                      >
+                        {TACT_GESTURE_ACTIONS.map((action) => <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>)}
+                      </select>
+                    </label>
+                    <button type="button" data-testid="button-open-pen-debug" onClick={() => navigate('/pen-debug')} className="text-xs text-muted-foreground underline underline-offset-2">
+                      {t('تشخيص القلم (للمطور)', 'Pen debug (advanced)')}
+                    </button>
+                  </div>
+                </SettingCard>
+              )}
             </>
           )}
           <SettingCard id="tact-speed" title="سرعة القلم وتنعيم المسار">
@@ -1948,10 +3105,22 @@ export default function SettingsCenterPage() {
               <ChoiceButtons value={penSettings.stabilizer} testPrefix="pen-stabilizer" onChange={(value) => updatePen({ stabilizer: value as PenSettings['stabilizer'] })}
                 options={[{ value: 'low', label: 'تثبيت منخفض' }, { value: 'medium', label: 'متوسط' }, { value: 'high', label: 'مرتفع' }]} />
               <ToggleField testId="toggle-pen-low-latency" label="أقل تأخير" description="يُفضّل استجابة فورية على التنعيم الإضافي." checked={penSettings.lowLatency} onChange={(v) => updatePen({ lowLatency: v })} />
+              <ToggleField testId="toggle-pen-predict-stroke" label="توقّع حركة القلم" description="يرسم الخط قليلًا أمام رأس القلم لتقليل التأخر. مرئي فقط ولا يُحفظ." checked={penSettings.predictStroke} onChange={(v) => updatePen({ predictStroke: v })} />
               <ToggleField testId="toggle-pen-handwriting-enhancement" label="تحسين الكتابة" checked={penSettings.handwritingEnhancement} onChange={(v) => updatePen({ handwritingEnhancement: v })} />
+              <div className="space-y-2 rounded-xl border border-border bg-background/40 p-3">
+                <div className="text-sm font-medium">تحويل الخط إلى نص</div>
+                <ChoiceButtons value={penSettings.handwritingConversionMode} testPrefix="handwriting-mode" onChange={(value) => updatePen({ handwritingConversionMode: value })}
+                  options={[{ value: 'off', label: 'إيقاف' }, { value: 'manual', label: 'يدوي مع المراجعة' }]} />
+                <button type="button" data-testid="handwriting-mode-automatic" disabled aria-disabled="true" title="غير متاح حتى تثبت دقة التعرف على الخط اليدوي."
+                  className="min-h-9 cursor-not-allowed rounded-lg border border-border bg-muted/40 px-3 text-sm text-muted-foreground/60">
+                  تلقائي — غير متاح حاليًا
+                </button>
+                <p className="text-xs leading-relaxed text-muted-foreground">دقة التعرّف على الخط العربي والإنجليزي والمختلط غير مثبتة؛ راجع النتيجة قبل التأكيد. الحبر الأصلي يبقى قابلًا للاستعادة.</p>
+              </div>
             </div>
           </SettingCard>
-          {!isAndroidTauri && <TactInputShortcutsSettings onSettingsChange={markSaved} />}
+          <TactInputShortcutsSettings onSettingsChange={markSaved} />
+          {isAndroidTauri && <ModeButtonPositionSettings onSettingsChange={markSaved} />}
           <SettingCard id="tact-pressure" title={isAndroidTauri ? 'حساسية ضغط القلم وإصلاح الفجوات' : 'الضغط وإصلاح الفجوات'}>
             <div className="space-y-3">
               <ChoiceButtons value={penSettings.pressureMode} testPrefix="pen-pressure" onChange={(value) => updatePen({ pressureMode: value as PenSettings['pressureMode'] })}
@@ -1961,7 +3130,9 @@ export default function SettingsCenterPage() {
               </div>
               <div data-testid="pressure-input-device-status" className="rounded-lg border border-border bg-background/40 p-3 text-xs leading-relaxed">
                 <p className="font-medium">حالة الإدخال حسب ما يبلّغه النظام</p>
-                <p className="mt-1 text-muted-foreground">التطبيق لا يستطيع معرفة الشركة المصنّعة؛ قد يظهر TACT كفأرة. سجّل اختبار Wacom وTACT كلًا على حدة ولا يُستخدم الضغط إلا مع pointerType=pen وضغط متغير فعلي.</p>
+                <p className="mt-1 text-muted-foreground">{isAndroidTauri
+                  ? 'لا يستطيع التطبيق معرفة الشركة المصنّعة؛ لا يُستخدم الضغط إلا مع إدخال قلم يبلّغ عن ضغط متغير فعلي.'
+                  : 'التطبيق لا يستطيع معرفة الشركة المصنّعة؛ قد يظهر TACT كفأرة. سجّل اختبار Wacom وTACT كلًا على حدة ولا يُستخدم الضغط إلا مع pointerType=pen وضغط متغير فعلي.'}</p>
                 <div className="mt-2 grid gap-1 font-mono-num text-[11px]">
                   {(['pen', 'mouse', 'touch'] as const).map((kind) => {
                     const report = devicePressureInputReports[inputDeviceProfile]?.[kind];
@@ -1973,7 +3144,7 @@ export default function SettingsCenterPage() {
               <ToggleField testId="toggle-pen-gap-repair" label="إصلاح الفجوات الصغيرة" description="داخل ضغطة متصلة فقط؛ رفع القلم يبدأ خطًا جديدًا دائمًا." checked={penSettings.gapRepair} onChange={(v) => updatePen({ gapRepair: v })} />
               <RangeField testId="slider-pen-gap-limit" label="أقصى فجوة قبل فصل المسار" value={penSettings.maxGapPx} min={4} max={64} suffix=" px" onChange={(v) => updatePen({ maxGapPx: v })} />
               {!isAndroidTauri && (
-                <button type="button" data-testid="button-tact-optimized" onClick={() => { setPenSettings({ ...TACT_OPTIMIZED_SETTINGS }); markSaved(); }} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">تطبيق TACT Optimized</button>
+                <button type="button" data-testid="button-tact-optimized" onClick={() => { setPenSettings({ ...TACT_OPTIMIZED_SETTINGS, handwritingConversionMode: penSettings.handwritingConversionMode }); markSaved(); }} className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground">تطبيق TACT Optimized</button>
               )}
             </div>
           </SettingCard>
@@ -2055,6 +3226,17 @@ export default function SettingsCenterPage() {
               <ChoiceButtons value={workspaceFileDrawer.mode} testPrefix="workspace-file-drawer-mode"
                 onChange={(mode) => setWorkspaceFileDrawer((current) => ({ ...current, mode }))}
                 options={[{ value: 'handle', label: 'مقبض جانبي' }, { value: 'edge', label: 'سحب من الحافة' }]} />
+              {workspaceFileDrawer.mode === 'handle' && <div className="space-y-2 rounded-lg border border-border/70 bg-background/40 p-3">
+                <RangeField testId="slider-workspace-edge-handle-length" label="طول المقبض المرئي (% من ارتفاع الشاشة)"
+                  value={workspaceFileDrawer.handleLengthPercent} min={2} max={100} step={1}
+                  onChange={(handleLengthPercent) => {
+                    setWorkspaceFileDrawer((current) => ({ ...current, handleLengthPercent }));
+                    markSaved();
+                  }} />
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  يتغير الجزء الظاهر فقط؛ مساحة اللمس والسحب تظل كبيرة لتسهيل الإمساك بالمقبض.
+                </p>
+              </div>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <SelectField label="السحب من الحافة اليمنى يفتح" value={workspaceFileDrawer.rightAction} testId="select-file-drawer-right-action"
                   onChange={(rightAction) => setWorkspaceFileDrawer((current) => ({ ...current, rightAction: rightAction as WorkspaceFileDrawerSettings['rightAction'] }))}
@@ -2063,24 +3245,203 @@ export default function SettingsCenterPage() {
                   onChange={(leftAction) => setWorkspaceFileDrawer((current) => ({ ...current, leftAction: leftAction as WorkspaceFileDrawerSettings['leftAction'] }))}
                   options={workspaceDrawerActions} />
               </div>
+              {isAndroidTauri && workspaceFileDrawer.mode === 'edge' && (
+                <div data-testid="android-edge-swipe-sensitivity" className="space-y-3 rounded-lg border border-[hsl(var(--petrol)/.3)] bg-[hsl(var(--petrol)/.04)] p-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-sm font-medium">منطقة بدء سحب الإصبع</p>
+                        <p className="text-[11px] text-muted-foreground">اختَر عرض المنطقة قرب الحافة</p>
+                      </div>
+                      <ChoiceButtons value={workspaceFileDrawer.androidTouchZone} testPrefix="android-edge-zone"
+                        onChange={(androidTouchZone) => {
+                          setWorkspaceFileDrawer((current) => ({ ...current, androidTouchZone: androidTouchZone as WorkspaceFileDrawerSettings['androidTouchZone'] }));
+                          markSaved();
+                        }}
+                        options={[
+                          { value: 'narrow', label: 'أضيق · 18 بكسل' },
+                          { value: 'balanced', label: 'متوسط · 27 بكسل' },
+                          { value: 'wide', label: 'أوسع · 36 بكسل' },
+                        ]} />
+                    </div>
+                    <div className="space-y-2">
+                      <div>
+                        <p className="text-sm font-medium">مسافة السحب للفتح</p>
+                        <p className="text-[11px] text-muted-foreground">مسافة أقصر تفتح الدرج بحركة أصغر</p>
+                      </div>
+                      <ChoiceButtons value={workspaceFileDrawer.androidTouchDistance} testPrefix="android-edge-distance"
+                        onChange={(androidTouchDistance) => {
+                          setWorkspaceFileDrawer((current) => ({ ...current, androidTouchDistance: androidTouchDistance as WorkspaceFileDrawerSettings['androidTouchDistance'] }));
+                          markSaved();
+                        }}
+                        options={[
+                          { value: 'short', label: 'أقصر · 20 بكسل' },
+                          { value: 'balanced', label: 'متوسطة · 28 بكسل' },
+                          { value: 'long', label: 'أطول · 36 بكسل' },
+                        ]} />
+                    </div>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    تُحفظ هذه الخيارات على هذا الجهاز وتؤثر على سحب الإصبع في Android فقط؛ لا تغيّر القلم أو التمرير الرأسي أو Windows.
+                  </p>
+                </div>
+              )}
               <p className="text-xs leading-relaxed text-muted-foreground">
                 في وضع المقبض يظهر سهم على كل جهة مفعّلة. وفي وضع الحافة ابدأ السحب من أي ارتفاع؛ السحب للداخل ينفذ الإجراء المختار لتلك الجهة.
               </p>
             </div>
           </SettingCard>
+            <SettingCard id="workspace-edge-zone" title="حجم وموضع السحب والمقبض الجانبي"
+              description="تعمل أبعاد منطقة السحب والمقبض في Chrome وWindows وAndroid. اضبط العرض والطول والموضع لتقليل المساحة التي تحجب الكتابة أو التحريك؛ ويظل طول المقبض المرئي قابلًا للضبط منفصلًا في وضع المقبض.">
+              <div className="space-y-3">
+                <EdgeZonePreview settings={edgeZone} sideInsetPx={isAndroidTauri ? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX}
+                  leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}
+                  rightActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.rightAction !== 'none'} />
+                <EdgeZoneMiniPreview settings={edgeZone} sideInsetPx={isAndroidTauri ? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX}
+                  leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}
+                  rightActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.rightAction !== 'none'} />
+                <RangeField testId="slider-edge-zone-width" label="العرض (بكسل)" value={edgeZone.widthPx}
+                  min={EDGE_ZONE_LIMITS.widthMin} max={EDGE_ZONE_LIMITS.widthMax} step={1}
+                  onChange={(widthPx) => { setEdgeZone((current) => ({ ...current, widthPx })); markSaved(); }} />
+                <RangeField testId="slider-edge-zone-length" label="الطول (% من ارتفاع الشاشة)" value={edgeZone.lengthPct}
+                  min={EDGE_ZONE_LIMITS.lengthMin} max={EDGE_ZONE_LIMITS.lengthMax} step={5}
+                  onChange={(lengthPct) => { setEdgeZone((current) => ({ ...current, lengthPct })); markSaved(); }} />
+                <div className="space-y-2">
+                  <div>
+                    <p className="text-sm font-medium">الموضع الرأسي</p>
+                    <p className="text-[11px] text-muted-foreground">ثبّت المنطقة أعلى الشاشة أو في وسطها أو أسفلها</p>
+                  </div>
+                  <ChoiceButtons value={edgeZone.position} testPrefix="edge-zone-position"
+                    onChange={(position) => { setEdgeZone((current) => ({ ...current, position: position as EdgeZoneSettings['position'] })); markSaved(); }}
+                    options={[{ value: 'top', label: 'أعلى' }, { value: 'center', label: 'وسط' }, { value: 'bottom', label: 'أسفل' }]} />
+                </div>
+                <RangeField testId="slider-edge-zone-offset" label="ضبط دقيق للموضع (% للأعلى أو الأسفل)" value={edgeZone.offsetPct}
+                  min={EDGE_ZONE_LIMITS.offsetMin} max={EDGE_ZONE_LIMITS.offsetMax} step={1}
+                  onChange={(offsetPct) => { setEdgeZone((current) => ({ ...current, offsetPct })); markSaved(); }} />
+                <button type="button" data-testid="button-edge-zone-reset"
+                  onClick={() => { setEdgeZone({ ...DEFAULT_EDGE_ZONE_SETTINGS }); markSaved(); }}
+                  className="rounded-md border border-border px-3 py-2 text-xs hover:bg-secondary">
+                  استعادة الحجم الافتراضي الأصغر
+                </button>
+              </div>
+            </SettingCard>
         </div>
       );
       case 'performance': return (
         <div className="space-y-3">
-          <SettingCard id="render-quality" title="جودة العرض واستخدام الذاكرة" description="إعداد افتراضي مناسب للجهاز المستهدف؛ يمكنك اختيار توازن أعلى إذا كان الجهاز سريعًا.">
-            <ChoiceButtons value={performance.renderQuality} testPrefix="render-quality" onChange={(renderQuality) => { setPerformance((current) => ({ ...current, renderQuality: renderQuality as PerformanceSettings['renderQuality'] })); markSaved(); }}
+          <SettingCard id="render-quality" title="جودة العرض واستخدام الذاكرة" description="يبدأ Android بتوازن أعلى؛ Windows والمتصفح يحتفظان بإعداداتهما الافتراضية.">
+            <ChoiceButtons value={performance.renderQuality} testPrefix="render-quality" onChange={(renderQuality) => {
+              const quality = renderQuality as PerformanceSettings['renderQuality'];
+              setPerformance((current) => ({ ...current, renderQuality: quality }));
+              setFrameTimingQuality(quality);
+              setFrameTimingSelection(readFrameTimingForQuality(quality));
+              markSaved();
+            }}
               options={[{ value: 'economy', label: 'ذاكرة أقل' }, { value: 'balanced', label: 'توازن أعلى' }]} />
             <div className="mt-3 space-y-3">
-              <ToggleField testId="toggle-render-neighbors" label="رسم الصفحات القريبة مسبقًا" description="إيقافه يقلل استهلاك الذاكرة؛ الصفحات الظاهرة لها الأولوية دائمًا." checked={performance.renderNeighbors} onChange={(renderNeighbors) => { setPerformance((current) => ({ ...current, renderNeighbors })); markSaved(); }} />
+              <ToggleField testId="toggle-render-neighbors" label="رسم الصفحات القريبة مسبقًا" description="على Android يبدأ تجهيز صفحة واحدة بعد الاستقرار، ثم يتوسع تدريجيًا حسب الأداء والذاكرة." checked={performance.renderNeighbors} onChange={(renderNeighbors) => { setPerformance((current) => ({ ...current, renderNeighbors })); markSaved(); }} />
               <div className="flex items-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.06)] p-3 text-xs text-muted-foreground">
                 <Activity className="size-4 shrink-0 text-[hsl(var(--petrol))]" />الصفحات الظاهرة تُعرض أولًا، واللوحات غير النشطة لا تُرسم في الخلفية.
               </div>
             </div>
+          </SettingCard>
+          <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لوقت rAF أثناء التمرير؛ لا يُرسل إلى أي مكان.">
+            <ToggleField testId="toggle-frame-timing" label="تسجيل زمن الإطارات أثناء التمرير"
+              description="يُطبَّق عند فتح المستند. Android يجمع حركة 30 ثانية؛ أقل من 600 إطار لا يصلح للمقارنة."
+              checked={performance.frameTiming}
+              onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                الوضع النشط الآن: {performance.renderQuality === 'balanced' ? 'توازن أعلى' : 'ذاكرة أقل'}.
+                اختر أدناه عينة وضع محفوظة؛ هذا الاختيار لا يغيّر جودة العرض.
+              </span>
+              <div className="flex gap-2">
+                {([
+                  { value: 'balanced', label: 'توازن أعلى' },
+                  { value: 'economy', label: 'ذاكرة أقل' },
+                ] as const).map(({ value, label }) => (
+                  <button key={value} type="button" data-testid={`frame-timing-quality-${value}`}
+                    aria-pressed={frameTimingQuality === value}
+                    onClick={() => {
+                      setFrameTimingQuality(value);
+                      setFrameTimingSelection(readFrameTimingForQuality(value));
+                    }}
+                    className={`min-h-9 rounded-lg border px-3 text-xs ${frameTimingQuality === value ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+              {([
+                { key: 'fps', label: 'FPS من rAF' },
+                { key: 'averageFrameMs', label: 'متوسط زمن الإطار' },
+                { key: 'p50', label: 'P50 زمن الإطار' },
+                { key: 'p95', label: 'P95 زمن الإطار' },
+                { key: 'p99', label: 'P99 زمن الإطار' },
+                { key: 'observedRafHz', label: 'وتيرة rAF المرصودة' },
+                { key: 'max', label: 'أطول إطار' },
+                { key: 'missed', label: 'إطارات فائتة تقديريًا' },
+                { key: 'jank', label: 'فترات التقطّع' },
+                { key: 'touchSamples', label: 'عينات لمس' },
+                { key: 'touchToRafP95Ms', label: 'لمس إلى rAF · P95' },
+                { key: 'touchToRafP99Ms', label: 'لمس إلى rAF · P99' },
+                { key: 'pdfCacheBytes', label: 'كاش صور PDF' },
+                { key: 'pdfCacheBudgetBytes', label: 'حد كاش PDF' },
+                { key: 'liveCanvasBytes', label: 'Canvas الصفحات الحية' },
+                { key: 'jsHeapUsedBytes', label: 'ذاكرة JavaScript' },
+                { key: 'androidAvailableBytes', label: 'RAM المتاحة للنظام' },
+              ] as Array<{
+                key: 'fps' | 'averageFrameMs' | 'p50' | 'p95' | 'p99' | 'observedRafHz' | 'max'
+                  | 'missed' | 'jank' | 'touchSamples' | 'touchToRafP95Ms' | 'touchToRafP99Ms' | 'pdfCacheBytes' | 'pdfCacheBudgetBytes'
+                  | 'liveCanvasBytes' | 'jsHeapUsedBytes' | 'androidAvailableBytes';
+                label: string;
+              }>).map(({ key, label }) => (
+                <div key={key} data-testid={`frame-timing-${key}`} className="rounded-lg border border-border bg-background/50 p-3">
+                  <div className="text-xs text-muted-foreground">{label}</div>
+                  <strong className="mt-1 block font-mono-num text-lg">
+                    {frameTimingSummary
+                      ? (key === 'fps' ? `${frameTimingSummary.fps} FPS`
+                        : key === 'observedRafHz' ? (frameTimingSummary.observedRafHz == null ? '—' : `${frameTimingSummary.observedRafHz} Hz`)
+                          : key === 'missed' || key === 'jank' || key === 'touchSamples' ? String(frameTimingSummary[key])
+                            : key === 'androidAvailableBytes'
+                              ? (frameTimingSummary.androidAvailableBytes == null ? '—' : `${(frameTimingSummary.androidAvailableBytes / (1024 * 1024)).toFixed(0)} / ${frameTimingSummary.androidTotalBytes == null ? '—' : (frameTimingSummary.androidTotalBytes / (1024 * 1024)).toFixed(0)} MiB`)
+                            : key === 'pdfCacheBytes' || key === 'pdfCacheBudgetBytes' || key === 'liveCanvasBytes'
+                              || key === 'jsHeapUsedBytes'
+                              ? (frameTimingSummary[key] == null ? '—' : `${(frameTimingSummary[key]! / (1024 * 1024)).toFixed(1)} MiB`)
+                              : frameTimingSummary[key] == null ? '—' : `${frameTimingSummary[key]} ms`)
+                      : '—'}
+                  </strong>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">
+                {frameTimingSummary
+                  ? `${frameTimingSourceLabel || 'بيئة غير معروفة'} · ${frameTimingSummary.frames} إطار و${frameTimingSummary.touchSamples} عينة لمس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود${frameTimingSummary.pdfRenderSampleCount > 0
+                    ? ` · رسم كامل (${frameTimingSummary.pdfRenderSampleCount})${frameTimingSummary.pdfRenderP50Ms == null
+                      ? '' : `: P50 ${frameTimingSummary.pdfRenderP50Ms}ms / P95 ${frameTimingSummary.pdfRenderP95Ms ?? '—'}ms`}`
+                    : ''}${frameTimingSummary.pdfPreviewSampleCount > 0
+                      ? ` · معاينات (${frameTimingSummary.pdfPreviewSampleCount}) P95 ${frameTimingSummary.pdfPreviewP95Ms ?? '—'}ms`
+                    : ''}${frameTimingSummary.sampleDurationMs != null
+                    ? ` · عينة ${(frameTimingSummary.sampleDurationMs / 1000).toFixed(0)} ث · ${frameTimingSummary.comparisonEligible
+                      ? 'صالحة للمقارنة'
+                      : `قصيرة للمقارنة؛ المطلوب ${MIN_COMPARABLE_FRAME_COUNT} إطارًا على الأقل`}`
+                    : ' · قياس قديم أو قصير'}${frameTimingSelection.quality === null
+                      ? ' · قياس سابق غير مرتبط بوضع جودة محدد'
+                      : ` · وضع ${frameTimingSelection.quality === 'balanced' ? 'توازن أعلى' : 'ذاكرة أقل'}`} · محفوظ على هذا الجهاز فقط`
+                  : 'لا يوجد قياس بعد. افتح مستندًا ومرّر فيه، ثم ارجع هنا أو حدّث القياس.'}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" data-testid="button-refresh-frame-timing" onClick={() => setFrameTimingSelection(readFrameTimingForQuality(frameTimingQuality))}
+                  className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">تحديث القياس</button>
+                <button type="button" data-testid="button-clear-frame-timing" onClick={() => { clearFrameTiming(); setFrameTimingSelection({ summary: null, quality: null }); }}
+                  className="min-h-9 rounded-lg border border-border px-3 text-xs text-muted-foreground hover:bg-secondary">مسح القياس</button>
+              </div>
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              لمس→rAF ليس زمن ظهور الصورة الفعلي على الشاشة؛ وP95/P99 يتأثران بعدد العينات. الذاكرة تقديرية ولا تشمل كل تخصيصات PDF.js أو GPU.
+            </p>
           </SettingCard>
           <SettingCard id="pdf-diagnostics" title="قياسات استجابة PDF" description="تُسجّل الأوقات على هذا الجهاز فقط، ولا تُرسل إلى أي خدمة.">
             <div className="grid gap-2 sm:grid-cols-2">
@@ -2179,7 +3540,7 @@ export default function SettingsCenterPage() {
             </div>
             {isAndroidTauri && (
               <p className="mt-2 text-xs text-muted-foreground">
-                للحفظ على Android جرّب «حفظ التقرير على الجهاز». إذا لم تتوفر المشاركة أو تعذر النسخ، افتح التقرير للنسخ واضغط مطولًا على النص.
+                يتضمن التقرير إعدادات الأداء الحالية وقراءات الوضعين المحفوظة. للحفظ على Android جرّب «حفظ التقرير على الجهاز»؛ وإذا لم تتوفر المشاركة أو تعذر النسخ، افتح التقرير واضغط مطولًا على النص.
               </p>
             )}
             {pdfRuntimeReportText && (
@@ -2208,14 +3569,22 @@ export default function SettingsCenterPage() {
                     <span>
                       الصفحة {event.pageNumber} · {event.phase === 'started' ? 'بدأ الرسم'
                         : event.phase === 'rendered' ? 'اكتمل الرسم'
-                          : event.phase === 'cancelled' ? 'أُلغي الرسم' : `فشل الرسم${event.errorName ? ` (${event.errorName})` : ''}`}
+                          : event.phase === 'cancelled'
+                            ? `أُلغي الرسم${event.cancellationReason
+                              ? ` · ${event.cancellationReason === 'scroll-hold' ? 'أثناء الحركة'
+                                : event.cancellationReason === 'component-replaced' ? 'تغيّرت الصفحة أو الإعدادات' : 'إلغاء PDF.js'}`
+                              : ''}`
+                            : `فشل الرسم${event.errorName ? ` (${event.errorName})` : ''}`}
                       {event.cacheHit ? ' · من الذاكرة' : ''}
                     </span>
                     <span className="font-mono-num">
                       {event.canvasWidth && event.canvasHeight ? `${event.canvasWidth}×${event.canvasHeight}px · ` : ''}
                       المقياس {event.renderScale?.toFixed(2) ?? event.scale.toFixed(2)}
                       {event.nonWhitePixelRatio == null ? '' : ` · بكسلات غير بيضاء ${(event.nonWhitePixelRatio * 100).toFixed(1)}%`}
-                      {event.durationMs != null ? ` · ${Math.round(event.durationMs)}ms` : ''}
+                      {event.durationMs != null ? ` · إجمالي ${Math.round(event.durationMs)}ms` : ''}
+                      {event.queueWaitMs != null ? ` · انتظار ${Math.round(event.queueWaitMs)}ms` : ''}
+                      {event.pageLookupMs != null ? ` · جلب الصفحة ${Math.round(event.pageLookupMs)}ms` : ''}
+                      {event.rasterDurationMs != null ? ` · رسم PDF.js ${Math.round(event.rasterDurationMs)}ms` : ''}
                     </span>
                   </li>
                 ))}
@@ -2237,17 +3606,123 @@ export default function SettingsCenterPage() {
       case 'data': return (
         <div className="space-y-3">
           <SettingCard id="backup-export" title="تصدير نسخة احتياطية محلية" description="تشمل النسخة ملفات PDF الأصلية والسبورات والتعليقات والإعدادات. قد يكون حجمها كبيرًا؛ احفظها على قرص موثوق.">
-            <button type="button" data-testid="button-export-backup" disabled={backupBusy} onClick={downloadBackup} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground disabled:opacity-50">
-              <HardDrive className="size-4" />{backupBusy ? 'جارٍ إنشاء النسخة…' : 'تنزيل النسخة الاحتياطية'}
+            <button type="button" data-testid="button-export-backup" disabled={backupBusy || (backupEncrypt && !backupPassphraseReady)} onClick={downloadBackup} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm text-primary-foreground disabled:opacity-50">
+              <HardDrive className="size-4" />{backupBusy ? 'جارٍ إنشاء النسخة…' : backupEncrypt ? 'تنزيل النسخة المشفرة' : 'تنزيل النسخة الاحتياطية'}
             </button>
+            <div className="mt-3 space-y-2 rounded-lg border border-border bg-background/40 p-3">
+              <label className="flex items-center gap-2 text-xs">
+                <input data-testid="checkbox-encrypt-backup" type="checkbox" checked={backupEncrypt} onChange={(event) => setBackupEncrypt(event.target.checked)} />
+                تشفير النسخة بكلمة مرور (اختياري)
+              </label>
+              <p className="text-xs text-muted-foreground">النسخ غير المشفرة تبقى كما هي وتُستعاد كما اعتدت. النسخة المشفرة لا تُفتح ولا تُستعاد بدون كلمة المرور، لذا احفظها في مكان آمن.</p>
+              {backupEncrypt && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input data-testid="input-backup-passphrase" type="password" autoComplete="new-password" value={backupPassphrase} onChange={(event) => setBackupPassphrase(event.target.value)} placeholder={`كلمة المرور (${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل)`} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  <input data-testid="input-backup-passphrase-confirm" type="password" autoComplete="new-password" value={backupPassphraseConfirm} onChange={(event) => setBackupPassphraseConfirm(event.target.value)} placeholder="تأكيد كلمة المرور" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                </div>
+              )}
+              {backupEncrypt && backupPassphraseConfirm.length > 0 && !backupPassphraseReady && (
+                <p className="text-xs text-destructive">كلمتا المرور غير متطابقتين أو أقصر من {MIN_BACKUP_PASSPHRASE_LENGTH} أحرف.</p>
+              )}
+            </div>
           </SettingCard>
           <SettingCard id="backup-import" title="استعادة نسخة احتياطية" description="الاستعادة تستبدل المكتبة والإعدادات الحالية بمحتوى الملف؛ تأكد من وجود نسخة إضافية قبل المتابعة.">
             <div className="flex flex-wrap items-center gap-3">
-              <input data-testid="input-import-backup" type="file" accept=".json,application/json" onChange={(event) => setPendingBackup(event.target.files?.[0] ?? null)} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
-              <button type="button" data-testid="button-restore-backup" disabled={!pendingBackup || backupBusy} onClick={() => setConfirmRestore(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm disabled:opacity-40 hover:bg-secondary">
+              <input data-testid="input-import-backup" type="file" accept=".json,application/json" onChange={(event) => { void selectBackupFile(event.target.files?.[0] ?? null); }} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
+              <button type="button" data-testid="button-restore-backup" disabled={!pendingBackup || backupBusy || (pendingBackupEncrypted && !restorePassphrase)} onClick={() => setConfirmRestore(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm disabled:opacity-40 hover:bg-secondary">
                 <Upload className="size-4" />استعادة الملف المحدد
               </button>
               {pendingBackup && <span className="text-xs text-muted-foreground">{pendingBackup.name} · {formatBytes(pendingBackup.size)}</span>}
+            </div>
+            {pendingBackupEncrypted && (
+              <div className="mt-3 space-y-2 rounded-lg border border-[hsl(var(--gold)/.35)] bg-[hsl(var(--gold)/.05)] p-3">
+                <p className="text-xs text-muted-foreground">هذه النسخة مشفرة. أدخل كلمة المرور التي استخدمتها عند تصديرها.</p>
+                <input data-testid="input-restore-passphrase" type="password" autoComplete="current-password" value={restorePassphrase} onChange={(event) => setRestorePassphrase(event.target.value)} placeholder="كلمة مرور النسخة" className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+              </div>
+            )}
+          </SettingCard>
+          <SettingCard id="lesson-transfer" title="نقل درس إلى جهاز آخر" description="يصدّر درسًا واحدًا في ملف واحد: الكتاب والكتابة وصفحات السبورة وآخر موضع. الاستيراد يضيف الدرس فقط ولا يستبدل باقي المكتبة.">
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select data-testid="select-lesson-export" value={lessonDocId} onChange={(event) => setLessonDocId(event.target.value)} className="max-w-full rounded-lg border border-border bg-background px-2 py-1.5 text-xs">
+                  {lessonChoices.length === 0 && <option value="">لا توجد دروس</option>}
+                  {lessonChoices.map((doc) => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
+                </select>
+                <button type="button" data-testid="button-lesson-export" disabled={lessonBusy || !lessonDocId} onClick={() => { void exportLesson(); }} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-primary px-3 text-xs text-primary-foreground disabled:opacity-50"><HardDrive className="size-4" />تصدير الدرس</button>
+              </div>
+              <label className="flex items-center gap-2 text-xs">
+                <input data-testid="checkbox-lesson-encrypt" type="checkbox" checked={lessonEncrypt} onChange={(event) => setLessonEncrypt(event.target.checked)} />
+                تشفير الملف بكلمة مرور (اختياري)
+              </label>
+              {lessonEncrypt && <input type="password" autoComplete="new-password" value={lessonPassphrase} onChange={(event) => setLessonPassphrase(event.target.value)} placeholder={`كلمة المرور (${MIN_BACKUP_PASSPHRASE_LENGTH} أحرف على الأقل)`} className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />}
+              <div className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-xs">
+                <p className="font-medium">استيراد درس</p>
+                <input data-testid="input-lesson-import" type="file" accept=".json,application/json" onChange={(event) => { void selectLessonFile(event.target.files?.[0] ?? null); }} className="max-w-full text-xs file:me-3 file:rounded-lg file:border-0 file:bg-secondary file:px-3 file:py-2 file:text-foreground" />
+                {lessonImportEncrypted && <input type="password" autoComplete="current-password" value={lessonImportPassphrase} onChange={(event) => setLessonImportPassphrase(event.target.value)} placeholder="كلمة مرور الملف" className="w-full max-w-sm rounded-lg border border-border bg-background px-3 py-2 text-sm" />}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted-foreground">لو الدرس موجود عندي:</span>
+                  <select data-testid="select-lesson-import-mode" value={lessonImportMode} onChange={(event) => setLessonImportMode(event.target.value as LessonImportMode)} className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs">
+                    <option value="copy">أضفه كنسخة جديدة (آمن)</option>
+                    <option value="replace">حدّث الدرس الموجود (يستبدل كتابته الحالية)</option>
+                  </select>
+                  <button type="button" data-testid="button-lesson-import" disabled={lessonBusy || !lessonImportFile || (lessonImportEncrypted && !lessonImportPassphrase)} onClick={() => { void importLesson(); }} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs disabled:opacity-40 hover:bg-secondary"><Upload className="size-4" />استيراد</button>
+                </div>
+              </div>
+            </div>
+          </SettingCard>
+          <SettingCard id="auto-backup" title="نسخ احتياطي تلقائي" description="نسخة داخلية دورية لتعليقاتك وسبوراتك وبيانات ملفاتك وإعداداتك، محفوظة في قاعدة بيانات منفصلة عن المكتبة. لا تنسخ ملفات PDF نفسها، فحجمها صغير.">
+            <div className="space-y-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input data-testid="checkbox-auto-backup" type="checkbox" checked={autoBackupSettings.enabled} onChange={(event) => setAutoBackupSettings(saveAutoBackupSettings({ enabled: event.target.checked }))} />
+                تشغيل النسخ التلقائي
+              </label>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="text-muted-foreground">كل</span>
+                <select
+                  data-testid="select-auto-backup-interval"
+                  value={autoBackupSettings.intervalHours}
+                  onChange={(event) => setAutoBackupSettings(saveAutoBackupSettings({ intervalHours: Number(event.target.value) }))}
+                  className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs"
+                >
+                  {AUTO_BACKUP_INTERVAL_OPTIONS.map((hours) => (
+                    <option key={hours} value={hours}>{AUTO_BACKUP_INTERVAL_LABELS[hours] ?? `${hours}`}</option>
+                  ))}
+                </select>
+                <button type="button" data-testid="button-auto-backup-now" disabled={autoBackupBusy} onClick={createAutoBackupNow} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-xs disabled:opacity-40 hover:bg-secondary">
+                  <HardDrive className="size-4" />نسخ الآن
+                </button>
+              </div>
+              {folderBackupSupported() && (
+                <div data-testid="auto-backup-folder" className="space-y-2 rounded-lg border border-border bg-background/40 p-3 text-xs">
+                  <p className="font-medium">مجلد خارجي (نسخة كاملة مع ملفات PDF)</p>
+                  <p dir="ltr" className="break-all text-muted-foreground">{describeAutoBackupFolder(autoBackupSettings.folderPath) || 'لم يتم اختيار مجلد'}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" data-testid="button-auto-backup-folder" onClick={() => { void pickAutoBackupFolder(); }} className="rounded-lg border border-border px-3 py-1.5 hover:bg-secondary">{autoBackupSettings.folderPath ? 'تغيير المجلد' : 'اختيار مجلد'}</button>
+                    {autoBackupSettings.folderPath && <button type="button" onClick={clearAutoBackupFolder} className="rounded-lg border border-border px-3 py-1.5 hover:bg-secondary">إيقاف النسخ للمجلد</button>}
+                  </div>
+                  {autoBackupSettings.folderPath && !autoBackupSettings.folderLastAt && !autoBackupSettings.folderLastError && <p data-testid="text-auto-backup-folder-never" className="text-muted-foreground">لم تتم أي كتابة في المجلد بعد.</p>}
+                  {autoBackupSettings.folderLastAt && !autoBackupSettings.folderLastError && <p className="text-muted-foreground">آخر كتابة في المجلد: {new Date(autoBackupSettings.folderLastAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}. يحتفظ بآخر 3 ملفات بالتناوب. الملف غير مشفر، فاختر مجلدًا آمنًا.</p>}
+                  {autoBackupSettings.folderLastError && <p data-testid="text-auto-backup-folder-error" className="text-destructive">تعذرت الكتابة في المجلد: {autoBackupSettings.folderLastError}. اختر المجلد مرة أخرى (على ويندوز يبقى الوصول بعد إعادة الفتح داخل المستندات أو سطح المكتب أو التنزيلات).</p>}
+                </div>
+              )}
+              <p data-testid="text-auto-backup-status" className="text-xs text-muted-foreground">نسخة داخلية (بدون ملفات PDF): {autoBackupStatusText(autoBackupSettings)}</p>
+              {autoBackupList.length > 0 && (
+                <ul className="space-y-2">
+                  {autoBackupList.map((snapshot) => (
+                    <li key={snapshot.id} data-testid="row-auto-backup" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2 text-xs">
+                      <span className="font-mono-num">
+                        {new Date(snapshot.createdAt).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}
+                        {' · '}{snapshot.annotationPages} صفحة{' · '}{formatBytes(snapshot.bytes)}
+                      </span>
+                      <span className="flex items-center gap-2">
+                        <button type="button" data-testid="button-restore-auto-backup" disabled={autoBackupBusy} onClick={() => setConfirmAutoRestore(snapshot.id)} className="rounded-lg border border-border px-2 py-1 disabled:opacity-40 hover:bg-secondary">استعادة</button>
+                        <button type="button" data-testid="button-delete-auto-backup" disabled={autoBackupBusy} onClick={() => { void removeAutoBackupSnapshot(snapshot.id); }} className="rounded-lg border border-destructive/50 px-2 py-1 text-destructive disabled:opacity-40 hover:bg-destructive/10">حذف</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-muted-foreground">النسخة التلقائية بتحمي تعليقاتك وسبوراتك لو المكتبة اتلفت أو اتحذفت بالغلط، وبترجع التعليقات للملفات اللي لسه موجودة. مش بديل عن التصدير اليدوي اللي بيحفظ ملفات PDF نفسها كمان.</p>
             </div>
           </SettingCard>
           <SettingCard id="erase-data" title="البيانات المحلية والتخزين">
@@ -2261,6 +3736,57 @@ export default function SettingsCenterPage() {
                 className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">طلب تخزين دائم</button>}
               <button type="button" data-testid="button-erase-local-data" onClick={() => setConfirmErase(true)} className="rounded-lg border border-destructive/60 px-4 py-2 text-sm text-destructive hover:bg-destructive/10">حذف المستندات والتعليقات المحلية</button>
               <p className="text-xs text-muted-foreground">هذا الإجراء لا يمسح ملفاتك الأصلية خارج التطبيق ولا يعيد ضبط تفضيلات الواجهة.</p>
+            </div>
+          </SettingCard>
+          <SettingCard id="trash" title="سلة المحذوفات" description={`المستندات المحذوفة تُحفظ هنا كنسخة كاملة (آخر ${TRASH_ENTRY_LIMIT} مستندات) ويمكن استعادتها. لا يغيّر ذلك ملفاتك الأصلية خارج التطبيق.`}>
+            <div className="space-y-3">
+              {trashEntries.length === 0 ? (
+                <p className="text-xs text-muted-foreground">لا توجد مستندات محذوفة.</p>
+              ) : (
+                <ul data-testid="list-trash-entries" className="space-y-2 text-xs">
+                  {trashEntries.map((entry) => (
+                    <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/40 p-2">
+                      <span className="min-w-0 flex-1 truncate">{entry.title}</span>
+                      <span dir="ltr" className="font-mono-num text-muted-foreground">{new Date(entry.deletedAt).toLocaleString('ar-EG')}</span>
+                      <span className="flex gap-2">
+                        <button type="button" data-testid={`button-restore-trash-${entry.id}`} onClick={() => restoreTrashEntry(entry)} className="rounded-lg border border-border px-2.5 py-1.5 hover:bg-secondary">استعادة</button>
+                        <button type="button" data-testid={`button-purge-trash-${entry.id}`} onClick={() => purgeTrashEntry(entry)} className="rounded-lg border border-destructive/60 px-2.5 py-1.5 text-destructive hover:bg-destructive/10">حذف نهائي</button>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {trashEntries.length > 0 && (
+                <button type="button" data-testid="button-empty-trash" onClick={() => setConfirmEmptyTrash(true)} className="rounded-lg border border-destructive/60 px-3 py-2 text-xs text-destructive hover:bg-destructive/10">تفريغ السلة</button>
+              )}
+            </div>
+          </SettingCard>
+          <SettingCard id="audit-log" title="سجل الأحداث المحلي" description="يسجّل النسخ الاحتياطي والحذف والربط بين الأجهزة محليًا في تخزين منفصل، ولا يُحذف مع مسح المكتبة ولا يدخل داخل ملف النسخة الاحتياطية. لا يمكن مسحه من داخل التطبيق؛ الأحدث فقط يظهر، والأقدم يُستبدل تلقائيًا عند بلوغ 500 حدث.">
+            <div className="space-y-3">
+              {auditEvents.length === 0 ? (
+                <p className="text-xs text-muted-foreground">لا توجد أحداث مسجّلة بعد.</p>
+              ) : (
+                <ul data-testid="list-audit-events" className="space-y-1.5 text-xs text-muted-foreground">
+                  {auditEvents.map((event) => (
+                    <li key={event.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <span>{AUDIT_EVENT_LABELS[event.type] ?? event.type}</span>
+                      <span dir="ltr" className="font-mono-num">{new Date(event.at).toLocaleString('ar-EG')}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {auditChain && auditEvents.length > 0 && (
+                <p data-testid="text-audit-chain-status" className={auditChain.ok ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}>
+                  {!auditChain.ok
+                    ? 'سلسلة السجل غير متصلة؛ قد تكون بعض الأحداث عُدّلت من خارج التطبيق.'
+                    : auditChain.checked > 0
+                      ? `تم التحقق من سلسلة السجل (${auditChain.checked} رابطًا). لا يمكن مسح السجل من داخل التطبيق.`
+                      : 'السجل مختوم بالتتابع من أول حدث. لا يمكن مسحه من داخل التطبيق.'}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" data-testid="button-download-audit-log" onClick={downloadAuditLog} className="rounded-lg border border-border px-3 py-2 text-xs hover:bg-secondary">تنزيل السجل</button>
+              </div>
             </div>
           </SettingCard>
           <SettingCard id="reset-all" title="إعادة إعدادات التطبيق">
@@ -2332,7 +3858,7 @@ export default function SettingsCenterPage() {
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">{t('التغييرات تُحفظ تلقائيًا في التخزين المحلي.', 'Changes are saved automatically on this device.')}</p>
-          {activeSection !== 'data' && activeSection !== 'about' && (
+          {activeSection !== 'data' && activeSection !== 'about' && activeSection !== 'system-control-bar' && (
             <button type="button" data-testid="button-reset-category" onClick={() => sectionReset(activeSection)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
               <RotateCcw className="size-3.5" />{t('إعادة ضبط هذا القسم', 'Reset this section')}
@@ -2341,6 +3867,9 @@ export default function SettingsCenterPage() {
         </div>
         {renderPanel()}
       </SettingsCenterShell>
+      <Suspense fallback={null}>
+        <StickerLibraryDialog open={stickerLibraryOpen} onOpenChange={setStickerLibraryOpen} />
+      </Suspense>
       <ConfirmDialog
         open={confirmReset}
         onOpenChange={setConfirmReset}
@@ -2353,15 +3882,31 @@ export default function SettingsCenterPage() {
         open={confirmErase}
         onOpenChange={setConfirmErase}
         title="حذف ملفات المكتبة والتعليقات؟"
-        description="هذا يحذف مستندات التطبيق المحلية والملفات الأصلية المخزنة والتعليقات والمجلدات. لا يمكن التراجع؛ صدّر نسخة احتياطية أولًا إذا احتجت إليها."
+        description="هذا يحذف مستندات التطبيق المحلية والملفات الأصلية المخزنة والتعليقات والمجلدات، ويُفرّغ سلة المحذوفات. لا يمكن التراجع؛ صدّر نسخة احتياطية أولًا إذا احتجت إليها."
         confirmLabel="حذف البيانات المحلية"
         onConfirm={eraseLibrary}
+      />
+      <ConfirmDialog
+        open={confirmEmptyTrash}
+        onOpenChange={setConfirmEmptyTrash}
+        title="تفريغ سلة المحذوفات؟"
+        description="ستُحذف النسخ المحفوظة من المستندات المحذوفة نهائيًا. لا يمكن التراجع بعد ذلك."
+        confirmLabel="تفريغ السلة"
+        onConfirm={emptyTrash}
+      />
+      <ConfirmDialog
+        open={confirmAutoRestore !== null}
+        onOpenChange={(open) => { if (!open) setConfirmAutoRestore(null); }}
+        title="استعادة التعليقات من نسخة تلقائية؟"
+        description="سيتم استبدال التعليقات الحالية للصفحات الموجودة في النسخة. ملفات PDF والإعدادات لن تتغير."
+        confirmLabel={autoBackupBusy ? 'جارٍ الاستعادة…' : 'استعادة التعليقات'}
+        onConfirm={restoreAutoBackup}
       />
       <ConfirmDialog
         open={confirmRestore}
         onOpenChange={setConfirmRestore}
         title="استبدال البيانات الحالية؟"
-        description={pendingBackup ? `سيتم استبدال المكتبة والإعدادات بالنسخة «${pendingBackup.name}». هذه الخطوة لا يمكن التراجع عنها.` : 'اختر ملف نسخة احتياطية أولًا.'}
+        description={pendingBackup ? `سيتم استبدال المكتبة والإعدادات بالنسخة «${pendingBackup.name}».${pendingBackupEncrypted ? ' النسخة مشفرة وستُفتح بكلمة المرور المدخلة.' : ''} هذه الخطوة لا يمكن التراجع عنها.` : 'اختر ملف نسخة احتياطية أولًا.'}
         confirmLabel={backupBusy ? 'جارٍ الاستعادة…' : 'استعادة واستبدال'}
         onConfirm={restoreBackup}
       />

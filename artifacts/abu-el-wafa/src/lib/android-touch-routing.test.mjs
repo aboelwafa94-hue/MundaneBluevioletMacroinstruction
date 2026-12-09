@@ -5,10 +5,11 @@ import test from 'node:test';
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
 const adapters = readFileSync(new URL('./input-adapters.ts', import.meta.url), 'utf8');
+const annotation = readFileSync(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 
 test('Android floating mode button toggles finger writing and retains the non-Android mode path', () => {
   assert.match(workspace, /data-testid="button-pen-scroll-write-toggle"/);
-  assert.match(workspace, /if \(androidAutoInputRouting\) toggleAndroidFingerWriting\(\);\s*else changeMode/);
+  assert.match(workspace, /if \(androidAutoInputRouting\) toggleAndroidFingerWriting\(\);\s*else switchInputMode\(inputMode === 'write' \? 'scroll' : 'write'\)/);
   assert.match(workspace, /data-android-touch-mode=\{androidAutoInputRouting \? \(androidFingerWritingEnabled \? 'pen-and-touch' : 'pen-only'\) : undefined\}/);
   assert.match(adapters, /if \(!androidAutoRouting\) return selectedMode/);
 });
@@ -43,16 +44,34 @@ test('floating pen and hand switch stays distinct on PDF backgrounds and large e
 test('Android touch setting persists locally and keeps the active-pen touch guard', () => {
   assert.match(inputMode, /writeAndroidInputPreferences\(window\.localStorage, next\)/);
   assert.match(inputMode, /shouldBlockTouchDuringStylusContact\(e\.pointerType, pen\.current !== null, androidAutoRouting\)/);
+  assert.match(inputMode, /shouldDeferAndroidStylusGuardRelease\(pointerType, eventType, androidAutoRouting\)/);
+  assert.match(inputMode, /ANDROID_STYLUS_CAPTURE_RECOVERY_MS/);
+  assert.match(inputMode, /finishStylusPointer\(e\.pointerId, e\.pointerType, e\.type\)/);
+  assert.match(inputMode, /const intervalMs = androidAutoRouting \? 16 : 34/);
   assert.match(inputMode, /if \(androidAutoRouting && previousCenter\)/);
   assert.match(inputMode, /shouldAllowPointerPanning\(/);
   assert.match(workspace, /androidFingerWritingEnabled=\{androidFingerWritingEnabled\}/);
   assert.match(workspace, /androidFingerWritingEnabled=\{p\.androidFingerWritingEnabled\}/);
 });
 
-test('multi-finger shortcuts are Android-gated and do not replace the existing pinch path', () => {
-  assert.match(inputMode, /if \(!androidAutoRouting\) return;\s*const startedAt = performance\.now\(\)/);
-  assert.match(inputMode, /beginAndroidMultiTouchContact\(e\.pointerId, e\.clientX, e\.clientY, touches\.current\.size\)/);
-  assert.match(inputMode, /finishAndroidMultiTouchCandidate\(\)/);
+test('pen input keeps every coalesced sample and batches SVG draft renders by frame', () => {
+  assert.match(annotation, /getCoalescedEvents\?\.\(\)/);
+  assert.match(annotation, /const scheduleDraftRender = \(next: AnnObj \| null\)/);
+  assert.doesNotMatch(annotation, /if \(!androidAutoInputRouting\) \{\s*setDraft\(next\)/);
+  assert.match(annotation, /draftRenderFrame\.current = requestAnimationFrame/);
+  assert.match(annotation, /if \(!keepShapePreview\) \{[\s\S]*?scheduleDraftRender\(preview\)/);
+  assert.match(annotation, /cancelScheduledDraftRender\(\);/);
+});
+
+test('screen touch shortcuts support Android and Windows without replacing pinch or three-finger taps', () => {
+  assert.match(inputMode, /const screenTouchGesturesAvailable = androidAutoRouting \|\| windowsDesktopInput/);
+  assert.match(inputMode, /if \(!screenTouchGesturesAvailable\) return;\s*const startedAt = performance\.now\(\)/);
+  assert.match(inputMode, /beginScreenTouchContact\(e\.pointerId, e\.clientX, e\.clientY, touches\.current\.size\)/);
+  assert.match(inputMode, /finishScreenTouchCandidate\(\)/);
+  const beginTouch = inputMode.indexOf('beginScreenTouchContact(e.pointerId');
+  const laterTouchCapture = inputMode.indexOf('if (blockedTouches.current.size)', beginTouch);
+  assert.ok(beginTouch >= 0 && laterTouchCapture > beginTouch, 'later fingers must join the tap candidate before capture');
+  assert.match(inputMode, /windowsDesktopInput && modeRef\.current === 'write'/);
   assert.match(inputMode, /pinchDistance\.current > 0\) queuePinchZoom/);
   assert.match(workspace, /case 'fitPage': applyFitMode\('page'\); break/);
 });

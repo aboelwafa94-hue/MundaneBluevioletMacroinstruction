@@ -98,3 +98,241 @@ mtime_ms = 1794588583004
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/190764f4-5814-4e49-99e0-c999f4493530/f3aad8fe-9a31-4935-aa46-dc3b7d6f9b6c"
 storage_version_token = "1794588613890128"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "4ewfLQ5TjO7PqG3OPN_2C"
+uri = "file://generated-artifacts/android/Abu-El-Wafa-Studio-Android-20261118-R1.zip"
+type = "unspecified"
+title = "تحميل نسخة Android APK"
+description = "يتضمن ZIP ملف APK من بناء ARM64، ويمكن تثبيته على أجهزة Android المتوافقة."
+logical_id = "dddcbde1-39a5-4455-afca-a4d8fbcad740"
+content_hash = "sha256:6f7233fe67d85a49a79c33b84435129a785827e3ed5e1d795446c50745ae67b0"
+size = 59352221
+mtime_ms = 1794998896602
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/dddcbde1-39a5-4455-afca-a4d8fbcad740/5c2105b5-8ef2-43f8-b5f1-a7d336b49de0"
+storage_version_token = "1794998906944106"
+content_type = "application/octet-stream"
+
+[[outputs]]
+id = "UVNIanl8LE-DpTTGgpM1R"
+uri = "file://.local/reports/theme-palette-audit.csv"
+type = "table"
+title = "سجل ألوان الثيمات المستخرجة"
+description = "97 لوحة فريدة؛ ست قيم لونية لكل لوحة، مع اسم الصورة المصدر وملاحظات الأسماء المقطوعة."
+logical_id = "79698252-f226-4979-ba4f-9fd10e229a9c"
+content_hash = "sha256:934841f74ec00af84123df1b80ab8ce3701916c41650213954458bcf76793112"
+size = 15641
+mtime_ms = 1795043332277
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/79698252-f226-4979-ba4f-9fd10e229a9c/36e7b3fb-ea2b-4780-adba-82559aca7397"
+storage_version_token = "1795043333179990"
+content_type = "text/csv"
+
+[[outputs]]
+id = "UkW7jCRgDn2izFYsfnhPC"
+uri = "file://generated-artifacts/whiteboard-settings-before-desktop.jpg"
+type = "image"
+title = "قبل التعديل — كمبيوتر 1280×1000"
+description = "لقطة كاملة لإعدادات السبورة قبل ضغط البطاقات."
+logical_id = "62ac9ad1-f4bc-464e-b0b8-b9ed42a7c836"
+content_hash = "sha256:3f5bce2c115104670690fd293f14e43f58708c4bf0aa242375e00255b100544f"
+size = 149888
+mtime_ms = 1795163323811
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/62ac9ad1-f4bc-464e-b0b8-b9ed42a7c836/8abc9b00-60aa-4a09-8e06-cbbc127ed663"
+storage_version_token = "1795163592192626"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "2Nnh__R5hbgIoFHg9Fo8j"
+uri = "file://generated-artifacts/whiteboard-settings-after-desktop.jpg"
+type = "image"
+title = "بعد التعديل — كمبيوتر 1280×1000"
+description = "لقطة كاملة للمقارنة بنفس مقاس شاشة الكمبيوتر؛ البطاقات أقصر وزر الحفظ أوضح."
+logical_id = "e4d3d8aa-b7e5-4668-a6a6-b68dcc4ba909"
+content_hash = "sha256:b9be4158ed19e0af60bcebe227ce71cd09053d202920970aff247af1459328f3"
+size = 119201
+mtime_ms = 1795163569765
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e4d3d8aa-b7e5-4668-a6a6-b68dcc4ba909/464f0097-ecd9-47a7-8ba3-6331fa693520"
+storage_version_token = "1795163592617309"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "qwzmwVTndDVDW4FPt8Tlb"
+uri = "file://generated-artifacts/whiteboard-settings-before-mobile.jpg"
+type = "image"
+title = "قبل التعديل — هاتف 402×874"
+description = "لقطة كاملة لإعدادات السبورة قبل ضغط البطاقات."
+logical_id = "c9c3b342-5560-448b-a347-cb031617b7d5"
+content_hash = "sha256:6263258773035f04a4bfe70ba33ca05d4c732409ca675e3441f2f2d714c9634e"
+size = 114031
+mtime_ms = 1795163326079
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/c9c3b342-5560-448b-a347-cb031617b7d5/16353c4e-22a0-4904-8778-1926863e12c7"
+storage_version_token = "1795163593051890"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "F1G05sQS3FU911DUp_n_m"
+uri = "file://generated-artifacts/whiteboard-settings-after-mobile.jpg"
+type = "image"
+title = "بعد التعديل — هاتف 402×874"
+description = "لقطة كاملة للمقارنة بنفس مقاس شاشة الهاتف؛ الشبكة أكثر كثافة وزر الحفظ أوضح."
+logical_id = "a298c0fe-bdc0-4a5b-bf3e-b81441bfebf8"
+content_hash = "sha256:108b7f6747db7098a2215de89840043ac4f8ac610e883729189f817bedf39c66"
+size = 99832
+mtime_ms = 1795163572317
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/a298c0fe-bdc0-4a5b-bf3e-b81441bfebf8/5cc3d4a3-f097-4768-b1e2-cce16b5e212c"
+storage_version_token = "1795163593466117"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "bvaBRP0eNOFYYkgnLZyjJ"
+uri = "file://screenshots/whiteboard-settings-after-1024x576.png"
+type = "image"
+title = "Whiteboard settings — top view"
+description = "Rendered at 1024×576; shows the save action and orientation controls."
+logical_id = "2e6c17f2-4579-4eb5-8935-2899c130dec6"
+content_hash = "sha256:60e9ae9bc1340c2c0f41825349ec80f47ecea2f0379b96b49c146a515fc7d608"
+size = 237281
+mtime_ms = 1795165197218
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/2e6c17f2-4579-4eb5-8935-2899c130dec6/b7ca6351-4a79-4842-83fc-c59b8f419936"
+storage_version_token = "1795165502241183"
+content_type = "image/png"
+
+[[outputs]]
+id = "zKrJyE2qgemmVx071XlJ5"
+uri = "file://screenshots/whiteboard-settings-comparison-1024x576.png"
+type = "image"
+title = "Whiteboard settings — compact cards"
+description = "Rendered at 1024×576; shows the paper and template grids plus the collapsed background and line summary."
+logical_id = "704424ba-e121-458f-b08c-edcf047b8486"
+content_hash = "sha256:e6dd939c3716511677153eb66930ff40a0d7217813908c226e1383aa8049ab2e"
+size = 280485
+mtime_ms = 1795165364035
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/704424ba-e121-458f-b08c-edcf047b8486/93c6b32d-5624-42be-8ab8-c382a3727f50"
+storage_version_token = "1795165502929481"
+content_type = "image/png"
+
+[[outputs]]
+id = "xx5vJ3ESICwbt1_6mkv9n"
+uri = "file://.local/reports/windows-android-task-audit.html"
+type = "html"
+title = "تقرير توافق Windows وAndroid والمهام"
+description = "نتائج الاختبارات وبناء الويب، مع قائمة جميع المهام غير المكتملة وخطة كل مهمة وترتيب مقترح."
+logical_id = "264d5d30-eede-411b-857a-b15993a975fe"
+content_hash = "sha256:58e6dea1bb50605c60ec5a9dca0e283ab827e70e5a44e0cab6c3dea73c2f9068"
+size = 192328
+mtime_ms = 1795166688723
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/264d5d30-eede-411b-857a-b15993a975fe/1dc4f3d5-3d13-4c15-9898-d5bf35f43804"
+storage_version_token = "1795166689174875"
+content_type = "text/html"
+
+[[outputs]]
+id = "iTFkDB_JLvgOGJcQqh7d3"
+uri = "file://artifacts/abu-el-wafa/generated-artifacts/brush-comparison-before.png"
+type = "image"
+title = "مقارنة الأقلام والفرش قبل التعديل"
+description = "رندر من محرك التطبيق قبل التحسين، بالإعدادات والمسار نفسيهما."
+logical_id = "68f15b1e-55fd-43c8-acfe-4da56a9e9794"
+content_hash = "sha256:8a617f77f61fe38ba6c3dec7ce60a620641e50b47559d84bcdc4c5717f740f45"
+size = 113032
+mtime_ms = 1795601845729
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/68f15b1e-55fd-43c8-acfe-4da56a9e9794/e04e6d55-64cf-4a11-9ef8-86b5d21bba06"
+storage_version_token = "1795603039596921"
+content_type = "image/png"
+
+[[outputs]]
+id = "B_3mLVgn0AQLUR_x37OlW"
+uri = "file://artifacts/abu-el-wafa/generated-artifacts/brush-comparison-after.png"
+type = "image"
+title = "مقارنة الأقلام والفرش بعد التعديل"
+description = "الرندر الفعلي بعد التحسين: العمود الأيسر دون ضغط، والأيمن بضغط متغير مُبلّغ؛ مع ثبات اللون والمقاس والشفافية والمسار."
+logical_id = "3ae27f89-cf4b-44e2-82b7-9944c64088b9"
+content_hash = "sha256:e2f78bb94eb4df94c0a7a9d0a1102d40570524fd95837503b5815e87dae441dd"
+size = 114947
+mtime_ms = 1795602899806
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/3ae27f89-cf4b-44e2-82b7-9944c64088b9/5da28398-adf4-44f9-908d-80cf5e5a9118"
+storage_version_token = "1795603039989930"
+content_type = "image/png"
+
+[[outputs]]
+id = "ZqrXRRhB9xuNXtt5JlTXZ"
+uri = "file://artifacts/abu-el-wafa/generated-artifacts/tip-geometry-comparison.png"
+type = "image"
+title = "Round, Flat, and Chisel Tip Comparison"
+description = "Three rendered strokes use the same path, width, pressure profile, sample timing, and color."
+logical_id = "34100f49-114f-4938-a3e9-b608764348c8"
+content_hash = "sha256:886d109652f10483e26ec1378e8b6e75387554738dcbde021b29a0ea448b96e9"
+size = 1000675
+mtime_ms = 1795608352814
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/34100f49-114f-4938-a3e9-b608764348c8/2183bed6-56e4-42e8-8eb0-aea123a5741f"
+storage_version_token = "1795608394700657"
+content_type = "image/png"
+
+[[outputs]]
+id = "WaCxYlAELQ8aOP-30bzKh"
+uri = "file://artifacts/abu-el-wafa/generated-artifacts/brush-types-comparison.png"
+type = "image"
+title = "مقارنة أنواع الأقلام والفرش"
+description = "عينات مولّدة من محرك SVG الفعلي، بنفس المسار واللون والمقاس وعامل ضغط ثابت. ليست لقطة من جهاز حقيقي."
+logical_id = "34782ca2-bf48-4a6e-a593-64c2af43b2f1"
+content_hash = "sha256:bc84d9d2d285222c390edc1b733c34578af16a450e8417784ee189b8c521bee2"
+size = 1403628
+mtime_ms = 1795624369126
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/34782ca2-bf48-4a6e-a593-64c2af43b2f1/390fd7d8-8ceb-4839-85ff-5786fce08c44"
+storage_version_token = "1795624400763514"
+content_type = "image/png"
+
+[[outputs]]
+id = "Wz5UaZSSlsZUGJ2gUUqiE"
+uri = "file://research/notes.md"
+type = "text"
+title = "ملاحظات تقرير سلاسة Android وChrome"
+description = "خطة التقرير والنقاط التي يجب أن يجيب عنها؛ سأحدّث هذا الملف أثناء التحقق."
+logical_id = "6855079d-6772-486a-87cb-edc06d372d45"
+content_hash = "sha256:d2b895b021442276da7f429ba3270d3681a1b7a345868c4650802c8559d9155b"
+size = 3895
+mtime_ms = 1796724213334
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/6855079d-6772-486a-87cb-edc06d372d45/de4c8511-5183-4968-a94f-340866795e9b"
+storage_version_token = "1796724217337596"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "TUVTcmeDdfBTAoA16MlE4"
+uri = "file://research/android-webview-scroll-report.md"
+type = "text"
+title = "تقرير اختلاف سلاسة Android وChrome"
+description = "تحليل موثق لـWebView وPDF.js وجدولة الرسم وبناء GitHub، مع الأدلة والقيود وخطة العزل."
+logical_id = "bcc0c9f2-e886-42a2-bbbb-1eac03ce2001"
+content_hash = "sha256:8acac947b5428c9d31d0669649fbc6b64c090068da4473908be4995738a03414"
+size = 26737
+mtime_ms = 1796744692528
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/bcc0c9f2-e886-42a2-bbbb-1eac03ce2001/1b852bd2-626b-401b-9062-7f3a4ed2800d"
+storage_version_token = "1796744808307111"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "JOYZihuVtH7xsPmJZZcDE"
+uri = "file://research/native-pdf-rendering-notes.md"
+type = "text"
+title = "ملاحظات دراسة محركات PDF الأصلية"
+description = "خطة المقارنة والأسئلة التي سيجيب عنها التقرير، من دون أي تعديل أو بناء للتطبيق."
+logical_id = "d29a1d5a-d6ff-4ecf-8a69-cc03625c2485"
+content_hash = "sha256:ab6a25a1c1cd54e87994b6ccd6cd98ffc2e368be71cbfffad65919263b476914"
+size = 3411
+mtime_ms = 1796745399155
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/d29a1d5a-d6ff-4ecf-8a69-cc03625c2485/043fc881-de00-4bcb-a400-00b1cff4ddb5"
+storage_version_token = "1796745409643456"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "_dcCBnQydUAGB8-ukL0pP"
+uri = "file://research/native-pdf-rendering-engine-evaluation.md"
+type = "text"
+title = "تقرير تقييم محركات عرض PDF على Android"
+description = "مقارنة PDF.js وPdfRenderer وPDFium وMuPDF وAndroidX PDF، مع توصية مرحلية تراعي Tauri وطبقات التعليقات وMatePad 12X."
+logical_id = "e188fe4f-46aa-4efe-871a-bfe988215c0b"
+content_hash = "sha256:8e856caa589c534cfe03e689804269fc31294d5fffd7a214b7ac8e1cc10f6549"
+size = 30753
+mtime_ms = 1796745939375
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e188fe4f-46aa-4efe-871a-bfe988215c0b/5f8a8bff-48b5-45a0-b239-ed28862b325e"
+storage_version_token = "1796745971081454"
+content_type = "text/markdown"

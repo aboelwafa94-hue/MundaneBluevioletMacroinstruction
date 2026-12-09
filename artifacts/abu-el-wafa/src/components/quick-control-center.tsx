@@ -1,9 +1,12 @@
-import { Calculator, Keyboard, MousePointer2, PenLine, Settings2, SlidersHorizontal } from 'lucide-react';
+import { Calculator, EyeOff, ZoomIn, Keyboard, MousePointer2, PenLine, Settings2, SlidersHorizontal } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { type ScrollPreset } from '@/lib/scroll-settings';
 import { cn } from '@/lib/utils';
+import { useMagnifier } from '@/lib/magnifier';
 
 export interface QuickControlCenterProps {
+  triggerTestId?: string;
   inputMode: 'scroll' | 'write';
   onInputMode: (mode: 'scroll' | 'write') => void;
   scrollPreset: ScrollPreset;
@@ -17,25 +20,33 @@ export interface QuickControlCenterProps {
   laserVisible: boolean;
   onToggleLaser: () => void;
   onOpenSettings: (section: string) => void;
+  showInputMode?: boolean;
+  showCalculator?: boolean;
+  studentMode?: boolean;
+  onToggleStudentMode?: () => void;
 }
 
 const buttonClass = 'min-h-9 rounded-lg border px-2.5 text-xs font-medium transition-colors';
 
 export function QuickControlCenter({
+  triggerTestId = 'button-quick-control-center',
   inputMode, onInputMode, scrollPreset, onScrollPreset, penSize, onPenSize,
   toolbarOpacity, onToolbarOpacity, calculatorVisible, onToggleCalculator,
-  laserVisible, onToggleLaser, onOpenSettings,
+  laserVisible, onToggleLaser, onOpenSettings, showInputMode = true, showCalculator = true,
+  studentMode = false, onToggleStudentMode,
 }: QuickControlCenterProps) {
+  const [magnifier, toggleMagnifier] = useMagnifier();
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" data-testid="button-quick-control-center" aria-label="مركز التحكم السريع" title="مركز التحكم السريع"
+        <button type="button" data-testid={triggerTestId} aria-label="مركز التحكم السريع" title="مركز التحكم السريع"
           className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-background/70 text-muted-foreground backdrop-blur-md hover:bg-secondary hover:text-foreground">
           <SlidersHorizontal className="size-4" />
         </button>
       </PopoverTrigger>
+      <ToolSettingsPanel asChild variant="popover">
       <PopoverContent data-testid="quick-control-center" dir="rtl" align="end" sideOffset={8}
-        className="z-[80] w-[min(22rem,calc(100vw-24px))] max-h-[min(72dvh,560px)] overflow-y-auto rounded-xl border-border bg-popover p-4 shadow-xl">
+        className="z-[80] w-[min(22rem,calc(100vw-24px))] border-border bg-popover shadow-xl">
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold">مركز التحكم السريع</h2>
@@ -44,21 +55,23 @@ export function QuickControlCenter({
           <SlidersHorizontal className="size-4 text-[hsl(var(--gold))]" />
         </div>
 
-        <section className="space-y-2 border-t border-border py-3">
-          <h3 className="text-xs font-medium">وضع الإدخال</h3>
-          <div className="grid grid-cols-2 gap-2">
-            {([
-              { id: 'scroll', label: 'SCROLL · تمرير' },
-              { id: 'write', label: 'WRITE · كتابة' },
-            ] as const).map((item) => (
-              <button type="button" key={item.id} data-testid={`quick-input-mode-${item.id}`} aria-pressed={inputMode === item.id}
-                onClick={() => onInputMode(item.id)}
-                className={cn(buttonClass, inputMode === item.id ? 'border-[hsl(var(--gold))] bg-[hsl(var(--petrol)/.18)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </section>
+        {showInputMode && (
+          <section className="space-y-2 border-t border-border py-3">
+            <h3 className="text-xs font-medium">وضع الإدخال</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { id: 'scroll', label: 'SCROLL · تمرير' },
+                { id: 'write', label: 'WRITE · كتابة' },
+              ] as const).map((item) => (
+                <button type="button" key={item.id} data-testid={`quick-input-mode-${item.id}`} aria-pressed={inputMode === item.id}
+                  onClick={() => onInputMode(item.id)}
+                  className={cn(buttonClass, inputMode === item.id ? 'border-[hsl(var(--gold))] bg-[hsl(var(--petrol)/.18)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="space-y-2 border-t border-border py-3">
           <div className="flex items-center justify-between gap-3">
@@ -80,10 +93,22 @@ export function QuickControlCenter({
           </div>
         </section>
 
-        <section className="grid grid-cols-2 gap-2 border-t border-border py-3">
-          <button type="button" data-testid="quick-toggle-calculator" aria-pressed={calculatorVisible} onClick={onToggleCalculator}
-            className={cn(buttonClass, calculatorVisible ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
-            <Calculator className="me-1.5 inline size-3.5" />{calculatorVisible ? 'إخفاء الحاسبة' : 'إظهار الحاسبة'}
+        <section className={cn('grid gap-2 border-t border-border py-3', showCalculator ? 'grid-cols-2' : 'grid-cols-1')}>
+          {showCalculator && (
+            <button type="button" data-testid="quick-toggle-calculator" aria-pressed={calculatorVisible} onClick={onToggleCalculator}
+              className={cn(buttonClass, calculatorVisible ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
+              <Calculator className="me-1.5 inline size-3.5" />{calculatorVisible ? 'إخفاء الحاسبة' : 'إظهار الحاسبة'}
+            </button>
+          )}
+          {onToggleStudentMode && (
+            <button type="button" data-testid="quick-toggle-student-mode" aria-pressed={studentMode} onClick={onToggleStudentMode}
+              className={cn(buttonClass, studentMode ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
+              <EyeOff className="me-1.5 inline size-3.5" />{studentMode ? 'إنهاء وضع الطالب' : 'وضع الطالب'}
+            </button>
+          )}
+          <button type="button" data-testid="quick-toggle-magnifier" aria-pressed={magnifier.enabled} onClick={toggleMagnifier}
+            className={cn(buttonClass, magnifier.enabled ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
+            <ZoomIn className="me-1.5 inline size-3.5" />{magnifier.enabled ? 'إيقاف العدسة' : 'عدسة مكبّرة'}
           </button>
           <button type="button" data-testid="quick-toggle-laser" aria-pressed={laserVisible} onClick={onToggleLaser}
             className={cn(buttonClass, laserVisible ? 'border-[hsl(var(--gold))] text-[hsl(var(--gold))]' : 'border-border text-muted-foreground hover:bg-secondary')}>
@@ -103,6 +128,7 @@ export function QuickControlCenter({
           </button>
         </section>
       </PopoverContent>
+      </ToolSettingsPanel>
     </Popover>
   );
 }

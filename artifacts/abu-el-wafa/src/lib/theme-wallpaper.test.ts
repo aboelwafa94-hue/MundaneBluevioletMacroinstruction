@@ -1,13 +1,20 @@
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearAllData, createDoc, deleteThemeWallpaper, getBlob, getDoc, getThemeWallpaper, saveThemeWallpaper } from './db';
+import {
+  clearAllData, createDoc, deleteStartupBackground, deleteStartupPortrait, deleteThemeWallpaper, getBlob, getDoc,
+  getStartupBackground, getStartupPortrait, getThemeWallpaper, saveStartupBackground, saveStartupPortrait, saveThemeWallpaper,
+} from './db';
 
-test('theme wallpapers persist separately and survive clearing the document library', async () => {
+test('app appearance images persist separately from library data', async () => {
   const light = new Blob(['light-wallpaper'], { type: 'image/png' });
   const dark = new Blob(['dark-wallpaper'], { type: 'image/webp' });
+  const portrait = new Blob(['startup-portrait'], { type: 'image/jpeg' });
+  const startupBackground = new Blob(['startup-background'], { type: 'image/png' });
   await saveThemeWallpaper('light', light);
   await saveThemeWallpaper('dark', dark);
+  await saveStartupPortrait(portrait);
+  await saveStartupBackground(startupBackground);
   await createDoc({
     id: 'temporary-pdf',
     kind: 'pdf',
@@ -25,6 +32,8 @@ test('theme wallpapers persist separately and survive clearing the document libr
 
   assert.equal(await (await getThemeWallpaper('light'))?.text(), 'light-wallpaper');
   assert.equal(await (await getThemeWallpaper('dark'))?.text(), 'dark-wallpaper');
+  assert.equal(await (await getStartupPortrait())?.text(), 'startup-portrait');
+  assert.equal(await (await getStartupBackground())?.text(), 'startup-background');
 
   await clearAllData();
 
@@ -32,8 +41,14 @@ test('theme wallpapers persist separately and survive clearing the document libr
   assert.equal(await getBlob('temporary-pdf'), undefined);
   assert.equal(await (await getThemeWallpaper('light'))?.text(), 'light-wallpaper');
   assert.equal(await (await getThemeWallpaper('dark'))?.text(), 'dark-wallpaper');
+  assert.equal(await (await getStartupPortrait())?.text(), 'startup-portrait');
+  assert.equal(await (await getStartupBackground())?.text(), 'startup-background');
 
   await deleteThemeWallpaper('light');
   assert.equal(await getThemeWallpaper('light'), undefined);
   assert.equal(await (await getThemeWallpaper('dark'))?.text(), 'dark-wallpaper');
+  await deleteStartupPortrait();
+  assert.equal(await getStartupPortrait(), undefined);
+  await deleteStartupBackground();
+  assert.equal(await getStartupBackground(), undefined);
 });

@@ -1,22 +1,51 @@
-- [Toolbar docking layout](toolbar-docking-layout.md) — positions stay overlay-only; collapsed Floating Bar shows the selected tool icon and snaps to edges when dragged.
+- [Toolbar docking layout](toolbar-docking-layout.md) — edge-docked Floating Bar reserves overlapping reader space; floating remains overlay, with its existing collapse and scroll behavior.
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
+- [Temporary tool isolation](temporary-tool-pair-isolation.md) — long-press tool overrides must restore on release/cancel and never alter the user's last-two-tools toggle pair.
+- [Windows Wacom pen dragging](windows-wacom-pen-drag.md) — tolerate pen-tip button-state quirks for Windows drags without relaxing touch safeguards.
 - [Android palm rejection](android-palm-rejection.md) — use native cancellation signals and real MatePad validation; never change Windows WRITE/SCROLL.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 needs newer Promise, typed-array, and Map APIs installed before both main and worker bundles run.
-- [Smart shape recognition](smart-shape-recognition.md) — keep recognition opt-in, high-confidence, hold-triggered, and reversible to the original freehand stroke.
+- [PDF page preview budget](pdf-page-preview-budget.md) — during Android motion render no non-visible pages; prefetch one page after settling, then grow only on comparable frame, render, and memory evidence.
+- [Smart shape recognition](smart-shape-recognition.md) — enable recognition by default, keep it user-toggleable, pressure-independent, high-confidence, and reversible.
+- [Selection tool modes](selection-to-pen-transition.md) — auto-selected shapes resume the ink tool that drew them; deliberate Select mode stays active and supports multi-selection.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
-- [Calculator fractions](calculator-fractions.md) — show division as stacked numerator/denominator and bound expression-preview parsing to keep the app responsive.
+- [Single-slide PowerPoint layout](pptx-single-slide-layout.md) — in one-slide turn modes, each slide occupies a reader-height slot so the next slide never peeks into view.
+- [Brush Studio reference limits](brush-studio-reference-limits.md) — derive visible brush traits only; keep marks procedural and never assume unsupported pressure or tilt.
+- [Incremental drawing-engine development](incremental-drawing-engine.md) — improve the existing SVG renderer in focused stages; preserve stroke data and platform-specific behavior.
+- [Calculator fractions](calculator-fractions.md) — keep a coefficient outside a multiplied fraction; ordinary division stays inline and editable.
+- [Calculator size persistence](calculator-size-persistence.md) — preserve the user’s last chosen calculator dimensions across app restarts while fitting within the current screen.
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
+- [Solution-cover reveal](solution-cover-reveal.md) — keep a persistent edge handle for quarter-step vertical reveals; eye toggles full reveal/cover, deletion stays separate, and ink is untouched.
 - [IndexedDB across rollbacks](indexeddb-rollback.md) — app code can be older than a user's persisted database; open the current version without deleting or downgrading data.
-- [Workspace bottom controls](workspace-bottom-controls.md) — left-anchor the fullscreen dock; keep only board, calculator, page settings, and its reveal handle when collapsed.
+- [Workspace bottom controls](workspace-bottom-controls.md) — right PDF dock cycles hidden, page-only, then all controls; adjust left background alpha without fading icons.
 - [Geometry-tool ink drawing](geometry-tool-ink-drawing.md) — ruler and protractor guides must expose a clear pen-drawing action, not only render as visual overlays.
 - [Subagent merge verification](subagent-merge-verification.md) — after delegated changes, inspect file contents and HEAD before inferring uncommitted edits were lost.
 - [Visual customization scope](visual-customization-scope.md) — theme wallpapers stay local and out of PDF/whiteboard; icon refresh must preserve behavior and layout.
 - [Cross-tab scroll test harness](cross-tab-scroll-test-harness.md) — dispatch wheel events in the reader tab, foreground it for smooth animation, and close it before shared-layout checks.
 - [Windows installer downloads](windows-installer-downloads.md) — stage Tauri's checksum-verified NSIS tools in the local cache; Windows runners repeatedly timed out on GitHub release assets.
-- [Tauri Android builds on Replit](tauri-android-replit.md) — pass build variables, verify APKs, and use unique date-plus-R sequence names.
-- [Quick radial color opacity](quick-radial-color-opacity.md) — keep color/opacity per slot; edits replace only the chosen slot, and unset opacity inherits the active tool.
+- [Android 17 local-network permission](android-17-local-network.md) — targetSdk 37 needs a manifest declaration and just-in-time runtime grant before local LAN access.
+- [Tauri Android builds on Replit](tauri-android-replit.md) — supply Vite env, confirm Rust toolchain, verify APKs, and use unique date-plus-R build names.
+- [Quick radial color opacity](quick-radial-color-opacity.md) — keep opacity per slot; shape alpha is separate from pen settings, and older annotations remain opaque.
 - [Radial tool settings access](radial-tool-settings-access.md) — tapping an already-selected radial tool opens its settings; keep the visible arrow as a direct option.
+- [Radial laser migration](radial-laser-migration.md) — migrate the legacy laser shortcut once; preserve its removal after the new settings revision is saved.
+- [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
+- [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.
+- [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep Android finger tracking 1:1; use momentum for long travel and preserve the custom pen/palm/pinch route.
+- [PPTX touch gestures](pptx-touch-gesture-routing.md) — single-touch slide swipes must preserve multi-touch zoom and keep Android stylus writing out of navigation.
+- [Mixed-size PDF page jumps](pdf-page-geometry-jumps.md) — resolve uncached page dimensions through the destination before calculating its scroll position.
+- [Crystal-system shape library](crystal-system-shapes.md) — include all seven crystal systems and use one teal-and-gold geometric tool icon across the toolbar and radial menu.
+- [Scientific library access](scientific-library-access.md) — keep a labeled shortcut near Teacher Tools and show counts for each science category.
+- [Whiteboard paper defaults](whiteboard-paper-defaults.md) — defaults belong to new boards; changing an existing board’s size is explicit, confirmed, and must preserve annotations and PDF pages.
+- [Mini Whiteboard controls and resizing](mini-whiteboard-resizing.md) — keep its top anchor fixed, push following PDF content down, and separate placement from settings shortcuts.
+- [Workspace drawer input priority](workspace-drawer-input-priority.md) — keep an open file drawer above edge-swipe targets so its visible drag handle can receive pointer input.
+- [Handwriting conversion safety](handwriting-conversion-safety.md) — keep recognition offline and review-only until language-specific samples show reliable results; preserve original ink.
+- [Local advice library storage](advice-library-storage.md) — persist editable advice locally, seed only once, and keep its images across document cleanup and backups.
+- [Local sticker library storage](sticker-library-storage.md) — keep stickers offline and separate from document cleanup; transfer originals, edits, metadata, and crop state across devices.
+- [UI source-test maintenance](ui-source-test-maintenance.md) — when JSX refactors break source-pattern tests, verify the current behavior before changing app code; update stale assertions to the actual contract.
+- [Settings sidebar state](settings-sidebar-state.md) — navigation between settings groups must preserve the user's manually chosen expanded or collapsed sidebar width.
+- [Android signing key safety](android-signing-key-safety.md) — never copy signing key files into candidate branches; debug APKs may not upgrade installs signed with another key.
+- [Chrome local-sync bridge](chrome-local-sync-bridge.md) — Chrome reaches the installed app through an origin-bound loopback session; peer TLS pinning and file traffic stay native.
+- [Application development branch](application-development-branch.md) — continue Abu El Wafa Studio work on `integration/instinct-replit-candidate`; do not create another branch.

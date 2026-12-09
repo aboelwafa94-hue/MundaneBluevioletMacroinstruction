@@ -171,6 +171,22 @@ describe('PDF display geometry', () => {
     assert.equal(layout.ws[0], 900);
     assert.equal(layout.ws[1] / layout.hs[1], pages[1].w / pages[1].h);
     assert.ok(layout.total > layout.hs.reduce((sum, height) => sum + height, 0));
+    assert.equal(layout.averagePageHeight, layout.hs.reduce((sum, height) => sum + height, 0) / pages.length);
+  });
+
+  it('keeps PDF page spacing at 2px after zoom, independent from whiteboard spacing', () => {
+    const layout = computePdfContinuousPageLayout({
+      pages: [{ w: 595, h: 842 }, { w: 842, h: 595 }, { w: 595, h: 842 }],
+      referencePage: 0,
+      viewportWidth: 960,
+      viewportHeight: 640,
+      mode: 'manual',
+      manualScale: 1.65,
+      gap: 2,
+    });
+    for (let index = 0; index < layout.tops.length - 1; index += 1) {
+      assert.equal(layout.tops[index + 1] - layout.tops[index] - layout.hs[index], 2);
+    }
   });
 
   it('supports a nearly invisible divider between continuous pages', () => {
@@ -206,6 +222,15 @@ describe('PDF display geometry', () => {
       first: 0, last: 1, current: 1,
     });
     assert.deepEqual(getVisiblePdfPageRange(tops, heights, 1200, 500), {
+      first: 1, last: 2, current: 2,
+    });
+  });
+
+  it('keeps the final short page active at the end of a mixed-size document', () => {
+    const tops = [0, 610, 1220];
+    const heights = [600, 600, 300];
+    assert.equal(getVisiblePdfPageRange(tops, heights, 600, 800).current, 1);
+    assert.deepEqual(getVisiblePdfPageRange(tops, heights, 720, 800), {
       first: 1, last: 2, current: 2,
     });
   });

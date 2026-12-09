@@ -8,6 +8,7 @@ interface Props {
   pageHeight: number;
   rotation: number;
   allowTouch?: boolean;
+  allowWindowsTabletFallback?: boolean;
   onComplete: (points: number[]) => void;
   onCancel: () => void;
 }
@@ -24,7 +25,9 @@ function visualToPage(clientX: number, clientY: number, rect: DOMRect, pageWidth
   }
 }
 
-export function TeacherSelectionOverlay({ purpose, pageWidth, pageHeight, rotation, allowTouch = false, onComplete, onCancel }: Props) {
+export function TeacherSelectionOverlay({
+  purpose, pageWidth, pageHeight, rotation, allowTouch = false, allowWindowsTabletFallback = false, onComplete, onCancel,
+}: Props) {
   const [shape, setShape] = useState<SelectionShape>('rectangle');
   const [points, setPoints] = useState<number[]>([]);
   const active = useRef<ActiveSelection | null>(null);
@@ -43,8 +46,8 @@ export function TeacherSelectionOverlay({ purpose, pageWidth, pageHeight, rotati
     if (allowTouch) {
       event.preventDefault();
       event.stopPropagation();
-      if (!canStartTeacherSelectionPointer(event.pointerType, event.button, event.isPrimary, true) || active.current) return;
-    } else if (!canStartTeacherSelectionPointer(event.pointerType, event.button, event.isPrimary) || active.current) {
+      if (!canStartTeacherSelectionPointer(event.pointerType, event.button, event.isPrimary, true, event.buttons, allowWindowsTabletFallback) || active.current) return;
+    } else if (!canStartTeacherSelectionPointer(event.pointerType, event.button, event.isPrimary, false, event.buttons, allowWindowsTabletFallback) || active.current) {
       return;
     }
     event.preventDefault(); event.stopPropagation();

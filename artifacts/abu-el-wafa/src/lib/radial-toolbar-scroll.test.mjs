@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
+import { matepadToolArcOffset } from './matepad-radial-geometry.ts';
 
 const appRoot = resolve(import.meta.dirname, '../..');
 
@@ -14,6 +15,9 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
   assert.match(component, /onPointerDown=\{onMateRingPointerDown\} onClickCapture=\{onMateRingClickCapture\}/);
   assert.match(component, /shouldStartRadialSwipe\(\{[\s\S]*?pointerType: event\.pointerType,[\s\S]*?isIgnoredTarget,[\s\S]*?\}\)/);
+  assert.match(component, /const isArcToolButton = Boolean\(target\?\.closest\('\[data-radial-entry\] button'\)\)/);
+  assert.match(component, /const isInteractiveTarget = !isArcToolButton && Boolean\(target\?\.closest\('button, \[role="button"\], input, select, textarea'\)\)/);
+  assert.match(component, /isInteractiveTarget,[\s\S]*?allowNonPrimaryPen: allowWindowsPenFallback,[\s\S]*?\}\)\) return/);
   assert.match(component, /Math\.hypot\(deltaX, deltaY\) >= 14/);
   assert.match(component, /start\.axis === 'horizontal' \? nativeEvent\.clientX : nativeEvent\.clientY/);
   assert.match(component, /const didDrag = start\.dragging/);
@@ -27,8 +31,22 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /radialToolScrollDelta\(\{ deltaX: -rawDelta \* unitScale, itemExtent: 80 \}\)/);
   assert.match(component, /const mateEntries = \[\s*\.\.\.mainEntriesWithSeparators,\s*\.\.\.shapeEntries,\s*\.\.\.utilityEntries,/);
   assert.match(component, /mateEntries\.slice\(mateFirstIndex, mateLastIndex\)/);
-  assert.match(component, /setMateScrollOffset\(\(current\) => Math\.max\(0, Math\.min\(mateMaxScrollStart, current \+ scrollDelta\)\)\)/);
+  assert.match(component, /const scheduleMateScroll = \(delta: number\) =>/);
+  assert.match(component, /mateScrollFrame\.current = window\.requestAnimationFrame/);
+  assert.match(component, /matePendingScroll\.current \+= delta/);
+  assert.match(component, /setMateScrollOffset\(\(current\) => Math\.max\(\s*0, Math\.min\(mateMaxScrollStartRef\.current, current \+ pendingDelta\),?\s*\)\)/);
+  assert.match(component, /scheduleMateScroll\(scrollDelta\)/);
+  assert.doesNotMatch(component, /setMateScrollOffset\(\(current\) => Math\.max\(0, Math\.min\(mateMaxScrollStart,/);
   assert.match(component, /data-testid="radial-mate-tool-half"/);
+  assert.match(component, /data-radial-fixed-side=\{isMate \? \(mateFixedArcOnRight \? 'right' : 'left'\) : undefined\}/);
+  assert.match(component, /const mateFixedArcOnRight = radialCenterX <= viewport\.width \/ 2/);
+  assert.match(component, /const mateToolArcStart = 130/);
+  assert.match(component, /const mateToolArcEnd = 260/);
+  assert.match(component, /Math\.abs\(mateToolArcEnd - mateToolArcStart\)/);
+  assert.match(component, /return mateFixedArcOnRight \? onLeft : !onLeft/);
+  assert.match(component, /data-radial-tool-side=\{mateFixedArcOnRight \? 'left' : 'right'\}/);
+  assert.match(component, /Math\.cos\(angle\) \* orbitRadius \* mateFixedArcXDirection/);
+  assert.match(component, /d=\{mateFixedArcOnRight \? 'M37 86 A38 38 0 0 1 37 14' : 'M63 86 A38 38 0 0 0 63 14'\}/);
   assert.match(component, /data-testid=\{`radial-fixed-color-\$\{index \+ 1\}`\}/);
   assert.match(component, /data-testid=\{`radial-\$\{control\.id\}`\}/);
   assert.match(component, /data-radial-fixed-control/);
@@ -37,12 +55,23 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /const CenterToolIcon = isShape/);
   assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) >= 7/);
   assert.match(component, /radialCenterSuppressClickRef\.current = true/);
-  assert.match(component, /data-testid="radial-closed-half-arc"/);
+  assert.doesNotMatch(component, /radial-closed-half-arc/);
+  assert.match(component, /const closedMateCenterX = mateFixedArcOnRight \? 22 : closedMateBaseWidth - 22/);
+  assert.match(component, /left: closedMateCenterX \+ Math\.cos\(angle\) \* closedMateOrbitRadius \* mateFixedArcXDirection/);
   assert.match(component, /data-testid=\{`radial-closed-color-\$\{colorIndex \+ 1\}`\}/);
-  assert.match(component, /p\.presentation\.closedRadialItems\.map/);
-  assert.match(component, /data-testid=\{`radial-closed-tool-\$\{tool\}`\}/);
-  assert.match(component, /closedRadialItems: normalizeClosedRadialItems\(value\?\.closedRadialItems\)/);
+  assert.match(component, /closedVisibleItems\.map/);
+  assert.match(component, /data-testid=\{`radial-closed-tool-\$\{item\}`\}/);
+  assert.match(component, /const closedRadialItems = normalizeClosedRadialItems\(value\?\.closedRadialItems\)/);
+  assert.match(component, /closedRadialItemsRevision: 1/);
   assert.match(component, /data-testid="radial-closed-input-mode"/);
+  assert.match(component, /const radialModeDragProps = \(id: string\) =>/);
+  assert.match(component, /event\.currentTarget\.setPointerCapture\(event\.pointerId\)/);
+  assert.match(component, /Math\.hypot\(event\.clientX - gesture\.startX, event\.clientY - gesture\.startY\) < dragThreshold/);
+  assert.match(component, /gesture\.pointerType === .pen. \? 12 : 5/);
+  assert.match(component, /control\.id === 'input-mode'[\s\S]*?radialModeDragProps\(`fixed-\$\{control\.id\}`\)/);
+  assert.match(component, /radialModeDragProps\(`closed-\$\{item\}`\)/);
+  assert.match(css, /\[data-radial-mode-drag="true"\]\s*\{\s*touch-action:\s*none/);
+  assert.match(css, /\.radial-closed-mode\s*\{\s*touch-action:\s*none/);
   assert.match(component, /aria-pressed=\{p\.inputMode === 'write'\}/);
   assert.match(component, /data-testid=\{`radial-closed-width-\$\{widthIndex \+ 1\}`\}/);
   assert.match(component, /data-testid="radial-closed-width-settings"/);
@@ -57,6 +86,10 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   const closedMate = component.slice(closedMateStart, closedOtherStylesStart);
   assert.doesNotMatch(closedMate, /button-radial-grip-closed|QuickColorRack/);
   assert.match(closedMate, /data-testid="button-radial-open"/);
+  assert.match(component, /data-radial-level=\{isMate \? mateRadialLevel : undefined\}/);
+  assert.match(component, /nextRadialOpenLevel\(mateRadialLevel\)/);
+  assert.match(component, /mateRadialLevel === 1 && <>/);
+  assert.match(component, /radialNearScreenEdge\(rect, viewport\)/);
   assert.doesNotMatch(component, /data-testid="radial-scroll-position"/);
   assert.match(component, /\{open && !isMate && <div className="radial-utility-rail/);
   assert.match(component, /id: 'utility-menu', angle: 90,[\s\S]*?toggleFly\('utility', event\)/);
@@ -67,7 +100,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /matepadIconSpacing: number/);
   assert.match(component, /matepadIconSpacing: Number\.isFinite\(value\?\.matepadIconSpacing\)/);
   assert.match(component, /const mateSpacingFactor = p\.presentation\.matepadIconSpacing \/ 100/);
-  assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(p\.presentation\.closedRadialItems\.length, mateSpacingFactor\)/);
+  assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(closedSlotCount, mateSpacingFactor\)/);
   assert.match(component, /const closedMateFitScale = Math\.min\(\(viewport\.width - 24\) \/ closedMateBaseWidth, \(viewport\.height - 24\) \/ closedMateBaseHeight\)/);
   assert.match(component, /mateArcLength \/ \(36 \* mateSpacingFactor\)/);
   assert.match(component, /data-radial-spacing=\{isMate \? p\.presentation\.matepadIconSpacing : undefined\}/);
@@ -88,11 +121,81 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(css, /\.radial-fixed-control/);
   assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
   assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*clip-path:\s*inset\(0 50% 0 0\)[^}]*touch-action:\s*none/s);
+  assert.match(css, /\.radial-mate-tool-half\[data-radial-tool-side="right"\]\s*\{[^}]*clip-path:\s*inset\(0 0 0 50%\)/s);
   assert.doesNotMatch(css, /\.radial-scroll-track\s*\{/);
+});
+
+test('Huawei radial leaves touch space between the ellipsis and the second arc', () => {
+  const utilityMenuAngle = 90;
+  const firstToolAngle = 130;
+  const minimumOrbitRadius = 68;
+  const centerDistance = 2 * minimumOrbitRadius * Math.sin(
+    (Math.abs(firstToolAngle - utilityMenuAngle) * Math.PI / 180) / 2,
+  );
+  const requiredHitAreaDistance = (28 + 36) / 2 + 8;
+
+  assert.equal(firstToolAngle - utilityMenuAngle, 40);
+  assert.ok(centerDistance > requiredHitAreaDistance,
+    `first tool and ellipsis need separate hit areas, got ${centerDistance.toFixed(1)}px`);
 });
 
 test('classic radial does not receive Huawei swipe or wheel handlers', async () => {
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
   assert.match(component, /if \(!isMate \|\| !open \|\| !toolHalf\) return/);
+});
+
+test('Huawei radial mirrors the tool arc on the right without reversing swipe direction', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  assert.match(component, /matepadToolArcOffset\(angle, orbitRadius, !mateFixedArcOnRight\)/);
+
+  for (const degrees of [130, 195, 260]) {
+    const angle = degrees * Math.PI / 180;
+    const leftArc = matepadToolArcOffset(angle, 96, false);
+    const rightArc = matepadToolArcOffset(angle, 96, true);
+    assert.ok(leftArc.x < 0, `left-side radial tool at ${degrees}° should stay left`);
+    assert.ok(rightArc.x > 0, `right-side radial tool at ${degrees}° should mirror right`);
+    assert.ok(Math.abs(leftArc.x + rightArc.x) < 1e-9);
+    assert.ok(Math.abs(leftArc.y - rightArc.y) < 1e-9,
+      `vertical order should remain unchanged at ${degrees}°`);
+  }
+
+  assert.match(component, /window\.addEventListener\('pointermove', onMove, true\)/);
+  assert.match(component, /scheduleMateScroll\(scrollDelta\)/);
+});
+
+test('Huawei radial keeps arc changes together and suppresses tooltips during gestures', async () => {
+  const [component, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+  assert.match(component, /beginRadialSwipe\(\)/);
+  assert.match(component, /endRadialSwipe\(\)/);
+  assert.match(component, /const radialMotionSuppressed = radialSwipeActive \|\| Boolean\(drag\)/);
+  assert.match(component, /data-radial-gesture-active=\{radialMotionSuppressed \? 'true' : undefined\}/);
+  assert.match(component, /\{!radialMotionSuppressed && <TooltipContent/);
+  assert.doesNotMatch(component, /data-radial-pop-in/);
+  assert.doesNotMatch(css, /radial-icon-pop-in|data-radial-pop-in/);
+  assert.match(css, /\[data-radial-gesture-active="true"\] \.radial-tool-motion-icon/);
+});
+
+test('edge tap opens the first Huawei arc without changing drag and hides the center tool-name tooltip', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  const clickStart = component.indexOf('const onRadialCenterClick =');
+  const effectStart = component.indexOf('useLayoutEffect(() => {', clickStart);
+  const clickHandler = component.slice(clickStart, effectStart);
+
+  assert.match(clickHandler, /if \(edgeTucked\) \{[\s\S]*?setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
+  assert.match(component, /const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null/);
+  assert.match(component, /mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded/);
+  assert.match(component, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
+  assert.doesNotMatch(component, /radial-closed-half-arc/);
+
+  const closedMateStart = component.indexOf('{!open && isMate && <>');
+  const centerButtonStart = component.indexOf('<button type="button" data-testid="button-radial-open"', closedMateStart);
+  const centerButtonEnd = component.indexOf('</button>', centerButtonStart) + '</button>'.length;
+  const centerButtonMarkup = component.slice(centerButtonStart, centerButtonEnd);
+  const afterCenterButton = component.slice(centerButtonEnd, centerButtonEnd + 160);
+  assert.match(centerButtonMarkup, /aria-label/);
+  assert.doesNotMatch(afterCenterButton, /TooltipContent|Current tool:|الأداة الحالية:/);
 });

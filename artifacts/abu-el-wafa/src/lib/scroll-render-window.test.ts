@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING,
+  isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors,
+  renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
+} from './scroll-render-window';
+
+const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
+const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+
+test('slow scrolling keeps one page of padding each way', () => {
+  assert.deepEqual(renderWindowPadding(0.2, 800), { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING });
+  assert.deepEqual(renderWindowPadding(Number.NaN, 800), { back: 1, fwd: 1 });
+});
+
+test('fast scrolling renders further ahead in the scroll direction, capped', () => {
+  const down = renderWindowPadding(3, 800);
+  assert.ok(down.fwd > 1 && down.back === 1);
+  const up = renderWindowPadding(-3, 800);
+  assert.ok(up.back > 1 && up.fwd === 1);
+  assert.equal(renderWindowPadding(40, 400).fwd, MAX_RENDER_AHEAD);
+  assert.ok(renderWindowPadding(6, 800).fwd >= renderWindowPadding(2, 800).fwd);
+});
+
+test('fast-scroll classification detects large scrollbar jumps after long gaps', () => {
+  assert.equal(isFastScrollSample(0, 1000, 500), true);
+  assert.equal(isFastScrollSample(0, 100, 500), false);
+  assert.equal(isFastScrollSample(0.9, 1, 16), true);
+  assert.equal(isFastScrollSample(0.7, 1, 16, true), true);
+  assert.equal(isFastScrollSample(0.5, 1, 16, true), false);
+  assert.equal(isFastScrollSample(Number.NaN, 100, 20), false);
+});
+
+test('measured speed is smoothed and ignores long gaps', () => {
+  assert.ok(Math.abs(smoothScrollSpeed(0, 16, 16) - 0.6) < 1e-9);
+  assert.equal(smoothScrollSpeed(2, 100, 500), 0);
+});
+
+test('thumbnail tasks retain priority ordering when a non-active page is queued', () => {
+  assert.equal(previewRenderPriority(0), -3);
+  assert.equal(previewRenderPriority(1), -2, 'visible neighbor previews stay next');
+  assert.equal(previewRenderPriority(2), -1, 'offscreen previews remain lower priority');
+  assert.equal(previewRenderPriority(Number.NaN), -1, 'invalid priorities stay inside the preview queue');
+  assert.ok(previewRenderPriority(0) < previewRenderPriority(1));
+  assert.ok(previewRenderPriority(1) < previewRenderPriority(2));
+});
+
+test('new quick previews never delay rendering the active page', () => {
+  assert.equal(shouldGeneratePdfQuickPreview(0), false);
+  assert.equal(shouldGeneratePdfQuickPreview(1), false, 'visible neighbors render directly instead of waiting behind a preview');
+  assert.equal(shouldGeneratePdfQuickPreview(2), true);
+  assert.equal(shouldGeneratePdfQuickPreview(Number.NaN), false);
+  assert.match(canvas, /shouldGeneratePdfQuickPreview\(priorityRef\.current\)/);
+});
+
+test('continuous PDFs prioritize only the current page and its immediate visible neighbors', () => {
+  assert.equal(pdfPageRenderPriority(12, 12, true, true), 0);
+  assert.equal(pdfPageRenderPriority(11, 12, true, true), 1);
+  assert.equal(pdfPageRenderPriority(13, 12, true, true), 1);
+  assert.equal(pdfPageRenderPriority(11, 12, false, true), 1);
+  assert.equal(pdfPageRenderPriority(10, 12, true, true), 2);
+  assert.equal(pdfPageRenderPriority(14, 12, false, true), 2);
+  assert.equal(pdfPageRenderPriority(10, 12, true, false), 1);
+});
+
+test('fast-scroll previews cover every visible page plus adjacent continuous pages', () => {
+  assert.equal(pdfPageMotionPreviewPriority(12, 12, true, true), 0);
+  assert.equal(pdfPageMotionPreviewPriority(11, 12, false, true), 1);
+  assert.equal(pdfPageMotionPreviewPriority(13, 12, false, true), 1);
+  assert.equal(pdfPageMotionPreviewPriority(10, 12, true, true), 1);
+  assert.equal(pdfPageMotionPreviewPriority(14, 12, false, true), 2);
+  assert.equal(pdfPageMotionPreviewPriority(14, 12, true, false), 1);
+});
+
+test('Android continuous PDF motion mounts only a one-page preview window on each side', () => {
+  assert.match(workspace, /setScrollPad\(continuousPdfMotionRef\.current\s*\?\s*ANDROID_MOTION_PREVIEW_PADDING\s*:\s*NO_RENDER_PADDING\)/);
+});
+
+test('scroll settling resumes page quality without waiting for pointer-up', () => {
+  const start = workspace.indexOf('const updateAndroidRenderMotion = useCallback(');
+  const end = workspace.indexOf('renderMotionUpdateRef.current = updateAndroidRenderMotion', start);
+  assert.ok(start >= 0 && end > start);
+  const body = workspace.slice(start, end);
+  assert.match(body, /renderHoldReleaseTimerRef\.current = window\.setTimeout/);
+  assert.match(body, /SCROLL_SETTLE_IDLE_MS/);
+  assert.doesNotMatch(body, /pointerMotionRenderHoldRef/);
+});
+
+test('workspace sizes the live window from scroll speed and ranks visible pages first', () => {
+  assert.match(workspace, /const rf = Math\.max\(0, range\.vf - scrollPad\.back\)/);
+  assert.match(workspace, /const rl = Math\.min\(pageCount - 1, range\.vl \+ scrollPad\.fwd\)/);
+  assert.match(workspace, /adaptivePagePadding\(/);
+  assert.match(workspace, /MAX_RENDER_AHEAD/);
+  assert.match(workspace, /const slotRenderPriority = pdfPageRenderPriority\(n, page, pageIsVisible, isContinuousPdf\)/);
+  assert.match(workspace, /renderPriority=\{slotRenderPriority\}/);
+  assert.match(workspace, /const slotMotionPreviewPriority = androidAutoInputRouting && isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(n, page, pageIsVisible, true\)/);
+  assert.match(workspace, /motionPreviewPriority=\{slotMotionPreviewPriority\}/);
+  assert.match(workspace, /pageJumpPreview=\{androidAutoInputRouting && pageJumpPreview === n\}/);
+  assert.match(workspace, /pageJumpPreviewTargetRef\.current = next;\s*setPageJumpPreview\(next\);/);
+  assert.match(workspace, /layer === 'page' && meta!\.kind === 'pdf' && activeTurnMode === 'continuous'/);
+});
+
+test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () => {
+  assert.match(canvas, /MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);
+  assert.match(canvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
+  assert.match(canvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 256 \* 1024 \* 1024/);
+  assert.match(canvas, /const canUseFullRasterCache = \(\) => shouldUseRenderedPageCache\(\s*androidDiagnosticsEnabled,\s*scrollIdleFor\(performance\.now\(\)\),\s*isAppFastScrollActive\(\),?\s*\);/);
+  assert.match(canvas, /canUseFullRasterCache\(\)\s*&&\s*drawCached\(\)/);
+  assert.match(canvas, /cachePdfRaster\(key, \{/);
+  assert.match(canvas, /cachePdfPreview\(key, \{/);
+  assert.match(canvas, /setPdfImageCacheMaximumBytes\(/);
+  assert.match(canvas, /getPdfImageCacheBudgetBytes\(\)/);
+  assert.match(canvas, /const quickPreview = async/);
+  assert.match(canvas, /const previewQueuePriority = \(\) => previewRenderPriority\(\s*androidDiagnosticsEnabled && isAppFastScrollActive\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*priorityRef\.current,/);
+  assert.match(canvas, /acquire\(previewQueuePriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, 'preview'\);/);
+  assert.match(canvas, /storePreview\(previewKey, renderCanvas/);
+  assert.match(canvas, /getCachedPdfPreview\(previewKey\)/);
+});
+
+test('the neighbor pre-render toggle trims the window to the visible range when off', () => {
+  const fast = renderWindowPadding(40, 400);
+  assert.deepEqual(renderWindowForNeighbors(true, fast), fast);
+  assert.deepEqual(renderWindowForNeighbors(false, fast), NO_RENDER_PADDING);
+  assert.deepEqual(renderWindowForNeighbors(false, { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING }), { back: 0, fwd: 0 });
+});

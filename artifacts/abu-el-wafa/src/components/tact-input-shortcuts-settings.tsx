@@ -100,8 +100,9 @@ export function TactInputShortcutsSettings({ onSettingsChange }: { onSettingsCha
       </header>
       <div className="space-y-4" data-testid="tact-input-shortcuts-settings">
         <div className="rounded-lg border border-[hsl(var(--gold)/.35)] bg-[hsl(var(--gold)/.06)] p-3 text-xs leading-relaxed text-muted-foreground">
-          <p className="font-semibold text-foreground">تعمل الإيماءات في وضع SCROLL فقط، ولا تعمل أثناء WRITE.</p>
-          <p className="mt-1">هذا يمنع تحويل ضربة كتابة أو خط يدوي إلى أمر. استخدم زر WRITE/SCROLL العائم الموجود دائمًا للعودة إلى وضع SCROLL. الحركة التي تتجاوز 8 بكسل تُعامل كسحب وليست إيماءة.</p>
+          <p className="font-semibold text-foreground">الضغط المطوّل يبدّل الأداة مؤقتًا في WRITE، ويعمل كأمر في SCROLL.</p>
+          <p className="mt-1">في WRITE اختر الممحاة أو التبديل بين القلم والممحاة أو الأداة السابقة. إذا تحرك القلم أكثر من 8 بكسل يبدأ الرسم فورًا بالأداة الحالية؛ وإذا ظل ثابتًا حتى انتهاء المدة، تعمل الأداة البديلة حتى رفع القلم ثم تعود الأداة الأصلية. النقر المزدوج يعمل في SCROLL فقط.</p>
+          <p className="mt-1">الأزرار واللمس العادي لا يشغّلان اختصار القلم. يعتمد التطبيق على نوع المؤشر وحالة الأزرار التي يبلّغ عنها النظام، ولا يفترض نوعًا أو ضغطًا معينًا لقلم TACT.</p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -109,7 +110,7 @@ export function TactInputShortcutsSettings({ onSettingsChange }: { onSettingsCha
             <span className="flex justify-between"><span>مدة الضغط المطوّل</span><span className="font-mono-num">{settings.longPressMs} ms</span></span>
             <input
               data-testid="slider-tact-long-press-duration"
-              type="range" min={500} max={1500} step={50} value={settings.longPressMs}
+              type="range" min={300} max={2000} step={50} value={settings.longPressMs}
               onChange={(event) => applySettings({ ...settings, longPressMs: Number(event.target.value) })}
               className="w-full accent-[hsl(var(--petrol))]"
             />
@@ -166,6 +167,35 @@ export function TactInputShortcutsSettings({ onSettingsChange }: { onSettingsCha
             </button>
           </div>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The floating WRITE / SCROLL button exists on every platform, so its position
+ * reset is its own card instead of living inside the Windows-only TACT gestures.
+ */
+export function ModeButtonPositionSettings({ onSettingsChange }: { onSettingsChange?: () => void }) {
+  const { t } = useSettings();
+  return (
+    <section data-testid="mode-button-position-settings" className="rounded-xl border border-border bg-background/50 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">{t('موضع زر WRITE / SCROLL العائم', 'Floating WRITE / SCROLL button position')}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {t('اسحب الزر إلى أي موضع ويُحفظ تلقائيًا. هذا الزر يعيده إلى موضعه الأول.', 'Drag the button anywhere and it saves itself. This restores the default position.')}
+          </p>
+        </div>
+        <button
+          type="button"
+          data-testid="button-reset-mode-button-position-card"
+          onClick={() => { resetInputModeButtonPosition(window.localStorage); window.dispatchEvent(new Event('aew:input-mode-button-position-change')); onSettingsChange?.(); }}
+          className="inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg border border-border px-3 text-xs hover:bg-secondary/75"
+        >
+          <RotateCcw className="size-3.5" />
+          {t('إعادة الموضع', 'Reset position')}
+        </button>
       </div>
     </section>
   );

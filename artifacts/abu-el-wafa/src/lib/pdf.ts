@@ -8,6 +8,7 @@ import { installPromiseWithResolvers } from './promise-with-resolvers.js';
 import { isAndroidTauriRuntime } from './pdf-runtime-diagnostics.js';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
+import { withTimeout } from './with-timeout';
 import workerUrl from './pdf-worker-entry.ts?worker&url';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -76,31 +77,44 @@ export async function isPdfFile(file: File): Promise<boolean> {
   return text.includes('%PDF-');
 }
 
+/** Renders only page one into a small preview without taking ownership of the PDF document. */
+export async function renderPdfFirstPageThumbnail(pdf: PDFDocumentProxy): Promise<string | null> {
+  let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    page = await pdf.getPage(1);
+    const viewportAtScaleOne = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: 360 / viewportAtScaleOne.width });
+    canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    await page.render({ canvas, viewport }).promise;
+    return canvas.toDataURL('image/jpeg', 0.78);
+  } catch {
+    return null;
+  } finally {
+    page?.cleanup();
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
 /** Opens a PDF, reads page count and renders a small first-page thumbnail, then releases everything. */
+const PDF_OPEN_TIMEOUT_MS = 60_000;
+const PDF_THUMBNAIL_TIMEOUT_MS = 20_000;
+
 export async function inspectPdf(file: Blob): Promise<{ pageCount: number; thumbnail: string | null }> {
   const task = openPdf(await file.arrayBuffer());
   try {
-    const pdf = await task.promise;
-    let thumbnail: string | null = null;
-    try {
-      const page = await pdf.getPage(1);
-      const vp1 = page.getViewport({ scale: 1 });
-      const scale = 360 / vp1.width;
-      const vp = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(vp.width);
-      canvas.height = Math.ceil(vp.height);
-      await page.render({ canvas, viewport: vp }).promise;
-      thumbnail = canvas.toDataURL('image/jpeg', 0.78);
-      canvas.width = 0;
-      canvas.height = 0;
-      page.cleanup();
-    } catch {
-      thumbnail = null;
-    }
+    // No step may wait forever: a stuck file would freeze the import row and the files queued behind it.
+    const pdf = await withTimeout(task.promise, PDF_OPEN_TIMEOUT_MS, 'انتهت مهلة قراءة الملف. جرّب فتحه مرة أخرى أو تحقق من سلامته.', () => { void task.destroy().catch(() => undefined); });
+    const thumbnail = await withTimeout(renderPdfFirstPageThumbnail(pdf), PDF_THUMBNAIL_TIMEOUT_MS, 'thumbnail timeout').catch(() => null);
     return { pageCount: pdf.numPages, thumbnail };
   } finally {
-    await task.destroy();
+    // destroy() can itself hang on a broken worker, so never wait on it for long.
+    await Promise.race([task.destroy().catch(() => undefined), new Promise<void>((resolve) => setTimeout(resolve, 3000))]);
   }
 }
 

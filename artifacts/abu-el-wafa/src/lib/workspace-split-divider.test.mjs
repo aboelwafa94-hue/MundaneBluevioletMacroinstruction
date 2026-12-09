@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+
+test('the divider icons keep their small faint look and only gain spacing', async () => {
+  const source = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const start = source.indexOf('data-testid="workspace-split-divider-controls"');
+  assert.notEqual(start, -1, 'the divider controls need a stable hook');
+  const group = source.slice(start, start + 450);
+  assert.match(group, /gap-12/, 'the icons sit well away from the centre drag handle');
+  assert.doesNotMatch(group, /bg-\[hsl|shadow-lg|border-border|rounded-full/, 'no chip, shadow or background around the icons');
+  assert.match(source, /data-testid="button-swap-panes-divider"[\s\S]{0,900}?<ArrowLeftRight className="size-4"/);
+});
+
+test('the divider keeps its presets, expands the range, collapses at an edge, and refits after release', async () => {
+  const source = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(source, /data-testid="split-ratio-25"/);
+  assert.match(source, /data-testid="split-ratio-33"/);
+  assert.match(source, /data-testid="split-ratio-50"/);
+  assert.match(source, /data-testid="input-split-ratio" type="range" min="8" max="92"/);
+  assert.match(source, /splitPaneToCollapseFromPointer\(axisRatio, layout\.orientation, direction\)/);
+  assert.match(source, /splitResizeRevision=\{splitResizeRevision\}/);
+  assert.match(source, /fitWidthReferencePage\.current = page;\s*setFit\('width'\)/);
+});

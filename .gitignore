@@ -57,3 +57,6 @@ Thumbs.db
 
 # Bundled offline calculator OCR runtime/models are regenerated from the lockfile.
 /artifacts/abu-el-wafa/public/ocr/
+
+# Do not copy Android signing keys into the integration candidate.
+/artifacts/abu-el-wafa/scripts/android/debug.keystore

@@ -11,6 +11,7 @@ import {
 
 test('closed Huawei radial keeps the current colors and input mode by default', () => {
   assert.deepEqual(normalizeClosedRadialItems(undefined), DEFAULT_CLOSED_RADIAL_ITEMS);
+  assert.ok(DEFAULT_CLOSED_RADIAL_ITEMS.includes('laser'));
 });
 
 test('closed radial settings remove invalid and duplicate items without an arbitrary four-item limit', () => {
@@ -28,6 +29,13 @@ test('closed radial selection can include every available action or none', () =>
   assert.deepEqual(toggleClosedRadialItem(everyItem, 'quickColor1', false), everyItem.filter((item) => item !== 'quickColor1'));
   assert.deepEqual(toggleClosedRadialItem(['pen'], 'pen', false), []);
   assert.deepEqual(toggleClosedRadialItem([], 'not-valid', true), []);
+});
+
+test('closed radial can add the laser, calculator, whiteboard, and teacher tools shortcuts', () => {
+  const requested = ['laser', 'calculator', 'whiteboard', 'teacherTools'];
+  const selected = requested.reduce((items, item) => toggleClosedRadialItem(items, item, true), []);
+  assert.deepEqual(selected, requested);
+  assert.deepEqual(toggleClosedRadialItem(selected, 'calculator', false), ['laser', 'whiteboard', 'teacherTools']);
 });
 
 test('closed radial order moves selected items and ignores out-of-range moves', () => {

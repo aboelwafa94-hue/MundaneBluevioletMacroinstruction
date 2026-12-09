@@ -1,8 +1,67 @@
 import { useEffect, useState } from 'react';
-import { ClipboardCheck, Crop, EyeOff, Plus, X } from 'lucide-react';
+import { BookOpen, ClipboardCheck, Crop, EyeOff, Plus, Timer, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { validateExamQuestion } from '@/lib/teacher-tools.mjs';
 import { useSettings } from '@/lib/settings';
+import {
+  EXAM_CLOCK_EVENT, examClockRemainingMs, readExamClockState, saveExamClockState,
+  startExamClock, stopExamClock, type ExamClockState,
+} from '@/lib/exam-clock';
+
+/** Compact exam-clock controls for the teacher tools menu: start by duration, hide/show, stop. */
+function ExamClockQuickPanel({ onStarted }: { onStarted: () => void }) {
+  const { t } = useSettings();
+  const [state, setState] = useState<ExamClockState>(readExamClockState);
+  const [duration, setDuration] = useState(() => String(readExamClockState().durationMinutes));
+  useEffect(() => {
+    const refresh = () => setState(readExamClockState());
+    window.addEventListener(EXAM_CLOCK_EVENT, refresh);
+    return () => window.removeEventListener(EXAM_CLOCK_EVENT, refresh);
+  }, []);
+  const running = state.endsAt != null;
+  const start = () => {
+    const minutes = Number.parseInt(duration, 10);
+    if (!Number.isFinite(minutes) || minutes < 1) return;
+    saveExamClockState({ durationMinutes: minutes });
+    setState(saveExamClockState(startExamClock(readExamClockState())));
+    onStarted();
+  };
+  return (
+    <div data-testid="teacher-exam-clock-panel" className="mx-1 mb-1 space-y-2 rounded-lg border border-border/70 bg-secondary/30 p-2.5">
+      {running && (
+        <p data-testid="teacher-exam-clock-remaining" className="font-mono-num text-xs font-semibold">
+          {t('متبقٍ الآن:', 'Remaining now:')} {Math.ceil(examClockRemainingMs(state.endsAt) / 60000)} {t('دقيقة', 'min')}
+        </p>
+      )}
+      <div className="flex items-end gap-2">
+        <label className="min-w-0 flex-1 space-y-1">
+          <span className="block text-[11px] font-semibold text-muted-foreground">{t('مدة الامتحان بالدقائق', 'Exam duration in minutes')}</span>
+          <input type="number" min={1} max={720} inputMode="numeric" data-testid="teacher-exam-clock-duration"
+            value={duration} onChange={(event) => setDuration(event.target.value)}
+            className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm" />
+        </label>
+        <button type="button" data-testid="teacher-exam-clock-start" onClick={start}
+          className="h-10 shrink-0 rounded-lg bg-[hsl(var(--petrol))] px-4 text-xs font-semibold text-white hover:opacity-90">
+          {running ? t('إعادة البدء', 'Restart') : t('ابدأ', 'Start')}
+        </button>
+      </div>
+      {running && (
+        <div className="flex gap-2">
+          <button type="button" data-testid="teacher-exam-clock-toggle-hidden"
+            onClick={() => setState(saveExamClockState({ hidden: !state.hidden }))}
+            className="h-9 flex-1 rounded-md border border-border text-xs hover:bg-secondary">
+            {state.hidden ? t('إظهار الساعة', 'Show clock') : t('إخفاء مؤقتًا', 'Hide temporarily')}
+          </button>
+          <button type="button" data-testid="teacher-exam-clock-stop"
+            onClick={() => setState(saveExamClockState(stopExamClock(readExamClockState())))}
+            className="h-9 flex-1 rounded-md border border-destructive/50 text-xs text-destructive hover:bg-destructive/10">
+            {t('إنهاء العد التنازلي', 'Stop countdown')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export type TeacherAction = 'crop' | 'cover' | 'exam';
 export interface ExamQuestionDraft { question: string; options: string[]; correctIndex: number }
@@ -13,10 +72,12 @@ const ACTIONS: Array<{ id: TeacherAction; title: string; titleEn: string; detail
   { id: 'exam', title: 'إنشاء سؤال تفاعلي', titleEn: 'Create interactive question', detail: 'أدخل الاختيارات وحدد الإجابة الصحيحة يدويًا', detailEn: 'Enter choices and mark the correct answer manually.', Icon: ClipboardCheck },
 ];
 
-export function TeacherToolsMenu({ open, fullscreen, onClose, onSelect }: {
-  open: boolean; fullscreen: boolean; onClose: () => void; onSelect: (action: TeacherAction) => void;
+export function TeacherToolsMenu({ open, fullscreen, pdfActionsAvailable, onClose, onSelect, onOpenScientificLibrary }: {
+  open: boolean; fullscreen: boolean; pdfActionsAvailable: boolean; onClose: () => void;
+  onSelect: (action: TeacherAction) => void; onOpenScientificLibrary: () => void;
 }) {
   const { t } = useSettings();
+  const [examClockOpen, setExamClockOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -28,19 +89,43 @@ export function TeacherToolsMenu({ open, fullscreen, onClose, onSelect }: {
     <>
       <button type="button" aria-label={t('إغلاق أدوات المعلم', 'Close teaching tools')} data-testid="teacher-tools-outside-close"
         onClick={onClose} className="fixed inset-0 z-[70] cursor-default bg-transparent" />
-      <div data-testid="teacher-tools-menu" dir="rtl" role="menu" aria-label={t('أدوات المعلم', 'Teaching tools')}
+      <div data-testid="teacher-tools-menu" data-pdf-actions-available={pdfActionsAvailable ? 'true' : 'false'}
+        dir="rtl" role="menu" aria-label={t('أدوات المعلم', 'Teaching tools')}
         className={`fixed z-[71] w-[min(340px,calc(100vw-1.5rem))] rounded-xl border border-border/80 bg-card p-2 shadow-2xl ${fullscreen ? 'end-3 top-14' : 'end-3 top-14'}`}>
         <div className="flex items-center justify-between px-2 pb-1.5">
           <p className="text-sm font-bold">{t('أدوات المعلم', 'Teaching tools')}</p>
           <button type="button" aria-label={t('إغلاق', 'Close')} onClick={onClose} className="grid size-7 place-items-center rounded-md hover:bg-secondary"><X className="size-4" /></button>
         </div>
         {ACTIONS.map(({ id, title, titleEn, detail, detailEn, Icon }) => (
-          <button key={id} type="button" role="menuitem" data-testid={`teacher-tool-${id}`} onClick={() => onSelect(id)}
-            className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[hsl(var(--petrol)/.12)] text-[hsl(var(--petrol))]"><Icon className="size-4" /></span>
-            <span className="min-w-0"><span className="block text-xs font-semibold">{t(title, titleEn)}</span><span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{t(detail, detailEn)}</span></span>
+          <button key={id} type="button" role="menuitem" data-testid={`teacher-tool-${id}`}
+            disabled={!pdfActionsAvailable}
+            title={!pdfActionsAvailable ? t('متاحة داخل ملف PDF فقط', 'Available inside a PDF only') : undefined}
+            onClick={() => onSelect(id)}
+            className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:hover:bg-transparent">
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-foreground"><Icon className="size-4" /></span>
+            <span className="min-w-0"><span className="block text-xs font-semibold">{t(title, titleEn)}</span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-foreground/75">
+                {pdfActionsAvailable ? t(detail, detailEn) : t('متاحة داخل ملف PDF فقط.', 'Available inside a PDF only.')}
+              </span>
+            </span>
           </button>
         ))}
+        <button type="button" role="menuitem" data-testid="teacher-tool-exam-clock" aria-expanded={examClockOpen}
+          onClick={() => setExamClockOpen((value) => !value)}
+          className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-foreground"><Timer className="size-4" /></span>
+          <span className="min-w-0"><span className="block text-xs font-semibold">{t('ساعة الامتحان', 'Exam clock')}</span>
+            <span className="mt-0.5 block text-[11px] leading-relaxed text-foreground/75">{t('ابدأ العد التنازلي أو أوقفه أو أخفِه دون فتح الإعدادات.', 'Start, stop or hide the countdown without opening settings.')}</span>
+          </span>
+        </button>
+        {examClockOpen && <ExamClockQuickPanel onStarted={onClose} />}
+        <button type="button" role="menuitem" data-testid="teacher-tool-scientific-library"
+          onClick={() => { onClose(); onOpenScientificLibrary(); }}
+          className="flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-start transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-secondary text-foreground"><BookOpen className="size-4" /></span>
+          <span className="min-w-0"><span className="block text-xs font-semibold">{t('المكتبة العلمية', 'Scientific library')}</span>
+            <span className="mt-0.5 block text-[11px] leading-relaxed text-foreground/75">{t('رسوم تعليمية جاهزة في الأحياء والفيزياء والجيولوجيا والرياضيات وغيرها.', 'Ready-to-use diagrams for biology, physics, geology, mathematics, and more.')}</span></span>
+        </button>
       </div>
     </>
   );

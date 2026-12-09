@@ -4,6 +4,9 @@
  * adapter behind the same function signatures.
  */
 import type { AnnObj } from './annotations';
+import { logAuditEvent } from './audit-log';
+import { clearTrash, getTrashEntry, removeTrashEntry, saveDeletedDocument } from './trash';
+import { decryptBackupText, encryptBackupText, isEncryptedBackupEnvelope } from './backup-crypto';
 import { invalidatePdfCaches } from './pdf-cache-events';
 
 export type DocKind = 'pdf' | 'note' | 'pptx';
@@ -26,6 +29,8 @@ export interface DocMeta {
   sample?: boolean;
   /** A local image imported as a single-page annotation workspace. */
   imageNote?: boolean;
+  /** Marks a local copy opened from the scientific library, without changing its source entry. */
+  scientificDiagramEditor?: 'raster' | 'vector';
   /** Stored PPTX page geometry in the viewer's logical coordinate space. */
   pageWidth?: number;
   pageHeight?: number;
@@ -43,8 +48,36 @@ export type Layer = 'page' | 'board';
 
 const DB_NAME = 'abu-el-wafa-studio';
 const THEME_WALLPAPER_KEY = 'aew:theme-wallpaper:';
+const STARTUP_PORTRAIT_KEY = 'aew:startup-splash:portrait';
+const STARTUP_BACKGROUND_KEY = 'aew:startup-splash:background';
+const ADVICE_IMAGE_BLOB_PREFIX = 'aew:advice-image:';
+const STICKER_IMAGE_BLOB_PREFIX = 'aew:sticker-image:';
 export type ThemeWallpaper = 'dark' | 'light';
 let dbPromise: Promise<IDBDatabase> | null = null;
+let cachedDb: IDBDatabase | null = null;
+
+/**
+ * Drop the cached connection so the next request opens a fresh one.
+ * Never deletes, recreates or clears stored data; only forgets the handle.
+ */
+export function resetDbConnection() {
+  dbPromise = null;
+  cachedDb = null;
+}
+
+/** Forget a connection once the browser has closed it, so later work reopens. */
+function dropConnection(db: IDBDatabase) {
+  if (cachedDb !== db) return;
+  resetDbConnection();
+}
+
+/** Raised when the cached connection was closed before a transaction could start. */
+class ClosedConnectionError extends Error {
+  constructor() {
+    super('قاعدة البيانات المحلية أُعيد فتحها');
+    this.name = 'ClosedConnectionError';
+  }
+}
 
 export function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
@@ -78,7 +111,18 @@ export function openDb(): Promise<IDBDatabase> {
           return;
         }
         settled = true;
-        db.onversionchange = () => db.close();
+        cachedDb = db;
+        // A schema upgrade requested by another window or tab closes this
+        // connection. Forgetting it lets the next request reopen instead of
+        // reusing a closed handle, which fails every transaction with
+        // "The database connection is closing" until the app restarts.
+        db.onversionchange = () => {
+          db.close();
+          dropConnection(db);
+        };
+        // The browser can also close the connection on its own (storage
+        // pressure, a renderer restart, the origin's data being cleared).
+        db.onclose = () => dropConnection(db);
         resolve(db);
       };
       req.onerror = () => fail(req.error ?? new Error('تعذر فتح قاعدة البيانات المحلية'));
@@ -101,11 +145,35 @@ async function run<T>(
   mode: IDBTransactionMode,
   fn: (tx: IDBTransaction) => Promise<T> | T,
 ): Promise<T> {
+  try {
+    return await runOnce(stores, mode, fn);
+  } catch (error) {
+    // The connection was closed under us (see dropConnection). Nothing ran yet,
+    // so reopening once and retrying cannot duplicate a write.
+    if (!(error instanceof ClosedConnectionError)) throw error;
+    resetDbConnection();
+    return runOnce(stores, mode, fn);
+  }
+}
+
+async function runOnce<T>(
+  stores: string[],
+  mode: IDBTransactionMode,
+  fn: (tx: IDBTransaction) => Promise<T> | T,
+): Promise<T> {
   const db = await openDb();
-  return new Promise<T>((resolve, reject) => {
-    const tx = mode === 'readwrite'
+  let tx: IDBTransaction;
+  try {
+    tx = mode === 'readwrite'
       ? db.transaction(stores, mode, { durability: 'strict' })
       : db.transaction(stores, mode);
+  } catch (error) {
+    // "The database connection is closing": the handle was closed while the
+    // request waited. Forget it so the caller can reopen and retry.
+    dropConnection(db);
+    throw new ClosedConnectionError();
+  }
+  return new Promise<T>((resolve, reject) => {
     let result: T;
     let failed = false;
     Promise.resolve()
@@ -118,7 +186,10 @@ async function run<T>(
           reject(e);
         },
       );
-    tx.oncomplete = () => { if (!failed) resolve(result); };
+    tx.oncomplete = () => {
+      if (mode === 'readwrite') ensurePersistentStorage();
+      if (!failed) resolve(result);
+    };
     tx.onerror = () => { if (!failed) reject(tx.error ?? new Error('فشل حفظ البيانات')); };
     tx.onabort = () => { if (!failed) reject(tx.error ?? new Error('أُلغيت عملية الحفظ')); };
   });
@@ -164,7 +235,30 @@ export async function updateDoc(id: string, patch: Partial<DocMeta>, silent = fa
   });
   if (!silent) emit();
 }
+/**
+ * Deletes a document after snapshotting it into the separate trash database.
+ * The snapshot is best-effort: if trash storage is unavailable the delete still
+ * happens, exactly as before this feature existed.
+ */
 export async function deleteDoc(id: string) {
+  const snapshot = await run(['docs', 'blobs', 'annotations'], 'readonly', async (tx) => {
+    const doc = (await req(tx.objectStore('docs').get(id))) as DocMeta | undefined;
+    const blob = (await req(tx.objectStore('blobs').get(id))) as Blob | undefined;
+    const keys = await req(tx.objectStore('annotations').getAllKeys(IDBKeyRange.bound(`${id}::`, `${id}::\uffff`)));
+    const values = await Promise.all(keys.map((key) => req(tx.objectStore('annotations').get(key))));
+    return { doc, blob, annotations: keys.map((key, index) => ({ key: String(key), value: values[index] })) };
+  });
+  let trashed = false;
+  if (snapshot.doc) {
+    try {
+      const payload = snapshot.blob
+        ? { type: snapshot.blob.type, data: await blobToBase64(snapshot.blob) }
+        : undefined;
+      trashed = (await saveDeletedDocument({ doc: snapshot.doc, blob: payload, annotations: snapshot.annotations })) !== null;
+    } catch {
+      trashed = false;
+    }
+  }
   await run(['docs', 'blobs', 'annotations'], 'readwrite', async (tx) => {
     await req(tx.objectStore('docs').delete(id));
     await req(tx.objectStore('blobs').delete(id));
@@ -172,9 +266,40 @@ export async function deleteDoc(id: string) {
   });
   invalidatePdfCaches(id);
   emit();
+  await logAuditEvent('document.delete', snapshot.doc
+    ? { docId: id, title: snapshot.doc.title, trash: trashed }
+    : { docId: id, trash: false });
+}
+
+/** Puts a trashed document back with its original record, bytes and annotations. */
+export async function restoreDeletedDocument(trashId: string): Promise<void> {
+  const entry = await getTrashEntry(trashId);
+  if (!entry) throw new Error('العنصر غير موجود في سلة المحذوفات');
+  if (await getDoc(entry.docId)) throw new Error('يوجد مستند بالمعرّف نفسه في المكتبة');
+  const meta = entry.doc as DocMeta;
+  const blob = entry.blob
+    ? new Blob([Uint8Array.from(atob(entry.blob.data), (char) => char.charCodeAt(0))], { type: entry.blob.type })
+    : undefined;
+  await createDoc(meta, blob);
+  // Restore the annotation records verbatim so ink strokes, page/board layers and
+  // any recovery records come back exactly as they were stored.
+  if (entry.annotations.length) {
+    await run(['annotations'], 'readwrite', async (tx) => {
+      const store = tx.objectStore('annotations');
+      for (const { key, value } of entry.annotations) await req(store.put(value, key));
+    });
+  }
+  await removeTrashEntry(trashId);
+  await logAuditEvent('document.restore', { docId: entry.docId, title: entry.title });
 }
 export async function getBlob(id: string): Promise<Blob | undefined> {
   return run(['blobs'], 'readonly', (tx) => req(tx.objectStore('blobs').get(id) as IDBRequest<Blob | undefined>));
+}
+export async function putBlob(id: string, blob: Blob): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').put(blob, id)));
+}
+export async function deleteBlob(id: string): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').delete(id)));
 }
 export async function getThemeWallpaper(theme: ThemeWallpaper): Promise<Blob | undefined> {
   return getBlob(`${THEME_WALLPAPER_KEY}${theme}`);
@@ -184,6 +309,24 @@ export async function saveThemeWallpaper(theme: ThemeWallpaper, blob: Blob): Pro
 }
 export async function deleteThemeWallpaper(theme: ThemeWallpaper): Promise<void> {
   await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').delete(`${THEME_WALLPAPER_KEY}${theme}`)));
+}
+export async function getStartupPortrait(): Promise<Blob | undefined> {
+  return getBlob(STARTUP_PORTRAIT_KEY);
+}
+export async function saveStartupPortrait(blob: Blob): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').put(blob, STARTUP_PORTRAIT_KEY)));
+}
+export async function deleteStartupPortrait(): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').delete(STARTUP_PORTRAIT_KEY)));
+}
+export async function getStartupBackground(): Promise<Blob | undefined> {
+  return getBlob(STARTUP_BACKGROUND_KEY);
+}
+export async function saveStartupBackground(blob: Blob): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').put(blob, STARTUP_BACKGROUND_KEY)));
+}
+export async function deleteStartupBackground(): Promise<void> {
+  await run(['blobs'], 'readwrite', (tx) => req(tx.objectStore('blobs').delete(STARTUP_BACKGROUND_KEY)));
 }
 
 /* ---------- folders ---------- */
@@ -266,6 +409,93 @@ export async function getAnnotations(key: string): Promise<AnnObj[]> {
   return v?.objects ?? [];
 }
 
+/** Returns only stored annotation page numbers, without loading annotation payloads. */
+export async function listAnnotationPageNumbers(docId: string, layer: Layer): Promise<number[]> {
+  const prefix = `${docId}::${layer}::`;
+  const keys = await run(['annotations'], 'readonly', (tx) =>
+    req(tx.objectStore('annotations').getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`))));
+  return keys.flatMap((key) => {
+    const suffix = String(key).slice(prefix.length);
+    return /^\d+$/.test(suffix) && Number(suffix) > 0 ? [Number(suffix)] : [];
+  }).sort((a, b) => a - b);
+}
+
+/** Everything an automatic local snapshot needs, without stored file bytes. */
+export async function readAutoBackupSource(): Promise<{
+  docs: DocMeta[];
+  folders: Folder[];
+  annotations: Array<{ key: string; value: { objects: AnnObj[]; updatedAt: number } }>;
+}> {
+  return await run(['docs', 'folders', 'annotations'], 'readonly', async (tx) => {
+    const docs = await req(tx.objectStore('docs').getAll() as IDBRequest<DocMeta[]>);
+    const folders = await req(tx.objectStore('folders').getAll() as IDBRequest<Folder[]>);
+    const annStore = tx.objectStore('annotations');
+    const annKeys = await req(annStore.getAllKeys());
+    const annValues = await req(annStore.getAll() as IDBRequest<Array<{ objects: AnnObj[]; updatedAt: number }>>);
+    return {
+      docs,
+      folders,
+      annotations: annKeys.map((key, index) => ({ key: String(key), value: annValues[index] })),
+    };
+  });
+}
+
+/** One document with its bytes and every stored annotation or board page key. */
+export async function readLessonSource(docId: string): Promise<{
+  doc: DocMeta;
+  blob: Blob | undefined;
+  annotations: Array<{ key: string; value: { objects: AnnObj[]; updatedAt: number } }>;
+} | null> {
+  return await run(['docs', 'blobs', 'annotations'], 'readonly', async (tx) => {
+    const doc = (await req(tx.objectStore('docs').get(docId))) as DocMeta | undefined;
+    if (!doc) return null;
+    const blob = (await req(tx.objectStore('blobs').get(docId))) as Blob | undefined;
+    const store = tx.objectStore('annotations');
+    const range = IDBKeyRange.bound(`${docId}::`, `${docId}::\uffff`);
+    const keys = await req(store.getAllKeys(range));
+    const values = await req(store.getAll(range) as IDBRequest<Array<{ objects: AnnObj[]; updatedAt: number }>>);
+    return {
+      doc,
+      blob: blob instanceof Blob ? blob : undefined,
+      annotations: keys.map((key, index) => ({ key: String(key), value: values[index] })),
+    };
+  });
+}
+
+/**
+ * Adds one lesson. With `replaceExisting` the lesson's own annotation keys are cleared first;
+ * nothing outside this document id is ever touched.
+ */
+export async function writeLessonRecords(input: {
+  meta: DocMeta;
+  blob?: Blob;
+  annotations: Array<{ key: string; value: { objects: AnnObj[]; updatedAt: number } }>;
+  replaceExisting: boolean;
+}): Promise<void> {
+  const { meta } = input;
+  await run(['docs', 'blobs', 'annotations'], 'readwrite', async (tx) => {
+    const annStore = tx.objectStore('annotations');
+    if (input.replaceExisting) {
+      const range = IDBKeyRange.bound(`${meta.id}::`, `${meta.id}::\uffff`);
+      const old = await req(annStore.getAllKeys(range));
+      for (const key of old) {
+        if (String(key).includes('::recycle::')) continue;
+        await req(annStore.delete(key));
+      }
+    }
+    await req(tx.objectStore('docs').put(meta));
+    if (input.blob) await req(tx.objectStore('blobs').put(input.blob, meta.id));
+    for (const entry of input.annotations) {
+      if (!entry.key.startsWith(`${meta.id}::`)) throw new Error('مفتاح تعليقات غير صالح');
+      await req(annStore.put(entry.value, entry.key));
+    }
+  });
+  if (input.blob) invalidatePdfCaches(meta.id);
+  emit();
+}
+
+export const lessonBlobToBase64 = (blob: Blob) => blobToBase64(blob);
+
 /** Writes several page layers + touches doc.updatedAt atomically. */
 export async function saveAnnotationBatch(docId: string, entries: Array<[string, AnnObj[]]>) {
   const now = Date.now();
@@ -279,6 +509,35 @@ export async function saveAnnotationBatch(docId: string, entries: Array<[string,
     const docs = tx.objectStore('docs');
     const cur = (await req(docs.get(docId))) as DocMeta | undefined;
     if (cur) await req(docs.put({ ...cur, updatedAt: now }));
+  });
+}
+
+const miniWhiteboardRecordKey = (docId: string) => `${docId}::mini-whiteboard::state`;
+
+/** Mini whiteboard metadata shares the existing local annotation store; no store/version migration is needed. */
+export async function readMiniWhiteboardLocalState(docId: string): Promise<unknown> {
+  const record = await run(['annotations'], 'readonly', (tx) =>
+    req(tx.objectStore('annotations').get(miniWhiteboardRecordKey(docId)) as IDBRequest<{
+      kind?: string;
+      state?: unknown;
+    } | undefined>));
+  return record?.kind === 'mini-whiteboard-state' ? record.state : undefined;
+}
+
+/** Stores per-document extension metadata under its document prefix so backup and trash restore include it. */
+export async function saveMiniWhiteboardLocalState(docId: string, state: unknown): Promise<void> {
+  const now = Date.now();
+  await run(['annotations', 'docs'], 'readwrite', async (tx) => {
+    const docs = tx.objectStore('docs');
+    const doc = (await req(docs.get(docId))) as DocMeta | undefined;
+    if (!doc) throw new Error('الملف غير موجود');
+    await req(tx.objectStore('annotations').put({
+      kind: 'mini-whiteboard-state',
+      state,
+      objects: [],
+      updatedAt: now,
+    }, miniWhiteboardRecordKey(docId)));
+    await req(docs.put({ ...doc, updatedAt: now }));
   });
 }
 
@@ -479,18 +738,30 @@ export async function restorePdfAnnotations(docId: string): Promise<{
 }
 
 export async function clearAllData() {
+  const counts = await run(['docs', 'folders'], 'readonly', async (tx) => ({
+    docs: await req(tx.objectStore('docs').count()),
+    folders: await req(tx.objectStore('folders').count()),
+  }));
   await run(['docs', 'blobs', 'annotations', 'folders'], 'readwrite', async (tx) => {
     for (const s of ['docs', 'annotations', 'folders']) await req(tx.objectStore(s).clear());
     const blobs = tx.objectStore('blobs');
     const keys = await req(blobs.getAllKeys());
     for (const key of keys) {
-      if (typeof key !== 'string' || !key.startsWith(THEME_WALLPAPER_KEY)) {
+      if (typeof key !== 'string' || (
+        !key.startsWith(THEME_WALLPAPER_KEY)
+        && key !== STARTUP_PORTRAIT_KEY
+        && key !== STARTUP_BACKGROUND_KEY
+        && !key.startsWith(ADVICE_IMAGE_BLOB_PREFIX)
+        && !key.startsWith(STICKER_IMAGE_BLOB_PREFIX)
+      )) {
         await req(blobs.delete(key));
       }
     }
   });
   invalidatePdfCaches();
   emit();
+  await clearTrash().catch(() => {});
+  await logAuditEvent('library.erase', counts);
 }
 
 export interface LocalBackup {
@@ -517,8 +788,12 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-/** Creates an offline JSON backup, including original PDF bytes and all local preferences. */
-export async function exportLocalBackup(): Promise<Blob> {
+/**
+ * Creates an offline JSON backup, including original PDF bytes and all local preferences.
+ * Pass `passphrase` to write an encrypted envelope instead of the plain v1 file; the
+ * default output stays the unchanged plain `abu-el-wafa-local-backup` v1 format.
+ */
+export async function exportLocalBackup(options?: { passphrase?: string }): Promise<Blob> {
   const snapshot = await run(['docs', 'folders', 'blobs', 'annotations'], 'readonly', async (tx) => {
     const docs = await req(tx.objectStore('docs').getAll() as IDBRequest<DocMeta[]>);
     const folders = await req(tx.objectStore('folders').getAll() as IDBRequest<Folder[]>);
@@ -558,7 +833,25 @@ export async function exportLocalBackup(): Promise<Blob> {
     annotations: snapshot.annotations,
     blobs,
   };
-  return new Blob([JSON.stringify(backup)], { type: 'application/json' });
+  const plainText = JSON.stringify(backup);
+  if (options?.passphrase) {
+    const encryptedBlob = new Blob([await encryptBackupText(plainText, options.passphrase)], { type: 'application/json' });
+    await logAuditEvent('backup.export.encrypted', { docs: backup.docs.length, blobs: backup.blobs.length, bytes: encryptedBlob.size });
+    return encryptedBlob;
+  }
+  const plainBlob = new Blob([plainText], { type: 'application/json' });
+  await logAuditEvent('backup.export', { docs: backup.docs.length, blobs: backup.blobs.length, bytes: plainBlob.size });
+  return plainBlob;
+}
+
+/** True when the selected file is an encrypted envelope that needs a passphrase. */
+export async function isEncryptedBackupFile(file: File): Promise<boolean> {
+  try {
+    const parsed: unknown = JSON.parse(await file.text());
+    return isEncryptedBackupEnvelope(parsed);
+  } catch {
+    return false;
+  }
 }
 
 function isLocalBackup(value: unknown): value is LocalBackup {
@@ -571,6 +864,20 @@ function isLocalBackup(value: unknown): value is LocalBackup {
     && Array.isArray(backup.folders)
     && Array.isArray(backup.annotations)
     && Array.isArray(backup.blobs);
+}
+
+function isBase64Data(value: string) {
+  if (value.length % 4 !== 0) return false;
+
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  const contentEnd = value.length - padding;
+  for (let index = 0; index < contentEnd; index++) {
+    const code = value.charCodeAt(index);
+    const isLetter = (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+    const isDigit = code >= 48 && code <= 57;
+    if (!isLetter && !isDigit && code !== 43 && code !== 47) return false;
+  }
+  return true;
 }
 
 function validateLocalBackup(value: unknown): asserts value is LocalBackup {
@@ -623,10 +930,9 @@ function validateLocalBackup(value: unknown): asserts value is LocalBackup {
   }
 
   const blobKeys = new Set<string>();
-  const base64Pattern = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
   for (const blob of value.blobs) {
     if (!blob || typeof blob.key !== 'string' || typeof blob.type !== 'string'
-      || typeof blob.data !== 'string' || !base64Pattern.test(blob.data)) {
+      || typeof blob.data !== 'string' || !isBase64Data(blob.data)) {
       throw new Error('بيانات ملف داخل النسخة الاحتياطية غير صالحة');
     }
     if (blobKeys.has(blob.key)) throw new Error('تحتوي النسخة الاحتياطية على ملف مكرر');
@@ -641,8 +947,20 @@ function validateLocalBackup(value: unknown): asserts value is LocalBackup {
     }
     if (annotationKeys.has(key)) throw new Error('تحتوي النسخة الاحتياطية على تعليق مكرر');
     annotationKeys.add(key);
-    const ownerId = [...documentIds].find((id) => key.startsWith(`${id}::`));
-    if (!ownerId) throw new Error('تعليق مرتبط بمستند غير موجود في النسخة الاحتياطية');
+    const separator = key.indexOf('::');
+    const ownerId = key.slice(0, separator);
+    if (documentIds.has(ownerId)) continue;
+    const sharedBoardPrefix = 'workspace-whiteboard:';
+    const linkedDocuments = ownerId.startsWith(sharedBoardPrefix)
+      ? ownerId.slice(sharedBoardPrefix.length).split(':').map((part) => {
+        try { return decodeURIComponent(part); } catch { return ''; }
+      })
+      : [];
+    const isValidSharedBoard = linkedDocuments.length === 2
+      && linkedDocuments[0] !== linkedDocuments[1]
+      && linkedDocuments.every((id) => documentIds.has(id))
+      && /^::board::[1-9]\d*$/.test(key.slice(ownerId.length));
+    if (!isValidSharedBoard) throw new Error('تعليق مرتبط بمستند غير موجود في النسخة الاحتياطية');
   }
 }
 
@@ -665,9 +983,29 @@ function replaceLocalPreferences(preferences: Array<[string, string]>) {
   for (const [key, value] of preferences) localStorage.setItem(key, value);
 }
 
-/** Restores a validated local backup. The caller must get explicit user confirmation first. */
-export async function importLocalBackup(file: File): Promise<void> {
-  const parsed: unknown = JSON.parse(await file.text());
+/**
+ * Restores a validated local backup. The caller must get explicit user confirmation first.
+ * Plain v1 backups import exactly as before; encrypted envelopes need their passphrase.
+ */
+export async function importLocalBackup(file: File, options?: { passphrase?: string }): Promise<void> {
+  try {
+    const restored = await applyLocalBackup(file, options);
+    await logAuditEvent('backup.import', { docs: restored.docs, folders: restored.folders, encrypted: restored.encrypted });
+  } catch (error) {
+    await logAuditEvent('backup.import.failed', {
+      fileName: file.name,
+      reason: error instanceof Error ? error.name : 'unknown',
+    });
+    throw error;
+  }
+}
+
+async function applyLocalBackup(file: File, options?: { passphrase?: string }): Promise<{ docs: number; folders: number; encrypted: boolean }> {
+  let parsed: unknown = JSON.parse(await file.text());
+  const encrypted = isEncryptedBackupEnvelope(parsed);
+  if (encrypted) {
+    parsed = JSON.parse(await decryptBackupText(parsed as Parameters<typeof decryptBackupText>[0], options?.passphrase ?? ''));
+  }
   validateLocalBackup(parsed);
   const backup = parsed;
   // Backups from before document kinds were added contained PDFs only.
@@ -698,6 +1036,7 @@ export async function importLocalBackup(file: File): Promise<void> {
   }
   invalidatePdfCaches();
   emit();
+  return { docs: documents.length, folders: backup.folders.length, encrypted };
 }
 
 export async function storageEstimate(): Promise<{ usage: number; quota: number; persisted: boolean } | null> {
@@ -709,6 +1048,21 @@ export async function storageEstimate(): Promise<{ usage: number; quota: number;
 export async function requestPersistence(): Promise<boolean> {
   if (!navigator.storage?.persist) return false;
   return navigator.storage.persist();
+}
+
+let persistenceRequested = false;
+
+/**
+ * Ask the browser to keep this origin's storage out of eviction. Runs once,
+ * after the first committed write, so it lands on a real save and never on a
+ * page that is only being read. Granted or denied is silent by design.
+ */
+export function ensurePersistentStorage() {
+  if (persistenceRequested) return;
+  persistenceRequested = true;
+  try {
+    void requestPersistence().catch(() => undefined);
+  } catch { /* storage API unavailable */ }
 }
 
 export function formatBytes(n: number) {

@@ -6,8 +6,8 @@ import {
   ChevronUp,
   Crosshair,
   FileText,
+  ImagePlus,
   Keyboard,
-  Maximize2,
   MoveVertical,
   PanelRight,
   PenLine,
@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Settings2,
   SlidersHorizontal,
+  Sparkles,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -27,11 +28,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 
 export type MainToolbarItem =
   | 'library'
+  | 'scientific-library'
   | 'page-nav'
   | 'zoom-controls'
   | 'whiteboard'
@@ -43,7 +46,9 @@ export type MainToolbarItem =
   | 'scroll-settings'
   | 'pen-settings'
   | 'shortcuts'
-  | 'toolbar-settings';
+  | 'toolbar-settings'
+  | 'inspiration'
+  | 'insert-image';
 
 type MainToolbarGroup = 'navigation' | 'view' | 'teaching' | 'workspace' | 'settings';
 
@@ -65,9 +70,10 @@ export const DEFAULT_MAIN_TOOLBAR_ITEMS: MainToolbarItem[] = [
   'zoom-controls',
   'whiteboard',
   'calculator',
+  'insert-image',
+  'inspiration',
   'presenter',
   'files',
-  'fullscreen',
   'quick-controls',
   'scroll-settings',
   'pen-settings',
@@ -143,6 +149,39 @@ export const MAIN_TOOLBAR_CATALOG: MainToolbarCatalogEntry[] = [
     icon: Crosshair,
   },
   {
+    id: 'inspiration',
+    labelAr: 'لحظة إلهام',
+    labelEn: 'Inspiration moment',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'اعرض مقولة أو صورة تحفيزية للطلاب.',
+    descriptionEn: 'Present a motivational quote or image to students.',
+    icon: Sparkles,
+  },
+  {
+    id: 'insert-image',
+    labelAr: 'إدراج صورة',
+    labelEn: 'Insert image',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'اختر صورة لإضافتها إلى الصفحة أو السبورة الحالية.',
+    descriptionEn: 'Choose an image to add to the current page or whiteboard.',
+    icon: ImagePlus,
+  },
+  {
+    id: 'scientific-library',
+    labelAr: 'المكتبة العلمية',
+    labelEn: 'Scientific library',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'افتح الرسوم والمراجع العلمية أثناء الشرح.',
+    descriptionEn: 'Open scientific diagrams and references while teaching.',
+    icon: BookOpen,
+  },
+  {
     id: 'files',
     labelAr: 'ملفات المكتبة',
     labelEn: 'Library files',
@@ -152,17 +191,6 @@ export const MAIN_TOOLBAR_CATALOG: MainToolbarCatalogEntry[] = [
     descriptionAr: 'إظهار لوحة ملفات المكتبة.',
     descriptionEn: 'Show or hide the library file panel.',
     icon: PanelRight,
-  },
-  {
-    id: 'fullscreen',
-    labelAr: 'ملء الشاشة',
-    labelEn: 'Fullscreen',
-    group: 'view',
-    groupLabelAr: 'العرض',
-    groupLabelEn: 'View',
-    descriptionAr: 'وسّع مساحة المستند إلى الشاشة كاملة.',
-    descriptionEn: 'Expand the document workspace to fullscreen.',
-    icon: Maximize2,
   },
   {
     id: 'quick-controls',
@@ -228,6 +256,8 @@ export type MainToolbarCustomizerProps = {
   onItemsChange(items: MainToolbarItem[]): void;
   floatingInputControlVisible: boolean;
   onFloatingInputControlVisibleChange(visible: boolean): void;
+  showScientificLibraryShortcut: boolean;
+  onShowScientificLibraryShortcutChange(visible: boolean): void;
   t(ar: string, en: string): string;
 };
 
@@ -250,6 +280,8 @@ export function MainToolbarCustomizer({
   onItemsChange,
   floatingInputControlVisible,
   onFloatingInputControlVisibleChange,
+  showScientificLibraryShortcut,
+  onShowScientificLibraryShortcutChange,
   t,
 }: MainToolbarCustomizerProps) {
   const isArabic = t('تخصيص شريط التحكم', 'Customize toolbar') === 'تخصيص شريط التحكم';
@@ -391,8 +423,9 @@ export function MainToolbarCustomizer({
           </Button>
         </DialogHeader>
 
+        <ToolSettingsPanel asChild variant="body">
         <div
-          className="min-h-0 flex-1 touch-pan-y overscroll-contain overflow-y-auto px-4 py-4 [-webkit-overflow-scrolling:touch] sm:px-7 sm:py-5"
+          className="min-h-0 flex-1 touch-pan-y overscroll-contain px-4 py-4 sm:px-7 sm:py-5"
           data-testid="main-toolbar-customizer-scroll-area"
           tabIndex={0}
           aria-label={t('قائمة أدوات الشريط، قابلة للتمرير', 'Toolbar controls list, scrollable')}
@@ -412,6 +445,25 @@ export function MainToolbarCustomizer({
                 checked={floatingInputControlVisible}
                 onCheckedChange={onFloatingInputControlVisibleChange}
                 aria-label={t('إظهار زر وضع القلم العائم', 'Show floating pen-mode button')}
+              />
+            </div>
+          </section>
+
+          <section aria-labelledby="scientific-library-shortcut-heading" className="mb-5 rounded-xl border border-border/80 bg-background/55 p-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <h3 id="scientific-library-shortcut-heading" className="text-sm font-semibold">
+                  {t('اختصار المكتبة العلمية أسفل اليسار', 'Bottom-left scientific library shortcut')}
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  {t('اختياري، ويظهر مع اختصارات السبورة والحاسبة دون حجز مساحة من المستند.', 'Optional; appears with the whiteboard and calculator shortcuts without reserving document space.')}
+                </p>
+              </div>
+              <Switch
+                data-testid="switch-bottom-left-scientific-library"
+                checked={showScientificLibraryShortcut}
+                onCheckedChange={onShowScientificLibraryShortcutChange}
+                aria-label={t('إظهار اختصار المكتبة العلمية أسفل اليسار', 'Show the bottom-left scientific library shortcut')}
               />
             </div>
           </section>
@@ -496,6 +548,7 @@ export function MainToolbarCustomizer({
             )}
           </section>
         </div>
+        </ToolSettingsPanel>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/80 bg-background/40 px-5 py-3.5 sm:px-7">
           <span data-testid="text-toolbar-save-state" className="text-xs text-muted-foreground">

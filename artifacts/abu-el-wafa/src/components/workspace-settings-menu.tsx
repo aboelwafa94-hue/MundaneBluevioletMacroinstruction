@@ -1,4 +1,4 @@
-import { FileText, PanelTop, Settings2 } from 'lucide-react';
+import { FileCog, FileText, PanelTop, Settings2 } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,7 +39,7 @@ export function WorkspaceSettingsMenu({
           title={triggerLabel}
           className="grid size-9 shrink-0 place-items-center rounded-lg border border-[hsl(var(--gold)/0.35)] bg-[hsl(var(--gold)/0.08)] text-[hsl(var(--gold))] transition-colors hover:bg-[hsl(var(--gold)/0.15)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
-          <Settings2 className="size-4" />
+          <FileCog className="size-4" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

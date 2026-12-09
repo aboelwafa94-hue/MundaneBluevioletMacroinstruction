@@ -7,7 +7,10 @@ import {
   fittedCalculatorSize,
   maximumCalculatorSize,
   minimumCalculatorSize,
+  normalizeCalculatorSizePreference,
   resolveCalculatorKeypadMode,
+  resolveCalculatorSizePreference,
+  resolveCalculatorSizePreferences,
   resizeCalculatorFromDrag,
 } from './calculator-layout.ts';
 
@@ -22,6 +25,55 @@ test('basic mode remains a smaller optional keypad layout while fitting availabl
 
 test('fit remains bounded by a smaller viewport', () => {
   assert.deepEqual(fittedCalculatorSize({ width: 390, height: 480 }, 'scientific'), { w: 374, h: 464 });
+});
+
+test('saved calculator dimensions validate and retain their exact rounded size', () => {
+  assert.deepEqual(normalizeCalculatorSizePreference({ w: 537, h: 642 }), { w: 537, h: 642 });
+  assert.deepEqual(normalizeCalculatorSizePreference({ w: 537.4, h: 642.6 }), { w: 537, h: 643 });
+  assert.equal(normalizeCalculatorSizePreference({ w: Number.NaN, h: 640 }), null);
+  assert.equal(normalizeCalculatorSizePreference(null), null);
+});
+
+test('calculator size restores from dedicated storage and migrates older saved dimensions', () => {
+  assert.deepEqual(
+    resolveCalculatorSizePreference({ size: { w: 537, h: 642 }, customized: true }, null, false),
+    { size: { w: 537, h: 642 }, customized: true },
+  );
+  assert.deepEqual(
+    resolveCalculatorSizePreference({}, { w: 500, h: 600 }, undefined),
+    { size: { w: 500, h: 600 }, customized: true },
+  );
+  assert.deepEqual(
+    resolveCalculatorSizePreference({}, { w: 500, h: 600 }, false),
+    { size: { w: 500, h: 600 }, customized: false },
+  );
+  assert.deepEqual(resolveCalculatorSizePreference({}, null, false), { size: null, customized: false });
+});
+
+test('normal and fullscreen calculator dimensions persist independently per device', async () => {
+  const preferences = resolveCalculatorSizePreferences({
+    windowed: { size: { w: 420, h: 510 }, customized: true },
+    fullscreen: { size: { w: 620, h: 820 }, customized: true },
+  }, null, false);
+  assert.deepEqual(preferences, {
+    windowed: { size: { w: 420, h: 510 }, customized: true },
+    fullscreen: { size: { w: 620, h: 820 }, customized: true },
+  });
+  assert.deepEqual(
+    constrainCalculatorSize({ width: 1024, height: 600 }, 'scientific', preferences.fullscreen.size),
+    { w: 620, h: 584 },
+  );
+  assert.deepEqual(preferences.fullscreen.size, { w: 620, h: 820 }, 'temporary viewport limits must not overwrite the saved dimensions');
+  assert.deepEqual(resolveCalculatorSizePreferences({}, { w: 500, h: 600 }, true), {
+    windowed: { size: { w: 500, h: 600 }, customized: true },
+    fullscreen: { size: { w: 500, h: 600 }, customized: true },
+  });
+
+  const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /fullscreen \? 'fullscreen' : 'windowed'/);
+  assert.match(source, /localStorage\.setItem\(SIZE_KEY, JSON\.stringify\(sizePreferences\)\)/);
+  assert.match(source, /const requestedSize = activeSizePreference\.size \?\? defaultSize/);
+  assert.doesNotMatch(source, /return \{ \.\.\.s, size, pos: bounded \}/);
 });
 
 test('scientific keypad can be narrowed modestly without dropping below a usable minimum', () => {
@@ -52,6 +104,8 @@ test('calculator edge handles resize one dimension and the corner preserves prop
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   assert.match(source, /data-testid="button-calc-resize-width"/);
   assert.match(source, /data-testid="button-calc-resize-height"/);
+  assert.match(source, /shouldStartPointerDrag\(\{[\s\S]*?pointerType: e\.pointerType,[\s\S]*?allowNonPrimaryPen: allowWindowsPenFallback/);
+  assert.match(source, /const allowWindowsPenFallback = isTauri\(\) && \/windows\/i\.test\(navigator\.userAgent\)/);
   assert.match(source, /onPointerDown=\{\(event\) => startResize\(event, 'corner'\)\}/);
 });
 
@@ -61,7 +115,7 @@ test('calculator exposes a separate width range for precise narrowing', async ()
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
   assert.match(source, /data-testid="calculator-width-setting"/);
   assert.match(source, /setCalculatorDimension\('w', Number\(event\.currentTarget\.value\)\)/);
-  assert.match(source, /const current = st\.size \?\? defaultSize;\s+const size = clampSize\(\{ \.\.\.current, \[dimension\]: value \}\)/);
+  assert.match(source, /const current = activeSizePreference\.size \?\? defaultSize;\s+const size = clampSize\(\{ \.\.\.current, \[dimension\]: value \}\)/);
   assert.match(source, /localStorage\.setItem\(KEY, JSON\.stringify\(\{\s+\.\.\.st/);
 });
 
@@ -110,12 +164,16 @@ test('calculator shrinks below half the screen and scales all contents on both p
 
 test('calculator opens fitted by default and preserves a manually chosen size', async () => {
   const source = await readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8');
+  assert.match(source, /SIZE_KEY_DEFAULT = 'aew:calculator-size'/);
+  assert.match(source, /let SIZE_KEY = SIZE_KEY_DEFAULT/);
+  assert.match(source, /resolveCalculatorSizePreferences\(\s+readJSON<unknown>\(SIZE_KEY, \{\}\),\s+saved\.size,\s+saved\.sizeCustomized/);
+  assert.match(source, /const activeSizePreference = sizePreferences\[sizeMode\]/);
+  assert.match(source, /localStorage\.setItem\(SIZE_KEY, JSON\.stringify\(sizePreferences\)\)/);
   assert.match(source, /const wasVisibleRef = useRef\(false\)/);
   assert.match(source, /useLayoutEffect\(\(\) => \{\s+if \(!visible\) \{\s+wasVisibleRef\.current = false;/);
-  assert.match(source, /if \(wasVisibleRef\.current\) return;\s+wasVisibleRef\.current = true;\s+const size = fittedCalculatorSize/);
-  assert.match(source, /if \(current\.sizeCustomized\) return current;/);
-  assert.match(source, /sizeCustomized: true/);
-  assert.match(source, /sizeCustomized: false/);
+  assert.match(source, /if \(wasVisibleRef\.current\) return;\s+wasVisibleRef\.current = true;\s+setSt/);
+  assert.match(source, /const fitToScreen = \(\) => \{\s+const size = fittedCalculatorSize\(viewportSize, st\.keypadMode\);\s+saveActiveSize\(size\)/);
+  assert.match(source, /setSizePreferences\(\(current\) => \(\{[\s\S]*?\[sizeMode\]: \{ size, customized: true \}/);
   assert.match(source, /onPointerDown=\{\(event\) => startResize\(event, 'corner'\)\}/);
 });
 
@@ -134,8 +192,8 @@ test('keypad layout choices live in calculator settings and preserve saved calcu
   assert.match(source, /data-testid="calc-setting-keypad-scientific"/);
   assert.match(source, /data-testid="button-calc-fit"/);
   assert.doesNotMatch(source, /calculator-fit-hint|calculator-scientific-fit|Adjust the calculator width in settings/);
-  assert.match(source, /const current = st\.size \?\? defaultSize/);
-  assert.match(source, /const merged = \{ \.\.\.defaults, \.\.\.saved, \.\.\.patch \}/);
+  assert.match(source, /const activeSizePreference = sizePreferences\[sizeMode\]/);
+   assert.match(source, /const merged = \{ \.\.\.defaults, \.\.\.persisted, \.\.\.patch \}/);
   assert.match(source, /keypadMode: resolveCalculatorKeypadMode\(merged\.keypadMode, merged\.keypadModeExplicit\)/);
   assert.match(source, /\.\.\.st, expr, result, error, shift, alpha, sto, showHist, selection/);
   assert.match(source, /left: pos\.x, top: pos\.y, width: visibleSize\.w, height: visibleSize\.h/);

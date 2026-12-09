@@ -81,6 +81,7 @@ export function SmartDockFrame({
   const [scrollDragging, setScrollDragging] = useState(false);
   const [hasHorizontalOverflow, setHasHorizontalOverflow] = useState(false);
   const [bottomObstructionOffset, setBottomObstructionOffset] = useState(0);
+  const [penHoveredControl, setPenHoveredControl] = useState<string | null>(null);
   const bottomObstructionOffsetRef = useRef(0);
   const isVertical = edge === 'left' || edge === 'right';
   const alpha = clamp(Number.isFinite(opacity) ? opacity : 100, 0, 100) / 100;
@@ -110,6 +111,15 @@ export function SmartDockFrame({
       ? { bottom: bottomObstructionOffset }
       : {}),
   } as CSSProperties;
+  const markPenHover = (id: string, event: PointerEvent<HTMLButtonElement>) => {
+    setPenHoveredControl(event.pointerType === 'pen' && event.buttons === 0 ? id : null);
+  };
+  const penHoverProps = (id: string) => ({
+    'data-pen-hovered': penHoveredControl === id ? 'true' : undefined,
+    onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => markPenHover(id, event),
+    onPointerMove: (event: PointerEvent<HTMLButtonElement>) => markPenHover(id, event),
+    onPointerLeave: () => setPenHoveredControl((current) => current === id ? null : current),
+  });
 
   useEffect(() => {
     // The parent remains the source of truth for docking; clear an intermediate
@@ -299,6 +309,7 @@ export function SmartDockFrame({
   const currentRect = () => frameRef.current?.getBoundingClientRect();
 
   const startDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    setPenHoveredControl(null);
     if (locked || state === 'collapsed' || event.button !== 0) return;
     const rect = currentRect();
     if (!rect) return;
@@ -310,6 +321,7 @@ export function SmartDockFrame({
   };
 
   const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    markPenHover('grip', event);
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const rect = currentRect();
@@ -320,6 +332,7 @@ export function SmartDockFrame({
   };
 
   const finishDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    markPenHover('grip', event);
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const rect = currentRect();
@@ -399,6 +412,7 @@ export function SmartDockFrame({
       type="button"
       className="smart-dock-reveal"
       data-testid="smart-dock-reveal"
+      {...penHoverProps('reveal')}
         aria-label={t('إظهار شريط الأدوات', 'Reveal annotation dock')}
         title={t('إظهار الشريط', 'Reveal dock')}
       onClick={reveal}
@@ -413,6 +427,7 @@ export function SmartDockFrame({
         type="button"
         className="smart-dock-grip"
         data-testid="smart-dock-grip"
+        {...penHoverProps('grip')}
         aria-label={locked ? t('موضع الشريط مقفول', 'Dock is locked') : t('اسحب لتحريك الشريط أو استخدم الأسهم، ثم Enter للتثبيت على الحافة', 'Move annotation dock with arrows; Enter snaps to the next edge')}
         aria-disabled={locked}
         title={locked ? t('موضع الشريط مقفول', 'Dock locked') : t('اسحب للتحريك · Enter للتثبيت', 'Drag to move · Enter to snap')}
@@ -448,6 +463,8 @@ export function SmartDockFrame({
           type="button"
           className="smart-dock-action"
           data-testid="smart-dock-toggle-size"
+          {...penHoverProps('size')}
+          onPointerDown={() => setPenHoveredControl(null)}
           aria-label={state === 'expanded' ? t('طي الشريط للوضع المدمج', 'Use compact dock') : t('توسيع الشريط', 'Expand dock')}
           title={state === 'expanded' ? t('وضع مدمج', 'Compact dock') : t('توسيع', 'Expand dock')}
           onClick={setExpandedState}
@@ -458,6 +475,8 @@ export function SmartDockFrame({
           type="button"
           className="smart-dock-action smart-dock-collapse"
           data-testid="smart-dock-collapse"
+          {...penHoverProps('collapse')}
+          onPointerDown={() => setPenHoveredControl(null)}
           aria-label={t('إخفاء الشريط وإظهار المقبض', 'Collapse dock')}
           title={t('طي الشريط', 'Collapse dock')}
           onClick={() => onState?.('collapsed')}
@@ -579,6 +598,7 @@ export function SmartDockFrame({
         .smart-dock-frame.is-vertical .smart-dock-children { max-height: calc(100dvh - 48px); max-width: calc(100vw - 48px); }
         .smart-dock-children > * { flex: 0 0 auto; }
         .smart-dock-frame .toolbar-action { width: var(--dock-icon-size); height: var(--dock-icon-size); }
+        .smart-dock-frame .smart-dock-3d-icon { width: calc(var(--dock-icon-size) * .92); height: calc(var(--dock-icon-size) * .92); object-fit: contain; pointer-events: none; }
         .smart-dock-frame .toolbar-action > svg { width: calc(var(--dock-icon-size) * .78); height: calc(var(--dock-icon-size) * .78); }
         .smart-dock-divider {
           display: block;
@@ -607,7 +627,9 @@ export function SmartDockFrame({
         .smart-dock-frame[data-edge="right"].is-vertical .smart-dock-reveal { border-radius: 7px 0 0 7px; border: 1px solid hsl(190 24% 36% / .72); border-right: 0; }
         .smart-dock-reveal svg { display: none; }
         .smart-dock-reveal-mark { width: 12px; height: 2px; border-radius: 2px; background: hsl(41 55% 57% / .88); }
-        .smart-dock-frame button:hover { color: hsl(42 54% 82%); background-color: hsl(184 42% 28% / .36); border-color: hsl(41 50% 57% / .36); }
+        @media (hover: hover) and (pointer: fine) {
+          .smart-dock-frame button:hover { color: hsl(42 54% 82%); background-color: hsl(184 42% 28% / .36); border-color: hsl(41 50% 57% / .36); }
+        }
         .smart-dock-frame button:focus-visible { outline: 2px solid hsl(41 60% 62%); outline-offset: 2px; }
         .smart-dock-frame button[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
         .smart-dock-frame.is-compact { --dock-gap: max(1px, calc(var(--dock-gap) * .65)); }
@@ -653,11 +675,13 @@ export function SmartDockFrame({
           border-color: hsl(218 20% 70% / .92);
           background: hsl(42 33% 98% / var(--dock-alpha));
         }
-        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-frame-actions button:hover,
-        .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-grip:hover {
-          color: hsl(184 64% 26%);
-          background-color: hsl(184 45% 91%);
-          border-color: hsl(184 45% 70%);
+        @media (hover: hover) and (pointer: fine) {
+          .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-frame-actions button:hover,
+          .smart-dock-frame[data-toolbar-theme="light"] .smart-dock-grip:hover {
+            color: hsl(184 64% 26%);
+            background-color: hsl(184 45% 91%);
+            border-color: hsl(184 45% 70%);
+          }
         }
         @media (prefers-reduced-motion: reduce) { .smart-dock-frame, .smart-dock-frame button { transition: none; } }
       `}</style>

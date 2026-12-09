@@ -57,7 +57,8 @@ test('fraction and decimal modes format safe large ratios independently', () => 
 
 test('power entry without automatic parentheses evaluates positive and negative exponents', () => {
   assert.equal(evaluate('10^5', 'deg', vars), 100000);
-  assert.equal(evaluate('10^-5', 'deg', vars), 0.00001);
+  // Math.pow(10, -5) is not exactly representable; assert mathematical equality within float error.
+  assert.ok(Math.abs(evaluate('10^-5', 'deg', vars) - 0.00001) < 1e-18);
 });
 
 test('S⇔D and ENG switch the result through fraction, decimal, and engineering formats', () => {
@@ -81,8 +82,8 @@ test('repeated ENG presses move the exponent by one and preserve the represented
 
 test('power keys start a plain exponent without inserting visual parentheses', async () => {
   const source = await readFile(resolve(import.meta.dirname, '../components/calculator.tsx'), 'utf8');
-  assert.match(source, /data-testid="calc-key-eng" aria-pressed=\{st\.engineering\}/);
-  assert.match(source, /calculator-controls grid grid-cols-8/);
+  assert.match(source, /data-testid=\{k\.id === 'up' \? 'calc-key-fraction-up'[\s\S]*aria-pressed=\{[\s\S]*k\.id === 'eng' \? st\.engineering/);
+  assert.match(source, /onClick=\{\(\) => press\(k\.id, k\)\}/);
   assert.match(source, /'10x': '10\^'/);
   assert.match(source, /ex: 'e\^'/);
   assert.match(source, /pow: '\^'/);

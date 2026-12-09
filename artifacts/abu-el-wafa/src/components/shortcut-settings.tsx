@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Crosshair, Keyboard, RotateCcw, Unlink, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { dialogRtl } from '@/components/dialogs';
 import {
   ACTIONS, POINTER_COLORS, builtinFor, comboFromEvent, comboId, comboLabel, isModifierOnly, useRemote,
   type ActionId, type Combo, type PointerStyle,
 } from '@/lib/remote';
+import { MAX_PRESENTER_LASER_TRAIL_DURATION_SECONDS, MIN_PRESENTER_LASER_TRAIL_DURATION_SECONDS } from '@/lib/presenter-laser-trail.mjs';
 import { useSettings } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 
@@ -76,7 +78,7 @@ export function ShortcutSettingsPanel() {
     <div className="space-y-4" data-testid="panel-shortcut-settings">
       <section className="rounded-xl border border-border p-4 space-y-3">
           <h3 className="font-semibold flex items-center gap-2"><Crosshair className="size-4 text-[hsl(var(--gold))]" />{t('مؤشر العرض', 'Presenter pointer')}</h3>
-        <p className="text-xs text-muted-foreground leading-relaxed">{t('يحل محل مؤشر الماوس فوق الصفحة والسبورة ولا يضيف حبرًا. «خط الليزر» يرسم أثناء ضغط القلم أو المؤشر، ويبقى 10 ثوانٍ بعد رفعه.', 'Replaces the mouse cursor over page and board without adding ink. Laser line draws while the pen or pointer is held and remains for 10 seconds after release.')}</p>
+        <p className="text-xs text-muted-foreground leading-relaxed">{t('يحل محل مؤشر الماوس فوق الصفحة والسبورة ولا يضيف حبرًا. «خط الليزر» يرسم أثناء الضغط، وتتحكم في مدة بقائه بعد الرفع من الإعداد أدناه.', 'Replaces the mouse cursor over page and board without adding ink. Laser line draws while held; set how long it remains after release below.')}</p>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('شكل المؤشر', 'Pointer style')}>
           {([['laser', 'نقطة ليزر', 'Laser dot'], ['laser-line', 'خط ليزر', 'Laser line'], ['dot', 'نقطة ملونة', 'Colored dot'], ['ring', 'حلقة', 'Ring'], ['spotlight', 'بقعة ضوء', 'Spotlight']] as Array<[PointerStyle, string, string]>).map(([s, ar, en]) => (
             <button key={s} type="button" role="radio" aria-checked={p.style === s} data-testid={`pointer-style-${s}`} onClick={() => r.setPresenter({ style: s })}
@@ -88,6 +90,15 @@ export function ShortcutSettingsPanel() {
             {t('الحجم', 'Size')}
             <input data-testid="input-pointer-size" type="range" min={8} max={48} value={p.size} onChange={(e) => r.setPresenter({ size: Number(e.target.value) })} className="accent-[hsl(var(--gold))] w-32" />
             <span className="font-mono-num text-xs w-6">{p.size}</span>
+          </label>
+          <label className="flex min-w-56 flex-1 items-center gap-2 text-sm">
+            <span className="shrink-0">{t('مدة خط الليزر', 'Laser line duration')}</span>
+            <input data-testid="input-pointer-trail-duration" type="range"
+              min={MIN_PRESENTER_LASER_TRAIL_DURATION_SECONDS} max={MAX_PRESENTER_LASER_TRAIL_DURATION_SECONDS}
+              value={p.trailDurationSeconds}
+              onChange={(e) => r.setPresenter({ trailDurationSeconds: Number(e.target.value) })}
+              className="min-w-0 flex-1 accent-[hsl(var(--gold))]" />
+            <span className="w-10 shrink-0 text-end font-mono-num text-xs">{p.trailDurationSeconds} {t('ث', 's')}</span>
           </label>
           <div className={cn('flex items-center gap-1.5', p.style === 'laser' && 'opacity-40')} role="radiogroup" aria-label={t('اللون', 'Color')}>
             {POINTER_COLORS.map((col) => (
@@ -197,14 +208,16 @@ export function ShortcutSettingsDialog({ open, onOpenChange }: { open: boolean; 
   const { capturingRef } = useRemote();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      <ToolSettingsPanel asChild variant="dialog">
       <DialogContent dir="rtl" data-testid="dialog-shortcut-settings" onEscapeKeyDown={(e) => { if (capturingRef.current) e.preventDefault(); }}
-        className={cn(dialogRtl, 'max-w-2xl max-h-[88dvh] overflow-y-auto')}>
+        className={cn(dialogRtl, 'max-w-2xl')}>
         <DialogHeader className="text-start">
           <DialogTitle className="font-display text-2xl">{t('الاختصارات والريموت ومؤشر العرض', 'Shortcuts, remote & pointer')}</DialogTitle>
           <DialogDescription>{t('تُحفظ على هذا الجهاز فقط.', 'Saved on this device only.')}</DialogDescription>
         </DialogHeader>
         <ShortcutSettingsPanel />
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }

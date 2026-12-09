@@ -1,0 +1,21 @@
+:root[data-aew-theme='light'] .startup-splash__panel {
+  background: hsl(var(--card));
+}
+
+:root[data-aew-theme='light'] .startup-splash__arabic,
+:root[data-aew-theme='light'] .startup-splash__product,
+:root[data-aew-theme='light'] .startup-splash__eyebrow,
+:root[data-aew-theme='light'] .startup-splash__description,
+:root[data-aew-theme='light'] .startup-splash__local,
+:root[data-aew-theme='light'] .startup-splash__index {
+  color: hsl(var(--card-foreground));
+}
+
+.startup-splash__portrait-caption {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: hsl(220 43% 7% / .82);
+  color: hsl(0 0% 100%);
+  text-shadow: none;
+  backdrop-filter: blur(4px);
+}

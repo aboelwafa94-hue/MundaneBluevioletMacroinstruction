@@ -1,5 +1,6 @@
 import { Gauge, MoveVertical, Settings2, Zap } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Slider } from '@/components/ui/slider';
 import type { ScrollSettings } from '@/lib/scroll-settings';
 import { useSettings } from '@/lib/settings';
@@ -25,13 +26,14 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="scroll-settings-dialog" dir="rtl" className="max-w-xl max-h-[calc(100dvh-24px)] overflow-y-auto border-border bg-card text-card-foreground">
+      <ToolSettingsPanel asChild variant="dialog">
+      <DialogContent data-testid="scroll-settings-dialog" dir="rtl" className="max-w-xl border-border bg-card text-card-foreground">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-display text-xl">
             <MoveVertical className="size-5 text-[hsl(var(--petrol))]" />
             {t('إعدادات سرعة التمرير', 'Scroll speed settings')}
           </DialogTitle>
-          <DialogDescription>{t('تتطبق على قلم TACT في SCROLL، عجلة الماوس والريموت، وإيماءات التراكباد. محفوظة محليًا.', 'Applies to TACT in SCROLL mode, mouse and remote wheels, and trackpad gestures. Saved locally.')}</DialogDescription>
+          <DialogDescription>{t('تتطبق على سحب الإصبع والقلم في وضع التمرير، وعجلة الماوس والريموت وإيماءات التراكباد. محفوظة محليًا.', 'Applies to finger and pen drags in scroll mode, mouse and remote wheels, and trackpad gestures. Saved locally.')}</DialogDescription>
         </DialogHeader>
 
         <section className="space-y-3 rounded-xl border border-border bg-background/25 p-3">
@@ -61,7 +63,7 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
             detail={t('تدرّج قصير للعجلة والتنقل بين الصفحات بلا انجراف بعد رفع اليد؛ سحب TACT يظل مباشرًا لتقليل التأخير.', 'Short easing for wheels and page navigation, without drift; TACT dragging stays direct for low latency.')} />
           <ScrollToggle id="scroll-acceleration" testId="toggle-scroll-acceleration" checked={settings.acceleration} onChange={(acceleration) => patch({ acceleration })}
             title={t('تسارع الإيماءة', 'Gesture acceleration')}
-            detail={t('الحركة الأسرع تكتسب زيادة محدودة في المسافة، مع حد يمنع القفزات.', 'Faster gestures travel a little farther, with a cap to prevent jumps.')} />
+            detail={t('السحبة السريعة تقطع صفحات أكثر، وتزداد السرعة مع تتابع السحبات؛ السحب البطيء يظل دقيقًا.', 'A fast swipe travels several pages, and quick repeated swipes build speed while slow dragging stays precise.')} />
         </section>
 
         <div className="rounded-xl border border-[hsl(var(--petrol)/0.35)] bg-[hsl(var(--petrol)/0.06)] p-3 text-xs leading-6 text-muted-foreground">
@@ -69,6 +71,7 @@ export function ScrollSettingsDialog({ open, onOpenChange, settings, onSettings 
           <p>{t('عجلة الماوس والتراكباد وعجلة Air Mouse تمر عبر نفس الإعدادات. أزرار الصفحة من الريموت تحترم خيار التمرير الناعم. سحب مقبض شريط التمرير يظل مباشرًا إلى الموضع الذي تختاره.', 'Mouse, trackpad, and Air Mouse wheels use the same settings. Remote page keys respect smooth scrolling. Dragging the scrollbar thumb remains a direct move to the position you choose.')}</p>
         </div>
       </DialogContent>
+      </ToolSettingsPanel>
     </Dialog>
   );
 }

@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AnnObj } from './annotations';
+import { whiteboardPhotoLibraryKey } from './whiteboard-state';
 
 class MemoryStorage {
   private values = new Map<string, string>();
@@ -62,9 +63,29 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     await db.putFolder({ id: 'biology', name: 'Biology', createdAt: 2, parentId: 'grade-3' });
     const pdfBytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 0, 1]);
     const pptxBytes = new Uint8Array([80, 75, 3, 4, 0, 1, 2, 3, 4]);
+    const largePdfBytes = new Uint8Array(4 * 1024 * 1024).fill(7);
     await db.createDoc(meta('pdf-one', 'pdf', 'Arabic exam', 7, 'biology'), new Blob([pdfBytes], { type: 'application/pdf' }));
+    await db.createDoc(
+      { ...meta('large-pdf', 'pdf', 'Large exam', 2, 'biology'), size: largePdfBytes.byteLength },
+      new Blob([largePdfBytes], { type: 'application/pdf' }),
+    );
     await db.createDoc(meta('presentation-one', 'pptx', 'Biology lesson', 4, 'biology'), new Blob([pptxBytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
     await db.createDoc(meta('note-one', 'note', 'Study note', 1, 'biology'));
+    await db.saveStartupPortrait(new Blob(['saved startup portrait'], { type: 'image/jpeg' }));
+    await db.saveStartupBackground(new Blob(['saved startup background'], { type: 'image/webp' }));
+    const photoBlobKey = 'aew:whiteboard-photo:local-test-photo';
+    const photoBytes = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
+    await db.putBlob(photoBlobKey, new Blob([photoBytes], { type: 'image/png' }));
+    storage.setItem(whiteboardPhotoLibraryKey, JSON.stringify([{
+      id: 'local-test-photo', name: 'template background.png', blobKey: photoBlobKey,
+      width: 500, height: 700, createdAt: 123,
+    }]));
+    const sharedBoardOwner = 'workspace-whiteboard:pdf-one:presentation-one';
+    const sharedBoardPage = db.annKey(sharedBoardOwner, 'board', 2);
+    await db.saveAnnotationBatch(sharedBoardOwner, [[sharedBoardPage, [{
+      id: 'shared-board-photo', type: 'image', color: '#13213a', x: 0, y: 0, width: 500, height: 700,
+      src: '', assetId: photoBlobKey, opacity: 0.65, placement: 'behind',
+    } as unknown as AnnObj]]]);
 
     const slide1 = db.annKey('presentation-one', 'page', 1);
     const slide4 = db.annKey('presentation-one', 'page', 4);
@@ -117,8 +138,22 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     );
     assert.equal((await db.getDoc('pdf-one'))?.lastPage, 7, 'invalid backup must not clear current document data');
 
+    const invalidBase64 = JSON.parse(await backup.text()) as { blobs: Array<{ data: string }> };
+    invalidBase64.blobs[0].data = `${invalidBase64.blobs[0].data.slice(0, -1)}!`;
+    await assert.rejects(
+      db.importLocalBackup(new File([JSON.stringify(invalidBase64)], 'invalid-base64-backup.json', { type: 'application/json' })),
+      /بيانات ملف داخل النسخة الاحتياطية غير صالحة/,
+    );
+    assert.equal((await db.getDoc('large-pdf'))?.size, largePdfBytes.byteLength, 'invalid base64 must not clear current document data');
+
     await db.deleteDoc('pdf-one');
+    await db.deleteDoc('large-pdf');
     await db.deleteDoc('presentation-one');
+    await db.saveAnnotationBatch(sharedBoardOwner, [[sharedBoardPage, []]]);
+    await db.deleteBlob(photoBlobKey);
+    await db.deleteStartupPortrait();
+    await db.deleteStartupBackground();
+    storage.removeItem(whiteboardPhotoLibraryKey);
     await db.deleteFolder('biology');
     await db.deleteFolder('grade-3');
     await db.createDoc(meta('temporary', 'pdf', 'Temporary', 1), new Blob(['temporary'], { type: 'application/pdf' }));
@@ -126,6 +161,7 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
 
     await db.importLocalBackup(new File([backup], 'local-backup.json', { type: 'application/json' }));
     assert.equal((await db.getDoc('pdf-one'))?.lastPage, 7);
+    assert.equal((await db.getDoc('large-pdf'))?.size, largePdfBytes.byteLength);
     assert.equal((await db.getDoc('presentation-one'))?.lastPage, 4);
     assert.equal((await db.getDoc('presentation-one'))?.folderId, 'biology');
     assert.deepEqual((await db.listFolders()).map(({ id, parentId }) => [id, parentId]).sort(), [
@@ -133,7 +169,10 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
       ['grade-3', null],
     ]);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('pdf-one'))!.arrayBuffer()), pdfBytes);
+    assert.deepEqual(new Uint8Array(await (await db.getBlob('large-pdf'))!.arrayBuffer()), largePdfBytes);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('presentation-one'))!.arrayBuffer()), pptxBytes);
+    assert.equal(await (await db.getStartupPortrait())?.text(), 'saved startup portrait');
+    assert.equal(await (await db.getStartupBackground())?.text(), 'saved startup background');
     assert.equal((await db.getDoc('note-one'))?.kind, 'note');
     assert.deepEqual((await db.getAnnotations(notePage)).map((item) => item.id), ['note-page-mark']);
     assert.deepEqual((await db.getAnnotations(noteBoard)).map((item) => item.id), ['note-board-mark']);
@@ -141,6 +180,13 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     assert.deepEqual((await db.getAnnotations(slide4)).map((item) => item.id), ['slide-4-mark']);
     assert.deepEqual(await db.getAnnotations(teachingToolsPage), teachingToolsAnnotations,
       'cropped image data, hidden solution state, and exam answers remain local annotation records through backup restore');
+    assert.deepEqual(new Uint8Array(await (await db.getBlob(photoBlobKey))!.arrayBuffer()), photoBytes);
+    assert.deepEqual(JSON.parse(storage.getItem(whiteboardPhotoLibraryKey) ?? '[]'), [{
+      id: 'local-test-photo', name: 'template background.png', blobKey: photoBlobKey,
+      width: 500, height: 700, createdAt: 123,
+    }]);
+    assert.equal((await db.getAnnotations(sharedBoardPage))[0]?.id, 'shared-board-photo',
+      'shared whiteboard images and their local assets remain restorable');
     assert.equal(await db.hasPresentationAnnotationRecovery('presentation-one'), false);
     assert.equal(storage.getItem('aew:toolbar'), JSON.stringify({ size: 0.8 }));
     assert.equal(storage.getItem('aew:page-settings:presentation-one'), JSON.stringify({ turnMode: 'spread' }));

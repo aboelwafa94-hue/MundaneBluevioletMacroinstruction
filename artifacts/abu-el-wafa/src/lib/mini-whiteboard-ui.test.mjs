@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { miniWhiteboardBackgroundStyle } from './mini-whiteboard-render.ts';
+
+test('Mini Whiteboard activation stays first while settings move to the second opening', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const whiteboard = workspace.indexOf('data-testid="button-toggle-whiteboard"');
+  const mini = workspace.indexOf('testId="button-mini-whiteboard-place"');
+  const firstOpening = workspace.indexOf('{readerControls.collapseLevel >= 1 && <>', whiteboard);
+  const secondOpening = workspace.indexOf('{readerControls.collapseLevel === 2 && (', firstOpening);
+  const settings = workspace.indexOf('<MiniWhiteboardControls', secondOpening);
+  assert.ok(whiteboard >= 0 && mini > whiteboard && mini < secondOpening && settings > secondOpening);
+  assert.doesNotMatch(workspace.slice(firstOpening, secondOpening), /<MiniWhiteboardControls/,
+    'the first opening keeps activation only, not settings');
+  assert.match(workspace.slice(mini, secondOpening), /onClick=\{\(\) => \{\s*setTeacherSelectionMode\(null\);\s*setMiniWhiteboardPlacementActive/);
+  assert.match(workspace, /miniPlacementActive=\{miniWhiteboardPlacementActive && layer === 'page' && meta!\.kind === 'pdf'\}/);
+  assert.match(workspace, /onMiniWhiteboardCreate=\{createMiniWhiteboard\}/);
+  assert.match(workspace, /\[data-testid\^="mini-whiteboard-placement-"\], \[data-testid\^="mini-whiteboard-resize-"\]/,
+    'placement and resize gestures must be recognized as direct page manipulation');
+  assert.match(workspace, /if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)[\s\S]{0,300}handleSurfacePointerDownCapture\?\.\(event\)/,
+    'placement and resize gestures must bypass the reader scroll handler');
+  assert.match(workspace, /mini-whiteboard-placement-hint-\$\{p\.n\}/);
+  assert.match(workspace, /onPointerMoveCapture=\{\(event\) => \{\s*if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)/,
+    'the reader must not steal resize movement after the handle captures the pointer');
+  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*finishPptxTouchSwipe\(event\);\s*if \(isMiniWhiteboardDirectManipulationTarget\(event\.target\)\) return;/);
+  const createStart = workspace.indexOf('const createMiniWhiteboard = useCallback');
+  const createEnd = workspace.indexOf('const resizeMiniWhiteboard = useCallback', createStart);
+  assert.match(workspace.slice(createStart, createEnd), /updateMiniWhiteboardState[\s\S]*setMiniWhiteboardPlacementActive\(false\)/,
+    'successful placement must leave the selected pen or marker active');
+  assert.match(workspace, /data-testid=\{`mini-whiteboard-resize-\$\{extension\.id\}`\}[\s\S]{0,700}onPointerMove=\{moveMiniResize\}/);
+  assert.match(workspace, /Drag on the page to choose the space position and height; a tap alone adds nothing/);
+});
+
+test('collapsed Mini Whiteboards keep a draggable handle and hide, but retain, their ink', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /startHeight: extension\.collapsed \? 0 : extension\.height/,
+    'dragging down from a collapsed handle should size from zero');
+  assert.match(workspace, /!extension\.collapsed && \(\s*<div className="absolute left-0 top-0"/,
+    'collapsed spaces must hide the annotation layer without deleting its stored objects');
+  assert.match(workspace, /data-testid=\{`mini-whiteboard-resize-\$\{extension\.id\}`\}[\s\S]{0,500}extension\.collapsed \? 'اسحب لفتح مساحة السبورة المصغرة/,
+    'the collapsed grip remains available and explains how to restore the space');
+  assert.match(workspace, /MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX \/ Math\.max\(0\.1, p\.zoom\)/,
+    'the collapsed hit area must remain usable at different zoom levels');
+});
+
+test('PDF pages retain the last completed raster until the extended page is composed', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(workspace, /const \[extendedCanvasReady, setExtendedCanvasReady\] = useState\(false\)/);
+  assert.match(workspace, /opacity: extendedCanvasReady \? 0 : 1/);
+  assert.match(workspace, /setExtendedCanvasReady\(true\)/);
+  assert.match(workspace, /miniFlow\.segments\.map/);
+  assert.match(workspace, /miniFlow\.extensions\.map/);
+  assert.match(workspace, /onCanvasRendered=\{onPdfCanvasRendered\}/);
+});
+
+test('Mini Whiteboard keeps a narrow grip with a 44px touch target', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const miniWhiteboard = await readFile(new URL('./mini-whiteboard.ts', import.meta.url), 'utf8');
+  const start = workspace.indexOf('data-testid={`mini-whiteboard-resize-${extension.id}`}');
+  const end = workspace.indexOf('</button>', start);
+  const handle = workspace.slice(start, end);
+  assert.match(handle, /h-11 cursor-ns-resize touch-none bg-transparent/,
+    'the touch target is 44px and visually transparent');
+  assert.match(miniWhiteboard, /MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX = 44/,
+    'collapsed layout reserves enough space for the larger touch target');
+  assert.match(handle, /inset-x-0 bottom-1 h-1\.5 rounded-full/,
+    'only a narrow strip is shown at rest');
+  assert.match(handle, /h-1 w-12/,
+    'the centered grip remains easy to recognize');
+});
+
+test('uploaded Mini Whiteboard art fills and grows with the extension without distortion', () => {
+  const shared = {
+    backgroundColor: '#fff',
+    lineColor: '#ddd',
+    lineSpacing: 24,
+    lineOpacity: 50,
+    imageDataUrl: 'data:image/png;base64,AA==',
+  };
+  const blank = miniWhiteboardBackgroundStyle({ ...shared, template: 'blank' });
+  const ruled = miniWhiteboardBackgroundStyle({ ...shared, template: 'ruled' });
+  assert.equal(blank.backgroundSize, 'cover');
+  assert.equal(blank.backgroundPosition, 'center top');
+  assert.equal(ruled.backgroundSize, 'cover, 100% 24px');
+  assert.equal(ruled.backgroundPosition, 'center top, 0 0');
+});
+
+test('Mini Whiteboard resizing preserves the reader anchor and animates lightly', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const stylesheet = await readFile(new URL('../index.css', import.meta.url), 'utf8');
+  assert.match(workspace, /overflowAnchor: miniWhiteboardResizeActive \? 'none' : undefined/,
+    'the reader must not scroll-anchor the page while its Mini Whiteboard grows');
+  assert.match(workspace, /else if \(miniWhiteboardResizeActive\)[\s\S]{0,180}el\.scrollTop = fixedScrollTop/,
+    'layout changes must keep the reader at the captured scroll offset during resize');
+  assert.match(workspace, /onMiniWhiteboardResizeStart=\{beginMiniWhiteboardResize\}/);
+  assert.match(workspace, /onMiniWhiteboardResizeEnd=\{endMiniWhiteboardResize\}/);
+  assert.match(workspace, /resize\.frame = requestAnimationFrame/);
+  assert.match(workspace, /mini-whiteboard-extension-enter/);
+  assert.match(stylesheet, /mini-whiteboard-extension-enter 140ms/);
+  assert.match(stylesheet, /prefers-reduced-motion: reduce[\s\S]*?mini-whiteboard-extension-enter \{ animation: none; \}/);
+});
+
+test('Mini Whiteboard controls expose local templates, placement, undo, and a separate PDF copy', async () => {
+  const controls = await readFile(new URL('../components/mini-whiteboard-controls.tsx', import.meta.url), 'utf8');
+  assert.match(controls, /readMiniWhiteboardTemplateLibrary/);
+  assert.match(controls, /writeMiniWhiteboardTemplateLibrary/);
+  assert.match(controls, /data-testid="button-mini-whiteboard-settings"/);
+  assert.match(controls, /<PanelsTopLeft className="size-4" \/>/);
+  assert.match(controls, /text-\[6px\].*>MIN<\/span>/);
+  assert.doesNotMatch(controls, /data-testid="button-mini-whiteboard-place"/,
+    'opening settings must be separate from immediately activating placement');
+  assert.match(controls, /Undo delete/);
+  assert.match(controls, /data-testid="button-mini-whiteboard-export"/);
+  assert.match(controls, /data-testid="button-mini-whiteboard-global-default"/);
+  assert.match(controls, /existing spaces stay unchanged/i);
+  assert.match(controls, /background image/i);
+});

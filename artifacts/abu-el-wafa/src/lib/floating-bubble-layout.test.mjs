@@ -20,6 +20,31 @@ test('floating bubbles remain reachable inside the viewport', () => {
   );
 });
 
+test('floating PDF bubble uses the document first-page preview and docks without a colored circle', async () => {
+  const [workspace, bubbles, styles] = await Promise.all([
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/floating-bubble-stack.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/calculator.css', import.meta.url), 'utf8'),
+  ]);
+  assert.match(workspace, /thumbnail: floatingPdfDocument\?\.thumbnail \|\| \(layout\.secondaryId \? floatingPdfThumbnailFallbacks\[layout\.secondaryId\] : null\) \|\| null/);
+  assert.match(workspace, /doc\?\.kind !== 'pdf'[\s\S]*doc\.thumbnail \|\| floatingPdfThumbnailFallbacks\[docId\]/);
+  assert.match(workspace, /const lease = await acquirePdfDocument\(doc\.id, blob, controller\.signal\)/);
+  assert.match(workspace, /const thumbnail = await renderPdfFirstPageThumbnail\(lease\.pdf\)/);
+  assert.match(workspace, /return \(\) => controller\.abort\(\)/);
+  assert.match(workspace, /setFloatingPdfThumbnailFallbacks\(\(current\) => current\[doc\.id\]/);
+  assert.match(workspace, /onOpen: restoreFloatingPdf/);
+  assert.match(bubbles, /bubble\.thumbnail\s*\?\s*<span[^>]*floating-mini-document-cover/);
+  assert.match(bubbles, /<img src=\{bubble\.thumbnail\} alt="" draggable=\{false\}/);
+  assert.match(bubbles, /: <BookOpen aria-hidden="true"/);
+  assert.match(bubbles, /const restoreBubble = \(bubble: FloatingBubbleRegistration\) => \{\s*setExpanded\(false\);\s*bubble\.onOpen\(\);/);
+  assert.match(bubbles, /size-12 touch-none place-items-center/);
+  assert.match(bubbles, /if \(ignoreClickRef\.current\) return;\s*restoreBubble\(bubble\);/);
+  assert.match(bubbles, /!isEdgeBubble && 'theme-chrome'/);
+  assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="pdf"\]\[data-bubble-docked="right"\] \.floating-bubble-shell-pdf/);
+  assert.match(styles, /\.floating-bubble-button\[data-bubble-kind="pdf"\]\s*\{[^}]*background:\s*transparent !important/s);
+  assert.match(styles, /\.floating-mini-document-cover img\s*\{[^}]*object-fit:\s*cover/s);
+});
+
 test('bubbles group only when the dragged bubble reaches the merge target', () => {
   assert.equal(floatingBubblesShouldGroup({ x: 100, y: 100 }, { x: 150, y: 100 }), true);
   assert.equal(floatingBubblesShouldGroup({ x: 100, y: 100 }, { x: 160, y: 100 }), false);
@@ -33,11 +58,15 @@ test('automatic floating-window collapse happens on the primary PDF unless pinne
   assert.equal(shouldAutoCollapseFloatingWindow({ primaryPdf: false }), false);
 });
 
-test('primary PDF pointer interaction wires to auto-collapse and both windows expose pin controls', async () => {
+test('document-surface interaction auto-collapses the calculator and primary PDFs collapse floating windows', async () => {
   const [workspace, calculator] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/calculator.tsx', import.meta.url), 'utf8'),
   ]);
+  assert.match(calculator, /document\.addEventListener\('pointerdown', minimizeFromDocumentSurface, true\)/);
+  assert.match(calculator, /target\.closest\('\[data-testid="calculator"\]'\)/);
+  assert.match(calculator, /target\.closest\('\[data-testid="workspace-scroll"\]'\)/);
+  assert.match(calculator, /minimizeIfUnpinned\(\)/);
   assert.match(workspace, /onPrimaryPdfSurfaceInteract=\{pane === 'primary' \? collapseFloatingWindowsFromPrimaryPdf : undefined\}/);
   assert.match(workspace, /meta\?\.kind === 'pdf' && layer === 'page'\) onPrimaryPdfSurfaceInteract\?\.\(\)/);
   assert.match(workspace, /data-testid="button-pin-floating"/);
@@ -69,7 +98,9 @@ test('floating window size controls scale and clamp the window inside fullscreen
 
 test('primary and floating PDFs have separate fullscreen controls and states', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /data-testid="button-primary-pdf-fullscreen"/);
+  assert.doesNotMatch(workspace, /data-testid="button-primary-pdf-fullscreen"/,
+    'the redundant standalone fullscreen bubble should stay removed');
+  assert.match(workspace, /data-testid="button-primary-pdf-fullscreen-from-floating"/);
   assert.match(workspace, /aew:toggle-primary-pdf-fullscreen/);
   assert.match(workspace, /if \(pane !== 'primary'\) return;/);
   assert.match(workspace, /data-testid="button-floating-pdf-fullscreen"/);
@@ -82,15 +113,17 @@ test('primary and floating PDFs have separate fullscreen controls and states', a
   assert.match(workspace, /floatingFitRevision/);
 });
 
-test('fullscreen utility icons are separated into labeled groups with touch-sized buttons', async () => {
+test('fullscreen keeps essential controls fixed and folds secondary actions into a labeled menu', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /data-testid="fullscreen-top-utility-controls"[^]*max-w-\[calc\(100vw-8rem\)\][^]*gap-6/);
-  assert.match(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*items-center gap-4/);
-  assert.match(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*items-center gap-4/);
-  assert.match(workspace, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 z-\[70\][^]*isFullscreen \? 'top-3' : 'top-14'/);
-  assert.match(workspace, /size-11 shrink-0 place-items-center rounded-xl/);
-  assert.doesNotMatch(workspace, /aria-label=\{t\('التنقل بين الملفات', 'File navigation'\)\}[^]*bg-\[hsl\(221_46%_7%\/0\.92\)\]/);
-  assert.doesNotMatch(workspace, /aria-label=\{t\('أدوات الدرس والرسم', 'Teaching and drawing tools'\)\}[^]*bg-\[hsl\(221_46%_7%\/0\.92\)\]/);
+  assert.match(workspace, /data-testid="fullscreen-top-utility-controls"[^]*max-w-\[calc\(100vw-8rem\)\][^]*gap-2/);
+  assert.match(workspace, /fullscreenModeMenu[\s\S]*fullscreenToggleButton[\s\S]*fullscreenUtilityMenu/);
+  assert.match(workspace, /data-testid="button-fullscreen-utility-menu"/);
+  assert.match(workspace, /data-testid="button-fullscreen-files"[\s\S]*DropdownMenuItem/);
+  assert.match(workspace, /data-testid="button-open-teacher-tools-fullscreen"[\s\S]*DropdownMenuItem/);
+  assert.match(workspace, /data-testid="button-geometry-tools-fullscreen"[\s\S]*DropdownMenuItem/);
+  assert.match(workspace, /data-testid="fullscreen-right-utility-controls"[\s\S]*button-fullscreen-back-library/);
+  assert.match(workspace, /data-testid="fullscreen-floating-actions"[^]*absolute right-3 top-3 z-\[90\]/);
+  assert.match(workspace, /grid size-10 shrink-0 touch-manipulation place-items-center/);
 });
 
 test('ungrouped bubbles are separated and clamped even near a screen edge', () => {

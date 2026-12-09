@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
+  MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED, POINTER_FLING_CARRY_FACTOR,
+  POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED,
+} from './pointer-pan.ts';
+
+const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
+const renderWindow = readFileSync(new URL('./scroll-render-window.ts', import.meta.url), 'utf8');
+const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
+const renderHold = readFileSync(new URL('./app-render-holds.ts', import.meta.url), 'utf8');
+const frameTiming = readFileSync(new URL('./frame-timing.ts', import.meta.url), 'utf8');
+
+test('the fling keeps its launch and decay while ending with a finer low-speed tail', () => {
+  assert.equal(MAX_POINTER_FLING_SPEED, 7);
+  assert.equal(POINTER_FLING_DECAY_MS, 325);
+  assert.equal(POINTER_FLING_MAX_MS, 2600);
+  assert.equal(POINTER_FLING_STOP_SPEED, 0.025);
+  assert.equal(POINTER_FLING_CARRY_FACTOR, 0.55);
+  assert.equal(MAX_POINTER_FLING_CARRY_SPEED, 10.5);
+});
+
+test('Android touch alone gets a longer gradual glide without changing desktop input', () => {
+  assert.equal(ANDROID_TOUCH_FLING_DECAY_MS, 420);
+  assert.equal(ANDROID_TOUCH_FLING_STOP_SPEED, 0.008);
+  assert.equal(ANDROID_TOUCH_FLING_MAX_MS, 3300);
+  assert.match(inputMode, /activePan\.snapType,\s*activePan\.exactTouchScroll,\s*\)/,
+    'only exact Android finger scrolling enables the longer glide');
+  assert.match(inputMode, /decayMs: androidTouchGlide \? ANDROID_TOUCH_FLING_DECAY_MS : POINTER_FLING_DECAY_MS/);
+  assert.match(inputMode, /stopSpeed: androidTouchGlide \? ANDROID_TOUCH_FLING_STOP_SPEED : POINTER_FLING_STOP_SPEED/);
+  assert.match(inputMode, /maxDurationMs: androidTouchGlide \? ANDROID_TOUCH_FLING_MAX_MS : POINTER_FLING_MAX_MS/);
+});
+
+test('Android separates slow full-quality rendering from fast low-resolution previews', () => {
+  assert.match(canvas, /const previewQueuePriority = \(\) => previewRenderPriority\(\s*androidDiagnosticsEnabled && isAppFastScrollActive\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*priorityRef\.current,/);
+  assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
+  assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);
+  assert.match(canvas, /joinPdfRenderFlight\(key\)/);
+  assert.match(canvas, /flight\?\.complete\(cacheReady\)/);
+  assert.match(canvas, /export function setPdfRenderHold\(hold: boolean, fast\?: boolean\)/);
+  assert.match(canvas, /isAppFastScrollActive\(\)/);
+  assert.match(canvas, /shouldPausePdfRender\(render\.priority\(\), androidRuntime, render\.kind\)/);
+  assert.match(canvas, /!shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\), kind\)/);
+  assert.match(canvas, /if \(isAppScrollRenderHeld\(\)\)/);
+  assert.match(canvas, /queue\.findIndex\(\(job\) => !job\.cancelled\s*&& !shouldPausePdfRender/);
+  assert.match(canvas, /onScrollHoldCancel\?: \(\) => void/);
+  assert.match(canvas, /isAppScrollRenderHeld\(\)\s*&&\s*shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\), kind\)/);
+  assert.match(canvas, /cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true/);
+  assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
+  assert.match(canvas, /mainTask\.onContinue = \(continueRendering: \(\) => void\) => schedulePdfRenderContinuation/);
+  assert.match(canvas, /retryAfterHoldRef\.current = true/);
+  assert.match(renderHold, /scrollMotionActive && priority !== 0 && priority !== 1/);
+  assert.match(renderHold, /activeInteractions\.size > 0 && priority !== 0/);
+  assert.match(renderHold, /setAppInteractionRenderHold/);
+});
+
+test('Android adapts PDF prefetch and hold state to current motion', () => {
+  assert.match(workspace, /renderMotionUpdateRef\.current\(state\);/);
+  assert.match(workspace, /const updateAndroidRenderMotion = useCallback/);
+  assert.match(workspace, /fastScroll = isFastScrollSample\(speed, deltaPx, elapsedMs, isAppFastScrollActive\(\)\)/);
+  assert.match(workspace, /updateAndroidRenderMotion\('scroll', fastScroll\)/);
+  assert.match(workspace, /adaptivePagePadding\(/);
+  assert.match(workspace, /updateAndroidRenderMotion\('scroll', fastScroll\)/);
+  assert.doesNotMatch(workspace, /MAX_FLING_PREVIEW_AHEAD|ANDROID_FLING_PREVIEW_LOOKAHEAD_MS/);
+  assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*\);/);
+  assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
+  assert.match(workspace, /A still finger is not motion/);
+});
+
+test('touch motion reports drag, fling, and release states', () => {
+  assert.match(inputMode, /onScrollMotionStateChange\?: \(state: 'drag' \| 'fling' \| null\) => void,/);
+  assert.match(inputMode, /const onScrollMotionStateChangeRef = useRef\(onScrollMotionStateChange\);/);
+  assert.match(inputMode, /onScrollMotionStateChangeRef\.current\?\.\('drag'\);/);
+  assert.match(inputMode, /momentumPan\.current = active;\s*onScrollMotionStateChangeRef\.current\?\.\('fling'\);/);
+  assert.match(inputMode, /onScrollMotionStateChangeRef\.current\?\.\(null\);/);
+  assert.match(inputMode, /if \(activePan\.exactTouchScroll\) \{[\s\S]*?flushPendingTouchPan\(\s*activePan, e\.currentTarget/);
+  assert.match(inputMode, /active\.samples = pushPointerPanSample\(active\.samples, at/);
+});
+
+test('Android finger movement applies immediately at 1:1 without waiting for another frame', () => {
+  const exactTouchBranch = inputMode.slice(
+    inputMode.indexOf('if (drag.exactTouchScroll) {', inputMode.indexOf('const onPointerMoveCapture')),
+    inputMode.indexOf('\n    const elapsed = now - drag.lastAt;', inputMode.indexOf('const onPointerMoveCapture')),
+  );
+  assert.match(exactTouchBranch, /accumulatePointerPanDelta\(drag\.pending, dx, dy\)/);
+  assert.match(exactTouchBranch, /flushPendingTouchPan\(drag, e\.currentTarget, panBounds\.current,[\s\S]*?now\)/);
+  assert.doesNotMatch(exactTouchBranch, /requestAnimationFrame/);
+  assert.match(inputMode, /applyPointerPan\(surface, x, y, 1, lockHorizontal, bounds\)/);
+  assert.match(inputMode, /pointerPanGain\(e\.pointerType, drag\.exactTouchScroll, gain, dragResistanceRef\.current, boost\)/);
+});
+
+test('frame timing reports observed cadence and excludes stationary tail frames', () => {
+  assert.match(workspace, /FRAME_TIMING_ACTIVE_WINDOW_MS/);
+  assert.match(workspace, /ANDROID_FRAME_SAMPLE_WINDOW_MS/);
+  assert.match(frameTiming, /MIN_COMPARABLE_FRAME_COUNT = 600/);
+  assert.match(workspace, /if \(now - Math\.max\(lastScrollAt, lastTouchEventAt\) > FRAME_TIMING_ACTIVE_WINDOW_MS\)/);
+  assert.match(workspace, /summarizeFrameIntervals\(intervals/);
+});

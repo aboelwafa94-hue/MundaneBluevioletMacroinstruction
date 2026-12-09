@@ -103,6 +103,25 @@ function outerGroupEnd(source: string) {
   return -1;
 }
 
+function isStandaloneFractionGroup(source: string) {
+  let depth = 0;
+  let slashCount = 0;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === '(') depth++;
+    else if (char === ')') depth--;
+    else if (depth === 0 && char === '/') {
+      slashCount++;
+      if (slashCount > 1) return false;
+    } else if (depth === 0 && '+-*÷'.includes(char)) {
+      const previous = source[index - 1];
+      if ('+-'.includes(char) && (index === 0 || /[+\-*/^(,eE]/.test(previous))) continue;
+      return false;
+    }
+  }
+  return slashCount === 1;
+}
+
 function hasOnlyUnclosedLeadingGroup(source: string) {
   if (!source.startsWith('(')) return false;
   const openGroups: number[] = [];
@@ -185,9 +204,8 @@ function renderExpression(source: string, depth: number, offset: number, options
   if (depth >= MAX_DISPLAY_DEPTH || source.length > MAX_DISPLAY_LENGTH) return source;
 
   const groupEnd = outerGroupEnd(source);
-  // While users are entering a grouped fraction, the outer parenthesis may be
-  // temporarily unclosed. Keep that character editable, but still render the
-  // complete division inside it as a stacked numerator and denominator.
+  // While users are entering a fraction template, its outer group may be
+  // temporarily unclosed. Keep the input editable and preserve its operators.
   if (hasOnlyUnclosedLeadingGroup(source) && /[\/÷]/.test(source.slice(1))) {
     return (
       <span className="calc-expression-group">
@@ -197,7 +215,13 @@ function renderExpression(source: string, depth: number, offset: number, options
     );
   }
   if (groupEnd === source.length - 1) {
-    return <span className="calc-expression-group">{renderPlainText('(', offset, options)}<span>{renderExpression(source.slice(1, -1), depth + 1, offset + 1, options)}</span>{renderPlainText(')', offset + source.length - 1, options)}</span>;
+    const inner = source.slice(1, -1);
+    if (isStandaloneFractionGroup(inner)) {
+      // Keep parentheses for evaluation, but hide redundant grouping around a
+      // single stacked fraction so products read as "1 × [fraction]".
+      return renderExpression(inner, depth + 1, offset + 1, options);
+    }
+    return <span className="calc-expression-group">{renderPlainText('(', offset, options)}<span>{renderExpression(inner, depth + 1, offset + 1, options)}</span>{renderPlainText(')', offset + source.length - 1, options)}</span>;
   }
 
   const addIndex = lastTopLevelOperator(source, '+-');
@@ -214,7 +238,7 @@ function renderExpression(source: string, depth: number, offset: number, options
   const multiplyIndex = lastTopLevelOperator(source, '*/÷');
   if (multiplyIndex > 0) {
     const operator = source[multiplyIndex];
-    if (operator === '/' || operator === '÷') {
+    if (operator === '/') {
       const slashIndex = offset + multiplyIndex;
       const numeratorRaw = source.slice(0, multiplyIndex);
       const denominatorRaw = source.slice(multiplyIndex + 1);
@@ -260,7 +284,7 @@ function renderExpression(source: string, depth: number, offset: number, options
     return (
       <span className="calc-expression-term">
         {renderExpression(source.slice(0, multiplyIndex), depth + 1, offset, options)}
-        {renderPlainText(source[multiplyIndex], offset + multiplyIndex, options, '×', 'calc-expression-operator')}
+        {renderPlainText(source[multiplyIndex], offset + multiplyIndex, options, operator === '*' ? '×' : '÷', 'calc-expression-operator')}
         {renderExpression(source.slice(multiplyIndex + 1), depth + 1, offset + multiplyIndex + 1, options)}
       </span>
     );

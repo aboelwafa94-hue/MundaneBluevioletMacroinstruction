@@ -17,6 +17,23 @@ test('Floating Bar can pan from tool buttons on touch without turning a drag int
   assert.match(component, /onClickCapture=\{suppressToolbarClick\}/);
 });
 
+test('toolbar dragging paints at animation-frame rate without rerendering for every pointer event', () => {
+  const moveHandler = component.slice(component.indexOf('const onGripMove ='), component.indexOf('const onGripUp ='));
+  assert.match(moveHandler, /window\.requestAnimationFrame/);
+  assert.match(moveHandler, /root\.style\.left = `\$\{latest\.x\}px`/);
+  assert.match(moveHandler, /root\.style\.top = `\$\{latest\.y\}px`/);
+  assert.doesNotMatch(moveHandler, /setDrag\(/);
+  assert.match(component, /window\.cancelAnimationFrame\(dragFrameRef\.current\)/);
+  assert.doesNotMatch(component, /onPointerMove=\{onGripMove\}/);
+});
+
+test('Shape library keeps wheel, pen, and touch scrolling with a narrow quiet scrollbar', () => {
+  assert.match(component, /shape-picker-scroll max-h-\[min\(56dvh,24rem\)\][^"]*overflow-y-auto overscroll-contain/);
+  assert.match(styles, /\.shape-picker-scroll\s*\{[^}]*scrollbar-width:\s*thin/s);
+  assert.match(styles, /\.shape-picker-scroll::-webkit-scrollbar\s*\{\s*width:\s*4px;\s*height:\s*4px;/);
+  assert.match(styles, /\.shape-picker-scroll::-webkit-scrollbar-button\s*\{\s*display:\s*none;/);
+});
+
 test('Floating Bar keeps mode and presenter controls fixed outside its tool scroller', () => {
   assert.match(component, /const vertical = toolbarDockAxis\(dock\) === 'vertical'/);
   assert.match(component, /toolbar-vertical-scroll flex-col flex-nowrap/);
@@ -39,6 +56,13 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   assert.match(component, /\{verticalScroll && gripControl\('toolbar-vertical-fixed-grip'\)\}/);
 });
 
+test('side-docked compact bar fills the usable height below and above page controls', () => {
+  assert.match(component, /const verticalSideDocked = verticalScroll && !drag && \(dock === 'left' \|\| dock === 'right'\)/);
+  assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: 56,\s*bottom: 56,\s*transform: 'none'\s*\}/);
+  assert.match(component, /height: verticalSideDocked \? '100%' : undefined/);
+  assert.match(component, /maxHeight: verticalScroll\s*\?\s*verticalSideDocked \? '100%' : `min/);
+});
+
 test('Floating Bar uses an overlay drag line without adding toolbar height', () => {
   assert.match(component, /barVisibleCount:\s*8/);
   assert.match(component, /const updatedBarVisibleCount = value\?\.barVisibleCountRevision === 2\s*\?\s*storedBarVisibleCount\s*:\s*storedBarVisibleCount === 6 \? 8\s*:\s*storedBarVisibleCount === 10 \? 12/);
@@ -49,7 +73,7 @@ test('Floating Bar uses an overlay drag line without adding toolbar height', () 
   assert.match(component, /toolbar-horizontal-fixed-grip/);
   assert.match(component, /toolbar-grip-line-horizontal/);
   assert.match(component, /const gripControl = \(positionClass: string\)/);
-  assert.match(component, /width: compactDockedExpanded \? '100%' : verticalScroll\s*\?\s*`min\(\$\{verticalRailWidth\}px, calc\(100vw - 16px\)\)`\s*:\s*horizontalScroll \? 'max-content' : undefined/);
+  assert.match(component, /width: topDockedMerged\s*\?\s*'calc\(100% - var\(--fullscreen-toolbar-left-reserve, 0px\) - var\(--fullscreen-toolbar-right-reserve, 0px\)\)'/);
   assert.match(component, /maxWidth: compactDockedExpanded \? '100%' : horizontalScroll/);
   assert.match(settingsCenter, /value=\{toolbarPresentation\.barVisibleCount\} min=\{3\} max=\{12\}/);
   assert.match(settings, /data-testid="range-toolbar-visible-count"/);
@@ -72,7 +96,7 @@ test('Floating Bar collapses to one draggable selected-tool icon and expands on 
   assert.match(component, /data-toolbar-selected-tool=\{selectedToolId\}/);
   assert.match(component, /data-testid="floating-bar-current-tool"/);
   assert.match(component, /collapsedFloatingBar:\s*p\.state\.style === 'compact' && p\.state\.collapsed/);
-  assert.match(component, /defaultCompactTopLeft/);
+  assert.match(component, /const compactDockedHorizontal = compactScroll && \(dock === 'top' \|\| dock === 'bottom'\)/);
   assert.doesNotMatch(component, /toolbar-collapsed-controls/);
 });
 
@@ -85,31 +109,74 @@ test('Floating Bar auto-collapses only when it is free-floating', () => {
   assert.match(component, /if \(p\.state\.style !== 'compact' \|\| p\.state\.collapsed\s*\|\|\s*p\.state\.dock !== 'float' \|\| !p\.presentation\.floatingBarAutoCollapse\)/);
   assert.match(component, /latest\.style === 'compact' && latest\.dock === 'float' && !latest\.hidden && !latest\.collapsed/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*position:\s*sticky;[^}]*right:\s*0;/s);
+  assert.match(styles, /\[dir="rtl"\] \.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*left:\s*0;[^}]*right:\s*auto;[^}]*box-shadow:\s*8px 0/s);
+  assert.match(styles, /\[dir="rtl"\] \.toolbar-surface\.floating-bar-capsule\[data-toolbar-theme="dark"\] \.toolbar-horizontal-fixed-collapse\s*\{[^}]*box-shadow:\s*8px 0/s);
 });
 
-test('fullscreen top docking merges the bar without moving existing controls', () => {
+test('top docking shares a centered scroll lane in fullscreen and normal mode', () => {
+  assert.match(component, /const topDockedMerged = topDockedExpanded/);
+  assert.match(component, /data-top-docked-merged=\{topDockedMerged \? 'true' : undefined\}/);
   assert.match(component, /data-fullscreen-top-merged=\{fullscreenTopDocked \? 'true' : undefined\}/);
-  assert.match(component, /fullscreenTopDocked = compactScroll && p\.fullscreen && dock === 'top'\s*&& !p\.state\.collapsed && !drag/);
-  assert.match(component, /const topDockedExpanded = compactScroll && dock === 'top'\s*&& \(p\.state\.positioned \|\| p\.fullscreen\) && !p\.state\.collapsed && !drag/);
-  assert.match(component, /const compactDockedHorizontal = compactScroll && \(p\.state\.positioned \|\| \(p\.fullscreen && dock === 'top'\)\)/);
+  assert.match(component, /data-shared-pane-top-merged=\{sharedPaneNormalTopDocked \? 'true' : undefined\}/);
+  assert.match(component, /fullscreenTopDocked = topDockedMerged && p\.fullscreen/);
+  assert.match(component, /sharedPaneNormalTopDocked = p\.sharedPaneLayout && !p\.fullscreen/);
+  assert.match(component, /mainToolbars = !p\.fullscreen[\s\S]*document\.querySelectorAll<HTMLElement>\('\[data-testid="main-document-toolbar"\]'\)/);
+  assert.match(component, /p\.fullscreen \|\| sharedPaneNormalTopDocked \? 208 : 0/);
+  assert.match(component, /p\.fullscreen \|\| sharedPaneNormalTopDocked \? 144 : normalFullscreenToggle \? 80 : 0/);
+  assert.match(component, /top: 0, bottom: 'auto'/);
+  assert.match(component, /const topDockedExpanded = compactScroll && dock === 'top' && !p\.state\.collapsed && !drag/);
+  assert.match(component, /observeSize\(rootRef\.current\)/);
+  assert.match(component, /const bounds = \(p\.fullscreen \? surface : rootRef\.current\)\?\.getBoundingClientRect\(\)\s*\?\?\s*surface\.getBoundingClientRect\(\)/);
+  assert.match(component, /const compactDockedHorizontal = compactScroll && \(dock === 'top' \|\| dock === 'bottom'\)/);
   assert.match(component, /data-toolbar-top-safe-insets=\{topDockedExpanded \? 'true' : undefined\}/);
   assert.match(component, /fullscreen-top-utility-controls/);
-  assert.match(component, /button-fullscreen-toggle-pinned/);
+  assert.match(component, /fullscreen-right-utility-controls/);
+  assert.match(component, /p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="fullscreen-right-utility-controls"\]'\)/);
+  assert.match(component, /normalFullscreenToggle = !p\.fullscreen[\s\S]*button-workspace-fullscreen-toggle/);
+  assert.match(component, /observeSize\(normalFullscreenToggle\)/);
+  assert.doesNotMatch(component, /!p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="button-fullscreen-toggle-pinned"\]'\)/);
+  assert.match(component, /button-workspace-fullscreen-toggle/);
   assert.match(component, /button-header-fullscreen/);
-  assert.match(component, /Math\.max\(reserve, 144, bounds\.right - rect\.left \+ 16\)/);
+  assert.match(component, /const requestedRightReserve = rightRects\.reduce/);
+  assert.match(component, /const mainToolbars = !p\.fullscreen[\s\S]*document\.querySelectorAll<HTMLElement>\('\[data-testid="main-document-toolbar"\]'\)/);
+  assert.match(component, /mainToolbarControls\(\)\.map\(\(element\) => element\.getBoundingClientRect\(\)\)/);
+  assert.match(component, /const mainToolbarFixedGroups = \(\) => mainToolbars\.flatMap/);
+  assert.match(component, /mainToolbarGroupRects[\s\S]*filter\(\(rect\) => rect\.left \+ rect\.width \/ 2 < centerX\)/);
+  assert.match(component, /document\.querySelector<HTMLElement>\('\[data-testid="button-header-fullscreen"\]'\)/);
+  assert.doesNotMatch(component, /overlapsToolbarBand/);
   assert.match(component, /fullscreen-toolbar-left-reserve/);
   assert.match(component, /fullscreen-toolbar-right-reserve/);
-  assert.match(styles, /data-toolbar-top-safe-insets="true"\]\s*\{\s*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 0px\);\s*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 144px\)/);
+  assert.match(component, /const leftReserve = Math\.ceil\(Math\.min\(bounds\.width, requestedLeftReserve\)\)/);
+  assert.match(component, /const rightReserve = Math\.ceil\(Math\.min\(bounds\.width, requestedRightReserve\)\)/);
+  assert.doesNotMatch(component, /insetScale|maxReserve = Math\.max/);
+  assert.match(component, /topDockedMerged\s*\?\s*'calc\(100% - var\(--fullscreen-toolbar-left-reserve, 0px\) - var\(--fullscreen-toolbar-right-reserve, 0px\)\)'/);
+  assert.match(styles, /data-toolbar-top-safe-insets="true"\]:not\(\[data-top-docked-merged="true"\]\)\s*\{[^}]*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 0px\);[^}]*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 144px\)/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-top-docked-merged="true"\]\s*\{[^}]*--fullscreen-toolbar-left-reserve:\s*0px;[^}]*--fullscreen-toolbar-right-reserve:\s*0px;[^}]*margin-left:\s*var\(--fullscreen-toolbar-left-reserve, 0px\);[^}]*margin-right:\s*var\(--fullscreen-toolbar-right-reserve, 0px\);/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-fullscreen-top-merged="true"\]\s*\{[^}]*--fullscreen-toolbar-left-reserve:\s*208px;[^}]*--fullscreen-toolbar-right-reserve:\s*144px;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-tools-viewport\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;/s);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-fullscreen-top-merged="true"\]\s*\{[^}]*justify-content:\s*center;/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-top-docked-merged="true"\]::before\s*\{[^}]*pointer-events:\s*none;/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-top-docked-merged="true"\]\s*\{[^}]*pointer-events:\s*none;/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-top-docked-merged="true"\] \.toolbar-surface\s*\{[^}]*pointer-events:\s*auto;/s);
   assert.match(styles, /\.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*justify-content:\s*safe center;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule:not\(\.toolbar-vertical-shell\) \.toolbar-tools-viewport\s*\{[^}]*flex:\s*0 1 auto;/s);
+});
+
+test('top docking remeasures late-mounted controls and clips scrolling between them', () => {
+  assert.match(component, /const portalHost = rootRef\.current\?\.parentElement \?\? surface\.parentElement \?\? document\.body/);
+  assert.match(component, /const fullscreenLeftControls = p\.fullscreen\s*\?\s*document\.querySelector/);
+  assert.match(component, /const rightControls = \[/);
+  assert.match(component, /const observeSize = \(element: HTMLElement \| null \| undefined\)/);
+   assert.match(component, /\}, p\.fullscreen \|\| sharedPaneNormalTopDocked \? 208 : 0\)/);
+   assert.match(component, /: reserve, p\.fullscreen \|\| sharedPaneNormalTopDocked \? 144 : normalFullscreenToggle \? 80 : 0\)/);
+  assert.match(component, /new MutationObserver\(updateInsets\)/);
+  assert.match(component, /mutations\?\.observe\(portalHost, \{ childList: true \}\)/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-top-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*width:\s*0;[^}]*flex:\s*1 1 0px;/s);
 });
 
 test('docked Floating Bar fills top and bottom edges; floating mode stays compact', () => {
   assert.match(component, /compactDockedExpanded = compactDockedHorizontal && !p\.state\.collapsed && !drag/);
   assert.match(component, /data-toolbar-edge-fill=\{compactDockedExpanded \? dock : undefined\}/);
-  assert.match(component, /width: compactDockedExpanded \? '100%'/);
+  assert.match(component, /width: topDockedMerged\s*\?[^:]+:\s*compactDockedExpanded \? '100%'/);
   assert.match(component, /compactCollapsedEdge \? \{ left: '50%', right: 'auto', transform: 'translateX\(-50%\)' \}/);
   assert.match(component, /data-toolbar-flow-mode=\{dock === 'float' \|\| \(drag && compactDockedHorizontal\) \? 'floating' : 'docked'\}/);
   assert.match(styles, /data-toolbar-edge-fill\]\s*\{\s*width:\s*100%;\s*max-width:\s*100%;\s*justify-content:\s*center/s);
@@ -121,14 +188,22 @@ test('docked Floating Bar fills top and bottom edges; floating mode stays compac
 });
 
 test('Floating Bar ordering stays independent from radial ordering', () => {
-  assert.match(component, /floatingBarOrder:\s*\['palette', 'strokeWidth', 'pen', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete'\]/);
+  assert.match(component, /floatingBarOrder:\s*\['palette', 'strokeWidth', 'pen', 'pencil', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls'\]/);
   assert.match(component, /const barOrder = p\.presentation\.floatingBarOrder/);
   assert.match(settingsCenter, /const activeToolbarOrder:[^=]+=\s*toolbar\.style === 'compact'\s*\? toolbarPresentation\.floatingBarOrder\s*:\s*isRadialToolbar \? toolbarPresentation\.radialOrder : toolbarPresentation\.order/);
-  assert.match(component, /radialOrder:\s*\['select', 'pen', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'teacherTools'\]/);
+  assert.match(component, /radialOrder:\s*RADIAL_TOOL_IDS\.filter\(\(item\) => item !== 'scientific-library'\)/);
+  assert.match(component, /export const RADIAL_TOOL_CATALOG = RADIAL_TOOL_IDS\.map/);
+  assert.match(component, /const radialAppActionEntry = \(tool: RadialToolItem\)/);
+  assert.match(component, /entry\.onClick = \(\) => p\.onMainToolbarAction\(action\)/);
+  assert.match(component, /case 'zoom-lock':[\s\S]*?entry\.onClick = p\.onToggleZoomLock/);
+  assert.match(component, /closedRadialItemsRevision !== 1[\s\S]*?closedRadialItems\.push\('laser'\)/);
+  assert.match(component, /closedRadialItemsRevision: 1/);
+  assert.match(settingsCenter, /RADIAL_TOOL_CATALOG\.map\(\(item\) => \[item\.id, item\.labelAr\]\)/);
+  assert.match(component, /id: 'laser', label: t\('مؤشر الليزر', 'Laser pointer'\)[\s\S]*?active: p\.presenterOn/);
   assert.match(settingsCenter, /radialOrder: order as RadialOrderItem\[\]/);
   assert.match(settingsCenter, /button-add-radial-separator/);
   assert.match(settingsCenter, /button-remove-\$\{tool\}/);
-  assert.match(component, /id: 'laser', label: t\('قلم الليزر', 'Laser pen'\)[\s\S]*?active: p\.presenterOn, option: 'pointer'/);
+  assert.match(component, /id: 'laser', label: t\('مؤشر الليزر', 'Laser pointer'\)[\s\S]*?active: p\.presenterOn, option: 'pointer'/);
   assert.match(component, /p\.presentation\.radialOrder\.flatMap/);
   assert.match(component, /if \(entry\.separator\)/);
   assert.match(component, /data-testid=\{entry\.testId\}/);
@@ -141,7 +216,7 @@ test('Floating Bar ordering stays independent from radial ordering', () => {
   assert.match(component, /const firstFloatingToolIndex/);
   assert.match(component, /const missingFloatingControls/);
   assert.match(settingsCenter, /button-floating-bar-restore-tools/);
-  assert.match(component, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete'/);
+  assert.match(component, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'sticker-library'/);
   assert.match(component, /FLOATING_BAR_TOOLS\.includes\(item as FloatingBarTool\)/);
   assert.match(component, /testId="tool-undo"/);
   assert.match(component, /testId="tool-redo"/);
@@ -151,6 +226,7 @@ test('Floating Bar ordering stays independent from radial ordering', () => {
   assert.match(settingsCenter, /redo: 'إعادة'/);
   assert.match(settingsCenter, /ruler: 'المسطرة والمنقلة والفرجار'/);
   assert.match(settingsCenter, /delete: 'حذف المحدد'/);
+  assert.match(settingsCenter, /'sticker-library': 'مكتبة الملصقات'/);
   assert.match(workspace, /onToggleGeometryTools=\{\(\) => setGeometryPanelOpen\(\(open\) => !open\)\}/);
 });
 
@@ -160,7 +236,7 @@ test('Floating Bar laser activates on first tap and opens options on the next ta
   assert.doesNotMatch(component, /presenterTapTimerRef/);
   assert.match(component, /مؤشر العرض نشط — اضغط مرة أخرى للإعدادات/);
   assert.match(workspace, /remote\.setPresenter\(\{ visible: next \}\)/);
-  assert.match(component, /if \(p\.presenterOn\) \{ setFly\(null\); p\.onTool\('pen'\); return; \}/);
+  assert.match(component, /if \(p\.presenterOn\) \{ p\.onTool\('pen'\); afterAction\(true\); \}/);
 });
 
 test('Floating Bar dividers can be added, reordered, removed, and rendered', () => {
@@ -198,7 +274,7 @@ test('Floating Bar palette applies colors, opens the custom picker directly, and
   assert.match(component, /onChange=\{\(event\) => updatePaletteColor\(index, event\.currentTarget\.value\)\}/);
   assert.match(component, /draggable data-floating-bar-color-index=\{index\}/);
   assert.match(component, /reorderPaletteColors\(from, index\)/);
-  assert.match(component, /if \(element\?\.closest\('\[data-floating-bar-color-index\]'\)\) return;/);
+  assert.match(component, /if \(event\.pointerType === 'mouse' && element\?\.closest\('\[data-floating-bar-color-index\]'\)\) return;/);
   assert.match(component, /data-testid=\{`custom-floating-bar-color-\$\{index\}`\}/);
   assert.match(component, /double-click to edit; drag to reorder/);
   assert.doesNotMatch(component, /data-testid="button-floating-bar-quick-colors"/);
@@ -209,9 +285,10 @@ test('Floating Bar has independent 3D artwork, collapse timing, and adjustment c
   assert.match(component, /floatingBarIconStyle:\s*'modern3d'/);
   assert.match(component, /floatingBarOpacity:\s*92/);
   assert.match(component, /floatingBar3DIconUrl\(id\)/);
-  for (const file of ['ballpoint.png', 'fountain.png', 'pencil.png', 'marker.png', 'highlighter.png', 'eraser.png', 'lasso.png', 'shape-pen.png', 'laser-pen.png']) {
+  for (const file of ['ballpoint.png', 'fountain.png', 'pencil.png', 'marker.png', 'highlighter.png', 'eraser.png', 'lasso.png', 'shapes-library.png', 'laser-pen.png']) {
     assert.match(floatingBar3DAssets, new RegExp(file.replace('.', '\\.')));
   }
+  assert.match(floatingBar3DAssets, /shapes:\s*shapeLibraryUrl/);
   assert.match(component, /floatingBarAutoCollapse:\s*true/);
   assert.match(component, /floatingBarAutoCollapseDelay:\s*800/);
   assert.match(component, /const toolSelectionSignature = `\$\{p\.tool\}:\$\{p\.brush\}:\$\{p\.shape\}:\$\{p\.teacherToolsActive\}`/);
@@ -227,13 +304,31 @@ test('Floating Bar has independent 3D artwork, collapse timing, and adjustment c
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule/);
 });
 
-test('Modern 3D Floating Bar removes duplicate brush buttons and raises the active artwork', () => {
-  assert.match(component, /p\.presentation\.floatingBarIconStyle === 'modern3d' \?/);
-  assert.match(component, /onClick=\{\(\) => \{\s*if \(p\.presenterOn\) \{ setFly\(null\); p\.onTool\('pen'\); return; \}\s*if \(p\.tool === 'pen'\) toggle\('pen'\)/);
-  assert.match(component, /p\.onBrush\(brush\); p\.onTool\('pen'\)/);
-  assert.match(styles, /\.toolbar-action\[aria-pressed="true"\] \.floating-bar-3d-icon\s*\{\s*transform:\s*translateY\(-2px\) scale\(1\.04\)/);
+test('Floating Bar keeps separate pen and pencil tools with their own settings', () => {
+  assert.match(component, /testId="tool-pen"/);
+  assert.match(component, /testId="tool-pencil"/);
+  assert.match(component, /profileKind="pen"/);
+  assert.match(component, /profileKind="pencil"/);
+  assert.match(component, /isPencil \? PENCIL_BRUSHES : PEN_BRUSHES/);
+  assert.doesNotMatch(component, /tool-pen-\$\{brush\}/);
+  assert.match(styles, /\.toolbar-action\[aria-pressed="true"\] \.floating-bar-3d-icon\s*\{\s*transform:\s*translateY\(-5px\) scale\(1\.04\)/);
   assert.match(styles, /toolbar-tools-viewport \.floating-bar-3d-icon\s*\{\s*width:\s*48px;\s*height:\s*48px;/);
   assert.match(styles, /data-testid="button-toolbar-style"\][\s\S]*?display:\s*none/s);
+});
+
+test('pen taps get a wider drag dead zone than mouse and touch', () => {
+  // A pen tap carries a few px of jitter; with the mouse/touch threshold it became a drag and
+  // the click was suppressed, so the pen intermittently failed to select tools.
+  assert.match(component, /const dragThreshold = pan\.pointerType === 'pen' \? 12 : 6;/,
+    'the toolbar pan must give the pen a 12px dead zone, mouse and touch keep 6px');
+  assert.match(component, /const dragThreshold = gesture\.pointerType === 'pen' \? 12 : 5;/,
+    'the radial reorder drag must give the pen a 12px dead zone, mouse and touch keep 5px');
+  assert.match(component, /pointerType: event\.pointerType,\s*axis: verticalScroll \? 'y' : 'x',/,
+    'the pan remembers its pointer type');
+  assert.match(component, /pointerId: event\.pointerId, pointerType: event\.pointerType, startX: event\.clientX/,
+    'the radial reorder drag remembers its pointer type');
+  assert.match(component, /threshold: dragThreshold,/,
+    'toolbarPanPosition uses the pointer-aware threshold');
 });
 
 test('quick taps select tools; pointer capture starts only after a drag threshold', () => {
@@ -258,7 +353,7 @@ test('every Modern 3D artwork used by Floating Bar resolves to a bundled asset',
 test('uploaded transparent tool art is split cleanly and mapped to existing actions', async () => {
   const uploadedFiles = [
     'ballpoint.png', 'eraser.png', 'fountain.png', 'highlighter.png', 'laser-pen.png',
-    'lasso.png', 'masking-tape.png', 'pencil.png', 'shape-pen.png',
+    'lasso.png', 'masking-tape.png', 'pencil.png', 'shape-pen.png', 'shapes-library.png',
   ];
   for (const file of uploadedFiles) {
     const png = await readFile(resolve(import.meta.dirname, `../assets/floating-bar-uploaded-tools/${file}`));
@@ -273,7 +368,7 @@ test('uploaded transparent tool art is split cleanly and mapped to existing acti
   assert.match(floatingBar3DAssets, /highlight:\s*highlighterUrl/);
   assert.match(floatingBar3DAssets, /eraser:\s*eraserUrl/);
   assert.match(floatingBar3DAssets, /select:\s*lassoUrl/);
-  assert.match(floatingBar3DAssets, /shapes:\s*shapePenUrl/);
+  assert.match(floatingBar3DAssets, /shapes:\s*shapeLibraryUrl/);
   assert.match(floatingBar3DAssets, /pointer:\s*laserPenUrl/);
   assert.match(floatingBar3DAssets, /masking-tape cutout has no matching action/);
 });

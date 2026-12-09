@@ -1,0 +1,42 @@
+import {
+  isAppFastScrollActive, isAppInteractionRenderHeld, isAppScrollRenderHeld, shouldPauseBackgroundRender,
+} from './app-render-holds';
+
+export function shouldPausePdfRender(
+  priority: number,
+  androidRuntime: boolean,
+  kind: 'full' | 'preview' | 'page-jump' = 'full',
+): boolean {
+  // Fast Android motion uses previews for visible pages. A direct page jump
+  // may finish its active full raster after the preview; other full rasters wait.
+  if (androidRuntime && isAppScrollRenderHeld()) {
+    if (isAppInteractionRenderHeld() && priority !== 0) return true;
+    if (isAppFastScrollActive()) {
+      if (kind === 'page-jump') return priority !== 0;
+      return kind === 'preview' ? !Number.isFinite(priority) || priority >= -1 : true;
+    }
+    return (kind !== 'full' && kind !== 'page-jump') || !Number.isFinite(priority) || priority > 1;
+  }
+  return shouldPauseBackgroundRender(priority);
+}
+export function schedulePdfRenderContinuation(
+  continueRendering: () => void,
+  options: {
+    androidRuntime: boolean;
+    motionActive: boolean;
+    isAborted: () => boolean;
+    requestFrame: (callback: () => void) => void;
+    scheduleTask: (callback: () => void) => void;
+  },
+): void {
+  if (options.isAborted()) return;
+  if (!options.androidRuntime || !options.motionActive) {
+    continueRendering();
+    return;
+  }
+  options.requestFrame(() => {
+    options.scheduleTask(() => {
+      if (!options.isAborted()) continueRendering();
+    });
+  });
+}

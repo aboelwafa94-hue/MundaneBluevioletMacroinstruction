@@ -1,8 +1,9 @@
 import {
-  BRUSHES, SHAPES,
+  BRUSHES, PENCIL_BRUSHES, SHAPES,
   type Brush, type EraserMode, type ShapeTool, type Tool,
 } from './annotations';
 import { normalizeStoredColor } from './color-safety.js';
+import { getBrushStudioPreset } from './brush-studio';
 
 export interface ToolPreferences {
   tool: Tool;
@@ -10,12 +11,15 @@ export interface ToolPreferences {
   hl: string;
   level: number;
   brush: Brush;
+  brushPresetId: string | null;
   shape: ShapeTool;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean;
   eraserPressureEnabled: boolean;
   eraserSensitivity: number;
   highlightOpacity: number;
+  shapeOpacity: number;
+  textOpacity: number;
   toolSizes: {
     highlight: number;
     eraser: number;
@@ -29,7 +33,7 @@ export interface ToolPreferences {
   };
 }
 
-const TOOLS: Tool[] = ['pen', 'highlight', 'eraser', 'select', 'text', 'line', 'arrow', 'rect', 'ellipse', 'circle', 'angle'];
+const TOOLS: Tool[] = ['pen', 'pencil', 'highlight', 'eraser', 'select', 'text', ...SHAPES];
 const ERASER_MODES: EraserMode[] = ['stroke', 'area', 'object'];
 const SIZE_LIMITS = {
   highlight: [1, 80],
@@ -56,13 +60,30 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     : {};
   const level = candidate.level;
   const opacity = candidate.highlightOpacity;
+  const shapeOpacity = candidate.shapeOpacity;
+  const textOpacity = candidate.textOpacity;
+  const storedBrush = BRUSHES.includes(candidate.brush as Brush) ? candidate.brush as Brush : fallback.brush;
+  const storedTool = TOOLS.includes(candidate.tool as Tool) ? candidate.tool as Tool : fallback.tool;
+  // Older saves represented pencil as a brush under the regular pen tool.
+  const tool: Tool = storedTool === 'pen' && PENCIL_BRUSHES.includes(storedBrush as (typeof PENCIL_BRUSHES)[number])
+    ? 'pencil'
+    : storedTool;
+  const candidateBrush = tool === 'pencil' && !PENCIL_BRUSHES.includes(storedBrush as (typeof PENCIL_BRUSHES)[number])
+    ? 'pencil'
+    : tool === 'pen' && PENCIL_BRUSHES.includes(storedBrush as (typeof PENCIL_BRUSHES)[number])
+      ? 'pen'
+      : storedBrush;
 
   return {
-    tool: TOOLS.includes(candidate.tool as Tool) ? candidate.tool as Tool : fallback.tool,
+    tool,
     ink: normalizeStoredColor(candidate.ink, fallback.ink),
     hl: normalizeStoredColor(candidate.hl, fallback.hl),
     level: Number.isInteger(level) && (level as number) >= 0 && (level as number) <= 3 ? level as number : fallback.level,
-    brush: BRUSHES.includes(candidate.brush as Brush) ? candidate.brush as Brush : fallback.brush,
+    // Marker now belongs to the separate highlighter tool, not the regular pen.
+    brush: candidateBrush === 'marker' ? fallback.brush : candidateBrush,
+    brushPresetId: candidate.brushPresetId === null
+      ? null
+      : getBrushStudioPreset(candidate.brushPresetId)?.id ?? fallback.brushPresetId,
     shape: SHAPES.includes(candidate.shape as ShapeTool) ? candidate.shape as ShapeTool : fallback.shape,
     eraserMode: ERASER_MODES.includes(candidate.eraserMode as EraserMode) ? candidate.eraserMode as EraserMode : fallback.eraserMode,
     eraserOnlyHighlighter: typeof candidate.eraserOnlyHighlighter === 'boolean' ? candidate.eraserOnlyHighlighter : fallback.eraserOnlyHighlighter,
@@ -71,6 +92,12 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     highlightOpacity: typeof opacity === 'number' && Number.isFinite(opacity)
       ? Math.max(0, Math.min(100, opacity))
       : fallback.highlightOpacity,
+    shapeOpacity: typeof shapeOpacity === 'number' && Number.isFinite(shapeOpacity)
+      ? Math.max(0, Math.min(100, shapeOpacity))
+      : fallback.shapeOpacity,
+    textOpacity: typeof textOpacity === 'number' && Number.isFinite(textOpacity)
+      ? Math.max(0, Math.min(100, textOpacity))
+      : fallback.textOpacity,
     toolSizes: {
       highlight: normalizedSize(candidateSizes.highlight, fallback.toolSizes.highlight, ...SIZE_LIMITS.highlight),
       eraser: normalizedSize(candidateSizes.eraser, fallback.toolSizes.eraser, ...SIZE_LIMITS.eraser),

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isTypingTarget, readJSON, writeJSON } from '@/lib/settings';
 import { shouldRouteRemoteArrowFromFocusedButton, type ArrowNavigationMode } from './air-keyboard-navigation.mjs';
+import { DEFAULT_PRESENTER_LASER_TRAIL_DURATION_SECONDS, normalizeLaserTrailDurationSeconds } from './presenter-laser-trail.mjs';
 
 /* ============================================================
  * Shortcut + remote bindings, presenter pointer settings and a
@@ -13,7 +14,8 @@ export type ActionId =
   | 'firstPage' | 'lastPage' | 'presentationMode' | 'calculator' | 'toolbar'
   | 'toggleLaser' | 'clearLaser' | 'toggleBoard' | 'fullscreen' | 'toggleFiles'
   | 'toolText' | 'shapeLine' | 'shapeArrow' | 'shapeRect' | 'shapeEllipse'
-  | 'clearPage' | 'deleteSelection' | 'openToolbarSettings' | 'openPenSettings' | 'openScrollSettings';
+  | 'clearPage' | 'deleteSelection' | 'openToolbarSettings' | 'openPenSettings' | 'openScrollSettings'
+  | 'color1' | 'color2' | 'color3' | 'color4' | 'color5' | 'color6';
 
 export interface Combo { code: string; key: string; ctrl: boolean; alt: boolean; shift: boolean; meta: boolean }
 
@@ -52,6 +54,12 @@ export const ACTIONS: Array<{ id: ActionId; ar: string; en: string; repeat?: boo
   { id: 'openToolbarSettings', ar: 'تخصيص الشريط', en: 'Customize toolbar' },
   { id: 'openPenSettings', ar: 'إعدادات القلم', en: 'Pen settings' },
   { id: 'openScrollSettings', ar: 'إعدادات التمرير', en: 'Scroll settings' },
+  { id: 'color1', ar: 'لون القلم رقم 1', en: 'Pen colour 1' },
+  { id: 'color2', ar: 'لون القلم رقم 2', en: 'Pen colour 2' },
+  { id: 'color3', ar: 'لون القلم رقم 3', en: 'Pen colour 3' },
+  { id: 'color4', ar: 'لون القلم رقم 4', en: 'Pen colour 4' },
+  { id: 'color5', ar: 'لون القلم رقم 5', en: 'Pen colour 5' },
+  { id: 'color6', ar: 'لون القلم رقم 6', en: 'Pen colour 6' },
 ];
 
 const c = (code: string, key: string, mods: Partial<Combo> = {}): Combo => ({ code, key, ctrl: false, alt: false, shift: false, meta: false, ...mods });
@@ -81,7 +89,7 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   fullscreen: c('KeyF', 'f'),
   toggleFiles: c('KeyO', 'o', { ctrl: true, shift: true }),
   toolText: null,
-  togglePreviousTool: null,
+  togglePreviousTool: c('KeyX', 'x'),
   shapeLine: null,
   shapeArrow: null,
   shapeRect: null,
@@ -91,6 +99,12 @@ export const DEFAULT_BINDINGS: Record<ActionId, Combo | null> = {
   openToolbarSettings: null,
   openPenSettings: null,
   openScrollSettings: null,
+  color1: null,
+  color2: null,
+  color3: null,
+  color4: null,
+  color5: null,
+  color6: null,
 };
 
 /** Built-in fixed shortcuts. They yield to user bindings; capture warns about them. */
@@ -158,8 +172,24 @@ export function comboLabel(k: Combo | null | undefined) {
 
 /* ---------- presenter pointer ---------- */
 export type PointerStyle = 'laser' | 'laser-line' | 'dot' | 'ring' | 'spotlight';
-export interface PresenterCfg { style: PointerStyle; size: number; color: string; visible: boolean; presentationMode: boolean }
-export const DEFAULT_PRESENTER: PresenterCfg = { style: 'laser', size: 18, color: '#e8b04a', visible: true, presentationMode: false };
+export interface PresenterCfg {
+  style: PointerStyle;
+  size: number;
+  color: string;
+  /** Set only when the user picks a colour while the laser is active; the laser dot stays red until then. */
+  laserDotColor?: string;
+  visible: boolean;
+  presentationMode: boolean;
+  trailDurationSeconds: number;
+}
+export const DEFAULT_PRESENTER: PresenterCfg = {
+  style: 'laser',
+  size: 18,
+  color: '#e8b04a',
+  visible: true,
+  presentationMode: false,
+  trailDurationSeconds: DEFAULT_PRESENTER_LASER_TRAIL_DURATION_SECONDS,
+};
 export const POINTER_COLORS = ['#ff2a2a', '#e8b04a', '#2fc6c0', '#7cf06a', '#ff5fb0', '#f4f1e8'];
 
 /* ---------- persistence + migration ---------- */
@@ -193,8 +223,10 @@ function load(): { bindings: Record<ActionId, Combo | null>; presenter: Presente
   if (!['laser', 'laser-line', 'dot', 'ring', 'spotlight'].includes(p.style)) p.style = DEFAULT_PRESENTER.style;
   p.size = Math.min(48, Math.max(8, Number(p.size) || DEFAULT_PRESENTER.size));
   if (typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) p.color = DEFAULT_PRESENTER.color;
+  if (p.laserDotColor !== undefined && !/^#[0-9a-f]{6}$/i.test(String(p.laserDotColor))) delete p.laserDotColor;
   p.visible = p.visible !== false;
   p.presentationMode = p.presentationMode === true;
+  p.trailDurationSeconds = normalizeLaserTrailDurationSeconds(p.trailDurationSeconds);
   const arrowNavigationMode = raw.arrowNavigationMode === 'page' || raw.arrowNavigationMode === 'pan'
     ? raw.arrowNavigationMode
     : 'smart';
@@ -260,7 +292,16 @@ export function RemoteProvider({ children }: { children: ReactNode }) {
   const setBinding = useCallback((a: ActionId, k: Combo | null) => setState((s) => ({ ...s, bindings: { ...s.bindings, [a]: k } })), []);
   const setArrowNavigationMode = useCallback((arrowNavigationMode: ArrowNavigationMode) => setState((s) => ({ ...s, arrowNavigationMode })), []);
   const resetDefaults = useCallback(() => setState((s) => ({ ...s, bindings: { ...DEFAULT_BINDINGS }, arrowNavigationMode: 'smart' })), []);
-  const setPresenter = useCallback((p: Partial<PresenterCfg>) => setState((s) => ({ ...s, presenter: { ...s.presenter, ...p } })), []);
+  const setPresenter = useCallback((p: Partial<PresenterCfg>) => setState((s) => ({
+    ...s,
+    presenter: {
+      ...s.presenter,
+      ...p,
+      trailDurationSeconds: p.trailDurationSeconds === undefined
+        ? s.presenter.trailDurationSeconds
+        : normalizeLaserTrailDurationSeconds(p.trailDurationSeconds),
+    },
+  })), []);
   const setCapturing = useCallback((v: boolean) => { capturingRef.current = v; }, []);
   const label = useCallback((a: ActionId) => comboLabel(state.bindings[a]), [state.bindings]);
   const register = useCallback((a: ActionId, h: Handler) => {

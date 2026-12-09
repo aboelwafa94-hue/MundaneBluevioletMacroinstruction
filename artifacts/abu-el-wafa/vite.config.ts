@@ -32,7 +32,12 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    runtimeErrorOverlay(),
+    runtimeErrorOverlay({
+      // This overlay turns browser events without an Error payload (for
+      // example, failed image/resource events) into a synthetic fatal modal.
+      // Keep real JavaScript Error objects visible, but ignore that placeholder.
+      filter: (error) => error.message !== '(unknown runtime error)',
+    }),
     ...(process.env.NODE_ENV !== 'production' &&
     process.env.REPL_ID !== undefined
       ? [
@@ -67,6 +72,12 @@ export default defineConfig({
     outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
     rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        systemControlBar: path.resolve(import.meta.dirname, 'system-control-bar.html'),
+        desktopDrawingOverlay: path.resolve(import.meta.dirname, 'desktop-drawing-overlay.html'),
+        scientificBrowser: path.resolve(import.meta.dirname, 'scientific-browser.html'),
+      },
       output: {
         manualChunks(id) {
           const moduleId = id.replaceAll('\\', '/');

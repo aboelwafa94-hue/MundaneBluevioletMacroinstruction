@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { setAppInteractionRenderHold, setAppScrollRenderHold } from './app-render-holds';
+import { schedulePdfRenderContinuation, shouldPausePdfRender } from './pdf-render-scheduling';
+
+test('slow Android scrolling keeps current and adjacent pages at full quality', () => {
+  setAppScrollRenderHold(false);
+  setAppScrollRenderHold(true, false);
+  try {
+    assert.equal(shouldPausePdfRender(0, true), false);
+    assert.equal(shouldPausePdfRender(1, true), false);
+    assert.equal(shouldPausePdfRender(2, true), true);
+    assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(-2, true, 'preview'), true);
+    setAppInteractionRenderHold('writing-page', true);
+    assert.equal(shouldPausePdfRender(0, true), false);
+    assert.equal(shouldPausePdfRender(1, true), true);
+    setAppInteractionRenderHold('writing-page', false);
+  } finally {
+    setAppScrollRenderHold(false);
+  }
+  assert.equal(shouldPausePdfRender(0, true), false);
+  assert.equal(shouldPausePdfRender(1, true), false);
+  assert.equal(shouldPausePdfRender(2, true), false);
+  assert.equal(shouldPausePdfRender(-1, true, 'preview'), false);
+});
+
+test('fast Android scrolling prioritizes visible previews and explicit page jumps', () => {
+  setAppScrollRenderHold(false);
+  setAppScrollRenderHold(true, true);
+  try {
+    assert.equal(shouldPausePdfRender(0, true), true);
+    assert.equal(shouldPausePdfRender(1, true), true);
+    assert.equal(shouldPausePdfRender(2, true), true);
+    assert.equal(shouldPausePdfRender(0, true, 'page-jump'), false);
+    assert.equal(shouldPausePdfRender(1, true, 'page-jump'), true);
+    assert.equal(shouldPausePdfRender(-3, true, 'preview'), false);
+    assert.equal(shouldPausePdfRender(-2, true, 'preview'), false);
+    assert.equal(shouldPausePdfRender(-1, true, 'preview'), true);
+    setAppInteractionRenderHold('writing-page', true);
+    assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
+    setAppInteractionRenderHold('writing-page', false);
+
+    setAppScrollRenderHold(true, false);
+    assert.equal(shouldPausePdfRender(0, true), false);
+    assert.equal(shouldPausePdfRender(1, true), false);
+    assert.equal(shouldPausePdfRender(2, true), true);
+    assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
+  } finally {
+    setAppScrollRenderHold(false);
+  }
+});
+
+test('non-Android rendering keeps the shared hold behavior', () => {
+  setAppScrollRenderHold(true);
+  try {
+    assert.equal(shouldPausePdfRender(0, false), false);
+    assert.equal(shouldPausePdfRender(1, false), false);
+    assert.equal(shouldPausePdfRender(2, false), true);
+  } finally {
+    setAppScrollRenderHold(false);
+  }
+});
+
+test('Android motion yields each PDF.js continuation until a frame has been presented', () => {
+  const frameCallbacks: Array<() => void> = [];
+  const taskCallbacks: Array<() => void> = [];
+  let continued = 0;
+  let aborted = false;
+
+  schedulePdfRenderContinuation(() => { continued++; }, {
+    androidRuntime: true,
+    motionActive: true,
+    isAborted: () => aborted,
+    requestFrame: (callback) => { frameCallbacks.push(callback); },
+    scheduleTask: (callback) => { taskCallbacks.push(callback); },
+  });
+  assert.equal(continued, 0);
+  assert.equal(frameCallbacks.length, 1);
+
+  frameCallbacks.shift()!();
+  assert.equal(continued, 0);
+  assert.equal(taskCallbacks.length, 1);
+  taskCallbacks.shift()!();
+  assert.equal(continued, 1);
+
+  schedulePdfRenderContinuation(() => { continued++; }, {
+    androidRuntime: true,
+    motionActive: true,
+    isAborted: () => aborted,
+    requestFrame: (callback) => { frameCallbacks.push(callback); },
+    scheduleTask: (callback) => { taskCallbacks.push(callback); },
+  });
+  aborted = true;
+  frameCallbacks.shift()!();
+  taskCallbacks.shift()!();
+  assert.equal(continued, 1);
+});
+
+test('aborted work does not schedule another frame', () => {
+  schedulePdfRenderContinuation(() => assert.fail('aborted work must not continue'), {
+    androidRuntime: true,
+    motionActive: true,
+    isAborted: () => true,
+    requestFrame: () => assert.fail('aborted work must not request a frame'),
+    scheduleTask: (callback) => callback(),
+  });
+});
+
+test('idle Android and browser rendering continue without extra scheduling', () => {
+  let continued = 0;
+  const shouldNotSchedule = () => assert.fail('continuation should not schedule while idle or outside Android');
+  schedulePdfRenderContinuation(() => { continued++; }, {
+    androidRuntime: true,
+    motionActive: false,
+    isAborted: () => false,
+    requestFrame: shouldNotSchedule,
+    scheduleTask: shouldNotSchedule,
+  });
+  schedulePdfRenderContinuation(() => { continued++; }, {
+    androidRuntime: false,
+    motionActive: true,
+    isAborted: () => false,
+    requestFrame: shouldNotSchedule,
+    scheduleTask: shouldNotSchedule,
+  });
+  assert.equal(continued, 2);
+});

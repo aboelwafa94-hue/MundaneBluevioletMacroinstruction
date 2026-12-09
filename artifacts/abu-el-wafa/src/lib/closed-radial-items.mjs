@@ -13,6 +13,31 @@ export const CLOSED_RADIAL_ITEM_IDS = Object.freeze([
   'eraser',
   'shapes',
   'text',
+  'laser',
+  'teacherTools',
+  'library',
+  'whiteboard',
+  'calculator',
+  'files',
+  'fullscreen',
+  'scroll-settings',
+  'pen-settings',
+  'shortcuts',
+  'toolbar-settings',
+  'previous-page',
+  'next-page',
+  'undo',
+  'redo',
+  'zoom-in',
+  'zoom-out',
+  'fit-width',
+  'fit-page',
+  'zoom-lock',
+  'geometry-tools',
+  'clear-page',
+  'delete-selection',
+  'clear-laser-dot',
+  'toggle-toolbar',
 ]);
 
 export const DEFAULT_CLOSED_RADIAL_ITEMS = Object.freeze([
@@ -20,6 +45,7 @@ export const DEFAULT_CLOSED_RADIAL_ITEMS = Object.freeze([
   'quickColor2',
   'quickColor3',
   'inputMode',
+  'laser',
 ]);
 
 const validItems = new Set(CLOSED_RADIAL_ITEM_IDS);

@@ -17,7 +17,38 @@ test('Huawei radial settings arrows keep their small appearance with a larger of
   assert.match(styles, /\.radial-option-hit-target::before\s*\{[^}]*inset:\s*-5\.5px;[^}]*border-radius:\s*9999px;/s);
 });
 
-test('tapping an already-selected settings tool opens its panel without a timed double-click', () => {
+test('tapping an already-selected tool opens its panel and keeps the arrow direct', () => {
   assert.match(component, /else if \(entry\.option && entry\.active\) toggleFly\(entry\.option, event\)/);
   assert.match(component, /onClick=\{\(event\) => toggleFly\(entry\.option!, event\)\}/);
+});
+
+test('tapping an active tool in the collapsed radial opens its options panel', () => {
+  const start = component.indexOf('data-testid={`radial-closed-tool-${item}`}');
+  const end = component.indexOf('</button>', start);
+  const closedToolButton = start >= 0 && end >= 0 ? component.slice(start, end) : '';
+
+  assert.ok(closedToolButton, 'expected the collapsed radial tool button');
+  assert.match(closedToolButton, /if \(entry\.option && active\)/);
+  assert.doesNotMatch(closedToolButton, /openMateFull\(\)/);
+  assert.match(closedToolButton, /toggleFly\(entry\.option, event\)/);
+  assert.match(component, /const radialFlyoutVisible = open \|\| \(isMate && mateRadialLevel === 1\)/);
+  assert.match(component, /\{radialFlyoutVisible && fly && createPortal/);
+  assert.match(component, /id: 'laser',[^}]*active: p\.presenterOn, option: 'pointer'/s);
+});
+
+test('settings opened from the first Huawei arc do not reveal the second arc', () => {
+  const start = component.indexOf('data-testid="radial-closed-width-settings"');
+  const end = component.indexOf('</button>', start);
+  const widthSettingsButton = start >= 0 && end >= 0 ? component.slice(start, end) : '';
+  assert.ok(widthSettingsButton, 'expected the first-arc width settings button');
+  assert.doesNotMatch(widthSettingsButton, /openMateFull\(\)/);
+  assert.match(widthSettingsButton, /toggleFly\('width', event\)/);
+});
+
+test('active radial tools use a soft highlight instead of concentric rings', () => {
+  assert.match(styles, /\.radial-closed-tool\[aria-pressed="true"\]\s*\{[^}]*border-color:\s*hsl\(0 0% 7% \/ \.96\)[^}]*box-shadow:\s*0 0 0 1px hsl\(0 0% 7% \/ \.9\)[^;]*;[^}]*transform:\s*scale\(1\.14\);/s);
+  assert.match(styles, /\.radial-tool-button\[data-active="true"\]\s*\{[^}]*border-color:\s*hsl\(var\(--gold\)\)[^}]*box-shadow:\s*0 0 0 2px hsl\(var\(--gold\) \/ \.95\)[^;]*;[^}]*transform:\s*scale\(1\.14\);/s);
+  assert.match(styles, /\.radial-fixed-control-active\s*\{[^}]*transform:\s*scale\(1\.12\)/s);
+  assert.match(styles, /\.radial-closed-color\.radial-fixed-control-active\s*\{[^}]*border-color:\s*hsl\(0 0% 7% \/ \.96\)/s);
+  assert.match(styles, /\.radial-current-color-swatch\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;[^}]*border:\s*2px solid hsl\(0 0% 7% \/ \.98\)/s);
 });

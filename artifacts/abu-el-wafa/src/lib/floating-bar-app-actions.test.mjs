@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+
+const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+const floatingToolbar = read('../components/floating-toolbar.tsx');
+const toolbarSettings = read('../components/toolbar-settings-dialog.tsx');
+const mainToolbarCatalog = read('../components/main-toolbar-customizer.tsx');
+const settingsCenter = read('../pages/settings-center.tsx');
+const workspace = read('../pages/workspace.tsx');
+const styles = read('../index.css');
+
+test('Floating Bar can add or remove every main toolbar action, including Whiteboard and Calculator', () => {
+  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'sticker-library' \| MainToolbarItem/);
+  assert.match(floatingToolbar, /\.\.\.MAIN_TOOLBAR_CATALOG\.map\(\(\{ id \}\) => id\)/);
+  assert.match(floatingToolbar, /MAIN_TOOLBAR_CATALOG\.map\(\(action\) =>/);
+  assert.match(floatingToolbar, /floatingBarIcon\('whiteboard'/);
+  assert.match(floatingToolbar, /p\.onMainToolbarAction\(action\.id\)/);
+  assert.match(toolbarSettings, /\.\.\.MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \(\{/);
+  assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
+  assert.match(mainToolbarCatalog, /id: 'whiteboard'/);
+  assert.match(mainToolbarCatalog, /id: 'calculator'/);
+  assert.match(mainToolbarCatalog, /id: 'inspiration'/);
+  assert.match(mainToolbarCatalog, /id: 'insert-image'/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
+  assert.match(floatingToolbar, /value\?\.barToolsRevision === 4[\s\S]*?'pencil' as FloatingBarTool/);
+  assert.match(floatingToolbar, /radialTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'\]/);
+  assert.match(floatingToolbar, /'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings', 'insert-image'/);
+  assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
+  assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
+  assert.match(settingsCenter, /MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \[item\.id, item\.labelAr\]\)/);
+  assert.match(workspace, /whiteboardOpen=\{layer === 'board'\}/);
+  assert.match(workspace, /onMainToolbarAction=\{invokeMainToolbarAction\}/);
+  assert.match(workspace, /onOpenStickerLibrary=\{\(\) => setStickerLibraryOpen\(true\)\}/);
+  assert.match(floatingToolbar, /testId="floating-bar-open-sticker-library"[\s\S]*?p\.onOpenStickerLibrary\(\)/);
+  assert.match(settingsCenter, /'sticker-library': 'مكتبة الملصقات'/);
+  assert.match(settingsCenter, /data-testid="button-settings-open-sticker-library"[\s\S]*?setStickerLibraryOpen\(true\)/);
+  assert.match(settingsCenter, /<StickerLibraryDialog open=\{stickerLibraryOpen\} onOpenChange=\{setStickerLibraryOpen\}/);
+  assert.match(workspace, /case 'inspiration': void chooseAdvice\(\); break/);
+  assert.match(workspace, /case 'insert-image':[\s\S]*?imageImportInputRef\.current\?\.click\(\)/);
+  assert.match(workspace, /onSelectItem=\{selectAdvice\}/);
+});
+
+test('page navigation, zoom, and quick controls remain functional as optional Floating Bar groups', () => {
+  for (const testId of [
+    'floating-bar-app-page-nav',
+    'floating-app-page-prev',
+    'floating-app-page-next',
+    'floating-bar-app-zoom-controls',
+    'floating-app-zoom-in',
+    'floating-app-zoom-out',
+  ]) {
+    assert.ok(floatingToolbar.includes(testId), `${testId} should be available when its action is selected`);
+  }
+  assert.match(floatingToolbar, /<QuickControlCenter \{\.\.\.p\.quickControlCenterProps\}/);
+  assert.match(floatingToolbar, /triggerTestId="floating-bar-quick-control-center"/);
+  assert.match(workspace, /quickControlCenterProps=\{\{/);
+});
+
+test('normal-mode fullscreen stays beside workspace modes while PowerPoint actions keep their own control', () => {
+  const pptxButton = workspace.match(/data-testid="button-pptx-actions"[\s\S]*?className="([^"]+)"/);
+  const fullscreenButton = workspace.match(/data-testid="button-workspace-fullscreen-toggle"[\s\S]*?className="([^"]+)"/);
+  assert.ok(pptxButton, 'PowerPoint actions button should exist');
+  assert.ok(fullscreenButton, 'Normal-mode fullscreen button should sit in the workspace header');
+  assert.match(workspace, /\{workspaceOpenModeMenu\}\s*\{showWorkspaceFullscreenToggle && workspaceFullscreenToggle\}/);
+  assert.match(pptxButton[1], /\bright-16\b/);
+  assert.match(fullscreenButton[1], /size-10 shrink-0 touch-manipulation/);
+  assert.doesNotMatch(fullscreenButton[1], /absolute|right-/);
+});
+
+test('file-tools toggle stays available in radial mode and clear of the top-docked Floating Bar', () => {
+  assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(\(\) =>\s*readJSON<Partial<ToolbarState>>\(TB_KEY, \{\}\)\.style !== 'compact'/);
+  assert.match(workspace, /const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && !tb\.hidden/);
+  assert.match(workspace, /const mainToolbarVisible = !mainToolbarToggleAvailable \|\| mainToolbarExpanded/);
+  assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*hidden=\{!mainToolbarVisible\}/);
+  assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*className="fixed left-2 z-\[80\]/);
+  assert.match(workspace, /top: 'calc\(2\.75rem \+ env\(safe-area-inset-top, 0px\)\)'/);
+  assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 48 \} : undefined\}/);
+  assert.match(floatingToolbar, /const mainToolbarToggle = !p\.fullscreen\s*\?\s*document\.querySelector<HTMLElement>\('\[data-testid="button-toggle-main-toolbar"\]'\)/);
+  assert.match(floatingToolbar, /observeSize\(mainToolbarToggle\)/);
+  assert.match(floatingToolbar, /\.\.\.\(mainToolbarToggleRect \? \[\{ rect: mainToolbarToggleRect, minimum: 0 \}\] : \[\]\)/);
+  assert.match(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\)[\s\S]*data-top-docked-merged="true"[\s\S]*--fullscreen-toolbar-left-reserve: 48px/);
+  assert.doesNotMatch(floatingToolbar, /<[^>]+data-testid="button-toggle-main-toolbar"/,
+    'the toggle must not move with the Floating Bar');
+  assert.doesNotMatch(floatingToolbar, /mainToolbarToggleStyle/);
+  assert.match(workspace, /aria-controls="main-toolbar-controls" aria-expanded=\{mainToolbarExpanded\}/);
+  assert.match(workspace, /id="main-toolbar-controls" className="contents"/);
+});

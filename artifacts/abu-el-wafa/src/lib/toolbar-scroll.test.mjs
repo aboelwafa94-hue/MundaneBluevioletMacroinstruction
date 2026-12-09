@@ -1,14 +1,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  shouldStartPointerDrag,
   shouldStartToolbarPan,
   shouldStartRadialSwipe,
   radialToolDragDelta,
+  radialToolSettingsPosition,
   radialToolScrollDelta,
   toolbarPanPosition,
   toolbarPopoverPosition,
   toolbarWheelDelta,
 } from './toolbar-scroll.ts';
+
+test('primary pointer dragging handles Wacom pen contacts without widening Android touch behavior', () => {
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false,
+  }), false, 'the non-primary pen fallback is opt-in');
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, allowNonPrimaryPen: true,
+  }), true);
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'pen', button: 0, buttons: 1, isPrimary: false, allowNonPrimaryPen: true,
+  }), true);
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'touch', button: 0, isPrimary: false,
+  }), false);
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'touch', button: 0, isPrimary: true,
+  }), true, 'normal Android touch behavior stays unchanged');
+  assert.equal(shouldStartPointerDrag({
+    pointerType: 'mouse', button: 2, buttons: 2, isPrimary: true,
+  }), false);
+});
 
 test('toolbar pan accepts primary mouse and single-pointer pen input only on blank space', () => {
   assert.equal(shouldStartToolbarPan({
@@ -25,7 +48,12 @@ test('toolbar pan accepts primary mouse and single-pointer pen input only on bla
   }), false);
   assert.equal(shouldStartToolbarPan({
     pointerType: 'pen', button: 0, isPrimary: false, isInteractiveTarget: false,
-  }), false);
+    allowNonPrimaryPen: true,
+  }), true, 'a pen tip remains a single primary contact even on drivers that misreport isPrimary');
+  assert.equal(shouldStartToolbarPan({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, isInteractiveTarget: false,
+    allowNonPrimaryPen: true,
+  }), true, 'Windows pen drivers may report the tip contact through buttons instead of button');
 });
 
 test('Smart Dock may begin a single-pointer pan on a tool button without treating it as a click', () => {
@@ -61,9 +89,15 @@ test('radial horizontal swipes scroll continuously with drag distance', () => {
   assert.equal(radialToolScrollDelta({ deltaX: Number.NaN }), null);
 });
 
-test('Huawei radial vertical drag moves icons in the same direction as the finger', () => {
+test('Huawei radial swiping up reveals earlier tools from below and down reveals later tools from above', () => {
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'vertical' }), 1);
   assert.equal(radialToolDragDelta({ delta: -36, axis: 'vertical' }), -1);
+  const visibleCount = 5;
+  const startOffset = 8;
+  const upOffset = startOffset + radialToolDragDelta({ delta: -36, axis: 'vertical' });
+  const downOffset = startOffset + radialToolDragDelta({ delta: 36, axis: 'vertical' });
+  assert.equal(upOffset, 7, 'an upward drag adds an earlier item at the arc bottom');
+  assert.equal(downOffset + visibleCount - 1, startOffset + visibleCount, 'a downward drag adds the next item at the arc top');
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'horizontal' }), -1);
   assert.equal(radialToolDragDelta({ delta: Number.NaN, axis: 'vertical' }), null);
 });
@@ -77,6 +111,19 @@ test('Huawei radial swipe accepts primary mouse, pen, and touch but not option c
   assert.equal(shouldStartRadialSwipe({
     pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: true,
   }), false);
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: false, isInteractiveTarget: true,
+  }), false, 'a stylus tap or slight drift on a tool button must select the tool, not start a radial swipe');
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: 0, isPrimary: true, isIgnoredTarget: false, isInteractiveTarget: false,
+  }), true, 'a stylus can still swipe from an empty part of the tool arc');
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: 0, isPrimary: false, isIgnoredTarget: false, allowNonPrimaryPen: true,
+  }), true, 'a stylus tip should not be rejected when the driver misreports isPrimary');
+  assert.equal(shouldStartRadialSwipe({
+    pointerType: 'pen', button: -1, buttons: 1, isPrimary: false, isIgnoredTarget: false,
+    allowNonPrimaryPen: true,
+  }), true, 'a Windows stylus tip reported through buttons can swipe the empty arc');
   assert.equal(shouldStartRadialSwipe({
     pointerType: 'mouse', button: 2, isPrimary: true, isIgnoredTarget: false,
   }), false);
@@ -99,11 +146,14 @@ test('toolbar drag waits for a deliberate threshold and reverses drag into scrol
 
 test('RTL toolbar content follows the pointer while using negative scroll positions', () => {
   assert.deepEqual(toolbarPanPosition({
-    startX: 100, currentX: 130, startScrollLeft: 0, direction: 'rtl', threshold: 6, alreadyDragging: false,
-  }), { dragging: true, scrollLeft: -30 });
+    startX: 100, currentX: 130, startScrollLeft: -30, direction: 'rtl', threshold: 6, alreadyDragging: false,
+  }), { dragging: true, scrollLeft: -60 });
   assert.deepEqual(toolbarPanPosition({
-    startX: 100, currentX: 90, startScrollLeft: -30, direction: 'rtl', threshold: 6, alreadyDragging: true,
-  }), { dragging: true, scrollLeft: -20 });
+    startX: 100, currentX: 90, startScrollLeft: -50, direction: 'rtl', threshold: 6, alreadyDragging: true,
+  }), { dragging: true, scrollLeft: -40 });
+  assert.deepEqual(toolbarPanPosition({
+    startX: 100, currentX: 90, startScrollLeft: 0, direction: 'rtl', threshold: 6, alreadyDragging: true,
+  }), { dragging: true, scrollLeft: 0 });
 });
 
 test('toolbar menus flip to the available side and stay inside the viewport', () => {
@@ -115,4 +165,25 @@ test('toolbar menus flip to the available side and stay inside the viewport', ()
     anchor: { top: 160, left: 550, right: 590, bottom: 190 },
     panelWidth: 220, panelHeight: 160, viewportWidth: 600, viewportHeight: 480, preferredSide: 'right',
   }), { top: 160, left: 322, side: 'left' });
+});
+
+test('radial tool settings stay beside the radial and flip inward near screen edges', () => {
+  assert.deepEqual(radialToolSettingsPosition({
+    radial: { top: 100, left: 20, right: 170, bottom: 300 },
+    panelWidth: 380, panelHeight: 500, viewportWidth: 1200, viewportHeight: 800,
+  }), { top: 8, left: 182, side: 'right' });
+  assert.deepEqual(radialToolSettingsPosition({
+    radial: { top: 180, left: 1060, right: 1190, bottom: 360 },
+    panelWidth: 380, panelHeight: 500, viewportWidth: 1200, viewportHeight: 800,
+  }), { top: 20, left: 668, side: 'left' });
+});
+
+test('radial tool settings remain clamped when the radial is near the viewport center or bottom', () => {
+  const position = radialToolSettingsPosition({
+    radial: { top: 690, left: 500, right: 650, bottom: 790 },
+    panelWidth: 380, panelHeight: 680, viewportWidth: 900, viewportHeight: 800,
+  });
+  assert.equal(position.side, 'left');
+  assert.ok(position.left >= 8 && position.left + 380 <= 892);
+  assert.ok(position.top >= 8 && position.top + 680 <= 792);
 });

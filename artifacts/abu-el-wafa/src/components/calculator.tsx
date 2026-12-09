@@ -3,11 +3,16 @@ import { ArrowLeft, ArrowRight, Calculator as CalcIcon, GripHorizontal, GripVert
 import { isTauri } from '@tauri-apps/api/core';
 import { errorMessage, formatDms, formatResult, type AngleMode, type CalcVars } from '@/lib/calc';
 import { readJSON, useSettings, writeJSON } from '@/lib/settings';
+import { shouldStartPointerDrag } from '@/lib/toolbar-scroll';
 import { useActionHandlers } from '@/lib/remote';
 import { FloatingBubbleProvider, useFloatingBubble } from './floating-bubble-stack';
+import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { cn } from '@/lib/utils';
 import { fractionNavigationCursor, moveAcrossFractionBoundary, renderMathExpression, replaceExpressionSelection, type ActiveFractionPart, type FractionPart } from './calculator-expression';
+import { fractionTemplateForInsertion } from '@/lib/calculator-fraction';
 import { nextEngineeringExponentShift, normalizeEngineeringExponentShift, recordCalculatorHistory, toggleEngineeringFormat, toggleExpressionSign, toggleFractionDecimalFormat, transcriptCalculatorHistory, type CalculatorResultFormat } from '@/lib/calculator-controls';
+import { CALCULATOR_THEMES, normalizeCalculatorTheme, type CalculatorTheme } from '@/lib/calculator-theme';
+import { resolveThemePaletteRecord, themePaletteCalculatorCssVariables } from '@/lib/theme-palette-catalog';
 import {
   calculatorContentScale,
   constrainCalculatorSize,
@@ -16,8 +21,11 @@ import {
   minimumCalculatorSize,
   resizeCalculatorFromDrag,
   resolveCalculatorKeypadMode,
+  resolveCalculatorSizePreferences,
   type CalculatorResizeAxis,
   type CalculatorKeypadMode,
+  type CalculatorSizeMode,
+  type CalculatorSizePreferences,
 } from '@/lib/calculator-layout';
 import {
   consumeCalculatorModifier,
@@ -30,7 +38,7 @@ import {
   type CalculatorKeyDef as KeyDef,
 } from '@/lib/calculator-keypad';
 import { CalculatorScanWorkflow, requestCalculatorScreenCapture } from './calculator-scan-workflow';
-import type { DocumentScanSource } from '@/lib/calculator-scan';
+import { createWorkspaceScanSource, type DocumentScanSource } from '@/lib/calculator-scan';
 import './calculator.css';
 import { shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 
@@ -45,13 +53,44 @@ interface CalcCtx {
 const Ctx = createContext<CalcCtx | null>(null);
 const CALCULATOR_BUBBLE_PIN_KEY = 'aew:calculator-bubble-pinned';
 
-function getCurrentDocumentScanSource(): DocumentScanSource | null {
+async function getCurrentDocumentScanSource(): Promise<DocumentScanSource | null> {
   const slot = document.querySelector<HTMLElement>('[data-current-page="true"]');
-  if (!slot || !['pdf', 'pptx'].includes(slot.dataset.documentKind ?? '')) return null;
+  if (!slot) return null;
+  const pageNumber = Number(slot.dataset.page);
+  if (!Number.isInteger(pageNumber) || pageNumber < 1) return null;
+  const kind = slot.dataset.documentKind;
+  const pageLayer = slot.dataset.pageLayer;
+
+  if (pageLayer === 'board') {
+    const background = slot.querySelector<HTMLElement>('[data-testid="whiteboard-canvas-background"]');
+    if (!background) return null;
+    const annotationSvg = slot.querySelector<SVGSVGElement>('[data-testid="annotation-surface"]');
+    const overlayCanvas = slot.querySelector<HTMLCanvasElement>('[data-testid="board-source-page-overlay"] canvas');
+    return createWorkspaceScanSource({
+      kind: 'whiteboard',
+      pageNumber,
+      background,
+      annotationSvg,
+      overlayCanvas,
+    });
+  }
+
+  if (kind === 'note' && slot.dataset.imageNote === 'true') {
+    const image = slot.querySelector<HTMLImageElement>('img');
+    const annotationSvg = slot.querySelector<SVGSVGElement>('[data-testid="annotation-surface"]');
+    return createWorkspaceScanSource({
+      kind: 'image-note',
+      pageNumber,
+      rotation: Number(slot.dataset.pageRotation) || 0,
+      image,
+      annotationSvg,
+    });
+  }
+
+  if (!['pdf', 'pptx'].includes(kind ?? '')) return null;
   const canvas = slot.querySelector<HTMLCanvasElement>(
     'canvas[data-testid^="canvas-pdf-page-"], canvas[data-testid^="pptx-slide-canvas-"]',
   );
-  const pageNumber = Number(slot.dataset.page);
   if (!canvas || canvas.width <= 0 || canvas.height <= 0 || !Number.isInteger(pageNumber) || pageNumber < 1) return null;
   return {
     canvas,
@@ -71,10 +110,17 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [pinned, setPinned] = useState(() => readJSON<boolean>(CALCULATOR_BUBBLE_PIN_KEY, false));
+  const [bubbleTheme, setBubbleTheme] = useState<CalculatorTheme>(() =>
+    normalizeCalculatorTheme(readJSON<{ theme?: unknown }>(KEY, {}).theme),
+  );
   const [isFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
-  const toggle = useCallback(() => { setMinimized(false); setOpen((v) => !v); }, []);
+  const toggle = useCallback(() => {
+    setMinimized(open);
+    setOpen(!open);
+  }, [open]);
   const restore = useCallback(() => { setOpen(true); setMinimized(false); }, []);
   const togglePinned = useCallback(() => setPinned((value) => !value), []);
+  const syncBubbleTheme = useCallback((theme: CalculatorTheme) => setBubbleTheme(theme), []);
   const minimizeIfUnpinned = useCallback(() => {
     if (!shouldAutoCollapseFloatingWindow({ primaryPdf: true, pinned }) || !open) return;
     setOpen(false);
@@ -86,14 +132,26 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
   useEffect(() => { writeJSON(CALCULATOR_BUBBLE_PIN_KEY, pinned); }, [pinned]);
+  useEffect(() => {
+    if (!open || !shouldAutoCollapseFloatingWindow({ primaryPdf: true, pinned })) return;
+    const minimizeFromDocumentSurface = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)
+        || target.closest('[data-testid="calculator"]')
+        || !target.closest('[data-testid="workspace-scroll"]')) return;
+      minimizeIfUnpinned();
+    };
+    document.addEventListener('pointerdown', minimizeFromDocumentSurface, true);
+    return () => document.removeEventListener('pointerdown', minimizeFromDocumentSurface, true);
+  }, [minimizeIfUnpinned, open, pinned]);
   // Hotkey is dispatched by the unified remote/shortcut layer (default Alt+C, rebindable).
   useActionHandlers({ calculator: () => toggle() });
   return (
     <FloatingBubbleProvider>
       <Ctx.Provider value={{ open, toggle, setOpen, pinned, togglePinned, minimizeIfUnpinned }}>
         {children}
-        <CalculatorRestoreBubble visible={minimized && !open} onOpen={restore} />
-        <Calculator visible={open} pinned={pinned} onTogglePinned={togglePinned}
+        <CalculatorRestoreBubble visible={minimized && !open} onOpen={restore} theme={bubbleTheme} />
+        <Calculator visible={open} pinned={pinned} fullscreen={isFullscreen} onTogglePinned={togglePinned} onThemeChange={syncBubbleTheme}
           onClose={() => { setOpen(false); setMinimized(false); }}
           onMinimize={() => { setOpen(false); setMinimized(true); }} />
       </Ctx.Provider>
@@ -101,14 +159,19 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function CalculatorRestoreBubble({ visible, onOpen }: { visible: boolean; onOpen: () => void }) {
+function CalculatorRestoreBubble({ visible, onOpen, theme }: {
+  visible: boolean;
+  onOpen: () => void;
+  theme: CalculatorTheme;
+}) {
   const bubble = useMemo(() => ({
     id: 'calculator' as const,
     kind: 'calculator' as const,
     label: 'الآلة الحاسبة',
     visible,
     onOpen,
-  }), [onOpen, visible]);
+    visualTheme: theme,
+  }), [onOpen, theme, visible]);
   useFloatingBubble(bubble);
   return null;
 }
@@ -116,32 +179,57 @@ function CalculatorRestoreBubble({ visible, onOpen }: { visible: boolean; onOpen
 interface HistItem { expr: string; value: number }
 interface Persist {
   mode: AngleMode; fraction: boolean; vars: CalcVars; history: HistItem[];
-  pos: { x: number; y: number } | null; size: { w: number; h: number } | null;
-  sizeCustomized: boolean;
+  pos: { x: number; y: number } | null;
   expr: string; result: { value: number } | null; error: string | null;
   shift: boolean; alpha: boolean; sto: boolean; hyp: boolean; dms: boolean; engineering: boolean; engineeringExponentShift: number;
   showHist: boolean; justEvaluated: boolean;
   selection: { start: number; end: number };
   keypadMode: CalculatorKeypadMode;
   keypadModeExplicit: boolean;
+  theme: CalculatorTheme;
 }
-const KEY = 'aew:calculator';
+const MAIN_KEY = 'aew:calculator';
+const SIZE_KEY_DEFAULT = 'aew:calculator-size';
+let KEY = MAIN_KEY;
+let SIZE_KEY = SIZE_KEY_DEFAULT;
+/**
+ * The desktop overlay is a separate window with its own React tree and screen size. It keeps its own
+ * calculator storage so the two windows never overwrite each other's position, size or expression.
+ * On first use it copies the main calculator's settings (without the position).
+ */
+export function initOverlayCalculatorStorage() {
+  KEY = `${MAIN_KEY}:overlay`;
+  SIZE_KEY = `${SIZE_KEY_DEFAULT}:overlay`;
+  try {
+    if (localStorage.getItem(KEY) === null) {
+      const main = readJSON<Record<string, unknown>>(MAIN_KEY, {});
+      const { pos: _pos, expr: _expr, result: _result, ...settings } = main;
+      void _pos; void _expr; void _result;
+      localStorage.setItem(KEY, JSON.stringify(settings));
+    }
+  } catch { /* storage unavailable: calculator falls back to defaults */ }
+}
 const CALCULATOR_SETTINGS_EVENT = 'aew:calculator-settings';
 const defaults: Persist = {
-  mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null, size: null, sizeCustomized: false,
+  mode: 'deg', fraction: false, vars: { Ans: 0, M: 0, A: 0, B: 0, C: 0, D: 0 }, history: [], pos: null,
   expr: '', result: null, error: null, shift: false, alpha: false, sto: false, hyp: false,
   dms: false, engineering: false, engineeringExponentShift: 0, showHist: false,
   justEvaluated: false, selection: { start: 0, end: 0 },
   keypadMode: 'scientific',
   keypadModeExplicit: false,
+  theme: 'neutral',
 };
 
-function mergePersistedCalculator(saved: Partial<Persist>, patch: Partial<Persist> = {}): Persist {
-  const merged = { ...defaults, ...saved, ...patch };
+type LegacyCalculatorSize = { size?: unknown; sizeCustomized?: unknown };
+
+function mergePersistedCalculator(saved: Partial<Persist> & LegacyCalculatorSize, patch: Partial<Persist> = {}): Persist {
+  const { size: _legacySize, sizeCustomized: _legacyCustomized, ...persisted } = saved;
+  const merged = { ...defaults, ...persisted, ...patch };
   return {
     ...merged,
     keypadMode: resolveCalculatorKeypadMode(merged.keypadMode, merged.keypadModeExplicit),
     keypadModeExplicit: merged.keypadModeExplicit === true,
+    theme: normalizeCalculatorTheme(merged.theme),
     engineeringExponentShift: normalizeEngineeringExponentShift(merged.engineeringExponentShift),
     vars: { ...defaults.vars, ...saved.vars, ...patch.vars },
   };
@@ -160,7 +248,7 @@ const INSERT: Record<string, string> = {
   log: 'log(', ln: 'ln(', '10x': '10^', ex: 'e^', pow: '^', root: 'root(', sqrt: 'sqrt(', cbrt: 'cbrt(',
   sq: '^2', cube: '^3', fact: '!', abs: 'abs(', npr: 'nPr(', ncr: 'nCr(', gcd: 'gcd(', lcm: 'lcm(', pi: 'pi', e: 'e', inv: '^(-1)',
   '(': '(', ')': ')', ',': ',', '.': '.', exp: '*10^', ans: 'Ans', mr: 'M',
-  '/': '/', '*': '*', '-': '-', '+': '+', negate: '-',
+  '/': '÷', '*': '*', '-': '-', '+': '+', negate: '-',
 };
 const MODE_KEYS: Record<string, Array<{ id: string; label: string; expr: string }>> = {
   matrix: [
@@ -217,16 +305,50 @@ const MODE_LABELS: Record<string, { ar: string; en: string }> = {
   si: { ar: 'ترميز هندسي', en: 'Engineering' }, help: { ar: 'أمثلة', en: 'Examples' },
 };
 
-function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
-  visible: boolean; pinned: boolean; onTogglePinned: () => void; onClose: () => void; onMinimize: () => void;
+function Calculator({ visible, pinned, fullscreen, onTogglePinned, onThemeChange, onClose, onMinimize }: {
+  visible: boolean;
+  pinned: boolean;
+  fullscreen: boolean;
+  onTogglePinned: () => void;
+  onThemeChange: (theme: CalculatorTheme) => void;
+  onClose: () => void;
+  onMinimize: () => void;
 }) {
-  const { t, english } = useSettings();
+  const appSettings = useSettings();
+  const { t, english } = appSettings;
+  const appThemePalette = useMemo(() => appSettings.calculatorFollowsThemePalette
+    ? resolveThemePaletteRecord(
+      appSettings.themePaletteId,
+      appSettings.previewThemePaletteId,
+      appSettings.customThemePalettes,
+      appSettings.appliedThemePaletteSnapshot,
+    )
+    : undefined, [
+    appSettings.calculatorFollowsThemePalette,
+    appSettings.previewThemePaletteId,
+    appSettings.themePaletteId,
+    appSettings.customThemePalettes,
+    appSettings.appliedThemePaletteSnapshot,
+  ]);
+  const appThemeCalculatorStyle = useMemo(
+    () => appThemePalette ? themePaletteCalculatorCssVariables(appThemePalette.colors) : {},
+    [appThemePalette],
+  );
   const isAndroidTauri = isTauri() && /android/i.test(navigator.userAgent);
+  const allowWindowsPenFallback = isTauri() && /windows/i.test(navigator.userAgent);
   // Merge the old memory/history-only record without discarding existing data.
-  const [st, setSt] = useState<Persist>(() => {
-    const saved = readJSON<Partial<Persist>>(KEY, {});
-    return mergePersistedCalculator(saved);
+  const [sizePreferences, setSizePreferences] = useState<CalculatorSizePreferences>(() => {
+    const saved = readJSON<Partial<Persist> & LegacyCalculatorSize>(KEY, {});
+    return resolveCalculatorSizePreferences(
+      readJSON<unknown>(SIZE_KEY, {}),
+      saved.size,
+      saved.sizeCustomized,
+    );
   });
+  const [st, setSt] = useState<Persist>(() =>
+    mergePersistedCalculator(readJSON<Partial<Persist> & LegacyCalculatorSize>(KEY, {})),
+  );
+  useEffect(() => onThemeChange(st.theme), [onThemeChange, st.theme]);
   const [expr, setExpr] = useState(st.expr);
   const [result, setResult] = useState<{ value: number } | null>(st.result);
   const [error, setError] = useState<string | null>(st.error);
@@ -276,11 +398,13 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     window.addEventListener(CALCULATOR_SETTINGS_EVENT, syncSettings);
     return () => window.removeEventListener(CALCULATOR_SETTINGS_EVENT, syncSettings);
   }, []);
-  const viewportSize = { width: window.innerWidth, height: window.innerHeight };
+  const [viewportSize, setViewportSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const sizeMode: CalculatorSizeMode = fullscreen ? 'fullscreen' : 'windowed';
+  const activeSizePreference = sizePreferences[sizeMode];
   const defaultSize = fittedCalculatorSize(viewportSize, st.keypadMode);
   const minimumSize = minimumCalculatorSize(viewportSize, st.keypadMode);
   const maximumSize = maximumCalculatorSize(viewportSize);
-  const defaultPos = { x: 24, y: Math.max(8, window.innerHeight - defaultSize.h - 8) };
+  const requestedSize = activeSizePreference.size ?? defaultSize;
   const clampSize = useCallback((size: { w: number; h: number }) => (
     constrainCalculatorSize(
       { width: window.innerWidth, height: window.innerHeight },
@@ -288,19 +412,27 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
       size,
     )
   ), [st.keypadMode]);
-  const visibleSize = clampSize(st.size ?? defaultSize);
+  const visibleSize = clampSize(requestedSize);
+  const defaultPos = { x: 24, y: Math.max(8, window.innerHeight - visibleSize.h - 8) };
   const contentScale = calculatorContentScale(visibleSize, st.keypadMode, st.showHist);
+  const saveActiveSize = (size: { w: number; h: number }) => {
+    setSizePreferences((current) => ({
+      ...current,
+      [sizeMode]: { size, customized: true },
+    }));
+  };
 
   useEffect(() => {
     try {
       localStorage.setItem(KEY, JSON.stringify({
         ...st, expr, result, error, shift, alpha, sto, showHist, selection, justEvaluated: justEval.current,
       }));
+      localStorage.setItem(SIZE_KEY, JSON.stringify(sizePreferences));
       setStorageError(false);
     } catch {
       setStorageError(true);
     }
-  }, [st, expr, result, error, shift, alpha, sto, showHist, selection]);
+  }, [st, expr, result, error, shift, alpha, sto, showHist, selection, sizePreferences]);
   const pos = st.pos ?? defaultPos;
   const clamp = useCallback((p: { x: number; y: number }, size?: { w: number; h: number } | null) => {
     const w = size?.w ?? boxRef.current?.offsetWidth ?? defaultSize.w;
@@ -308,40 +440,33 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     return { x: Math.min(Math.max(8, p.x), Math.max(8, window.innerWidth - w - 8)), y: Math.min(Math.max(8, p.y), Math.max(8, window.innerHeight - h - 8)) };
   }, [defaultSize.w, defaultSize.h]);
   const setCalculatorDimension = (dimension: 'w' | 'h', value: number) => {
-    const current = st.size ?? defaultSize;
+    const current = activeSizePreference.size ?? defaultSize;
     const size = clampSize({ ...current, [dimension]: value });
-    setSt((s) => ({ ...s, size, sizeCustomized: true, pos: clamp(s.pos ?? pos, size) }));
+    saveActiveSize(size);
+    setSt((s) => ({ ...s, pos: clamp(s.pos ?? pos, size) }));
   };
   const changeSize = (dw: number, dh: number) => {
-    const current = st.size ?? defaultSize;
+    const current = activeSizePreference.size ?? defaultSize;
     const size = clampSize({ w: current.w + dw, h: current.h + dh });
-    setSt((s) => ({ ...s, size, sizeCustomized: true, pos: clamp(s.pos ?? pos, size) }));
+    saveActiveSize(size);
+    setSt((s) => ({ ...s, pos: clamp(s.pos ?? pos, size) }));
   };
   const fitToScreen = () => {
     const size = fittedCalculatorSize(viewportSize, st.keypadMode);
-    setSt((s) => ({ ...s, size, sizeCustomized: false, pos: clamp(s.pos ?? pos, size) }));
+    saveActiveSize(size);
+    setSt((s) => ({ ...s, pos: clamp(s.pos ?? pos, size) }));
   };
   const changeKeypadMode = (keypadMode: CalculatorKeypadMode) => {
-    setSt((current) => {
-      const viewport = { width: window.innerWidth, height: window.innerHeight };
-      const requested = current.size ?? fittedCalculatorSize(viewport, keypadMode);
-      const size = constrainCalculatorSize(
-        viewport,
-        keypadMode,
-        requested,
-      );
-      const position = current.pos ?? { x: 24, y: Math.max(8, window.innerHeight - size.h - 8) };
-      return {
-        ...current,
-        keypadMode,
-        keypadModeExplicit: true,
-        size,
-        pos: clamp(position, size),
-      };
-    });
+    setSt((current) => ({ ...current, keypadMode, keypadModeExplicit: true }));
   };
   const startResize = (e: React.PointerEvent<HTMLButtonElement>, axis: CalculatorResizeAxis) => {
-    if (e.button !== 0 || !e.isPrimary) return;
+    if (!shouldStartPointerDrag({
+      pointerType: e.pointerType,
+      button: e.button,
+      buttons: e.buttons,
+      isPrimary: e.isPrimary,
+      allowNonPrimaryPen: allowWindowsPenFallback,
+    })) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = boxRef.current?.getBoundingClientRect();
@@ -367,7 +492,8 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
         deltaY: event.clientY - startY,
         axis,
       });
-      setSt((s) => ({ ...s, size, sizeCustomized: true, pos: clamp(s.pos ?? pos, size) }));
+      saveActiveSize(size);
+      setSt((s) => ({ ...s, pos: clamp(s.pos ?? pos, size) }));
     };
     const cleanup = () => {
       window.removeEventListener('pointermove', move);
@@ -394,22 +520,17 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     }
     if (wasVisibleRef.current) return;
     wasVisibleRef.current = true;
-    const size = fittedCalculatorSize(
-      { width: window.innerWidth, height: window.innerHeight },
-      st.keypadMode,
-    );
     setSt((current) => {
-      if (current.sizeCustomized) return current;
+      const size = visibleSize;
+      const position = current.pos ?? { x: 24, y: Math.max(8, window.innerHeight - size.h - 8) };
+      const bounded = clamp(position, size);
+      if (bounded.x === current.pos?.x && bounded.y === current.pos?.y) return current;
       return {
         ...current,
-        size,
-        pos: clamp(
-          current.pos ?? { x: 24, y: Math.max(8, window.innerHeight - size.h - 8) },
-          size,
-        ),
+        pos: bounded,
       };
     });
-  }, [visible, st.keypadMode, clamp]);
+  }, [visible, clamp, visibleSize.w, visibleSize.h]);
   useEffect(() => {
     if (!visible) {
       setInputFocused(false);
@@ -425,22 +546,18 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     // Restore the saved caret only when opening, not after every keystroke.
   }, [visible, clamp]);
   useEffect(() => {
-    const onResize = () => setSt((s) => {
-      const size = s.size ? clampSize(s.size) : null;
-      if (!s.size && !s.pos) return s;
-      const nextDefaultSize = fittedCalculatorSize(
-        { width: window.innerWidth, height: window.innerHeight },
-        s.keypadMode,
-      );
-      const current = s.pos ?? { x: 24, y: Math.max(8, window.innerHeight - (size ?? nextDefaultSize).h - 8) };
-      const bounded = clamp(current, size ?? nextDefaultSize);
-      if ((!size || (size.w === s.size?.w && size.h === s.size?.h)) && s.pos && bounded.x === s.pos.x && bounded.y === s.pos.y) return s;
-      return { ...s, size, pos: bounded };
-    });
-    onResize();
+    const onResize = () => setViewportSize({ width: window.innerWidth, height: window.innerHeight });
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [clamp, clampSize]);
+  }, []);
+  useEffect(() => {
+    setSt((current) => {
+      const position = current.pos ?? { x: 24, y: Math.max(8, viewportSize.height - visibleSize.h - 8) };
+      const bounded = clamp(position, visibleSize);
+      if (current.pos && bounded.x === current.pos.x && bounded.y === current.pos.y) return current;
+      return { ...current, pos: bounded };
+    });
+  }, [clamp, viewportSize.height, visibleSize.h, visibleSize.w]);
 
   const startDrag = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
@@ -456,7 +573,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     const el = inputRef.current;
     let base = expr;
     if (justEval.current) {
-      base = /^[+\-*/^!]/.test(s) ? 'Ans' : '';
+      base = /^[+\-*/÷^!]/.test(s) ? 'Ans' : '';
       justEval.current = false;
     }
     const start = justEval.current || !el || base !== expr ? base.length : el.selectionStart ?? base.length;
@@ -467,6 +584,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     setError(null);
     setActiveFraction((current) => {
       if (s === '()/()') return { slashIndex: start + 2, part: 'numerator' };
+      if (s === '(()/())') return { slashIndex: start + 3, part: 'numerator' };
       if (s === '/') return { slashIndex: start, part: 'denominator' };
       if (!current || base !== expr || (start <= current.slashIndex && end > current.slashIndex)) return null;
       return { ...current, slashIndex: current.slashIndex + (start <= current.slashIndex ? s.length - (end - start) : 0) };
@@ -552,8 +670,10 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     const realId = resolveCalculatorKeyAction(id, modifier.modifier, st.hyp);
     setShift(modifier.shift);
     setAlpha(modifier.alpha);
-    if (activeLabel && !mappedAction) {
-      setError(t(`وظيفة ${activeLabel} غير متاحة لهذا الزر.`, `${activeLabel} is not available for this key.`));
+    if (modifier.modifier !== 'primary' && !mappedAction) {
+      setError(activeLabel
+        ? t(`وظيفة ${activeLabel} غير متاحة لهذا الزر.`, `${activeLabel} is not available for this key.`)
+        : t('لا توجد وظيفة ثانوية مدعومة لهذا الزر.', 'This key has no supported secondary action.'));
       return;
     }
     if (realId.startsWith('unsupported-')) {
@@ -581,7 +701,14 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
       case 'solve': insert('solve(,2)', 6); return;
       case 'integral': insert('integral(,0,1)', 9); return;
       case 'derivative': insert('d/dx(, 0)', 5); return;
-      case 'fraction': insert('()/()', 1); return;
+      case 'fraction': {
+        const fractionSource = justEval.current ? '' : expr;
+        const input = inputRef.current;
+        const cursor = justEval.current || !input ? fractionSource.length : input.selectionStart ?? fractionSource.length;
+        const template = fractionTemplateForInsertion(fractionSource, cursor);
+        insert(template.template, template.cursorOffset);
+        return;
+      }
       case 'logBase': insert('log(,)', 4); return;
       case 'preAns': insert('Ans'); return;
       case 'up': moveFractionPart('numerator'); return;
@@ -739,6 +866,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     e.stopPropagation();
     if (e.key === 'Enter' || e.key === '=') { e.preventDefault(); equals(); return; }
     if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
+    if (e.key === '/') { e.preventDefault(); insert('÷'); return; }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       const crossed = moveCaret(e.key === 'ArrowLeft' ? -1 : 1, true);
       if (crossed) e.preventDefault();
@@ -775,7 +903,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     requestAnimationFrame(() => inputRef.current?.setSelectionRange(item.expr.length, item.expr.length));
   };
   const resultFontSize = Math.max(16, Math.min(34,
-    ((st.size?.w ?? defaultSize.w) - 44) / (Math.max(1, display.length) * 0.62),
+    (visibleSize.w - 44) / (Math.max(1, display.length) * 0.62),
   ));
 
   const keyClass = (k: KeyDef) => cn(
@@ -825,15 +953,19 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
     <>
       <div
         ref={boxRef}
-        hidden={!visible}
         dir="ltr"
         role="dialog"
         aria-label={t('الآلة الحاسبة العلمية', 'Scientific calculator')}
+        aria-hidden={!visible}
+        inert={!visible}
         data-testid="calculator"
+        data-visible={visible ? 'true' : 'false'}
         data-keypad-mode={st.keypadMode}
+        data-calculator-theme={st.theme}
+        data-calculator-app-palette={appThemePalette?.id}
         data-android-tauri={isAndroidTauri ? 'true' : undefined}
-        className="calculator-shell fixed z-[60] rounded-xl"
-        style={{ left: pos.x, top: pos.y, width: visibleSize.w, height: visibleSize.h }}
+        className="aew-motion-calculator calculator-shell fixed z-[60] rounded-xl"
+        style={{ left: pos.x, top: pos.y, width: visibleSize.w, height: visibleSize.h, ...(appThemeCalculatorStyle as CSSProperties) }}
       >
       <div className="calculator-content" style={{
         width: visibleSize.w / contentScale,
@@ -855,11 +987,11 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
           onMouseDown={(event) => event.preventDefault()}
           onClick={onTogglePinned}
           className={cn('p-1.5 rounded-md hover:bg-secondary', pinned && 'text-[hsl(var(--gold))]')}
-          title={pinned ? t('تظل مفتوحة عند لمس ملف PDF الأساسي', 'Keep open when the primary PDF is touched') : t('تُطوى عند لمس ملف PDF الأساسي', 'Auto-collapse when the primary PDF is touched')}>
+          title={pinned ? t('تظل مفتوحة عند لمس الصفحة أو السبورة', 'Keep open when a page or whiteboard is touched') : t('تُطوى عند لمس الصفحة أو السبورة خارج الحاسبة', 'Auto-collapse when tapping a page or whiteboard outside the calculator')}>
           {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
         </button>
         <button type="button" data-testid="button-calc-minimize" aria-label={t('تصغير مع الاحتفاظ بالعمليات', 'Minimize and keep calculations')} onClick={onMinimize} className="p-1.5 rounded-md hover:bg-secondary" title={t('تصغير', 'Minimize')}><Minus className="size-4" /></button>
-        <button type="button" data-testid="button-calc-close" aria-label={t('إخفاء الحاسبة دون مسح', 'Hide calculator without clearing')} onClick={onClose} className="p-1.5 rounded-md hover:bg-secondary" title={t('إخفاء دون مسح', 'Hide without clearing')}><X className="size-4" /></button>
+        <button type="button" data-testid="button-calc-close" aria-label={t('إغلاق الحاسبة مع الاحتفاظ بالعمليات', 'Close calculator, keep calculations')} onClick={onClose} className="p-1.5 rounded-md hover:bg-secondary" title={t('إغلاق الحاسبة', 'Close calculator')}><X className="size-4" /></button>
       </div>
 
       <div className={cn('calculator-body', showHist && isAndroidTauri && 'calculator-body--history')}>
@@ -1011,11 +1143,11 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
             <div className="calculator-top-tools" role="toolbar" aria-label={t('أدوات الآلة الحاسبة', 'Calculator tools')}>
               <button type="button" data-testid="calc-tool-menu" aria-label={t('القائمة السريعة', 'Quick menu')} aria-expanded={showQuickMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickMenu((value) => !value); setShowQuickSettings(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickMenu && 'is-active')} title={t('السجل ومسح الإدخال الحالي', 'History and clear current input')}><Menu className="size-4" /></button>
               <button type="button" data-testid="calc-tool-sigma" aria-label={t('العمليات الإحصائية', 'Statistical functions')} onMouseDown={(e) => e.preventDefault()} onClick={() => openModeCategory('statistics')} className="calculator-top-tool" title={t('المتوسط والوسيط والانحراف المعياري', 'Mean, median, and standard deviation')}><Sigma className="size-4" /></button>
-              <button type="button" data-testid="calc-tool-settings" aria-label={t('إعدادات العرض', 'Display settings')} aria-expanded={showQuickSettings} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickSettings((value) => !value); setShowQuickMenu(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickSettings && 'is-active')} title={t('إعدادات الزوايا والنتائج', 'Angle and result settings')}><Settings2 className="size-4" /></button>
+               <button type="button" data-testid="calc-tool-settings" aria-label={t('إعدادات العرض', 'Display settings')} aria-expanded={showQuickSettings} onMouseDown={(e) => e.preventDefault()} onClick={() => { setShowQuickSettings((value) => !value); setShowQuickMenu(false); setShowModeMenu(false); }} className={cn('calculator-top-tool', showQuickSettings && 'is-active')} title={t('المظهر والزوايا والنتائج', 'Theme, angle and result settings')}><Settings2 className="size-4" /></button>
               <button type="button" data-testid="calc-tool-sign" aria-label={t('تغيير إشارة التعبير', 'Toggle expression sign')} onMouseDown={(e) => e.preventDefault()} onClick={toggleSign} className="calculator-top-tool calculator-sign-tool" title={t('موجب / سالب', 'Positive / negative')}><span>±</span></button>
               <button type="button" data-testid="calc-tool-angle" aria-label={t('تغيير وحدة الزوايا', 'Toggle angle unit')} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')} className="calculator-top-tool calculator-angle-tool" title={t('تبديل الدرجات والراديان', 'Switch degrees and radians')}>{st.mode === 'deg' ? 'DEG' : 'RAD'}</button>
               <button type="button" data-testid="calc-tool-more" aria-label={t('المزيد من الوظائف', 'More functions')} aria-expanded={showModeMenu} onMouseDown={(e) => e.preventDefault()} onClick={() => { setModeCategory(null); setShowModeMenu((value) => !value); setShowQuickMenu(false); setShowQuickSettings(false); }} className={cn('calculator-top-tool calculator-more-tool', showModeMenu && 'is-active')} title={t('وظائف ومجموعات علمية', 'Scientific functions and groups')}><MoreHorizontal className="size-4" /><span>MORE</span></button>
-              <button type="button" data-testid="calc-tool-scan" aria-label={t('التعرف من الملف المفتوح', 'Recognize from the open document')} onMouseDown={(e) => e.preventDefault()} onClick={openScanner} className="calculator-top-tool calculator-scan-tool" title={t('حدد منطقة من صفحة PDF أو PowerPoint المفتوحة مباشرةً', 'Select a region directly from the open PDF or PowerPoint page')}><ScanLine className="size-4" /><span>SCAN</span></button>
+              <button type="button" data-testid="calc-tool-scan" aria-label={t('التعرف من الصفحة المفتوحة', 'Recognize from the open page')} onMouseDown={(e) => e.preventDefault()} onClick={openScanner} className="calculator-top-tool calculator-scan-tool" title={t('حدد منطقة من صفحة PDF أو PowerPoint أو صورة ملاحظة أو سبورة مفتوحة', 'Select an area from the open PDF, PowerPoint, image note, or whiteboard page')}><ScanLine className="size-4" /><span>SCAN</span></button>
             </div>
             {showQuickMenu && (
               <div className="calculator-utility-menu" role="menu" aria-label={t('القائمة السريعة', 'Quick menu')}>
@@ -1024,7 +1156,26 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
               </div>
             )}
             {showQuickSettings && (
+              <ToolSettingsPanel asChild variant="body">
               <div className="calculator-utility-menu calculator-settings-menu" role="group" aria-label={t('إعدادات الآلة الحاسبة', 'Calculator settings')}>
+                <div className="calculator-theme-setting">
+                  <span>{t('مظهر الآلة الحاسبة', 'Calculator theme')}</span>
+                  <div className="calculator-theme-options" role="group" aria-label={t('اختيار مظهر الآلة الحاسبة', 'Choose calculator theme')}>
+                    {CALCULATOR_THEMES.map((theme) => (
+                      <button key={theme.id} type="button" data-testid={`calc-setting-theme-${theme.id}`}
+                        aria-pressed={st.theme === theme.id}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setSt((current) => ({ ...current, theme: theme.id }));
+                          onThemeChange(theme.id);
+                        }}
+                        className="calculator-theme-option">
+                        <span className="calculator-theme-preview" data-theme-preview={theme.id} aria-hidden="true" />
+                        <span>{t(theme.ar, theme.en)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="calculator-keypad-mode-setting">
                   <span>{t('لوحة الأزرار', 'Keypad layout')}</span>
                   <div className="calculator-keypad-mode-options" role="group" aria-label={t('اختيار لوحة الآلة الحاسبة', 'Choose calculator keypad')}>
@@ -1035,21 +1186,21 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
                 <div className="calculator-dimension-setting" dir="ltr">
                   <label htmlFor="calculator-width-setting" dir="rtl">
                     <span>{t('عرض الآلة', 'Calculator width')}</span>
-                    <output data-testid="calculator-width-value">{st.size?.w ?? defaultSize.w} px</output>
+                    <output data-testid="calculator-width-value">{visibleSize.w} px</output>
                   </label>
                   <input id="calculator-width-setting" type="range" data-testid="calculator-width-setting"
                     aria-label={t('تضييق أو توسيع الآلة الحاسبة', 'Adjust calculator width')}
-                    min={minimumSize.w} max={maximumSize.w} step={2} value={st.size?.w ?? defaultSize.w}
+                    min={minimumSize.w} max={maximumSize.w} step={2} value={visibleSize.w}
                     onChange={(event) => setCalculatorDimension('w', Number(event.currentTarget.value))} />
                 </div>
                 <div className="calculator-dimension-setting" dir="ltr">
                   <label htmlFor="calculator-height-setting" dir="rtl">
                     <span>{t('ارتفاع الآلة', 'Calculator height')}</span>
-                    <output data-testid="calculator-height-value">{st.size?.h ?? defaultSize.h} px</output>
+                    <output data-testid="calculator-height-value">{visibleSize.h} px</output>
                   </label>
                   <input id="calculator-height-setting" type="range" data-testid="calculator-height-setting"
                     aria-label={t('تعديل ارتفاع الآلة الحاسبة', 'Adjust calculator height')}
-                    min={minimumSize.h} max={maximumSize.h} step={2} value={st.size?.h ?? defaultSize.h}
+                    min={minimumSize.h} max={maximumSize.h} step={2} value={visibleSize.h}
                     onChange={(event) => setCalculatorDimension('h', Number(event.currentTarget.value))} />
                 </div>
                 <button type="button" data-testid="calc-setting-angle" aria-pressed={st.mode === 'rad'} onMouseDown={(e) => e.preventDefault()} onClick={() => press('mode')}>{st.mode === 'deg' ? 'DEG · ' : 'RAD · '}{t('وحدة الزوايا', 'Angle unit')}</button>
@@ -1057,6 +1208,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
                 <button type="button" data-testid="calc-setting-engineering" aria-pressed={st.engineering} onMouseDown={(e) => e.preventDefault()} onClick={() => press('eng')}>{st.engineering ? t('إيقاف الترميز الهندسي', 'Turn engineering format off') : t('الترميز الهندسي', 'Engineering format')}</button>
                 <button type="button" data-testid="calc-setting-dms" aria-pressed={st.dms} onMouseDown={(e) => e.preventDefault()} onClick={() => press('dms')}>{st.dms ? t('إيقاف صيغة درجات/دقائق/ثوانٍ', 'Turn DMS format off') : t('صيغة درجات/دقائق/ثوانٍ', 'Degrees/minutes/seconds format')}</button>
               </div>
+              </ToolSettingsPanel>
             )}
             <div className="calculator-controls" role="toolbar" aria-label={t('أزرار التحكم', 'Calculator controls')}>
               <button type="button" data-testid="calc-key-shift" onMouseDown={(e) => e.preventDefault()} onClick={() => press('shift')} className={cn('calculator-control calculator-shift', shift && 'is-active')}>SHIFT</button>
@@ -1064,7 +1216,7 @@ function Calculator({ visible, pinned, onTogglePinned, onClose, onMinimize }: {
               <button type="button" data-testid="calc-key-left" aria-label={t('تحريك المؤشر لليسار', 'Move cursor left')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(-1)} className="calculator-control calculator-caret"><ArrowLeft className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-right" aria-label={t('تحريك المؤشر لليمين', 'Move cursor right')} onMouseDown={(e) => e.preventDefault()} onClick={() => moveCaret(1)} className="calculator-control calculator-caret"><ArrowRight className="size-4 mx-auto" /></button>
               <button type="button" data-testid="calc-key-mode" aria-label={t('فتح قائمة الأوضاع العلمية', 'Open scientific modes')} onMouseDown={(e) => e.preventDefault()} onClick={() => openModeCategory(null)} className="calculator-control calculator-mode-control" title={t('فتح مجموعات الأوضاع العلمية', 'Open scientific mode groups')}>MODE</button>
-              <button type="button" data-testid="calc-key-second" aria-label={t('وظيفة 2nd غير مخصصة في هذا التصميم', '2nd has no assigned action in this design')} title={t('لا توجد وظيفة 2nd محددة بعد', 'No 2nd function is assigned yet')} disabled className="calculator-control calculator-second-control">2nd</button>
+              <button type="button" data-testid="calc-key-second" data-unavailable="true" aria-label={t('وظيفة 2nd غير متاحة', '2nd function unavailable')} title={t('لا توجد وظيفة 2nd محددة بعد', 'No 2nd function is assigned yet')} disabled className="calculator-control calculator-second-control">2nd</button>
             </div>
             {showModeMenu ? (
               <div className="calculator-mode-menu rounded-lg border border-border p-2">

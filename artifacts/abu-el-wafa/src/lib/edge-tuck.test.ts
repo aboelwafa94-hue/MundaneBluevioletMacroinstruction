@@ -1,0 +1,90 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { edgeTuckSide, tuckedLeft } from './edge-tuck.ts';
+
+test('buttons near a side edge tuck, mid-screen ones do not', () => {
+  assert.equal(edgeTuckSide(8, 1000, 56, 8), 'left');
+  assert.equal(edgeTuckSide(30, 1000, 56, 8), 'left');
+  assert.equal(edgeTuckSide(1000 - 56 - 8, 1000, 56, 8), 'right');
+  assert.equal(edgeTuckSide(500, 1000, 56, 8), null);
+});
+test('tucked position hides half the button', () => {
+  assert.equal(tuckedLeft('left', 1000, 56), -28);
+  assert.equal(tuckedLeft('right', 1000, 56), 972);
+});
+test('inspiration button tucks, expands on tap, and keeps its drag handlers', () => {
+  const src = readFileSync(new URL('../components/inspiration-floating-button.tsx', import.meta.url), 'utf8');
+  assert.match(src, /data-edge-tucked/);
+  assert.match(src, /if \(tucked\) \{[\s\S]*setExpanded\(true\)/);
+  for (const h of ['onPointerDown={startDrag}', 'onPointerMove={moveDrag}', 'onPointerUp={finishDrag}', 'onPointerCancel={cancelDrag}']) assert.ok(src.includes(h), h);
+  assert.match(src, /floatingButtonPosition/);
+});
+
+import { radialEdgeTuck } from './edge-tuck.ts';
+test('radial tucks only at the very edge and keeps its centre icon half visible', () => {
+  const base = { width: 110, parentWidth: 1000, centerOffset: 22 };
+  assert.deepEqual(radialEdgeTuck({ ...base, left: 8, arcOnRight: true }), { side: 'left', shift: -30 });
+  assert.equal(radialEdgeTuck({ ...base, left: 300, arcOnRight: true }), null);
+  assert.deepEqual(radialEdgeTuck({ ...base, left: 1000 - 110 - 8, centerOffset: 88, arcOnRight: false }), { side: 'right', shift: 1000 - (882 + 88) });
+  assert.equal(radialEdgeTuck({ ...base, left: 500, arcOnRight: false }), null);
+});
+test('radial tuck is wired without touching the drag handlers', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /if \(edgeTucked\) \{[\s\S]*?setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
+  assert.match(src, /edgeTucked && 'invisible'/);
+  assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
+  assert.match(src, /const edgeTuckGeom = isMate && !drag/);
+});
+
+test('radial closed arc icons pop in one after another, visual only and reduced-motion safe', () => {
+  const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(css, /@keyframes radial-icon-pop-in/);
+  assert.match(css, /\[data-radial-pop-in\] > \*:nth-child\(2\) \{ animation-delay: 45ms; \}/);
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\[data-radial-pop-in\] > \* \{ animation: none; \}/);
+  assert.match(src, /key=\{edgeTucked \? 'tucked' : 'open'\} data-radial-pop-in/);
+  assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
+});
+
+test('tucked radial: edge tap reveals the first half while drag remains a separate gesture', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /p\.state\.dock === 'left' \|\| p\.state\.dock === 'right'/);
+  assert.match(src, /left: p\.state\.dock === 'left' \? 8/);
+  assert.match(src, /const outward = edgeTuck\.side === 'left' \? dx : -dx;/);
+  assert.match(src, /outward >= 5 && outward > Math\.abs\(dy\)/);
+  assert.match(src, /setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\)/);
+  assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
+  // A dock-left radial at the edge is tucked; one far from the edge is not.
+  assert.deepEqual(radialEdgeTuck({ left: 8, width: 110, parentWidth: 1200, centerOffset: 22, arcOnRight: true }), { side: 'left', shift: -30 });
+});
+
+test('pen/hand toggle tucks half into a side edge, a tap slides it out first, and it re-tucks when idle', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(src, /edgeTuckSide\(modeButtonPosition\.x, window\.innerWidth, 48, 8\)/);
+  assert.match(src, /if \(modeButtonTucked\) \{ setModeButtonExpanded\(true\); scheduleModeButtonRetuck\(\); return; \}/);
+  assert.match(src, /tuckedLeft\(modeButtonTuckSide, window\.innerWidth, 48\)/);
+});
+
+test('tucked radial: the first tap reveals the first half rather than opening the full circle', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  const clickStart = src.indexOf('const onRadialCenterClick =');
+  const effectStart = src.indexOf('useLayoutEffect(() => {', clickStart);
+  const clickHandler = src.slice(clickStart, effectStart);
+  const edgeBranchStart = clickHandler.indexOf('if (edgeTucked)');
+  const edgeBranchEnd = clickHandler.indexOf('if (isMate)', edgeBranchStart);
+  const edgeBranch = clickHandler.slice(edgeBranchStart, edgeBranchEnd);
+  assert.match(edgeBranch, /setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
+  assert.doesNotMatch(edgeBranch, /setOpen\(true\)/);
+  assert.match(src, /mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded/);
+});
+
+test('radial at the side edge keeps the first arc open and the revealed centre above the edge-swipe strip', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /const edgeTuck = open \? null : edgeTuckGeom;/);
+  assert.match(src, /if \(open && edgeTuckGeom\) close\(\);/);
+  assert.match(src, /const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null/);
+  assert.match(src, /if \(!isMate \|\| mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded\) return/);
+  assert.match(src, /edgeTuckExpanded \? 'z-\[85\]'/);
+});
