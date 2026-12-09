@@ -54,13 +54,16 @@ test('PDF pages retain the last completed raster until the extended page is comp
   assert.match(workspace, /onCanvasRendered=\{onPdfCanvasRendered\}/);
 });
 
-test('Mini Whiteboard resize grip is compact while its touch area stays full-size', async () => {
+test('Mini Whiteboard keeps a narrow grip with a 44px touch target', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const miniWhiteboard = await readFile(new URL('./mini-whiteboard.ts', import.meta.url), 'utf8');
   const start = workspace.indexOf('data-testid={`mini-whiteboard-resize-${extension.id}`}');
   const end = workspace.indexOf('</button>', start);
   const handle = workspace.slice(start, end);
-  assert.match(handle, /h-5 cursor-ns-resize touch-none bg-transparent/,
-    'the existing 20px touch target remains intact and visually transparent');
+  assert.match(handle, /h-11 cursor-ns-resize touch-none bg-transparent/,
+    'the touch target is 44px and visually transparent');
+  assert.match(miniWhiteboard, /MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX = 44/,
+    'collapsed layout reserves enough space for the larger touch target');
   assert.match(handle, /inset-x-0 bottom-1 h-1\.5 rounded-full/,
     'only a narrow strip is shown at rest');
   assert.match(handle, /h-1 w-12/,

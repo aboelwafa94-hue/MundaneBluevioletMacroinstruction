@@ -9918,7 +9918,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                     onPointerUp={finishMiniResize}
                     onPointerCancel={finishMiniResize}
                     onLostPointerCapture={finishMiniResize}
-                    className="group/mini-resize absolute inset-x-0 bottom-0 z-[6] h-5 cursor-ns-resize touch-none bg-transparent p-0">
+                    className="group/mini-resize absolute inset-x-0 bottom-0 z-[6] h-11 cursor-ns-resize touch-none bg-transparent p-0">
                     {extension.collapsed ? (
                       <ChevronDown className="pointer-events-none absolute left-1/2 top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 text-[hsl(var(--petrol))]" />
                     ) : (
