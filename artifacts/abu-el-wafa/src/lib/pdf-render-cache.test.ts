@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ByteLruCache, cachePdfRaster, currentPdfCacheGeneration, fullPdfImageKey, getCachedPdfRaster,
-  getPdfImageCacheStats, invalidatePdfImageCache, previewPdfImageKey, setPdfImageCacheBudgetBytes,
-  setRecentAndroidPdfPages,
+  cachePdfTile, getCachedPdfTile, getPdfImageCacheStats, invalidatePdfImageCache,
+  pdfTileImageKey, previewPdfImageKey, setPdfImageCacheBudgetBytes, setRecentAndroidPdfPages,
 } from './pdf-render-cache';
 
 type Value = { name: string };
@@ -116,6 +116,37 @@ test('full raster keys never cross zoom, rotation, or document-generation bounda
     previewPdfImageKey({ docId: 'pdf-a', generation: '0:0', pageNumber: 4, rotation: 90 }),
     previewPdfImageKey({ docId: 'pdf-a', generation: '0:0', pageNumber: 4, rotation: 0 }),
   );
+});
+
+test('visible PDF tiles are cached separately by zoom, rotation, and page region', () => {
+  const base = {
+    docId: 'tile-pdf',
+    generation: '0:0',
+    pageNumber: 2,
+    rotation: 0,
+    scale: 2.1,
+    dpr: 2,
+    xIndex: 1,
+    yIndex: 3,
+  };
+  const key = pdfTileImageKey(base);
+  assert.notEqual(pdfTileImageKey({ ...base, xIndex: 2 }), key);
+  assert.notEqual(pdfTileImageKey({ ...base, scale: 2.4 }), key);
+  assert.notEqual(pdfTileImageKey({ ...base, rotation: 90 }), key);
+  const budgetBefore = getPdfImageCacheStats().budgetBytes;
+  const docId = `tile-cache-test-${Date.now()}`;
+  const generation = currentPdfCacheGeneration(docId);
+  const tileKey = pdfTileImageKey({ ...base, docId, generation });
+  const image = { width: 4, height: 4 } as unknown as CanvasImageSource;
+  setPdfImageCacheBudgetBytes(64);
+  assert.equal(cachePdfTile(tileKey, {
+    kind: 'tile', docId, generation, pageNumber: 2, rotation: 0,
+    scale: 2.1, dpr: 2, image, width: 4, height: 4,
+    baseWidth: 100, baseHeight: 200, tileXIndex: 1, tileYIndex: 3, bytes: 64,
+  }), true);
+  assert.equal(getCachedPdfTile(tileKey)?.tileYIndex, 3);
+  invalidatePdfImageCache(docId);
+  setPdfImageCacheBudgetBytes(budgetBefore);
 });
 
 test('document replacement evicts all its images and invalidates late renders', () => {

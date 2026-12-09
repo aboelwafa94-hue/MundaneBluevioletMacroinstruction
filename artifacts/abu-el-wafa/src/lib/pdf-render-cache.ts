@@ -1,4 +1,4 @@
-export type PdfImageKind = 'raster' | 'preview';
+export type PdfImageKind = 'raster' | 'preview' | 'tile';
 
 export interface PdfImageCacheEntry {
   kind: PdfImageKind;
@@ -14,6 +14,8 @@ export interface PdfImageCacheEntry {
   baseWidth: number;
   baseHeight: number;
   bytes: number;
+  tileXIndex?: number;
+  tileYIndex?: number;
 }
 
 type WeightedEntry<T> = {
@@ -241,6 +243,29 @@ export function previewPdfImageKey(input: {
   ]);
 }
 
+export function pdfTileImageKey(input: {
+  docId: string;
+  generation: string;
+  pageNumber: number;
+  rotation: number;
+  scale: number;
+  dpr: number;
+  xIndex: number;
+  yIndex: number;
+}): string {
+  return JSON.stringify([
+    'tile',
+    input.docId,
+    input.generation,
+    input.pageNumber,
+    Math.round(input.scale * 1000),
+    Math.round(input.dpr * 1000),
+    Math.round((((input.rotation % 360) + 360) % 360) * 1000),
+    input.xIndex,
+    input.yIndex,
+  ]);
+}
+
 export function setPdfImageCacheMaximumBytes(bytes: number): void {
   maxPdfImageCacheBytes = Number.isFinite(bytes) ? Math.max(0, Math.floor(bytes)) : 0;
   const nextBudget = cacheMaximumConfigured
@@ -284,6 +309,16 @@ export function cachePdfPreview(key: string, entry: PdfImageCacheEntry): boolean
 export function getCachedPdfPreview(key: string): PdfImageCacheEntry | undefined {
   const entry = pdfImageCache.get(key);
   return entry?.kind === 'preview' ? entry : undefined;
+}
+
+export function cachePdfTile(key: string, entry: PdfImageCacheEntry): boolean {
+  if (entry.kind !== 'tile') return false;
+  return pdfImageCache.set(key, entry, entry.bytes, disposeImage);
+}
+
+export function getCachedPdfTile(key: string): PdfImageCacheEntry | undefined {
+  const entry = pdfImageCache.get(key);
+  return entry?.kind === 'tile' ? entry : undefined;
 }
 
 export function retainPdfImageCacheKey(key: string): () => void {

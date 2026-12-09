@@ -94,8 +94,8 @@ test('Android keeps adjacent full rasters during slow motion and uses previews o
   assert.match(src, /androidDiagnosticsEnabled && currentPriority <= 1\s*\?\s*0/);
   assert.match(src, /const deferForMotion = androidDiagnosticsEnabled\s*\?\s*priorityRef\.current > 1/);
   const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
-  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(isAppInteractionRenderHeld\(\) && priority !== 0\) return true;\s*if \(isAppFastScrollActive\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*return kind === 'preview' \? !Number\.isFinite\(priority\) \|\| priority >= -1 : true;\s*\}\s*return \(kind !== 'full' && kind !== 'page-jump'\) \|\| !Number\.isFinite\(priority\) \|\| priority > 1;/,
-    'slow movement keeps current/adjacent full rasters; fast movement switches them to previews');
+  assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(isAppInteractionRenderHeld\(\) && priority !== 0\) return true;\s*if \(isAppFastScrollActive\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*if \(kind === 'tile'\) return true;\s*return kind === 'preview' \? !Number\.isFinite\(priority\) \|\| priority >= -1 : true;\s*\}\s*if \(kind === 'tile'\) return priority > 1;\s*return \(kind !== 'full' && kind !== 'page-jump'\) \|\| !Number\.isFinite\(priority\) \|\| priority > 1;/,
+    'slow movement keeps current/adjacent full rasters and tiles; fast movement pauses tiles for previews');
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {

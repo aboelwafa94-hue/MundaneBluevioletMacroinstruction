@@ -92,7 +92,17 @@ test('changing page visibility priority does not cancel and restart an in-flight
   assert.match(pdfCanvas, /acquire\(\s*\(\) => priorityRef\.current,\s*controller\.signal,\s*\(\) => \{\s*cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true;/);
   assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
   assert.doesNotMatch(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, priority, renderRetry\]\);/);
-  assert.match(pdfCanvas, /useEffect\(\(\) => \{ drainQueue\(\); \}, \[priority, motionPreviewPriority\]\);/);
+  assert.match(pdfCanvas, /useEffect\(\(\) => \{ drainQueue\(\); \}, \[priority, motionPreviewPriority, pageJumpPreview\]\);/);
+});
+
+test('Android uses visible PDF tiles for crisp zoom without changing other platforms', () => {
+  assert.match(pdfCanvas, /if \(!androidRuntime\) \{\s*setTileViews\(\[\]\);/);
+  assert.match(pdfCanvas, /const tileMode = isAppPinchZoomActive\(\) \|\| fullPagePixelDemand > ANDROID_MAX_PIXELS/);
+  assert.match(pdfCanvas, /const allowTileWork = !fastScroll && !pageJumpPreviewRef\.current/);
+  assert.match(pdfCanvas, /page\.render\(\{\s*canvas: null,\s*canvasContext: context,\s*viewport,\s*transform:/);
+  assert.match(pdfCanvas, /cachePdfTile\(key/);
+  assert.match(pdfCanvas, /tileViews\.map\(\(tile\) => \(\s*<PdfTileCanvas/);
+  assert.match(pdfCanvas, /const TILE_PREFETCH_STEP_TIMEOUT_MS = 20_000/);
 });
 
 test('document replacement clears old images and prevents stale async raster writes', () => {

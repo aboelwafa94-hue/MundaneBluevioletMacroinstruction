@@ -12,6 +12,9 @@ test('slow Android scrolling keeps current and adjacent pages at full quality', 
     assert.equal(shouldPausePdfRender(0, true), false);
     assert.equal(shouldPausePdfRender(1, true), false);
     assert.equal(shouldPausePdfRender(2, true), true);
+    assert.equal(shouldPausePdfRender(0, true, 'tile'), false);
+    assert.equal(shouldPausePdfRender(1, true, 'tile'), false);
+    assert.equal(shouldPausePdfRender(2, true, 'tile'), true);
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
     assert.equal(shouldPausePdfRender(-2, true, 'preview'), true);
     setAppInteractionRenderHold('writing-page', true);
@@ -39,8 +42,12 @@ test('fast Android scrolling prioritizes visible previews and explicit page jump
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), false);
     assert.equal(shouldPausePdfRender(-2, true, 'preview'), false);
     assert.equal(shouldPausePdfRender(-1, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(-0.25, true, 'tile'), true);
+    assert.equal(shouldPausePdfRender(0.75, true, 'tile'), true);
     setAppInteractionRenderHold('writing-page', true);
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(-0.25, true, 'tile'), true);
+    assert.equal(shouldPausePdfRender(0.75, true, 'tile'), true);
     setAppInteractionRenderHold('writing-page', false);
 
     setAppScrollRenderHold(true, false);
@@ -69,6 +76,9 @@ test('Android PDF raster work pauses during pinch zoom but other platforms do no
   try {
     assert.equal(shouldPausePdfRender(0, true), true);
     assert.equal(shouldPausePdfRender(1, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(0, true, 'tile'), false);
+    assert.equal(shouldPausePdfRender(1, true, 'tile'), false);
+    assert.equal(shouldPausePdfRender(2, true, 'tile'), true);
     assert.equal(shouldPausePdfRender(0, false), false);
   } finally {
     setAppPinchZoomHold(false);
