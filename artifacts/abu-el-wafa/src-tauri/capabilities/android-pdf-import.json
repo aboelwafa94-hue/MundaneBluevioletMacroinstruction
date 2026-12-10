@@ -1,10 +1,31 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "android-pdf-import",
-  "description": "Allows Android to read only PDF files explicitly opened through the system file picker.",
+  "description": "Allows Android to read picked PDF files and keep generated page previews inside app-local storage.",
   "windows": ["main"],
   "platforms": ["android"],
   "permissions": [
-    "fs:allow-read-file"
+    "fs:allow-read-file",
+    {
+      "identifier": "fs:allow-write-file",
+      "allow": [
+        { "path": "$APPLOCALDATA/pdf-page-previews" },
+        { "path": "$APPLOCALDATA/pdf-page-previews/**" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-mkdir",
+      "allow": [
+        { "path": "$APPLOCALDATA/pdf-page-previews" },
+        { "path": "$APPLOCALDATA/pdf-page-previews/**" }
+      ]
+    },
+    {
+      "identifier": "fs:allow-remove",
+      "allow": [
+        { "path": "$APPLOCALDATA/pdf-page-previews" },
+        { "path": "$APPLOCALDATA/pdf-page-previews/**" }
+      ]
+    }
   ]
 }

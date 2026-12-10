@@ -17,6 +17,9 @@ import {
   subscribePdfCacheInvalidation,
 } from '@/lib/pdf-render-cache';
 import {
+  PDF_DISK_PREVIEW_MAX_WIDTH, persistPdfPreviewCanvas, readPdfPreviewDiskEntry,
+} from '@/lib/pdf-preview-storage';
+import {
   isAppFastScrollActive, isAppPinchZoomActive, isAppScrollRenderHeld, setAppScrollRenderHold,
   subscribeAppRenderHolds,
 } from '@/lib/app-render-holds';
@@ -36,7 +39,7 @@ const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const ANDROID_MAX_PIXELS = 6_000_000;
 const MAX_BITMAP_CACHE_BYTES = 384 * 1024 * 1024;
-const ANDROID_MAX_BITMAP_CACHE_BYTES = 256 * 1024 * 1024;
+const ANDROID_MAX_BITMAP_CACHE_BYTES = 512 * 1024 * 1024;
 const TILE_PREFETCH_STEP_TIMEOUT_MS = 20_000;
 // Keep pinch zoom visually immediate through CSS layout, but wait for a real
 // pause before starting another expensive PDF raster on Android WebView.
@@ -309,6 +312,14 @@ function storePreview(
     width: preview.width,
     height: preview.height,
     bytes: preview.width * preview.height * 4,
+  });
+  void persistPdfPreviewCanvas({
+    docId: metadata.docId,
+    pageNumber: metadata.pageNumber,
+    rotation: metadata.rotation,
+    source,
+    baseWidth: metadata.baseWidth,
+    baseHeight: metadata.baseHeight,
   });
 }
 
