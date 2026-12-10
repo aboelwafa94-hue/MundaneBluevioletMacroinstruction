@@ -126,7 +126,14 @@ export interface BrushStudioState {
 }
 
 export const BRUSH_STUDIO_STORAGE_KEY = 'aew:brush-studio:v1';
-export const DEFAULT_BRUSH_STUDIO_STATE: BrushStudioState = { installedIds: [], hiddenIds: [] };
+export const BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY = 'aew:brush-studio:installable-presets-v1';
+const allInstallableBrushIds = BRUSH_STUDIO_PRESETS
+  .filter((entry) => !entry.existingEquivalent)
+  .map((entry) => entry.id);
+export const DEFAULT_BRUSH_STUDIO_STATE: BrushStudioState = {
+  installedIds: allInstallableBrushIds,
+  hiddenIds: [],
+};
 const knownBrushIds = new Set(BRUSH_STUDIO_PRESETS.map((entry) => entry.id));
 
 export function normalizeBrushStudioState(value: unknown): BrushStudioState {
@@ -173,11 +180,24 @@ export function moveBrushStudioPreset(state: BrushStudioState, id: string, direc
   return { ...state, installedIds };
 }
 
-export function readBrushStudioState(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): BrushStudioState {
+export function readBrushStudioState(
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+): BrushStudioState {
   if (!storage) return DEFAULT_BRUSH_STUDIO_STATE;
   try {
     const raw = storage.getItem(BRUSH_STUDIO_STORAGE_KEY);
-    return raw ? normalizeBrushStudioState(JSON.parse(raw)) : DEFAULT_BRUSH_STUDIO_STATE;
+    const state = raw ? normalizeBrushStudioState(JSON.parse(raw)) : DEFAULT_BRUSH_STUDIO_STATE;
+    if (storage.getItem(BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY) === 'done') return state;
+
+    // Populate the catalog's installable brushes once for existing and new
+    // users. Later empty lists are intentional and must remain empty.
+    const migrated = normalizeBrushStudioState({
+      ...state,
+      installedIds: [...state.installedIds, ...allInstallableBrushIds],
+    });
+    storage.setItem(BRUSH_STUDIO_STORAGE_KEY, JSON.stringify(migrated));
+    storage.setItem(BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY, 'done');
+    return migrated;
   } catch {
     return DEFAULT_BRUSH_STUDIO_STATE;
   }
@@ -190,6 +210,7 @@ export function writeBrushStudioState(
   if (!storage) return;
   try {
     storage.setItem(BRUSH_STUDIO_STORAGE_KEY, JSON.stringify(normalizeBrushStudioState(state)));
+    storage.setItem(BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY, 'done');
   } catch {
     // Brush shortcuts are optional local preferences and must not interrupt drawing.
   }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  addBrushStudioPreset, BRUSH_STUDIO_PRESETS, BRUSH_STUDIO_SECTIONS, getBrushStudioPreset,
+  addBrushStudioPreset, BRUSH_STUDIO_PRESETS, BRUSH_STUDIO_SECTIONS, DEFAULT_BRUSH_STUDIO_STATE, getBrushStudioPreset,
   hideBrushStudioPreset, moveBrushStudioPreset, normalizeBrushStudioState, readBrushStudioState,
   removeBrushStudioPreset, writeBrushStudioState, type BrushStudioState,
 } from './brush-studio';
@@ -34,6 +34,37 @@ test('catalog keeps built-in equivalents available but prevents duplicate instal
   assert.deepEqual(addBrushStudioPreset(state, '6b-pencil').installedIds, ['6b-pencil']);
 });
 
+test('first load installs every non-duplicate preset once and preserves later user removal', () => {
+  const values = new Map<string, string>([['aew:brush-studio:v1', JSON.stringify({ installedIds: [], hiddenIds: [] })]]);
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  };
+  const migrated = readBrushStudioState(storage);
+  const installableIds = BRUSH_STUDIO_PRESETS.filter((preset) => !preset.existingEquivalent).map((preset) => preset.id);
+  assert.deepEqual(migrated.installedIds, installableIds);
+  assert.equal(migrated.installedIds.length, new Set(migrated.installedIds).size);
+  assert.equal(values.get('aew:brush-studio:installable-presets-v1'), 'done');
+
+  writeBrushStudioState({ installedIds: [], hiddenIds: [] }, storage);
+  assert.deepEqual(readBrushStudioState(storage), { installedIds: [], hiddenIds: [] });
+});
+
+test('one-time defaults preserve existing brush order and hidden choices', () => {
+  const values = new Map<string, string>([[
+    'aew:brush-studio:v1',
+    JSON.stringify({ installedIds: ['dry-streak'], hiddenIds: ['dry-streak'] }),
+  ]]);
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  };
+  const migrated = readBrushStudioState(storage);
+  assert.equal(migrated.installedIds[0], 'dry-streak');
+  assert.ok(migrated.installedIds.length > 1);
+  assert.deepEqual(migrated.hiddenIds, ['dry-streak']);
+});
+
 test('personal brush state supports ordered add, hide, restore, remove, and safe normalization', () => {
   let state: BrushStudioState = { installedIds: [], hiddenIds: [] };
   state = addBrushStudioPreset(state, '6b-pencil');
@@ -54,16 +85,16 @@ test('personal brush state supports ordered add, hide, restore, remove, and safe
 });
 
 test('brush settings persist only locally and malformed saved state is ignored', () => {
-  let stored: string | null = null;
+  const values = new Map<string, string>();
   const storage = {
-    getItem: () => stored,
-    setItem: (_key: string, value: string) => { stored = value; },
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
   };
   const state = { installedIds: ['dry-streak'], hiddenIds: ['dry-streak'] };
   writeBrushStudioState(state, storage);
   assert.deepEqual(readBrushStudioState(storage), state);
-  stored = '{broken';
-  assert.deepEqual(readBrushStudioState(storage), { installedIds: [], hiddenIds: [] });
+  values.set('aew:brush-studio:v1', '{broken');
+  assert.deepEqual(readBrushStudioState(storage), DEFAULT_BRUSH_STUDIO_STATE);
 });
 
 test('procedural previews render distinct body geometry through the same stroke renderer', () => {
