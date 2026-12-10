@@ -49,6 +49,8 @@ test('Android touch setting persists locally and keeps the active-pen touch guar
   assert.match(inputMode, /finishStylusPointer\(e\.pointerId, e\.pointerType, e\.type\)/);
   assert.match(inputMode, /const intervalMs = androidAutoRouting \? 16 : 34/);
   assert.match(inputMode, /if \(androidAutoRouting && previousCenter\)/);
+  assert.match(inputMode, /queuePinchZoom\(factor, \{ clientX: center\.x, clientY: center\.y \}\)/);
+  assert.match(inputMode, /zoomCallback\.current\?\.\(factor, point\)/);
   assert.match(inputMode, /shouldAllowPointerPanning\(/);
   assert.match(workspace, /androidFingerWritingEnabled=\{androidFingerWritingEnabled\}/);
   assert.match(workspace, /androidFingerWritingEnabled=\{p\.androidFingerWritingEnabled\}/);
@@ -72,6 +74,6 @@ test('screen touch shortcuts support Android and Windows without replacing pinch
   const laterTouchCapture = inputMode.indexOf('if (blockedTouches.current.size)', beginTouch);
   assert.ok(beginTouch >= 0 && laterTouchCapture > beginTouch, 'later fingers must join the tap candidate before capture');
   assert.match(inputMode, /windowsDesktopInput && modeRef\.current === 'write'/);
-  assert.match(inputMode, /pinchDistance\.current > 0\) queuePinchZoom/);
+  assert.match(inputMode, /const factor = pinchDistance\.current > 0 \? distance \/ pinchDistance\.current : null/);
   assert.match(workspace, /case 'fitPage': applyFitMode\('page'\); break/);
 });

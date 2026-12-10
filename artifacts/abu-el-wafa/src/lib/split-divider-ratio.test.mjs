@@ -18,19 +18,19 @@ test('top-and-bottom split is unaffected by RTL text direction', () => {
 });
 
 test('pointer positions stay within the supported pane size limits', () => {
-  assert.equal(SPLIT_PANE_MIN_RATIO, 0.02);
-  assert.equal(splitRatioFromPointer(-1, 'vertical', 'ltr'), 0.02);
-  assert.equal(splitRatioFromPointer(2, 'vertical', 'ltr'), 0.98);
+  assert.equal(SPLIT_PANE_MIN_RATIO, 0);
+  assert.equal(splitRatioFromPointer(-1, 'vertical', 'ltr'), 0);
+  assert.equal(splitRatioFromPointer(2, 'vertical', 'ltr'), 1);
   assert.equal(splitRatioFromPointer(Number.NaN, 'vertical', 'ltr'), 0.5);
 });
 
 test('edge ratios remain reversible in LTR, RTL, and top-and-bottom layouts', () => {
-  assert.equal(splitRatioFromPointer(0, 'vertical', 'ltr'), 0.02);
-  assert.equal(splitRatioFromPointer(1, 'vertical', 'ltr'), 0.98);
-  assert.equal(splitRatioFromPointer(0, 'vertical', 'rtl'), 0.98);
-  assert.equal(splitRatioFromPointer(1, 'vertical', 'rtl'), 0.02);
-  assert.equal(splitRatioFromPointer(0, 'horizontal', 'rtl'), 0.02);
-  assert.equal(splitRatioFromPointer(1, 'horizontal', 'rtl'), 0.98);
+  assert.equal(splitRatioFromPointer(0, 'vertical', 'ltr'), 0);
+  assert.equal(splitRatioFromPointer(1, 'vertical', 'ltr'), 1);
+  assert.equal(splitRatioFromPointer(0, 'vertical', 'rtl'), 1);
+  assert.equal(splitRatioFromPointer(1, 'vertical', 'rtl'), 0);
+  assert.equal(splitRatioFromPointer(0, 'horizontal', 'rtl'), 0);
+  assert.equal(splitRatioFromPointer(1, 'horizontal', 'rtl'), 1);
   assert.equal(splitRatioFromPointer(0.31, 'vertical', 'ltr'), 0.31);
   assert.equal(splitRatioFromPointer(0.31, 'horizontal', 'rtl'), 0.31);
 });

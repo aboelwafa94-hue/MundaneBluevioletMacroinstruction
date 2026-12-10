@@ -241,7 +241,7 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.match(menu, /data-testid="button-whiteboard-app-settings"/);
   assert.match(menu, /data-testid="whiteboard-source-page"/);
   assert.match(menu, /data-testid="button-whiteboard-export"/);
-  assert.match(workspace, /useInputMode\(\s*\(factor\) => pinchZoomRef\.current\(factor\),\s*activeScrollSettings/);
+  assert.match(workspace, /useInputMode\(\s*\(factor, point\) => pinchZoomRef\.current\(factor, point\),\s*activeScrollSettings/);
   assert.match(menu, /data-testid="whiteboard-custom-color"/);
    assert.match(menu, /<TemplateOptionCard/);
   assert.match(menu, /data-testid="whiteboard-line-spacing"/);

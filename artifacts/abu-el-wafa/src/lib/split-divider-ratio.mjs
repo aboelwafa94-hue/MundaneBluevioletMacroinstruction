@@ -1,4 +1,4 @@
-export const SPLIT_PANE_MIN_RATIO = 0.02;
+export const SPLIT_PANE_MIN_RATIO = 0;
 
 function finiteRatio(value) {
   return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.5;

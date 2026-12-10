@@ -2,7 +2,7 @@ import { edgeTuckSide, tuckedLeft, EDGE_TUCK_IDLE_MS } from '@/lib/edge-tuck';
 import { freeSideRoomPx } from '@/lib/free-side-room';
 import { isUsablePageSize, lookaheadPages, mergeLookaheadTargets, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, shouldApplyMeasurement, shouldPauseLookahead, type CachedPageSize } from '@/lib/page-size-cache';
 import { SCROLL_SETTLE_IDLE_MS, scrollIdleFor } from '@/lib/scroll-settle';
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import { StealthClock } from '@/components/stealth-clock';
@@ -536,7 +536,7 @@ export default function WorkspaceRoute() {
       activePane: saved.activePane === 'secondary' ? 'secondary' : 'primary',
       mode: saved.mode === 'split' || saved.mode === 'floating' || saved.mode === 'compare' ? saved.mode : 'single',
       orientation: saved.orientation === 'horizontal' ? 'horizontal' : 'vertical',
-      ratio: typeof saved.ratio === 'number' ? Math.max(0.02, Math.min(0.98, saved.ratio)) : 0.5,
+      ratio: typeof saved.ratio === 'number' && Number.isFinite(saved.ratio) ? Math.max(0, Math.min(1, saved.ratio)) : 0.5,
       syncZoom: saved.syncZoom === true,
       primaryViewSource: saved.primaryViewSource === 'primary' || saved.primaryViewSource === 'secondary'
         ? saved.primaryViewSource
@@ -1349,15 +1349,34 @@ export default function WorkspaceRoute() {
     if (!dividerDrag.current || !splitRef.current) return;
     const rect = splitRef.current.getBoundingClientRect();
     const pointerAxis = (layout.orientation === 'vertical' ? event.clientX : event.clientY) - dividerDragOffset.current;
-    const axisRatio = layout.orientation === 'vertical'
-      ? (pointerAxis - rect.left) / Math.max(rect.width, 1)
-      : (pointerAxis - rect.top) / Math.max(rect.height, 1);
+    const dividerRect = event.currentTarget.parentElement?.getBoundingClientRect();
+    const dividerSize = layout.orientation === 'vertical' ? dividerRect?.width ?? 6 : dividerRect?.height ?? 6;
+    const axisStart = layout.orientation === 'vertical' ? rect.left : rect.top;
+    const axisLength = layout.orientation === 'vertical' ? rect.width : rect.height;
+    const axisRatio = (pointerAxis - axisStart - dividerSize / 2) / Math.max(axisLength - dividerSize, 1);
     // In an RTL row, the primary pane is laid out from the right edge. Convert
     // the pointer's left-to-right coordinate back to the primary-pane ratio so
     // the divider follows the pointer instead of moving in the opposite way.
     const direction = getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl';
     patchLayout({ ratio: splitRatioFromPointer(axisRatio, layout.orientation, direction) });
     dividerDragMoved.current = true;
+  };
+  const handleDividerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const direction = splitRef.current ? getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl' : 'ltr';
+    const step = event.shiftKey ? 0.1 : 0.02;
+    let nextRatio: number | null = null;
+    if (event.key === 'Home') nextRatio = 0;
+    else if (event.key === 'End') nextRatio = 1;
+    else if (layout.orientation === 'vertical' && event.key === 'ArrowLeft') {
+      nextRatio = layout.ratio + (direction === 'rtl' ? -step : step);
+    } else if (layout.orientation === 'vertical' && event.key === 'ArrowRight') {
+      nextRatio = layout.ratio + (direction === 'rtl' ? step : -step);
+    } else if (layout.orientation === 'horizontal' && event.key === 'ArrowUp') nextRatio = layout.ratio - step;
+    else if (layout.orientation === 'horizontal' && event.key === 'ArrowDown') nextRatio = layout.ratio + step;
+    if (nextRatio === null) return;
+    event.preventDefault();
+    patchLayout({ ratio: Math.max(0, Math.min(1, nextRatio)) });
+    if (layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
   };
   const endDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     dividerDrag.current = false;
@@ -1473,6 +1492,11 @@ export default function WorkspaceRoute() {
         fullscreenModeMenu={workspaceOpenModeMenu}
         fullscreenBackOffset={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
         splitResizeRevision={splitResizeRevision}
+        splitPaneShare={layout.mode === 'split' || layout.mode === 'compare'
+          ? pane === 'primary' ? layout.ratio : 1 - layout.ratio
+          : 1}
+        splitFitMode={(layout.mode === 'split' || layout.mode === 'compare') && layout.orientation === 'horizontal' ? 'page' : 'width'}
+        splitDividerDragging={draggingDivider && (layout.mode === 'split' || layout.mode === 'compare')}
         onRegisterFlush={registerPaneFlush}
         viewStateScope={viewStateScope}
         isFullscreen={isFullscreen}
@@ -1742,7 +1766,7 @@ export default function WorkspaceRoute() {
           <button type="button" data-testid="split-ratio-33" onClick={() => setSplitRatio(1 / 3)} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">1/3</button>
           <button type="button" data-testid="split-ratio-50" onClick={() => setSplitRatio(0.5)} className="h-7 rounded-md px-1.5 text-[10px] hover:bg-secondary">50/50</button>
         </div>
-        <input aria-label={t('نسبة تقسيم مخصصة', 'Custom split ratio')} data-testid="input-split-ratio" type="range" min="2" max="98" value={Math.round(layout.ratio * 100)} onChange={(event) => patchLayout({ ratio: Number(event.target.value) / 100 })} onPointerUp={() => setSplitResizeRevision((revision) => revision + 1)} onKeyUp={() => setSplitResizeRevision((revision) => revision + 1)} className="hidden w-16 accent-[hsl(var(--gold))] xl:block" />
+        <input aria-label={t('نسبة تقسيم مخصصة', 'Custom split ratio')} data-testid="input-split-ratio" type="range" min="0" max="100" value={Math.round(layout.ratio * 100)} onChange={(event) => patchLayout({ ratio: Number(event.target.value) / 100 })} onPointerUp={() => setSplitResizeRevision((revision) => revision + 1)} onKeyUp={() => setSplitResizeRevision((revision) => revision + 1)} className="hidden w-16 accent-[hsl(var(--gold))] xl:block" />
          {layout.secondaryId && <button type="button" data-testid="button-swap-panes" aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')} onClick={swapSplitPanes}
            className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><ArrowLeftRight className="size-4" /></button>}
         <label className="hidden items-center gap-1 text-[10px] text-muted-foreground xl:flex"><input type="checkbox" checked={layout.syncScroll} onChange={(event) => patchLayout({ syncScroll: event.target.checked })} data-testid="checkbox-sync-scroll" className="accent-[hsl(var(--gold))]" />{t('مزامنة', 'Sync')}</label>
@@ -1850,18 +1874,19 @@ export default function WorkspaceRoute() {
           ? <>{renderPane(layout.maximizedPane === 'primary' ? layout.primaryId : layout.secondaryId, layout.maximizedPane)}
             {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="theme-chrome absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
           : <div ref={splitRef} data-testid="split-workspace-panes" className={cn('flex h-full min-h-0 min-w-0', layout.orientation === 'vertical' ? 'flex-row' : 'flex-col')}>
-            <div style={{ flex: `0 0 ${layout.ratio * 100}%` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
-            <div className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
+            <div style={{ flex: `0 0 calc(${layout.ratio * 100}% - ${layout.ratio * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
+            <div data-testid="workspace-split-divider-track" className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
               <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
                 aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')}
-                aria-valuemin={2} aria-valuemax={98} aria-valuenow={Math.round(layout.ratio * 100)}
+                aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(layout.ratio * 100)}
                 data-testid="workspace-split-divider"
                 onPointerDown={startDividerDrag} onPointerMove={moveDivider}
                 onPointerUp={(event) => endDividerDrag(event)}
                 onPointerCancel={endDividerDrag}
+                onKeyDown={handleDividerKeyDown}
                 className={cn('group absolute z-20 touch-none select-none', layout.orientation === 'vertical'
-                  ? 'inset-y-0 -left-3 -right-3 cursor-col-resize'
-                  : 'inset-x-0 -top-3 -bottom-3 cursor-row-resize')}>
+                  ? 'inset-y-0 -left-[21px] -right-[21px] cursor-col-resize'
+                  : 'inset-x-0 -top-[21px] -bottom-[21px] cursor-row-resize')}>
                 <span className={cn('pointer-events-none absolute rounded-full transition-colors',
                   draggingDivider ? 'bg-[hsl(var(--petrol))]' : 'bg-border/70 group-hover:bg-[hsl(var(--petrol))]',
                   layout.orientation === 'vertical' ? 'inset-y-0 left-1/2 w-1.5 -translate-x-1/2' : 'inset-x-0 top-1/2 h-1.5 -translate-y-1/2')} />
@@ -1890,7 +1915,7 @@ export default function WorkspaceRoute() {
                 </button>
               </div>}
             </div>
-            <div style={{ flex: `1 1 ${100 - layout.ratio * 100}%` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.secondaryId, 'secondary')}</div>
+            <div style={{ flex: `0 0 calc(${100 - layout.ratio * 100}% - ${(1 - layout.ratio) * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.secondaryId, 'secondary')}</div>
           </div>
       )}
       {layout.mode === 'floating' && <>
@@ -2059,6 +2084,9 @@ function Workspace({
   hidePinnedFullscreenExit = false, fullscreenBackOffset = false, fullscreenModeMenu,
   fitOnResizeRevision = 0,
   splitResizeRevision = 0,
+  splitPaneShare = 1,
+  splitFitMode = 'width',
+  splitDividerDragging = false,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
   showScientificLibraryShortcut, onShowScientificLibraryShortcutChange, onOpenScientificLibrary, onRegisterFlush,
@@ -2071,6 +2099,9 @@ function Workspace({
   fullscreenModeMenu: ReactNode;
   fitOnResizeRevision?: number;
   splitResizeRevision?: number;
+  splitPaneShare?: number;
+  splitFitMode?: 'width' | 'page';
+  splitDividerDragging?: boolean;
   zoomSyncEnabled: boolean; zoomSyncRequest: PaneZoomSyncRequest | null; onZoomChange: (pane: WorkspacePane, zoom: number) => void;
   onPrimaryPdfSurfaceInteract?: () => void;
   onLibraryFileDrag?: (docId: string, x: number, y: number, phase: 'move' | 'drop' | 'cancel') => void;
@@ -2490,7 +2521,7 @@ function Workspace({
   const [teacherSelectionMode, setTeacherSelectionMode] = useState<Extract<TeacherAction, 'crop' | 'cover'> | null>(null);
   const [examQuestionOpen, setExamQuestionOpen] = useState(false);
   const calc = useCalculator();
-  const pinchZoomRef = useRef<(factor: number) => void>(() => undefined);
+  const pinchZoomRef = useRef<(factor: number, point?: { clientX: number; clientY: number }) => void>(() => undefined);
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const activeScrollSettingsRef = useRef(scrollSettings);
   const activeScrollSettings = scrollSettingsForLayer(layer, scrollSettings, effectiveWhiteboardScrollSettings);
@@ -2636,7 +2667,7 @@ function Workspace({
     mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers,
     androidFingerWritingEnabled, toggleAndroidFingerWriting,
   } = useInputMode(
-    (factor) => pinchZoomRef.current(factor),
+    (factor, point) => pinchZoomRef.current(factor, point),
     activeScrollSettings,
     pageSettings.dragResistance,
     pageSettings.freeMoving,
@@ -3258,8 +3289,11 @@ function Workspace({
   useEffect(() => {
     if (appliedFloatingFitRevision.current === fitOnResizeRevision) return;
     appliedFloatingFitRevision.current = fitOnResizeRevision;
-    if (fit) setFitRequest((request) => request + 1);
-  }, [fitOnResizeRevision, fit]);
+    if (fit) {
+      setFit(splitFitMode);
+      setFitRequest((request) => request + 1);
+    }
+  }, [fitOnResizeRevision, fit, splitFitMode]);
   const fitApplied = useRef(false);
   // Panes restored with a saved layout can be measured before they reach their real size;
   // keep re-fitting during this short settle window so the first, tiny measurement never sticks.
@@ -3303,13 +3337,13 @@ function Workspace({
   const appliedSplitResizeRevision = useRef(splitResizeRevision);
   useEffect(() => {
     if (splitResizeRevision <= appliedSplitResizeRevision.current) return;
-    if (layer !== 'page' || meta?.kind !== 'pdf') return;
     appliedSplitResizeRevision.current = splitResizeRevision;
-    if (zoomLocked) return;
-    fitWidthReferencePage.current = page;
-    setFit('width');
+    if (layer !== 'page' || meta?.kind !== 'pdf' || zoomLocked || splitPaneShare < 0.02) return;
+    if (splitFitMode === 'page') fitPageReferencePage.current = page;
+    else fitWidthReferencePage.current = page;
+    setFit(splitFitMode);
     setFitRequest((request) => request + 1);
-  }, [layer, meta?.kind, page, splitResizeRevision, zoomLocked]);
+  }, [layer, meta?.kind, page, splitFitMode, splitPaneShare, splitResizeRevision, zoomLocked]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
     firstStoredToolState(
@@ -4621,6 +4655,7 @@ function Workspace({
   }, [meta]);
   const maxPtW = layout?.maxPtW ?? 0;
   useEffect(() => {
+    if (splitDividerDragging) return;
     if (!sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     const updateFittedZoom = (target: number) => setZoom((current) =>
@@ -4672,7 +4707,7 @@ function Workspace({
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
     toolbarInsetReflowPending.current = false;
-  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, fullViewportPptxSlide, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pageSettings.turnMode, layout?.horizontal, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height]);
+  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, fullViewportPptxSlide, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pageSettings.turnMode, layout?.horizontal, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height, splitDividerDragging]);
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;

@@ -309,7 +309,7 @@ function onScrollAxisStorage(event: StorageEvent) {
 
 /** Manual pointer panning also works when a capacitive stylus identifies as a mouse. */
 export function useInputMode(
-  onPinchZoom?: (factor: number) => void,
+  onPinchZoom?: (factor: number, point?: { clientX: number; clientY: number }) => void,
   scrollSettings: ScrollSettings = DEFAULT_SCROLL_SETTINGS,
   dragResistance = 0,
   freeMoving = true,
@@ -422,6 +422,7 @@ export function useInputMode(
     pinchZoomStateCallback.current?.(active);
   }, []);
   const pendingZoom = useRef(1);
+  const pendingZoomPoint = useRef<{ clientX: number; clientY: number } | null>(null);
   const zoomTimer = useRef<number | null>(null);
   const lastZoomAt = useRef(0);
   const gestureCandidate = useRef<TactGestureCandidate | null>(null);
@@ -635,10 +636,12 @@ export function useInputMode(
     if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
     zoomTimer.current = null;
     const factor = pendingZoom.current;
+    const point = pendingZoomPoint.current ?? undefined;
     pendingZoom.current = 1;
+    pendingZoomPoint.current = null;
     if (factor !== 1) {
       lastZoomAt.current = performance.now();
-      zoomCallback.current?.(factor);
+      zoomCallback.current?.(factor, point);
     }
   }, []);
   const resetWindowsInput = useCallback(() => {
@@ -660,9 +663,10 @@ export function useInputMode(
     flushPinchZoom();
     window.dispatchEvent(new Event('aew:windows-input-reset'));
   }, [clearGestureState, flushPinchZoom, releasePanCapture, setPinchZoomActive]);
-  const queuePinchZoom = useCallback((factor: number) => {
+  const queuePinchZoom = useCallback((factor: number, point: { clientX: number; clientY: number }) => {
     if (!Number.isFinite(factor) || factor <= 0) return;
     pendingZoom.current *= factor;
+    pendingZoomPoint.current = point;
     if (zoomTimer.current != null) return;
     const intervalMs = androidAutoRouting ? 16 : 34;
     const delay = Math.max(0, intervalMs - (performance.now() - lastZoomAt.current));
@@ -1355,7 +1359,7 @@ export function useInputMode(
           const a = touches.current.get(ids[0]), b = touches.current.get(ids[1]);
           if (a && b) {
             const distance = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
-            if (pinchDistance.current > 0) queuePinchZoom(distance / pinchDistance.current);
+            const factor = pinchDistance.current > 0 ? distance / pinchDistance.current : null;
             pinchDistance.current = distance;
             const center = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
             const previousCenter = pinchCenter.current;
@@ -1370,6 +1374,9 @@ export function useInputMode(
               applyPointerPan(e.currentTarget, dx, dy, gain * boost, horizontalPanLockedRef?.current === true, panBounds.current);
             }
             pinchCenter.current = { ...center, at: now };
+            if (factor !== null) {
+              queuePinchZoom(factor, { clientX: center.x, clientY: center.y });
+            }
           }
         }
         return;
