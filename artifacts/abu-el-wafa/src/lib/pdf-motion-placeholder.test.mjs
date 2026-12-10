@@ -67,7 +67,8 @@ test('low-resolution fallback previews stay cached within the shared memory budg
     'raster and preview images must share a byte-bounded LRU');
   assert.match(cache, /while \(this\.bytes > this\.budgetBytes && this\.entries\.size > 0\)/,
     'oldest images must be evicted when the active memory budget is reached');
-  assert.match(budget, /ANDROID_PDF_CACHE_MAX_BYTES = 256 \* MIB/,
+  assert.match(budget, /ANDROID_PDF_CACHE_MAX_BYTES = 512 \* MIB/);
+  assert.match(budget, /ANDROID_HIGH_MEMORY_CACHE_MAX_BYTES = 384 \* MIB/,
     'high-memory Android devices may use the expanded cache ceiling');
 });
 

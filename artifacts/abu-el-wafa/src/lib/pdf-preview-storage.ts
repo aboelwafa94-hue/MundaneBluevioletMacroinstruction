@@ -176,14 +176,16 @@ export async function listPersistentPdfPreviewPages(
   rotationForPage: (pageNumber: number) => number,
 ): Promise<Set<number>> {
   if (!isAndroidTauriRuntime() || !Number.isInteger(pageCount) || pageCount < 1) return new Set();
-  const fs = await getFs();
-  if (!fs) return new Set();
-  const current = await loadManifest(fs);
-  return new Set(current.entries
-    .filter((entry) => entry.docId === docId
-      && entry.pageNumber <= pageCount
-      && normalizedRotation(entry.rotation) === normalizedRotation(rotationForPage(entry.pageNumber)))
-    .map((entry) => entry.pageNumber));
+  return serialized(async () => {
+    const fs = await getFs();
+    if (!fs) return new Set<number>();
+    const current = await loadManifest(fs);
+    return new Set(current.entries
+      .filter((entry) => entry.docId === docId
+        && entry.pageNumber <= pageCount
+        && normalizedRotation(entry.rotation) === normalizedRotation(rotationForPage(entry.pageNumber)))
+      .map((entry) => entry.pageNumber));
+  });
 }
 
 export async function readPdfPreviewDiskEntry(
@@ -192,29 +194,33 @@ export async function readPdfPreviewDiskEntry(
   rotation: number,
 ): Promise<{ entry: PdfPreviewDiskEntry; blob: Blob } | null> {
   if (!isAndroidTauriRuntime() || !Number.isInteger(pageNumber) || pageNumber < 1) return null;
-  const fs = await getFs();
-  if (!fs) return null;
-  const current = await loadManifest(fs);
-  const entry = current.entries.find((candidate) => candidate.docId === docId
-    && candidate.pageNumber === pageNumber
-    && normalizedRotation(candidate.rotation) === normalizedRotation(rotation));
-  if (!entry) return null;
-  try {
-    const bytes = await fs.readFile(previewPath(docId, pageNumber, rotation), {
-      baseDir: fs.BaseDirectory.AppLocalData,
-    });
-    entry.lastUsedAt = Date.now();
-    scheduleManifestFlush();
-    return { entry: { ...entry }, blob: new Blob([bytes], { type: entry.mimeType }) };
-  } catch {
-    current.entries = current.entries.filter((candidate) => candidate !== entry);
-    manifestDirty = true;
-    void serialized(async () => {
-      const currentFs = await getFs();
-      if (currentFs && manifest) await saveManifest(currentFs, manifest);
-    });
-    return null;
-  }
+  return serialized(async () => {
+    const fs = await getFs();
+    if (!fs) return null;
+    const current = await loadManifest(fs);
+    const entry = current.entries.find((candidate) => candidate.docId === docId
+      && candidate.pageNumber === pageNumber
+      && normalizedRotation(candidate.rotation) === normalizedRotation(rotation));
+    if (!entry) return null;
+    try {
+      const bytes = await fs.readFile(previewPath(docId, pageNumber, rotation), {
+        baseDir: fs.BaseDirectory.AppLocalData,
+      });
+      entry.lastUsedAt = Date.now();
+      scheduleManifestFlush();
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      return { entry: { ...entry }, blob: new Blob([copy.buffer as ArrayBuffer], { type: entry.mimeType }) };
+    } catch {
+      current.entries = current.entries.filter((candidate) => candidate !== entry);
+      manifestDirty = true;
+      void serialized(async () => {
+        const currentFs = await getFs();
+        if (currentFs && manifest) await saveManifest(currentFs, manifest);
+      });
+      return null;
+    }
+  });
 }
 
 export async function writePdfPreviewDiskEntry(input: {
@@ -233,10 +239,6 @@ export async function writePdfPreviewDiskEntry(input: {
     const previous = current.entries.find((entry) => pdfPreviewDiskKey(
       entry.docId, entry.pageNumber, entry.rotation,
     ) === key);
-    if (previous) {
-      await removeEntryFile(fs, previous);
-      current.entries = current.entries.filter((entry) => entry !== previous);
-    }
     const storedBytes = new Uint8Array(await input.preview.blob.arrayBuffer());
     if (storedBytes.byteLength > PDF_PREVIEW_DISK_BUDGET_BYTES) return false;
     const entry: PdfPreviewDiskEntry = {
@@ -262,6 +264,7 @@ export async function writePdfPreviewDiskEntry(input: {
       console.warn('Could not save an Android PDF page preview.', error);
       return false;
     }
+    if (previous) current.entries = current.entries.filter((entry) => entry !== previous);
     current.entries.push(entry);
     await trimDiskCache(fs, current, key);
     await saveManifest(fs, current);

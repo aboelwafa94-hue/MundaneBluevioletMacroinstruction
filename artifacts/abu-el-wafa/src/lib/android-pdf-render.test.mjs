@@ -20,7 +20,7 @@ test('Android reuses full rasters during slow motion and after fast motion settl
   assert.match(pdfCanvas, /androidPdfRasterPixelLimit\(\{/);
   assert.match(pdfCanvas, /ANDROID_MAX_PIXELS = 6_000_000/);
   assert.match(pdfCanvas, /MAX_BITMAP_CACHE_BYTES = 384 \* 1024 \* 1024/);
-  assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 256 \* 1024 \* 1024/);
+  assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = ANDROID_PDF_CACHE_MAX_BYTES/);
   assert.match(pdfCanvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
   assert.match(pdfCanvas, /const canUseFullRasterCache = \(\) => shouldUseRenderedPageCache\(\);/);
   assert.match(pdfCanvas, /canUseFullRasterCache\(\)\s*&&\s*drawCached\(\)/);

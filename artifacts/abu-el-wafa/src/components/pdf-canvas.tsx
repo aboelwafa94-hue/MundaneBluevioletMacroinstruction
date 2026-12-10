@@ -17,13 +17,15 @@ import {
   subscribePdfCacheInvalidation,
 } from '@/lib/pdf-render-cache';
 import {
-  PDF_DISK_PREVIEW_MAX_WIDTH, persistPdfPreviewCanvas, readPdfPreviewDiskEntry,
+  PDF_DISK_PREVIEW_MAX_WIDTH, pdfPreviewDiskKey, persistPdfPreviewCanvas, readPdfPreviewDiskEntry,
 } from '@/lib/pdf-preview-storage';
 import {
-  isAppFastScrollActive, isAppPinchZoomActive, isAppScrollRenderHeld, setAppScrollRenderHold,
+  isAppFastScrollActive, isAppInteractionRenderHeld, isAppPinchZoomActive,
+  isAppScrollRenderHeld, setAppScrollRenderHold,
   subscribeAppRenderHolds,
 } from '@/lib/app-render-holds';
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
+import { ANDROID_PDF_CACHE_MAX_BYTES } from '@/lib/pdf-memory-budget';
 import {
   isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
   type AndroidPdfPageCancellationReason,
@@ -39,7 +41,7 @@ const MAX_DPR = 2;
 const MAX_PIXELS = 6_000_000; // bounded backing store per page; several pages may be live
 const ANDROID_MAX_PIXELS = 6_000_000;
 const MAX_BITMAP_CACHE_BYTES = 384 * 1024 * 1024;
-const ANDROID_MAX_BITMAP_CACHE_BYTES = 512 * 1024 * 1024;
+const ANDROID_MAX_BITMAP_CACHE_BYTES = ANDROID_PDF_CACHE_MAX_BYTES;
 const TILE_PREFETCH_STEP_TIMEOUT_MS = 20_000;
 // Keep pinch zoom visually immediate through CSS layout, but wait for a real
 // pause before starting another expensive PDF raster on Android WebView.
@@ -55,6 +57,7 @@ const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() 
 const THUMB_MAX_WIDTH = 320;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
 const livePdfCanvases = new Set<HTMLCanvasElement>();
+const indexedPreviewFlights = new Set<string>();
 
 type PdfTileView = {
   key: string;
@@ -286,13 +289,133 @@ function acquire(
   });
 }
 
+/** Low-resolution whole-page work shares the reader queue and yields to touch input. */
+export async function renderAndroidIndexedPdfPreview(input: {
+  pdf: PDFDocumentProxy;
+  docId: string;
+  pageNumber: number;
+  rotation: number;
+  signal: AbortSignal;
+}): Promise<boolean> {
+  const { pdf, docId, pageNumber, rotation, signal } = input;
+  if (!isAndroidTauriRuntime() || signal.aborted || !Number.isInteger(pageNumber)
+    || pageNumber < 1 || pageNumber > pdf.numPages) return false;
+
+  const generation = currentPdfCacheGeneration(docId);
+  const key = previewPdfImageKey({ docId, generation, pageNumber, rotation });
+  if (getCachedPdfPreview(key)) return true;
+  if (await readPdfPreviewDiskEntry(docId, pageNumber, rotation)) return true;
+  if (signal.aborted) return false;
+  const flightKey = pdfPreviewDiskKey(docId, pageNumber, rotation);
+  if (indexedPreviewFlights.has(flightKey)) return false;
+  indexedPreviewFlights.add(flightKey);
+
+  const canvas = document.createElement('canvas');
+  let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
+  let task: ReturnType<Awaited<ReturnType<PDFDocumentProxy['getPage']>>['render']> | null = null;
+  let release: (() => void) | null = null;
+  let activeTask: ActivePageRender | null = null;
+  let cancelledForHold = false;
+  let cached = false;
+  const priority = () => 3;
+
+  try {
+    release = await acquire(priority, signal, () => { cancelledForHold = true; }, 'preview');
+    if (signal.aborted) return false;
+    if (getCachedPdfPreview(key) || await readPdfPreviewDiskEntry(docId, pageNumber, rotation)) return true;
+    if (signal.aborted) return false;
+    page = await withTimeout(pdf.getPage(pageNumber), PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
+    // The page slot applies user rotation with CSS, just like the main PDF
+    // raster path; rotating the preview bitmap here would rotate it twice.
+    const base = page.getViewport({ scale: 1 });
+    const ratio = Math.min(1, PDF_DISK_PREVIEW_MAX_WIDTH / Math.max(1, base.width));
+    const viewport = page.getViewport({ scale: ratio });
+    canvas.width = Math.max(1, Math.ceil(viewport.width));
+    canvas.height = Math.max(1, Math.ceil(viewport.height));
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) return false;
+
+    const renderTask = page.render({ canvas: null, canvasContext: context, viewport, background: '#ffffff' });
+    task = renderTask;
+    renderTask.onContinue = (continueRendering: () => void) => schedulePdfRenderContinuation(
+      continueRendering,
+      {
+        androidRuntime: true,
+        motionActive: isAppScrollRenderHeld() || isAppPinchZoomActive()
+          || isAppInteractionRenderHeld() || scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS,
+        isAborted: () => signal.aborted || cancelledForHold,
+        requestFrame: (callback) => { window.requestAnimationFrame(callback); },
+        scheduleTask: (callback) => { window.setTimeout(callback, 0); },
+      },
+    );
+    activeTask = {
+      priority,
+      kind: 'preview',
+      cancelForHold: () => {
+        if (cancelledForHold) return;
+        cancelledForHold = true;
+        try { renderTask.cancel(); } catch { /* Rendering may have completed already. */ }
+      },
+    };
+    activePageRenders.add(activeTask);
+    await withTimeout(renderTask.promise, PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => renderTask.cancel());
+    if (signal.aborted || cancelledForHold || currentPdfCacheGeneration(docId) !== generation) return false;
+
+    activePageRenders.delete(activeTask);
+    activeTask = null;
+    release?.();
+    release = null;
+    cached = cachePdfPreview(key, {
+      kind: 'preview',
+      docId,
+      generation,
+      pageNumber,
+      rotation,
+      scale: null,
+      dpr: null,
+      image: canvas,
+      width: canvas.width,
+      height: canvas.height,
+      baseWidth: base.width,
+      baseHeight: base.height,
+      bytes: canvas.width * canvas.height * 4,
+    });
+    await persistPdfPreviewCanvas({
+      docId,
+      pageNumber,
+      rotation,
+      source: canvas,
+      baseWidth: base.width,
+      baseHeight: base.height,
+    });
+    return true;
+  } catch (error) {
+    const name = (error as { name?: string })?.name;
+    if (!signal.aborted && !cancelledForHold && name !== 'AbortError'
+      && name !== 'RenderingCancelledException') {
+      recordPdfRenderFailure(error, getPdfRuntimeInfo());
+    }
+    return false;
+  } finally {
+    indexedPreviewFlights.delete(flightKey);
+    if (activeTask) activePageRenders.delete(activeTask);
+    page?.cleanup();
+    release?.();
+    if (!cached) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
 function storePreview(
   key: string,
   source: HTMLCanvasElement,
   metadata: { docId: string; generation: string; pageNumber: number; rotation: number; baseWidth: number; baseHeight: number },
 ) {
   if (!source.width || !source.height) return;
-  const ratio = Math.min(1, THUMB_MAX_WIDTH / source.width);
+  const previewWidth = isAndroidTauriRuntime() ? PDF_DISK_PREVIEW_MAX_WIDTH : THUMB_MAX_WIDTH;
+  const ratio = Math.min(1, previewWidth / source.width);
   const preview = document.createElement('canvas');
   preview.width = Math.max(1, Math.round(source.width * ratio));
   preview.height = Math.max(1, Math.round(source.height * ratio));
@@ -821,7 +944,51 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           paintedFrameRef.current = 'preview';
           setBusy(false);
         }
+        return;
       }
+      if (!androidRuntime || typeof createImageBitmap !== 'function') return;
+      void readPdfPreviewDiskEntry(docId, pageNumber, rotation).then(async (stored) => {
+        if (!stored || controller.signal.aborted || currentPdfCacheGeneration(docId) !== generation) return;
+        let image: ImageBitmap | null = null;
+        try {
+          image = await createImageBitmap(stored.blob);
+          if (controller.signal.aborted || ref.current !== canvas
+            || paintedFrameRef.current !== 'empty'
+            || currentPdfCacheGeneration(docId) !== generation) {
+            image.close();
+            return;
+          }
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext('2d');
+          if (!context) {
+            image.close();
+            return;
+          }
+          context.drawImage(image, 0, 0);
+          paintedRasterKeyRef.current = null;
+          paintedFrameRef.current = 'preview';
+          setBusy(false);
+          cachePdfPreview(previewKey, {
+            kind: 'preview',
+            docId,
+            generation,
+            pageNumber,
+            rotation,
+            scale: null,
+            dpr: null,
+            image,
+            width: image.width,
+            height: image.height,
+            baseWidth: stored.entry.baseWidth,
+            baseHeight: stored.entry.baseHeight,
+            bytes: image.width * image.height * 4,
+          });
+          image = null;
+        } catch {
+          image?.close();
+        }
+      });
     };
     paintPlaceholder();
     lastPage.current = pageNumber;
@@ -1191,7 +1358,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             && !directPageJumpPreview
             && !shouldGeneratePdfQuickPreview(priorityRef.current))) return;
         const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: Math.min(1, THUMB_MAX_WIDTH / Math.max(1, base.width)) });
+        const previewWidth = androidDiagnosticsEnabled ? PDF_DISK_PREVIEW_MAX_WIDTH : THUMB_MAX_WIDTH;
+        const viewport = page.getViewport({ scale: Math.min(1, previewWidth / Math.max(1, base.width)) });
         small.width = Math.max(1, Math.floor(viewport.width));
         small.height = Math.max(1, Math.floor(viewport.height));
         const previewStartedAt = performance.now();

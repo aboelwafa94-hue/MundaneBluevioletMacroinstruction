@@ -13,6 +13,7 @@ import {
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { getPdfLiveCanvasBytes, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
+import { startAndroidPdfPreviewIndexing } from '@/lib/pdf-preview-indexer';
 import { MagnifierLens } from '@/components/magnifier-lens';
 import { useMagnifier } from '@/lib/magnifier';
 import { PptxSlideCanvas } from '@/components/pptx-slide-canvas';
@@ -3102,6 +3103,16 @@ function Workspace({
     : { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING });
   const scrollSpeedRef = useRef({ at: 0, pos: 0, speed: 0 });
   const scrollDirectionRef = useRef<-1 | 1>(1);
+  useEffect(() => {
+    if (!pdf || meta?.kind !== 'pdf') return;
+    return startAndroidPdfPreviewIndexing({
+      pdf,
+      docId,
+      getCurrentPage: () => pageRef.current,
+      getScrollDirection: () => scrollDirectionRef.current,
+      getRotation: (pageNumber) => pageRotationForPage(pageSettings, pageNumber),
+    });
+  }, [docId, meta?.kind, pageSettings, pdf]);
   const adaptivePrefetchAheadRef = useRef(0);
   const recentAndroidPageHistoryRef = useRef<{ docId: string; pages: number[] }>({ docId, pages: [] });
   const scrollPadResetRef = useRef<number | null>(null);
