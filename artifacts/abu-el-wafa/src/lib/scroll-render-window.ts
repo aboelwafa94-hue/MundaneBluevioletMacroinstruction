@@ -76,6 +76,22 @@ export function pdfPageRenderPriority(
   return 1;
 }
 
+/** Keep both fit-mode pages ahead inside the active high-quality render window. */
+export function fitModePageRenderPriority(
+  pageNumber: number,
+  currentPage: number,
+  direction: -1 | 1,
+  ahead = 2,
+): number {
+  if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
+  if (pageNumber === currentPage) return 0;
+  const offset = pageNumber - currentPage;
+  if (Math.abs(offset) === 1) return 1;
+  const distanceAhead = offset * direction;
+  const safeAhead = Math.max(1, Math.min(MAX_RENDER_AHEAD, Math.floor(Number.isFinite(ahead) ? ahead : 2)));
+  return distanceAhead > 0 && distanceAhead <= safeAhead ? 1 : 2;
+}
+
 /** Fast scrolling previews every page actually visible plus continuous neighbors. */
 export function pdfPageMotionPreviewPriority(
   pageNumber: number,

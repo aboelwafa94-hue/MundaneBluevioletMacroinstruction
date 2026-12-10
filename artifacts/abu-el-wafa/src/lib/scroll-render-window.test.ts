@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding,
+  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, fitModePageRenderPriority,
   isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors,
   renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
 } from './scroll-render-window';
@@ -65,9 +65,21 @@ test('continuous PDFs prioritize only the current page and its immediate visible
   assert.equal(pdfPageRenderPriority(10, 12, true, false), 1);
 });
 
+test('Fit mode keeps the next two pages at full-render priority as its window advances', () => {
+  assert.equal(fitModePageRenderPriority(7, 7, 1, 2), 0);
+  assert.equal(fitModePageRenderPriority(6, 7, 1, 2), 1, 'the immediately previous page stays warm');
+  assert.equal(fitModePageRenderPriority(8, 7, 1, 2), 1);
+  assert.equal(fitModePageRenderPriority(9, 7, 1, 2), 1, 'both forward pages must finish before they are needed');
+  assert.equal(fitModePageRenderPriority(10, 7, 1, 2), 2, 'the optional third page stays lower priority');
+  assert.equal(fitModePageRenderPriority(9, 8, 1, 2), 1);
+  assert.equal(fitModePageRenderPriority(10, 8, 1, 2), 1, 'advancing the active page moves the window forward');
+  assert.equal(fitModePageRenderPriority(6, 8, -1, 2), 1);
+  assert.equal(fitModePageRenderPriority(5, 8, -1, 2), 2, 'pages beyond the two-page window stay lower priority');
+});
+
 test('Android fit mode pre-renders forward pages and retains recent page rasters', () => {
   assert.match(workspace, /const fitModeNeighbors = androidAutoInputRouting[\s\S]*?expandedAndroidPageWindowRef\.current[\s\S]*?layer === 'page'[\s\S]*?meta!\.kind === 'pdf'/);
-  assert.match(workspace, /isContinuousPdf \|\| fitModeNeighbors/);
+  assert.match(workspace, /fitModePageRenderPriority\(\s*n,\s*page,\s*scrollDirectionRef\.current,\s*adaptivePrefetchAheadRef\.current/);
   assert.match(workspace, /fitModeRasterRetentionPages\(\s*page,\s*nextHistory,\s*scrollDirectionRef\.current,\s*ahead/);
   assert.match(workspace, /fitModeRenderPadding\(true, renderNeighborsRef\.current, scrollDirectionRef\.current, ahead\)/);
   assert.match(workspace, /nextAdaptivePrefetchAhead\(currentAhead, currentPdfRenderPressure\(\), minimumAhead, fitMode \? 3 : 2\)/);
@@ -114,7 +126,7 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
   assert.match(workspace, /const rl = Math\.min\(pageCount - 1, range\.vl \+ scrollPad\.fwd\)/);
   assert.match(workspace, /adaptivePagePadding\(/);
   assert.match(workspace, /MAX_RENDER_AHEAD/);
-  assert.match(workspace, /const slotRenderPriority = pdfPageRenderPriority\([\s\S]*?isContinuousPdf \|\| fitModeNeighbors/);
+  assert.match(workspace, /const slotRenderPriority = fitModeNeighbors\s*\?\s*fitModePageRenderPriority\([\s\S]*?:\s*pdfPageRenderPriority/);
   assert.match(workspace, /renderPriority=\{slotRenderPriority\}/);
   assert.match(workspace, /const slotMotionPreviewPriority = androidAutoInputRouting && isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(n, page, pageIsVisible, true\)/);
   assert.match(workspace, /motionPreviewPriority=\{slotMotionPreviewPriority\}/);

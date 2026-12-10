@@ -138,7 +138,7 @@ import { selectToolPair, toggleLastSelectedTool, toggleToolPair, type ToolSelect
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, fitModePageRenderPriority, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import {
   adaptivePagePadding, fitModeRasterRetentionPages, fitModeRenderPadding, nextAdaptivePrefetchAhead,
   type PdfRenderPressure,
@@ -8841,12 +8841,19 @@ function Workspace({
                   && expandedAndroidPageWindowRef.current
                   && layer === 'page'
                   && meta!.kind === 'pdf';
-                const slotRenderPriority = pdfPageRenderPriority(
-                  n,
-                  page,
-                  pageIsVisible,
-                  isContinuousPdf || fitModeNeighbors,
-                );
+                const slotRenderPriority = fitModeNeighbors
+                  ? fitModePageRenderPriority(
+                    n,
+                    page,
+                    scrollDirectionRef.current,
+                    adaptivePrefetchAheadRef.current,
+                  )
+                  : pdfPageRenderPriority(
+                    n,
+                    page,
+                    pageIsVisible,
+                    isContinuousPdf,
+                  );
                 const slotMotionPreviewPriority = androidAutoInputRouting && isContinuousPdf
                   ? pdfPageMotionPreviewPriority(n, page, pageIsVisible, true)
                   : slotRenderPriority;

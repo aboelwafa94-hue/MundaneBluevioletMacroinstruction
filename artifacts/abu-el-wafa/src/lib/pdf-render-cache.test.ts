@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  ByteLruCache, cachePdfRaster, currentPdfCacheGeneration, fullPdfImageKey, getCachedPdfRaster,
+  ByteLruCache, cachePdfPreview, cachePdfRaster, currentPdfCacheGeneration, fullPdfImageKey, getCachedPdfPreview, getCachedPdfRaster,
   cachePdfTile, getCachedPdfTile, getPdfImageCacheStats, invalidatePdfImageCache,
   pdfTileImageKey, previewPdfImageKey, setPdfImageCacheBudgetBytes, setRecentAndroidPdfPages,
 } from './pdf-render-cache';
@@ -138,6 +138,34 @@ test('Android fit-mode retention protects recent and directional pages before ev
 
   assert.equal(getCachedPdfRaster(keyFor(2)), undefined);
   for (let page = 3; page <= 9; page++) assert.ok(getCachedPdfRaster(keyFor(page)));
+
+  invalidatePdfImageCache(docId);
+  setPdfImageCacheBudgetBytes(budgetBefore);
+});
+
+test('Android keeps a recent low-resolution preview when memory pressure evicts its full raster', () => {
+  const docId = `recent-preview-test-${Date.now()}`;
+  const generation = currentPdfCacheGeneration(docId);
+  const budgetBefore = getPdfImageCacheStats().budgetBytes;
+  const rasterKey = fullPdfImageKey({
+    docId, generation, pageNumber: 7, scale: 1, dpr: 1, rotation: 0,
+  });
+  const previewKey = previewPdfImageKey({ docId, generation, pageNumber: 7, rotation: 0 });
+  const image = { width: 2, height: 2 } as unknown as CanvasImageSource;
+  setPdfImageCacheBudgetBytes(40);
+  setRecentAndroidPdfPages(docId, [7]);
+  assert.equal(cachePdfRaster(rasterKey, {
+    kind: 'raster', docId, generation, pageNumber: 7, rotation: 0, scale: 1, dpr: 1,
+    image, width: 2, height: 2, baseWidth: 2, baseHeight: 2, bytes: 32,
+  }, true), true);
+  assert.equal(cachePdfPreview(previewKey, {
+    kind: 'preview', docId, generation, pageNumber: 7, rotation: 0, scale: null, dpr: null,
+    image, width: 2, height: 2, baseWidth: 2, baseHeight: 2, bytes: 8,
+  }), true);
+
+  setPdfImageCacheBudgetBytes(8);
+  assert.equal(getCachedPdfRaster(rasterKey), undefined);
+  assert.ok(getCachedPdfPreview(previewKey), 'the low-resolution page remains available instead of turning white');
 
   invalidatePdfImageCache(docId);
   setPdfImageCacheBudgetBytes(budgetBefore);

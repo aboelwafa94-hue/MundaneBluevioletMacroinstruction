@@ -46,6 +46,13 @@ test('frame-time, render-time, or memory pressure immediately shrinks to one pag
   assert.equal(adaptivePrefetchTarget({ ...healthy, availableBytes: 1024 * 1024 * 1024, totalBytes: 12 * 1024 * 1024 * 1024 }), 1);
 });
 
+test('Fit mode preserves its two-page forward minimum under pressure and only drops the optional third', () => {
+  const pressured = { ...healthy, p95FrameMs: 20, cacheHeadroomBytes: 2 * 1024 * 1024 };
+  assert.equal(adaptivePrefetchTarget(pressured, 2, 3), 2);
+  assert.equal(nextAdaptivePrefetchAhead(3, pressured, 2, 3), 2);
+  assert.equal(adaptivePrefetchTarget({ ...healthy, comparable: false }, 2, 3), 2);
+});
+
 test('Fit mode keeps two pages ahead when cache headroom cannot safely hold a third', () => {
   assert.equal(adaptivePrefetchTarget({ ...healthy, cacheHeadroomBytes: 8 * 1024 * 1024 }, 2), 2);
   assert.equal(adaptivePrefetchTarget({ ...healthy, cacheHeadroomBytes: 8 * 1024 * 1024 }), 2);

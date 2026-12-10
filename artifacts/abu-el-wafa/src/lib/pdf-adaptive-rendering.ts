@@ -94,7 +94,7 @@ export function adaptivePrefetchTarget(
     || p99FrameMs! > frameBudget * 3
     || longestFrameMs! > frameBudget * 6
     || missedRate > 0.02
-    || renderP95Ms! > 250) return 1;
+    || renderP95Ms! > 250) return safeMinimumAhead;
 
   if (cacheHeadroomBytes! < 16 * 1024 * 1024) return Math.min(2, safeMaximumAhead);
   return safeMaximumAhead;
