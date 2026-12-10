@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  PDF_TILE_CSS_SIZE, pdfTileScaleForZoom, planVisiblePdfTiles, visiblePdfCanvasRect,
+  PDF_TILE_CSS_SIZE, PDF_TILE_PREFETCH_RING, choosePdfTilePrefetchRing,
+  pdfTileScaleForZoom, planVisiblePdfTiles, visiblePdfCanvasRect,
   pdfPageQuadFromBoundingRect,
 } from './pdf-viewport-tiles';
 
@@ -61,5 +62,56 @@ test('tile plan covers the visible crop, stays inside page bounds and adds a sma
     && tile.pageY + tile.pageHeight <= 1600));
   assert.equal(tiles[0]?.xIndex, 2);
   assert.equal(tiles[0]?.yIndex, 3);
+});
+
+test('the current page expands its tile cache ring only after settling with enough memory headroom', () => {
+  assert.equal(PDF_TILE_PREFETCH_RING, 1);
+  assert.equal(choosePdfTilePrefetchRing({
+    isCurrentPage: true,
+    scrollSettled: true,
+    usedBytes: 40,
+    budgetBytes: 100,
+    requiredBytes: 60,
+  }), 2);
+  assert.equal(choosePdfTilePrefetchRing({
+    isCurrentPage: true,
+    scrollSettled: true,
+    usedBytes: 41,
+    budgetBytes: 100,
+    requiredBytes: 60,
+  }), 1, 'the expanded ring must not overrun the current cache budget');
+  assert.equal(choosePdfTilePrefetchRing({
+    isCurrentPage: false,
+    scrollSettled: true,
+    usedBytes: 0,
+    budgetBytes: 100,
+    requiredBytes: 10,
+  }), 1, 'neighboring pages keep the smaller base ring');
+  assert.equal(choosePdfTilePrefetchRing({
+    isCurrentPage: true,
+    scrollSettled: false,
+    usedBytes: 0,
+    budgetBytes: 100,
+    requiredBytes: 10,
+  }), 1, 'the wider ring waits until movement settles');
+});
+
+test('the expanded ring preserves the base neighborhood and adds only nearby tiles', () => {
+  const input = {
+    pageWidth: 2400,
+    pageHeight: 3400,
+    scaleX: 2,
+    scaleY: 2,
+    tileScale: 2,
+    visible: { left: 900, top: 1200, right: 1300, bottom: 1600 },
+  };
+  const base = planVisiblePdfTiles({ ...input, prefetchRing: PDF_TILE_PREFETCH_RING });
+  const expanded = planVisiblePdfTiles({ ...input, prefetchRing: PDF_TILE_PREFETCH_RING + 1 });
+  const expandedKeys = new Set(expanded.map((tile) => `${tile.xIndex}:${tile.yIndex}`));
+  assert.ok(expanded.length > base.length);
+  assert.ok(base.every((tile) => expandedKeys.has(`${tile.xIndex}:${tile.yIndex}`)));
+  assert.ok(expanded.every((tile) => tile.pageX >= 0 && tile.pageY >= 0
+    && tile.pageX + tile.pageWidth <= input.pageWidth
+    && tile.pageY + tile.pageHeight <= input.pageHeight));
 });
 

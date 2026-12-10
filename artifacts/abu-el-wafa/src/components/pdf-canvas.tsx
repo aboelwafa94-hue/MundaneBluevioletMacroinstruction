@@ -4,6 +4,7 @@ import { friendlyPdfError, getPdfRuntimeInfo, type PDFDocumentProxy } from '@/li
 import { registerPdfCacheInvalidator } from '@/lib/pdf-cache-events';
 import { quantizePdfRasterScale } from '@/lib/pdf-raster-scale';
 import {
+  PDF_TILE_CSS_SIZE, PDF_TILE_PREFETCH_RING, choosePdfTilePrefetchRing,
   pdfPageQuadFromBoundingRect, pdfTileScaleForZoom, planVisiblePdfTiles, visiblePdfCanvasRect,
   type PdfPageQuad, type PdfVisibleTile,
 } from '@/lib/pdf-viewport-tiles';
@@ -12,6 +13,7 @@ import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListen
 import {
   cachePdfPreview, cachePdfRaster, cachePdfTile, currentPdfCacheGeneration, fullPdfImageKey,
   getCachedPdfPreview, getCachedPdfRaster, getCachedPdfTile, getPdfImageCacheBudgetBytes,
+  getPdfImageCacheStats,
   invalidatePdfImageCache, pdfTileImageKey, previewPdfImageKey,
   retainPdfImageCacheKey, setPdfImageCacheMaximumBytes,
   subscribePdfCacheInvalidation,
@@ -633,22 +635,54 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           return;
         }
         const tileScale = pdfTileScaleForZoom(layoutScale);
-        const plans = planVisiblePdfTiles({
+        const generation = currentPdfCacheGeneration(docId);
+        const basePlans = planVisiblePdfTiles({
           pageWidth: baseViewport.width,
           pageHeight: baseViewport.height,
           scaleX,
           scaleY,
           tileScale,
           visible,
+          prefetchRing: PDF_TILE_PREFETCH_RING,
         });
-        const generation = currentPdfCacheGeneration(docId);
+        const tileKeyForPlan = (plan: PdfVisibleTile) => pdfTileImageKey({
+          docId, generation, pageNumber, rotation, scale: tileScale, dpr: effectiveDpr,
+          xIndex: plan.xIndex, yIndex: plan.yIndex,
+        });
+        let plans = basePlans;
+        const settled = !isAppPinchZoomActive()
+          && scrollIdleFor(performance.now()) >= SCROLL_SETTLE_IDLE_MS;
+        if (settled && priorityRef.current === 0) {
+          const expandedPlans = planVisiblePdfTiles({
+            pageWidth: baseViewport.width,
+            pageHeight: baseViewport.height,
+            scaleX,
+            scaleY,
+            tileScale,
+            visible,
+            prefetchRing: PDF_TILE_PREFETCH_RING + 1,
+          });
+          const pendingOrMissingTiles = expandedPlans.filter((plan) => {
+            const key = tileKeyForPlan(plan);
+            return !getCachedPdfTile(key) && !tileControllers.has(key);
+          }).length;
+          const bytesPerTileEstimate = Math.ceil(PDF_TILE_CSS_SIZE * effectiveDpr) ** 2 * 4;
+          const pendingTiles = expandedPlans.filter((plan) => tileControllers.has(tileKeyForPlan(plan))).length;
+          const requiredBytes = (pendingOrMissingTiles + pendingTiles) * bytesPerTileEstimate;
+          const cacheStats = getPdfImageCacheStats();
+          const prefetchRing = choosePdfTilePrefetchRing({
+            isCurrentPage: true,
+            scrollSettled: settled,
+            usedBytes: cacheStats.bytes,
+            budgetBytes: cacheStats.budgetBytes,
+            requiredBytes,
+          });
+          if (prefetchRing > PDF_TILE_PREFETCH_RING) plans = expandedPlans;
+        }
         const cachedViews: PdfTileView[] = [];
         const requests: Array<{ plan: PdfVisibleTile; key: string }> = [];
         for (const plan of plans) {
-          const key = pdfTileImageKey({
-            docId, generation, pageNumber, rotation, scale: tileScale, dpr: effectiveDpr,
-            xIndex: plan.xIndex, yIndex: plan.yIndex,
-          });
+          const key = tileKeyForPlan(plan);
           wantedTileKeys.add(key);
           const cached = getCachedPdfTile(key);
           if (cached?.width) {

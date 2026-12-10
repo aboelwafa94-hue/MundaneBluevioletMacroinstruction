@@ -3,6 +3,23 @@ import { PDF_RASTER_SCALE_STEP } from './pdf-raster-scale';
 export const PDF_TILE_CSS_SIZE = 384;
 export const PDF_TILE_PREFETCH_RING = 1;
 
+/** Warm one extra tile ring only for the current page after settling and with measured cache headroom. */
+export function choosePdfTilePrefetchRing(input: {
+  isCurrentPage: boolean;
+  scrollSettled: boolean;
+  usedBytes: number;
+  budgetBytes: number;
+  requiredBytes: number;
+}): number {
+  const { isCurrentPage, scrollSettled, usedBytes, budgetBytes, requiredBytes } = input;
+  if (!isCurrentPage || !scrollSettled
+    || ![usedBytes, budgetBytes, requiredBytes].every(Number.isFinite)) return PDF_TILE_PREFETCH_RING;
+  const availableBytes = Math.max(0, budgetBytes - usedBytes);
+  return availableBytes >= Math.max(0, requiredBytes)
+    ? PDF_TILE_PREFETCH_RING + 1
+    : PDF_TILE_PREFETCH_RING;
+}
+
 export interface PdfPageRect {
   left: number;
   top: number;

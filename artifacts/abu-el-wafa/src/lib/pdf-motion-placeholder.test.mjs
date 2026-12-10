@@ -120,6 +120,15 @@ test('obsolete Android zoom-tile jobs are cancelled when the viewport moves away
     'a tile that becomes relevant again after cancellation must be requested on the next scan');
 });
 
+test('Android warms a wider tile neighborhood only for the settled current page within cache headroom', () => {
+  assert.match(src, /const settled = !isAppPinchZoomActive\(\)[\s\S]*?scrollIdleFor\(performance\.now\(\)\) >= SCROLL_SETTLE_IDLE_MS/);
+  assert.match(src, /if \(settled && priorityRef\.current === 0\)/,
+    'only the active page expands its prefetch ring after motion settles');
+  assert.match(src, /getPdfImageCacheStats\(\)[\s\S]*?usedBytes: cacheStats\.bytes,[\s\S]*?budgetBytes: cacheStats\.budgetBytes/,
+    'the wider ring must fit within the live byte-bounded cache');
+  assert.match(src, /if \(prefetchRing > PDF_TILE_PREFETCH_RING\) plans = expandedPlans/);
+});
+
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
   assert.match(src, /if \(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\) \{\s*\/\/ Keep the last complete raster[\s\S]*?if \(pageChanged \|\| cacheInvalidated\) \{\s*const c = ref\.current;\s*if \(c\) \{ c\.width = 0; c\.height = 0; \}/);
 });
