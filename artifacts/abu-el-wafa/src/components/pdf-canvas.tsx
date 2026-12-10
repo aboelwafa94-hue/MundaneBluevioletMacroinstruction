@@ -352,6 +352,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const pageJumpPreviewRequestRef = useRef<(() => void) | null>(null);
   const previewInFlightRef = useRef<{ key: string; token: object } | null>(null);
   const paintedRasterKeyRef = useRef<string | null>(null);
+  const paintedFrameRef = useRef<'empty' | 'preview' | 'raster'>('empty');
   const [renderRetry, setRenderRetry] = useState(0);
   const [tileViews, setTileViews] = useState<PdfTileView[]>([]);
   const tileViewsRef = useRef<PdfTileView[]>([]);
@@ -421,6 +422,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     }
     const controller = new AbortController();
     const inFlight = new Set<string>();
+    const tileControllers = new Map<string, AbortController>();
+    const staleTileKeys = new Set<string>();
     const wantedTileKeys = new Set<string>();
     const activeTileTasks = new Map<string, { cancel: () => void }>();
     let scheduledFrame = 0;
@@ -471,6 +474,15 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       });
     };
 
+    const cancelUnwantedTileWork = () => {
+      for (const [key, tileController] of tileControllers) {
+        if (wantedTileKeys.has(key)) continue;
+        staleTileKeys.add(key);
+        tileController.abort();
+        try { activeTileTasks.get(key)?.cancel(); } catch { /* The tile may have completed already. */ }
+      }
+    };
+
     const renderTile = async (
       page: Awaited<ReturnType<PDFDocumentProxy['getPage']>>,
       plan: PdfVisibleTile,
@@ -481,6 +493,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     ) => {
       if (!wantedTileKeys.has(key) || inFlight.has(key) || controller.signal.aborted) return;
       inFlight.add(key);
+      const tileController = new AbortController();
+      tileControllers.set(key, tileController);
+      const abortWithPageEffect = () => tileController.abort();
+      controller.signal.addEventListener('abort', abortWithPageEffect, { once: true });
       let release: (() => void) | null = null;
       let task: ReturnType<typeof page.render> | null = null;
       let activeTask: ActivePageRender | null = null;
@@ -490,8 +506,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const priority = () => pageJumpPreviewRef.current
           ? 2
           : Math.max(0, priorityRef.current - 0.25);
-        release = await acquire(priority, controller.signal, undefined, 'tile');
-        if (controller.signal.aborted || !wantedTileKeys.has(key)) return;
+        release = await acquire(priority, tileController.signal, undefined, 'tile');
+        if (controller.signal.aborted || tileController.signal.aborted || !wantedTileKeys.has(key)) return;
         const outputWidth = Math.max(1, Math.ceil(plan.pageWidth * tileScale * effectiveDpr));
         const outputHeight = Math.max(1, Math.ceil(plan.pageHeight * tileScale * effectiveDpr));
         canvas.width = outputWidth;
@@ -515,7 +531,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             androidRuntime: true,
             motionActive: isAppScrollRenderHeld() || isAppPinchZoomActive()
               || scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS,
-            isAborted: () => controller.signal.aborted || cancelledForHold,
+            isAborted: () => controller.signal.aborted || tileController.signal.aborted || cancelledForHold,
             requestFrame: (callback) => { window.requestAnimationFrame(callback); },
             scheduleTask: (callback) => { window.setTimeout(callback, 0); },
           },
@@ -537,7 +553,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           PAGE_TIMEOUT_MESSAGE,
           () => renderTask.cancel(),
         );
-        if (controller.signal.aborted || cancelledForHold || !wantedTileKeys.has(key)
+        if (controller.signal.aborted || tileController.signal.aborted || cancelledForHold || !wantedTileKeys.has(key)
           || currentPdfCacheGeneration(docId) !== generation) return;
         cachePdfTile(key, {
           kind: 'tile',
@@ -568,11 +584,14 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         if (activeTileTasks.get(key) === task) activeTileTasks.delete(key);
         release?.();
         inFlight.delete(key);
+        tileControllers.delete(key);
+        controller.signal.removeEventListener('abort', abortWithPageEffect);
         if (controller.signal.aborted || !getCachedPdfTile(key)) {
           canvas.width = 0;
           canvas.height = 0;
         }
-        if (cancelledForHold && !controller.signal.aborted) scheduleScan();
+        const wasStale = staleTileKeys.delete(key);
+        if ((cancelledForHold || wasStale) && !controller.signal.aborted) scheduleScan();
       }
     };
 
@@ -587,6 +606,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const canvas = ref.current;
         if (!canvas || priorityRef.current > 1 || !canvas.clientWidth || !canvas.clientHeight) {
           setTileViews((current) => current.length ? [] : current);
+          cancelUnwantedTileWork();
           return;
         }
         const page = pageProxyPromise
@@ -603,11 +623,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const tileMode = isAppPinchZoomActive() || fullPagePixelDemand > ANDROID_MAX_PIXELS;
         if (!tileMode) {
           setTileViews((current) => current.length ? [] : current);
+          cancelUnwantedTileWork();
           return;
         }
         const visible = getVisibleRectInPdfCanvas(canvas, rotation);
         if (!visible) {
           setTileViews((current) => current.length ? [] : current);
+          cancelUnwantedTileWork();
           return;
         }
         const tileScale = pdfTileScaleForZoom(layoutScale);
@@ -649,6 +671,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const fastScroll = isAppFastScrollActive();
         const allowTileWork = !fastScroll && !pageJumpPreviewRef.current;
         if (!allowTileWork) wantedTileKeys.clear();
+        cancelUnwantedTileWork();
         if (allowTileWork) {
           for (const { plan, key } of requests) {
             void renderTile(page, plan, tileScale, effectiveDpr, key, generation);
@@ -688,6 +711,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         try { task.cancel(); } catch { /* Component cleanup cancels pending tiles. */ }
       }
       activeTileTasks.clear();
+      for (const tileController of tileControllers.values()) tileController.abort();
+      tileControllers.clear();
       controller.abort();
       setTileViews([]);
     };
@@ -728,12 +753,15 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const c = ref.current;
         if (c) { c.width = 0; c.height = 0; }
         paintedRasterKeyRef.current = null;
+        paintedFrameRef.current = 'empty';
       }
       setBusy(true);
     }
     const paintPlaceholder = () => {
       const canvas = ref.current;
-      if (!canvas || (canvas.width > 0 && canvas.height > 0)) return;
+      if (!canvas || (androidRuntime
+        ? paintedFrameRef.current !== 'empty'
+        : canvas.width > 0 && canvas.height > 0)) return;
       const cacheAllowed = canUseFullRasterCache();
       const cached = cacheAllowed ? getCachedPdfRaster(key, androidRuntime) : undefined;
       if (cached) {
@@ -743,6 +771,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         if (context) {
           context.drawImage(cached.image, 0, 0);
           paintedRasterKeyRef.current = key;
+          paintedFrameRef.current = 'raster';
           setBusy(false);
         }
         return;
@@ -755,6 +784,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         if (context) {
           context.drawImage(thumb.image, 0, 0);
           paintedRasterKeyRef.current = null;
+          paintedFrameRef.current = 'preview';
           setBusy(false);
         }
       }
@@ -832,6 +862,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             context.drawImage(cached.image, 0, 0);
             paintedRasterKeyRef.current = key;
           }
+          paintedFrameRef.current = 'raster';
           if (context) onCanvasRenderedRef.current?.(pageNumber, canvas);
           recordAndroidPageEvent({
             phase: 'rendered',
@@ -977,6 +1008,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         }
         if (c && drawTargetReady) {
           paintedRasterKeyRef.current = key;
+          paintedFrameRef.current = 'raster';
           onCanvasRenderedRef.current?.(pageNumber, c);
         }
         const nonWhitePixelRatio = androidDiagnosticsEnabled && c ? sampleNonWhitePixelRatio(c) : undefined;
@@ -1085,7 +1117,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     // fast scrolling never shows an empty slot; the full render sharpens it.
     const quickPreview = async () => {
       const canvas = ref.current;
-      if (!canvas || canvas.width > 0 || canvas.height > 0
+      if (!canvas || (androidDiagnosticsEnabled
+        ? paintedFrameRef.current !== 'empty'
+        : canvas.width > 0 || canvas.height > 0)
         || (androidDiagnosticsEnabled
           ? previewInFlightRef.current?.key === previewKey
           : previewInFlightRef.current !== null)) return;
@@ -1153,13 +1187,16 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         await withTimeout(previewTask.promise, PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => previewTask.cancel());
         recordPdfRenderDuration(performance.now() - previewStartedAt, 'preview');
         const target = ref.current;
-        if (controller.signal.aborted || !target || target.width > 0) return;
+        if (controller.signal.aborted || !target || (androidDiagnosticsEnabled
+          ? paintedFrameRef.current !== 'empty'
+          : target.width > 0 || target.height > 0)) return;
         target.width = small.width;
         target.height = small.height;
         const context = target.getContext('2d');
         if (context) {
           context.drawImage(small, 0, 0);
           paintedRasterKeyRef.current = null;
+          paintedFrameRef.current = 'preview';
           setBusy(false);
         }
         storePreview(previewKey, small, {
@@ -1279,12 +1316,15 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   useEffect(() => () => {
     const c = ref.current;
     if (c) { c.width = 0; c.height = 0; }
+    paintedFrameRef.current = 'empty';
   }, []);
 
   return (
     <>
       <canvas
         ref={ref}
+        width={androidRuntime ? 0 : undefined}
+        height={androidRuntime ? 0 : undefined}
         data-testid={`canvas-pdf-page-${pageNumber}`}
         className={`absolute inset-0 w-full h-full ${androidRuntime ? 'bg-[#101820]' : 'bg-[hsl(40_20%_93%)]'}`}
       />

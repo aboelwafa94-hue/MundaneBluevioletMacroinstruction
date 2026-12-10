@@ -27,6 +27,19 @@ test('a cached full raster is reused before falling back to a low-resolution thu
     'a thumbnail is still visible when no matching full raster is cached');
 });
 
+test('Android canvas starts empty and uses explicit painted state for placeholders', () => {
+  assert.match(src, /paintedFrameRef = useRef<'empty' \| 'preview' \| 'raster'>\('empty'\)/);
+  assert.match(src, /width=\{androidRuntime \? 0 : undefined\}\s*height=\{androidRuntime \? 0 : undefined\}/,
+    'Android must not inherit the browser canvas default size of 300 by 150');
+  assert.match(body, /androidRuntime\s*\?\s*paintedFrameRef\.current !== 'empty'/,
+    'Android cache lookup must not mistake intrinsic canvas dimensions for rendered pixels');
+  const previewStart = src.indexOf('const quickPreview = async () => {');
+  const previewEnd = src.indexOf('    // Fast Android motion uses low-resolution previews', previewStart);
+  const previewBody = src.slice(previewStart, previewEnd);
+  assert.match(previewBody, /androidDiagnosticsEnabled\s*\?\s*paintedFrameRef\.current !== 'empty'/,
+    'Android preview generation must be allowed for a newly mounted canvas');
+});
+
 test('Android pages without cached pixels use a dark fallback instead of white', () => {
   assert.match(body, /if \(thumb\?\.width\) \{/,
     'only a valid cached thumbnail may replace the dark fallback');
@@ -96,6 +109,15 @@ test('Android keeps adjacent full rasters during slow motion and uses previews o
   const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
   assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(isAppInteractionRenderHeld\(\) && priority !== 0\) return true;\s*if \(isAppFastScrollActive\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*if \(kind === 'tile'\) return true;\s*return kind === 'preview' \? !Number\.isFinite\(priority\) \|\| priority >= -1 : true;\s*\}\s*if \(kind === 'tile'\) return priority > 1;\s*return \(kind !== 'full' && kind !== 'page-jump'\) \|\| !Number\.isFinite\(priority\) \|\| priority > 1;/,
     'slow movement keeps current/adjacent full rasters and tiles; fast movement pauses tiles for previews');
+});
+
+test('obsolete Android zoom-tile jobs are cancelled when the viewport moves away', () => {
+  assert.match(src, /const tileControllers = new Map<string, AbortController>\(\)/);
+  assert.match(src, /const cancelUnwantedTileWork = \(\) => \{[\s\S]*?tileController\.abort\(\)[\s\S]*?activeTileTasks\.get\(key\)\?\.cancel\(\)/);
+  assert.match(src, /acquire\(priority, tileController\.signal, undefined, 'tile'\)/,
+    'queued tiles must be cancellable before they consume the single Android render slot');
+  assert.match(src, /const wasStale = staleTileKeys\.delete\(key\);[\s\S]*?cancelledForHold \|\| wasStale[\s\S]*?scheduleScan\(\)/,
+    'a tile that becomes relevant again after cancellation must be requested on the next scan');
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {

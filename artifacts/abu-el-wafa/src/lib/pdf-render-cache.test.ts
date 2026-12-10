@@ -145,6 +145,10 @@ test('visible PDF tiles are cached separately by zoom, rotation, and page region
     baseWidth: 100, baseHeight: 200, tileXIndex: 1, tileYIndex: 3, bytes: 64,
   }), true);
   assert.equal(getCachedPdfTile(tileKey)?.tileYIndex, 3);
+  const revisitedTileKey = pdfTileImageKey({ ...base, docId, generation });
+  assert.equal(revisitedTileKey, tileKey, 'returning to the same zoom and tile region must use the same cache key');
+  assert.strictEqual(getCachedPdfTile(revisitedTileKey)?.image, image,
+    'a tile already in cache must be reused instead of rendered again');
   invalidatePdfImageCache(docId);
   setPdfImageCacheBudgetBytes(budgetBefore);
 });
