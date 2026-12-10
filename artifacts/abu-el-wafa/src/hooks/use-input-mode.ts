@@ -4,7 +4,8 @@ import {
   DEFAULT_SCROLL_SETTINGS, carryGestureBurst, gestureBoost, gestureBurst, scrollGain, type ScrollSettings,
 } from '@/lib/scroll-settings';
 import {
-  accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, carryFlingSpeed, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
+  accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
+  pointerFlingVelocityAfterRelease,
   pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
   shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
@@ -486,8 +487,19 @@ export function useInputMode(
     const startedAt = performance.now();
     const previous = lastFling.current;
     const sincePreviousMs = previous ? startedAt - previous.endedAt : Number.POSITIVE_INFINITY;
-    const carriedX = carryFlingSpeed(velocityX, previous?.velocityX ?? 0, sincePreviousMs);
-    const carriedY = carryFlingSpeed(velocityY, previous?.velocityY ?? 0, sincePreviousMs);
+    // Android touch release already has a fresh velocity measured from the
+    // finger. Stacking a fixed share of the cancelled fling makes repeated
+    // swipes restart the glide at visibly different speeds.
+    const releasedVelocity = pointerFlingVelocityAfterRelease(
+      velocityX,
+      velocityY,
+      previous?.velocityX ?? 0,
+      previous?.velocityY ?? 0,
+      sincePreviousMs,
+      !androidTouchGlide,
+    );
+    const carriedX = releasedVelocity.velocityX;
+    const carriedY = releasedVelocity.velocityY;
     const carriedFaster = Math.hypot(carriedX, carriedY) > Math.hypot(velocityX, velocityY) + 0.01;
     const horizontalLocked = horizontalPanLockedRef?.current === true;
     const active = {
@@ -515,7 +527,14 @@ export function useInputMode(
         active.frame = requestAnimationFrame(tick);
         return;
       }
-      const step = pointerFlingStep(active.velocityX, active.velocityY, elapsed, active.maxSpeed, active.decayMs);
+      const step = pointerFlingStep(
+        active.velocityX,
+        active.velocityY,
+        elapsed,
+        active.maxSpeed,
+        active.decayMs,
+        { decayFromFullElapsed: androidTouchGlide },
+      );
       const nextX = clampFlingPosition(active.positionX + step.deltaX, active.maxX);
       const nextY = clampFlingPosition(active.positionY + step.deltaY, active.maxY);
       const movedX = Math.abs(nextX - active.positionX) > 0.0001;

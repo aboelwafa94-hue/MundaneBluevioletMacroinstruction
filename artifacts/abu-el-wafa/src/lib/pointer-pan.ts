@@ -212,18 +212,25 @@ export function pointerFlingStep(
   elapsedMs: number,
   maxSpeed = MAX_POINTER_FLING_SPEED,
   decayMs = POINTER_FLING_DECAY_MS,
+  options: { decayFromFullElapsed?: boolean } = {},
 ): PointerFlingStep {
   if (![velocityX, velocityY, elapsedMs, maxSpeed, decayMs].every(Number.isFinite) || decayMs <= 0) {
     return { deltaX: 0, deltaY: 0, velocityX: 0, velocityY: 0 };
   }
-  const elapsed = Math.max(0, Math.min(POINTER_FLING_MAX_FRAME_MS, elapsedMs));
-  const decay = Math.exp(-elapsed / decayMs);
+  const elapsedForMovement = Math.max(0, Math.min(POINTER_FLING_MAX_FRAME_MS, elapsedMs));
+  const elapsedForDecay = options.decayFromFullElapsed
+    ? Math.max(0, elapsedMs)
+    : elapsedForMovement;
+  const movementDecay = Math.exp(-elapsedForMovement / decayMs);
+  const velocityDecay = Math.exp(-elapsedForDecay / decayMs);
   const velocity = limitVelocity(velocityX, velocityY, maxSpeed);
   return {
-    deltaX: velocity.velocityX * decayMs * (1 - decay),
-    deltaY: velocity.velocityY * decayMs * (1 - decay),
-    velocityX: velocity.velocityX * decay,
-    velocityY: velocity.velocityY * decay,
+    // Bound one visible movement after a delayed frame, but keep Android's
+    // velocity curve tied to real elapsed time so it cannot resume too fast.
+    deltaX: velocity.velocityX * decayMs * (1 - movementDecay),
+    deltaY: velocity.velocityY * decayMs * (1 - movementDecay),
+    velocityX: velocity.velocityX * velocityDecay,
+    velocityY: velocity.velocityY * velocityDecay,
   };
 }
 
@@ -257,6 +264,22 @@ export function carryFlingSpeed(velocity: number, previousVelocity: number, sinc
   if (previousVelocity === 0 || Math.sign(previousVelocity) !== Math.sign(velocity)) return velocity;
   const carried = Math.abs(velocity) + Math.abs(previousVelocity) * POINTER_FLING_CARRY_FACTOR;
   return Math.sign(velocity) * Math.min(MAX_POINTER_FLING_CARRY_SPEED, carried);
+}
+
+/** Merge release velocity with a recent fling only for input paths that use burst carry. */
+export function pointerFlingVelocityAfterRelease(
+  velocityX: number,
+  velocityY: number,
+  previousVelocityX: number,
+  previousVelocityY: number,
+  sinceMs: number,
+  carryPrevious: boolean,
+): PointerPanVelocity {
+  if (!carryPrevious) return limitVelocity(velocityX, velocityY);
+  return {
+    velocityX: carryFlingSpeed(velocityX, previousVelocityX, sinceMs),
+    velocityY: carryFlingSpeed(velocityY, previousVelocityY, sinceMs),
+  };
 }
 
 export function shouldStartPointerFling(velocityX: number, velocityY: number): boolean {

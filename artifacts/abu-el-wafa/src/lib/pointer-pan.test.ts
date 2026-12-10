@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   accumulatePointerPanDelta, applyPointerPan, carryFlingSpeed, clampFlingPosition, drainPointerPanDelta,
   flingAxisVelocity, isPointerFlingActive, pointerPanGain,
-  pointerFlingStep, shouldStartPointerFling, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS,
+  pointerFlingStep, pointerFlingVelocityAfterRelease, shouldStartPointerFling, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS,
   ANDROID_TOUCH_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
 } from './pointer-pan.ts';
@@ -126,6 +126,17 @@ test('repeated fast swipes add speed, capped, and only in the same direction and
   assert.ok(MAX_POINTER_FLING_CARRY_SPEED > MAX_POINTER_FLING_SPEED);
 });
 
+test('Android touch releases do not stack the cancelled fling velocity', () => {
+  assert.deepEqual(
+    pointerFlingVelocityAfterRelease(4, -1, 3, -2, 120, false),
+    { velocityX: 4, velocityY: -1 },
+  );
+  const carried = pointerFlingVelocityAfterRelease(4, -1, 3, -2, 120, true);
+  assert.ok(carried.velocityX > 4);
+  assert.ok(Math.abs(carried.velocityY) > 1);
+  assert.ok(Math.hypot(carried.velocityX, carried.velocityY) <= MAX_POINTER_FLING_CARRY_SPEED);
+});
+
 test('three repeated fast swipes travel further than one', () => {
   const first = simulateFling(4);
   const second = simulateFling(carryFlingSpeed(4, 4, 150));
@@ -151,6 +162,20 @@ test('fling distance is independent of frame grouping and includes normal frame 
   const delayed = pointerFlingStep(4, 0, 200);
   const bounded = pointerFlingStep(4, 0, POINTER_FLING_MAX_FRAME_MS);
   assert.deepEqual(delayed, bounded, 'long pauses should be bounded rather than causing a large jump');
+});
+
+test('Android deceleration uses full elapsed time while bounding a delayed-frame movement', () => {
+  const delayed = pointerFlingStep(4, 0, 200, MAX_POINTER_FLING_SPEED, ANDROID_TOUCH_FLING_DECAY_MS, {
+    decayFromFullElapsed: true,
+  });
+  const boundedMovement = pointerFlingStep(
+    4, 0, POINTER_FLING_MAX_FRAME_MS, MAX_POINTER_FLING_SPEED, ANDROID_TOUCH_FLING_DECAY_MS,
+  );
+  assert.equal(delayed.deltaX, boundedMovement.deltaX, 'a delayed frame must not jump by more than the movement bound');
+  assert.ok(
+    delayed.velocityX < boundedMovement.velocityX,
+    'the Android velocity must still decay through the full time gap',
+  );
 });
 
 test('no frame in the middle of a glide stands still, and the last one is a fraction of a pixel step', () => {
