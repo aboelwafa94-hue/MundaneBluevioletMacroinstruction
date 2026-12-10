@@ -16,7 +16,8 @@ test('Android reuses full rasters during slow motion and after fast motion settl
   // blank flash Android showed while zooming: every platform blits from an offscreen buffer.
   assert.match(pdfCanvas, /const renderCanvas = \(off = document\.createElement\('canvas'\)\);/);
   assert.doesNotMatch(pdfCanvas, /androidDiagnosticsEnabled\s*\?\s*ref\.current/);
-  assert.match(pdfCanvas, /const maxPixels = androidDiagnosticsEnabled \? ANDROID_MAX_PIXELS : MAX_PIXELS/);
+  assert.match(pdfCanvas, /const maxPixels = androidDiagnosticsEnabled\s*\?\s*pageRasterPixelLimit\s*:\s*MAX_PIXELS/);
+  assert.match(pdfCanvas, /androidPdfRasterPixelLimit\(\{/);
   assert.match(pdfCanvas, /ANDROID_MAX_PIXELS = 6_000_000/);
   assert.match(pdfCanvas, /MAX_BITMAP_CACHE_BYTES = 384 \* 1024 \* 1024/);
   assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = 256 \* 1024 \* 1024/);
@@ -42,7 +43,7 @@ test('Android keeps the current page and immediate neighbors recent in the raste
   assert.match(renderCache, /retain\(key: string\): \(\) => void/);
   assert.match(renderCache, /find\(\(key\) => !this\.retainedKeys\.has\(key\)\)/,
     'unrelated pages must be evicted before pages in the active neighborhood');
-  assert.match(pdfCanvas, /\[docId, pageNumber, priority, rasterScale, maxDpr, rotation, cacheRevision\]/,
+  assert.match(pdfCanvas, /\[docId, pageNumber, priority, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision\]/,
     'cache recency must follow page movement, quality, and document invalidation');
 });
 
@@ -61,8 +62,9 @@ test('Android does not blit the same cached full-page raster twice or blur it du
 
 test('zoom raster keys stay quantised while pinch gestures hold raster work', () => {
   assert.match(pdfCanvas, /const rasterScale = quantizePdfRasterScale\(scale\);/);
-  assert.match(pdfCanvas, /fullPdfImageKey\(\{ docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation \}\)/);
-  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
+  assert.match(pdfCanvas, /fullPdfImageKey\(\{\s*docId,\s*generation,\s*pageNumber,\s*scale:\s*rasterScale,\s*dpr:\s*effectiveDpr,\s*rotation,/);
+  assert.match(pdfCanvas, /\.\.\.\(landscapePageCache \? \{ pixelLimit: pageRasterPixelLimit \} : \{\}\)/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision, renderRetry\]\);/);
   assert.doesNotMatch(pdfCanvas, /nearestRenderedPage/);
   assert.match(workspace, /<PdfCanvas[^>]*rotation=\{p\.rotation\}/);
   assert.match(workspace, /motionPreviewPriority=\{p\.motionPreviewPriority\}/);
@@ -90,14 +92,14 @@ test('Android pinch keeps the old raster until the gesture releases', () => {
 test('changing page visibility priority does not cancel and restart an in-flight render', () => {
   assert.match(pdfCanvas, /const priorityRef = useRef\(priority\);\s*priorityRef\.current = priority;/);
   assert.match(pdfCanvas, /acquire\(\s*\(\) => priorityRef\.current,\s*controller\.signal,\s*\(\) => \{\s*cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true;/);
-  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, renderRetry\]\);/);
-  assert.doesNotMatch(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, cacheRevision, priority, renderRetry\]\);/);
+  assert.match(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision, renderRetry\]\);/);
+  assert.doesNotMatch(pdfCanvas, /\}, \[pdf, docId, pageNumber, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision, priority, renderRetry\]\);/);
   assert.match(pdfCanvas, /useEffect\(\(\) => \{ drainQueue\(\); \}, \[priority, motionPreviewPriority, pageJumpPreview\]\);/);
 });
 
 test('Android uses visible PDF tiles for crisp zoom without changing other platforms', () => {
   assert.match(pdfCanvas, /if \(!androidRuntime\) \{\s*setTileViews\(\[\]\);/);
-  assert.match(pdfCanvas, /const tileMode = isAppPinchZoomActive\(\) \|\| fullPagePixelDemand > ANDROID_MAX_PIXELS/);
+  assert.match(pdfCanvas, /const tileMode = isAppPinchZoomActive\(\)\s*\|\|\s*\(landscapePageCache && layoutScale <= 2\.5\s*\?\s*!landscapeFullPageReady\s*:\s*fullPagePixelDemand > ANDROID_MAX_PIXELS\)/);
   assert.match(pdfCanvas, /const allowTileWork = !fastScroll && !pageJumpPreviewRef\.current/);
   assert.match(pdfCanvas, /page\.render\(\{\s*canvas: null,\s*canvasContext: context,\s*viewport,\s*transform:/);
   assert.match(pdfCanvas, /cachePdfTile\(key/);

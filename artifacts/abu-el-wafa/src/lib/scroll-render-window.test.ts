@@ -66,7 +66,7 @@ test('continuous PDFs prioritize only the current page and its immediate visible
 });
 
 test('Android fit mode pre-renders forward pages and retains recent page rasters', () => {
-  assert.match(workspace, /const fitModeNeighbors = androidAutoInputRouting[\s\S]*?fitModeForPdfRenderRef\.current[\s\S]*?layer === 'page'[\s\S]*?meta!\.kind === 'pdf'/);
+  assert.match(workspace, /const fitModeNeighbors = androidAutoInputRouting[\s\S]*?expandedAndroidPageWindowRef\.current[\s\S]*?layer === 'page'[\s\S]*?meta!\.kind === 'pdf'/);
   assert.match(workspace, /isContinuousPdf \|\| fitModeNeighbors/);
   assert.match(workspace, /fitModeRasterRetentionPages\(\s*page,\s*nextHistory,\s*scrollDirectionRef\.current,\s*ahead/);
   assert.match(workspace, /fitModeRenderPadding\(true, renderNeighborsRef\.current, scrollDirectionRef\.current, ahead\)/);
@@ -93,7 +93,7 @@ test('Android continuous PDF motion keeps a stable one-page preview window on ea
   const measureStart = workspace.indexOf('const measure = useCallback(');
   const measureEnd = workspace.indexOf('\n  }, [', measureStart);
   const measure = workspace.slice(measureStart, measureEnd);
-  assert.match(measure, /scrollMotionRenderHoldRef\.current\s*\?\s*androidMotionRenderPadding\(continuousPdfMotionRef\.current\)\s*:\s*fitModeForPdfRenderRef\.current[\s\S]*?:\s*adaptivePagePadding/,
+  assert.match(measure, /scrollMotionRenderHoldRef\.current\s*\?\s*androidMotionRenderPadding\(continuousPdfMotionRef\.current\)\s*:\s*expandedAndroidPageWindowRef\.current[\s\S]*?:\s*adaptivePagePadding/,
     'measurement must not clear the preview window while motion is active');
   assert.match(measure, /:\s*renderWindowForNeighbors\(/,
     'the existing non-Android render-window path must stay unchanged');
