@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  adaptivePagePadding, adaptivePrefetchTarget, nextAdaptivePrefetchAhead, type PdfRenderPressure,
+  adaptivePagePadding, adaptivePrefetchTarget, fitModeRenderPadding, nextAdaptivePrefetchAhead,
+  type PdfRenderPressure,
 } from './pdf-adaptive-rendering';
 
 const healthy: PdfRenderPressure = {
@@ -54,4 +55,10 @@ test('Android render windows stay empty during motion and grow in one direction 
   assert.deepEqual(adaptivePagePadding(true, false, 1, 1), { back: 0, fwd: 1 });
   assert.deepEqual(adaptivePagePadding(true, false, -1, 2), { back: 2, fwd: 0 });
   assert.deepEqual(adaptivePagePadding(true, false, 1, 99), { back: 0, fwd: 2 });
+});
+
+test('fit mode keeps the previous and next pages in its idle render window', () => {
+  assert.deepEqual(fitModeRenderPadding(true, true), { back: 1, fwd: 1 });
+  assert.deepEqual(fitModeRenderPadding(true, false), { back: 0, fwd: 0 });
+  assert.deepEqual(fitModeRenderPadding(false, true), { back: 0, fwd: 0 });
 });

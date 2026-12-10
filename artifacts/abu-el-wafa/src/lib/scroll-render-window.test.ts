@@ -65,6 +65,15 @@ test('continuous PDFs prioritize only the current page and its immediate visible
   assert.equal(pdfPageRenderPriority(10, 12, true, false), 1);
 });
 
+test('Android fit mode keeps both adjacent PDF pages at full-render priority', () => {
+  assert.match(workspace, /const fitModeNeighbors = androidAutoInputRouting[\s\S]*?fitModeForPdfRenderRef\.current[\s\S]*?layer === 'page'[\s\S]*?meta!\.kind === 'pdf'/);
+  assert.match(workspace, /isContinuousPdf \|\| fitModeNeighbors/);
+  assert.match(workspace, /const cachePages = fitModeForPdfRenderRef\.current[\s\S]*?\[page, page - 1, page \+ 1\]/);
+  assert.match(workspace, /setScrollPad\(fitModeForPdfRenderRef\.current\s*\?\s*fitModeRenderPadding\(true, renderNeighborsRef\.current\)/);
+  assert.match(workspace, /if \(fitModeForPdfRenderRef\.current\) return;/,
+    'fit mode stops directional expansion so the current plus previous and next stay mounted');
+});
+
 test('fast-scroll previews cover every visible page plus adjacent continuous pages', () => {
   assert.equal(pdfPageMotionPreviewPriority(12, 12, true, true), 0);
   assert.equal(pdfPageMotionPreviewPriority(11, 12, false, true), 1);
@@ -82,7 +91,7 @@ test('Android continuous PDF motion keeps a stable one-page preview window on ea
   const measureStart = workspace.indexOf('const measure = useCallback(');
   const measureEnd = workspace.indexOf('\n  }, [', measureStart);
   const measure = workspace.slice(measureStart, measureEnd);
-  assert.match(measure, /scrollMotionRenderHoldRef\.current\s*\?\s*androidMotionRenderPadding\(continuousPdfMotionRef\.current\)\s*:\s*adaptivePagePadding/,
+  assert.match(measure, /scrollMotionRenderHoldRef\.current\s*\?\s*androidMotionRenderPadding\(continuousPdfMotionRef\.current\)\s*:\s*fitModeForPdfRenderRef\.current[\s\S]*?:\s*adaptivePagePadding/,
     'measurement must not clear the preview window while motion is active');
   assert.match(measure, /:\s*renderWindowForNeighbors\(/,
     'the existing non-Android render-window path must stay unchanged');
@@ -103,7 +112,7 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
   assert.match(workspace, /const rl = Math\.min\(pageCount - 1, range\.vl \+ scrollPad\.fwd\)/);
   assert.match(workspace, /adaptivePagePadding\(/);
   assert.match(workspace, /MAX_RENDER_AHEAD/);
-  assert.match(workspace, /const slotRenderPriority = pdfPageRenderPriority\(n, page, pageIsVisible, isContinuousPdf\)/);
+  assert.match(workspace, /const slotRenderPriority = pdfPageRenderPriority\([\s\S]*?isContinuousPdf \|\| fitModeNeighbors/);
   assert.match(workspace, /renderPriority=\{slotRenderPriority\}/);
   assert.match(workspace, /const slotMotionPreviewPriority = androidAutoInputRouting && isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(n, page, pageIsVisible, true\)/);
   assert.match(workspace, /motionPreviewPriority=\{slotMotionPreviewPriority\}/);

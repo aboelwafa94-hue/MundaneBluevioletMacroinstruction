@@ -21,6 +21,12 @@ export interface PageRenderPadding {
   fwd: number;
 }
 
+/** In fit mode, keep the current page and one full page on both sides warm. */
+export function fitModeRenderPadding(fitModeEnabled: boolean, neighborsEnabled: boolean): PageRenderPadding {
+  if (!fitModeEnabled || !neighborsEnabled) return { back: 0, fwd: 0 };
+  return { back: 1, fwd: 1 };
+}
+
 export function adaptivePagePadding(
   enabled: boolean,
   motionActive: boolean,
