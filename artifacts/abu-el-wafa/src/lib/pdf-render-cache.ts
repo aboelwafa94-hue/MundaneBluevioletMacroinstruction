@@ -216,8 +216,9 @@ export function fullPdfImageKey(input: {
   scale: number;
   dpr: number;
   rotation: number;
+  pixelLimit?: number;
 }): string {
-  return JSON.stringify([
+  const key = [
     'raster',
     input.docId,
     input.generation,
@@ -225,7 +226,9 @@ export function fullPdfImageKey(input: {
     Math.round(input.scale * 1000),
     Math.round(input.dpr * 1000),
     Math.round((((input.rotation % 360) + 360) % 360) * 1000),
-  ]);
+  ];
+  if (Number.isFinite(input.pixelLimit)) key.push(Math.floor(input.pixelLimit!));
+  return JSON.stringify(key);
 }
 
 export function previewPdfImageKey(input: {
