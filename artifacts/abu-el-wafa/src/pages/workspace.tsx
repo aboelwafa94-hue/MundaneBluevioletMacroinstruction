@@ -140,16 +140,16 @@ import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import {
-  adaptivePagePadding, fitModeRenderPadding, nextAdaptivePrefetchAhead, type PdfRenderPressure,
+  adaptivePagePadding, fitModeRasterRetentionPages, fitModeRenderPadding, nextAdaptivePrefetchAhead,
+  type PdfRenderPressure,
 } from '@/lib/pdf-adaptive-rendering';
-import { setRecentAndroidPdfPages } from '@/lib/pdf-render-cache';
+import { getPdfImageCacheStats, setRecentAndroidPdfPages } from '@/lib/pdf-render-cache';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
   ANDROID_FRAME_SAMPLE_WINDOW_MS, FRAME_TIMING_ACTIVE_WINDOW_MS, FRAME_TIMING_IDLE_MS, FRAME_TIMING_UPDATED_EVENT,
   MAX_CAPTURED_FRAME_INTERVAL_MS, summarizeFrameIntervals,
   writeFrameTiming, readFrameTiming,
 } from '@/lib/frame-timing';
-import { getPdfImageCacheStats } from '@/lib/pdf-render-cache';
 import { getLatestAndroidPdfMemoryStatus } from '@/lib/pdf-memory-monitor';
 import { recentPdfRenderP95Ms, recentPdfRenderStats } from '@/lib/pdf-render-pressure';
 import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/scientific-library-store';
@@ -246,6 +246,7 @@ const DEFAULT_BOARD_INFO = { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
 function currentPdfRenderPressure(): PdfRenderPressure {
   const frameSample = readFrameTiming();
   const memory = getLatestAndroidPdfMemoryStatus();
+  const cacheStats = getPdfImageCacheStats();
   const now = Date.now();
   const frameSampleAgeMs = frameSample ? Math.max(0, now - frameSample.at) : null;
   const storedMemoryAgeMs = frameSample?.androidMemorySampleAgeMs != null && frameSampleAgeMs != null
@@ -263,6 +264,7 @@ function currentPdfRenderPressure(): PdfRenderPressure {
     renderP95Ms: recentPdfRenderP95Ms(),
     availableBytes: memory?.availableBytes ?? frameSample?.androidAvailableBytes ?? null,
     totalBytes: memory?.totalBytes ?? frameSample?.androidTotalBytes ?? null,
+    cacheHeadroomBytes: Math.max(0, cacheStats.budgetBytes - cacheStats.bytes),
     sampleAgeMs: frameSampleAgeMs == null || currentMemoryAgeMs == null
       ? null
       : Math.max(frameSampleAgeMs, currentMemoryAgeMs),
@@ -2174,9 +2176,10 @@ function Workspace({
       adaptivePrefetchAheadRef.current = 0;
       setScrollPad(NO_RENDER_PADDING);
     } else if (androidAutoInputRouting && !scrollMotionRenderHoldRef.current) {
-      adaptivePrefetchAheadRef.current = 1;
+      const fitMode = fitModeForPdfRenderRef.current;
+      adaptivePrefetchAheadRef.current = fitMode ? 2 : 1;
       setScrollPad(fitModeForPdfRenderRef.current
-        ? fitModeRenderPadding(true, true)
+        ? fitModeRenderPadding(true, true, scrollDirectionRef.current, adaptivePrefetchAheadRef.current)
         : adaptivePagePadding(true, false, scrollDirectionRef.current, 1));
     }
   }, [androidAutoInputRouting, performanceSettings.renderNeighbors]);
@@ -3122,18 +3125,31 @@ function Workspace({
       renderHoldReleaseTimerRef.current = null;
       scrollMotionRenderHoldRef.current = false;
       scrollSpeedRef.current = { ...scrollSpeedRef.current, speed: 0 };
-      adaptivePrefetchAheadRef.current = renderNeighborsRef.current ? 1 : 0;
-      setScrollPad(fitModeForPdfRenderRef.current
-        ? fitModeRenderPadding(true, renderNeighborsRef.current)
+      const fitMode = fitModeForPdfRenderRef.current;
+      const initialAhead = renderNeighborsRef.current ? (fitMode ? 2 : 1) : 0;
+      adaptivePrefetchAheadRef.current = initialAhead;
+      setScrollPad(fitMode
+        ? fitModeRenderPadding(true, renderNeighborsRef.current, scrollDirectionRef.current, initialAhead)
         : adaptivePagePadding(
           renderNeighborsRef.current,
           false,
           scrollDirectionRef.current,
-          adaptivePrefetchAheadRef.current,
+          initialAhead,
         ));
+      if (fitMode && renderNeighborsRef.current) {
+        const recent = recentAndroidPageHistoryRef.current;
+        const history = recent.docId === docId ? recent.pages : [pageRef.current];
+        setRecentAndroidPdfPages(docId, fitModeRasterRetentionPages(
+          pageRef.current,
+          history,
+          scrollDirectionRef.current,
+          initialAhead,
+          meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
+        ));
+      }
       setPdfRenderHold(false);
     }, SCROLL_SETTLE_IDLE_MS);
-  }, [androidAutoInputRouting]);
+  }, [androidAutoInputRouting, docId, layer, meta?.kind, meta?.pageCount]);
   renderMotionUpdateRef.current = updateAndroidRenderMotion;
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   useEffect(() => {
@@ -3182,7 +3198,8 @@ function Workspace({
   const [fit, setFit] = useState<LayerFitMode>(initialLayer === 'board'
     ? whiteboardFitForDisplayMode(whiteboardDisplay.displayMode)
     : hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
-  fitModeForPdfRenderRef.current = fit === 'width' || fit === 'page';
+  fitModeForPdfRenderRef.current = layer === 'page' && meta?.kind === 'pdf'
+    && (fit === 'width' || fit === 'page');
   useEffect(() => {
     if (!androidAutoInputRouting || layer !== 'page' || meta?.kind !== 'pdf') return;
     const currentHistory = recentAndroidPageHistoryRef.current;
@@ -3192,21 +3209,32 @@ function Workspace({
       : [page, ...previousPages.filter((recentPage) => recentPage !== page)].slice(0, 3);
     recentAndroidPageHistoryRef.current = { docId, pages: nextHistory };
     const pageCount = meta.pageCount ?? Number.MAX_SAFE_INTEGER;
-    const cachePages = fitModeForPdfRenderRef.current
-      ? [page, page - 1, page + 1].filter((number) => number > 0 && number <= pageCount)
+    const fitMode = fitModeForPdfRenderRef.current;
+    if (!scrollMotionRenderHoldRef.current) {
+      adaptivePrefetchAheadRef.current = renderNeighborsRef.current ? (fitMode ? 2 : 1) : 0;
+    }
+    const ahead = scrollMotionRenderHoldRef.current ? 0 : adaptivePrefetchAheadRef.current;
+    const cachePages = fitMode
+      ? fitModeRasterRetentionPages(
+        page,
+        nextHistory,
+        scrollDirectionRef.current,
+        ahead,
+        pageCount,
+      )
       : nextHistory;
     setRecentAndroidPdfPages(docId, cachePages);
     if (!scrollMotionRenderHoldRef.current) {
-      setScrollPad(fitModeForPdfRenderRef.current
-        ? fitModeRenderPadding(true, renderNeighborsRef.current)
+      setScrollPad(fitMode
+        ? fitModeRenderPadding(true, renderNeighborsRef.current, scrollDirectionRef.current, ahead)
         : adaptivePagePadding(
           renderNeighborsRef.current,
           false,
           scrollDirectionRef.current,
-          adaptivePrefetchAheadRef.current,
+          ahead,
         ));
     }
-  }, [androidAutoInputRouting, docId, fit, layer, meta?.kind, meta?.pageCount, page]);
+  }, [androidAutoInputRouting, docId, fit, layer, meta?.kind, meta?.pageCount, page, performanceSettings.renderNeighbors]);
   const [fitRequest, setFitRequest] = useState(0);
   useEffect(() => {
     if (!isPdfFullscreen) setZoomPickMode(null);
@@ -4100,37 +4128,76 @@ function Workspace({
     if (renderedPage === pageRef.current) finishPdfTiming('documentSwitch', docId, renderedPage);
     if (!androidAutoInputRouting || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
 
+    const fitMode = fitModeForPdfRenderRef.current;
+    const minimumAhead = fitMode ? 2 : 1;
     const currentAhead = adaptivePrefetchAheadRef.current;
     if (currentAhead === 0) {
-      adaptivePrefetchAheadRef.current = 1;
-      setScrollPad(fitModeForPdfRenderRef.current
-        ? fitModeRenderPadding(true, renderNeighborsRef.current)
-        : adaptivePagePadding(true, false, scrollDirectionRef.current, 1));
+      adaptivePrefetchAheadRef.current = minimumAhead;
+      setScrollPad(fitMode
+        ? fitModeRenderPadding(true, true, scrollDirectionRef.current, minimumAhead)
+        : adaptivePagePadding(true, false, scrollDirectionRef.current, minimumAhead));
+      if (fitMode) {
+        const recent = recentAndroidPageHistoryRef.current;
+        const history = recent.docId === docId ? recent.pages : [pageRef.current];
+        setRecentAndroidPdfPages(docId, fitModeRasterRetentionPages(
+          pageRef.current,
+          history,
+          scrollDirectionRef.current,
+          minimumAhead,
+          meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
+        ));
+      }
       return;
     }
-    if (fitModeForPdfRenderRef.current) return;
     const expectedPage = pageRef.current + scrollDirectionRef.current * currentAhead;
     if (renderedPage !== expectedPage) return;
-    const nextAhead = nextAdaptivePrefetchAhead(currentAhead, currentPdfRenderPressure());
+    const nextAhead = nextAdaptivePrefetchAhead(currentAhead, currentPdfRenderPressure(), minimumAhead, fitMode ? 3 : 2);
     if (nextAhead <= currentAhead || scrollMotionRenderHoldRef.current) return;
     adaptivePrefetchAheadRef.current = nextAhead;
-    setScrollPad(adaptivePagePadding(true, false, scrollDirectionRef.current, nextAhead));
-  }, [androidAutoInputRouting, docId, meta?.kind]);
+    setScrollPad(fitMode
+      ? fitModeRenderPadding(true, true, scrollDirectionRef.current, nextAhead)
+      : adaptivePagePadding(true, false, scrollDirectionRef.current, nextAhead));
+    if (fitMode) {
+      const recent = recentAndroidPageHistoryRef.current;
+      const history = recent.docId === docId ? recent.pages : [pageRef.current];
+      setRecentAndroidPdfPages(docId, fitModeRasterRetentionPages(
+        pageRef.current,
+        history,
+        scrollDirectionRef.current,
+        nextAhead,
+        meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
+      ));
+    }
+  }, [androidAutoInputRouting, docId, meta?.kind, meta?.pageCount]);
 
   useEffect(() => {
     const applyLatestSample = () => {
       if (!androidAutoInputRouting || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
-      if (fitModeForPdfRenderRef.current) return;
+      const fitMode = fitModeForPdfRenderRef.current;
       const currentAhead = adaptivePrefetchAheadRef.current;
       if (currentAhead < 1) return;
-      const nextAhead = nextAdaptivePrefetchAhead(currentAhead, currentPdfRenderPressure());
+      const minimumAhead = fitMode ? 2 : 1;
+      const nextAhead = nextAdaptivePrefetchAhead(currentAhead, currentPdfRenderPressure(), minimumAhead, fitMode ? 3 : 2);
       if (nextAhead === currentAhead) return;
       adaptivePrefetchAheadRef.current = nextAhead;
-      setScrollPad(adaptivePagePadding(true, false, scrollDirectionRef.current, nextAhead));
+      setScrollPad(fitMode
+        ? fitModeRenderPadding(true, true, scrollDirectionRef.current, nextAhead)
+        : adaptivePagePadding(true, false, scrollDirectionRef.current, nextAhead));
+      if (fitMode) {
+        const recent = recentAndroidPageHistoryRef.current;
+        const history = recent.docId === docId ? recent.pages : [pageRef.current];
+        setRecentAndroidPdfPages(docId, fitModeRasterRetentionPages(
+          pageRef.current,
+          history,
+          scrollDirectionRef.current,
+          nextAhead,
+          meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
+        ));
+      }
     };
     window.addEventListener(FRAME_TIMING_UPDATED_EVENT, applyLatestSample);
     return () => window.removeEventListener(FRAME_TIMING_UPDATED_EVENT, applyLatestSample);
-  }, [androidAutoInputRouting]);
+  }, [androidAutoInputRouting, docId, meta?.kind, meta?.pageCount]);
 
   useEffect(() => {
     return () => {
@@ -4709,7 +4776,12 @@ function Workspace({
         ? scrollMotionRenderHoldRef.current
           ? androidMotionRenderPadding(continuousPdfMotionRef.current)
           : fitModeForPdfRenderRef.current
-            ? fitModeRenderPadding(true, renderNeighborsRef.current)
+            ? fitModeRenderPadding(
+              true,
+              renderNeighborsRef.current,
+              scrollDirectionRef.current,
+              adaptivePrefetchAheadRef.current,
+            )
             : adaptivePagePadding(
               renderNeighborsRef.current,
               false,

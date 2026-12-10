@@ -65,13 +65,15 @@ test('continuous PDFs prioritize only the current page and its immediate visible
   assert.equal(pdfPageRenderPriority(10, 12, true, false), 1);
 });
 
-test('Android fit mode keeps both adjacent PDF pages at full-render priority', () => {
+test('Android fit mode pre-renders forward pages and retains recent page rasters', () => {
   assert.match(workspace, /const fitModeNeighbors = androidAutoInputRouting[\s\S]*?fitModeForPdfRenderRef\.current[\s\S]*?layer === 'page'[\s\S]*?meta!\.kind === 'pdf'/);
   assert.match(workspace, /isContinuousPdf \|\| fitModeNeighbors/);
-  assert.match(workspace, /const cachePages = fitModeForPdfRenderRef\.current[\s\S]*?\[page, page - 1, page \+ 1\]/);
-  assert.match(workspace, /setScrollPad\(fitModeForPdfRenderRef\.current\s*\?\s*fitModeRenderPadding\(true, renderNeighborsRef\.current\)/);
-  assert.match(workspace, /if \(fitModeForPdfRenderRef\.current\) return;/,
-    'fit mode stops directional expansion so the current plus previous and next stay mounted');
+  assert.match(workspace, /fitModeRasterRetentionPages\(\s*page,\s*nextHistory,\s*scrollDirectionRef\.current,\s*ahead/);
+  assert.match(workspace, /fitModeRenderPadding\(true, renderNeighborsRef\.current, scrollDirectionRef\.current, ahead\)/);
+  assert.match(workspace, /nextAdaptivePrefetchAhead\(currentAhead, currentPdfRenderPressure\(\), minimumAhead, fitMode \? 3 : 2\)/);
+  assert.doesNotMatch(workspace, /if \(fitModeForPdfRenderRef\.current\) return;/,
+    'fit mode can add the third forward page after healthy measurements');
+  assert.match(workspace, /cacheHeadroomBytes: Math\.max\(0, cacheStats\.budgetBytes - cacheStats\.bytes\)/);
 });
 
 test('fast-scroll previews cover every visible page plus adjacent continuous pages', () => {

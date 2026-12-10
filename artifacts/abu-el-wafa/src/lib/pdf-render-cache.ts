@@ -160,7 +160,7 @@ function releaseRecentAndroidRasterPage(docId: string, pageNumber: number) {
 }
 
 export function setRecentAndroidPdfPages(docId: string, pageNumbers: number[]): void {
-  const recentPages = [...new Set(pageNumbers.filter((page) => Number.isInteger(page) && page > 0))].slice(0, 3);
+  const recentPages = [...new Set(pageNumbers.filter((page) => Number.isInteger(page) && page > 0))].slice(0, 7);
   recentAndroidPageHistory.set(docId, recentPages);
   const retained = recentAndroidRasters.get(docId);
   if (retained) {

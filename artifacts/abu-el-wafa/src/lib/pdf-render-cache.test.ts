@@ -106,6 +106,43 @@ test('Android preserves the last three visited pages while offscreen pages are p
   setPdfImageCacheBudgetBytes(budgetBefore);
 });
 
+test('Android fit-mode retention protects recent and directional pages before evicting older rasters', () => {
+  const docId = `fit-retention-test-${Date.now()}`;
+  const generation = currentPdfCacheGeneration(docId);
+  const budgetBefore = getPdfImageCacheStats().budgetBytes;
+  setPdfImageCacheBudgetBytes(8 * 16);
+  const keyFor = (pageNumber: number) => fullPdfImageKey({
+    docId, generation, pageNumber, scale: 1, dpr: 1, rotation: 0,
+  });
+  setRecentAndroidPdfPages(docId, [9, 8, 7, 6, 5, 4, 3]);
+  const cachePage = (pageNumber: number, retain = false) => {
+    const image = { width: 2, height: 2 } as unknown as CanvasImageSource;
+    assert.equal(cachePdfRaster(keyFor(pageNumber), {
+      kind: 'raster',
+      docId,
+      generation,
+      pageNumber,
+      rotation: 0,
+      scale: 1,
+      dpr: 1,
+      image,
+      width: 2,
+      height: 2,
+      baseWidth: 2,
+      baseHeight: 2,
+      bytes: 16,
+    }, retain), true);
+  };
+  for (let page = 1; page <= 9; page++) cachePage(page, page >= 3);
+  cachePage(10);
+
+  assert.equal(getCachedPdfRaster(keyFor(2)), undefined);
+  for (let page = 3; page <= 9; page++) assert.ok(getCachedPdfRaster(keyFor(page)));
+
+  invalidatePdfImageCache(docId);
+  setPdfImageCacheBudgetBytes(budgetBefore);
+});
+
 test('full raster keys never cross zoom, rotation, or document-generation boundaries', () => {
   const base = { docId: 'pdf-a', generation: '0:0', pageNumber: 4, scale: 1.25, dpr: 2, rotation: 0 };
   const key = fullPdfImageKey(base);
