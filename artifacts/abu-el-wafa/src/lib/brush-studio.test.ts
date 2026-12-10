@@ -16,6 +16,23 @@ test('catalog contains the 54 reference entries without duplicate ids and maps e
   assert.deepEqual(new Set(BRUSH_STUDIO_PRESETS.map((item) => item.family)), new Set(['pen', 'pencil', 'marker', 'brush', 'arabic']));
 });
 
+test('all brush names visible in the supplied reference images exist as usable catalog entries', () => {
+  const referenceIds = [
+    'hb-pencil', '2b-pencil', '6b-pencil', 'art-pencil', 'charcoal-stick', 'hatching',
+    'ink-pen', 'round-brush', 'pressure-hard-edge', 'pressure-soft-edge', 'round-paint-brush',
+    'square-gradient', 'flat-paint-brush', 'chalk', 'shallow-mark', 'dry-streak', 'worn-out-brush',
+    'water-mark-outline', 'watercolor-paint', 'saturated', 'blend-1', 'blend-2', 'blend-3',
+    'fluffy', 'synthetic-brush', 'hair-1', 'hair-2', 'hair-strands',
+    'arabic-ruqah', 'arabic-diwani', 'arabic-thuluth', 'arabic-naskh', 'arabic-nastaliq',
+    'arabic-free', 'arabic-retouch', 'arabic-ends',
+  ];
+  for (const id of referenceIds) {
+    const preset = getBrushStudioPreset(id);
+    assert.ok(preset, `${id} should be present`);
+    assert.equal(preset.existingEquivalent, undefined, `${id} should be installable as its own brush`);
+  }
+});
+
 test('new pen and material families have distinct procedural stroke previews', () => {
   const points = [12, 42, 30, 25, 50, 18, 72, 22, 94, 38, 118, 45, 142, 40, 166, 25, 190, 18];
   const render = (brushPresetId: string) => renderToStaticMarkup(createElement(BrushStudioStrokeBody, {
@@ -45,7 +62,24 @@ test('first load installs every non-duplicate preset once and preserves later us
   assert.deepEqual(migrated.installedIds, installableIds);
   assert.equal(migrated.installedIds.length, new Set(migrated.installedIds).size);
   assert.equal(values.get('aew:brush-studio:installable-presets-v1'), 'done');
+  assert.equal(values.get('aew:brush-studio:reference-presets-v2'), 'done');
 
+  writeBrushStudioState({ installedIds: [], hiddenIds: [] }, storage);
+  assert.deepEqual(readBrushStudioState(storage), { installedIds: [], hiddenIds: [] });
+});
+
+test('reference update adds newly available image brushes once without restoring removed presets', () => {
+  const values = new Map<string, string>([
+    ['aew:brush-studio:v1', JSON.stringify({ installedIds: ['6b-pencil'], hiddenIds: ['6b-pencil'] })],
+    ['aew:brush-studio:installable-presets-v1', 'done'],
+  ]);
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  };
+  const migrated = readBrushStudioState(storage);
+  assert.deepEqual(migrated.installedIds, ['6b-pencil', 'hb-pencil', '2b-pencil', 'ink-pen', 'round-brush']);
+  assert.deepEqual(migrated.hiddenIds, ['6b-pencil']);
   writeBrushStudioState({ installedIds: [], hiddenIds: [] }, storage);
   assert.deepEqual(readBrushStudioState(storage), { installedIds: [], hiddenIds: [] });
 });
@@ -79,8 +113,8 @@ test('personal brush state supports ordered add, hide, restore, remove, and safe
   state = removeBrushStudioPreset(state, 'arabic-thuluth');
   assert.deepEqual(state.installedIds, ['6b-pencil', 'charcoal-stick']);
   assert.deepEqual(normalizeBrushStudioState({
-    installedIds: ['6b-pencil', '6b-pencil', 'unknown', 'ink-pen'],
-    hiddenIds: ['ink-pen', 'charcoal-stick', 'unknown'],
+    installedIds: ['6b-pencil', '6b-pencil', 'unknown', 'classic-fountain'],
+    hiddenIds: ['classic-fountain', 'charcoal-stick', 'unknown'],
   }), { installedIds: ['6b-pencil'], hiddenIds: [] });
 });
 

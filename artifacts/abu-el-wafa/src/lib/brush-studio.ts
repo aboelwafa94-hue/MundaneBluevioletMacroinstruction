@@ -62,8 +62,8 @@ export const BRUSH_STUDIO_PRESETS: readonly BrushStudioPreset[] = [
   preset('gradient-line', 'pen', 'line-art', 'خط متدرج', 'Gradient line', 'حافة لينة تتدرج حول قلب الخط.', 'Soft-edged stroke with a denser center.', 'pen', 'gradient-line'),
   preset('extra-fine-tip', 'pen', 'line-art', 'سن فائق الدقة', 'Extra fine tip', 'خط بالغ الرفع مع بقاء الحواف واضحة.', 'Very thin stroke with crisp edges.', 'felt-tip', 'fine', undefined, 'felt-tip'),
   preset('art-marker-rotation', 'marker', 'line-art', 'ماركر بسن دوّار', 'Art marker (Rotation)', 'يتبدل عرض السن بحسب اتجاه المسار.', 'Chisel width follows the drawn direction.', 'marker', 'marker-rotation', 22),
-  preset('hb-pencil', 'pencil', 'sketching', 'قلم رصاص HB', 'HB pencil', 'رصاص فاتح بخامة جافة خفيفة.', 'Light graphite with a restrained dry grain.', 'pencil', 'pencil-hb', undefined, 'pencil'),
-  preset('2b-pencil', 'pencil', 'sketching', 'قلم رصاص 2B', '2B pencil', 'رصاص أغمق وأكثر كثافة من HB.', 'Darker, denser graphite than HB.', 'pencil-2b', 'pencil-2b', undefined, 'pencil-2b'),
+  preset('hb-pencil', 'pencil', 'sketching', 'قلم رصاص HB', 'HB pencil', 'رصاص فاتح بخامة جافة خفيفة.', 'Light graphite with a restrained dry grain.', 'pencil', 'pencil-hb'),
+  preset('2b-pencil', 'pencil', 'sketching', 'قلم رصاص 2B', '2B pencil', 'رصاص أغمق وأكثر كثافة من HB.', 'Darker, denser graphite than HB.', 'pencil-2b', 'pencil-2b'),
   preset('6b-pencil', 'pencil', 'sketching', 'قلم رصاص 6B', '6B pencil', 'رصاص داكن لين وأعرض.', 'Soft, dark graphite with a broad mark.', 'pencil-2b', 'pencil-6b'),
   preset('art-pencil', 'pencil', 'sketching', 'قلم رصاص فني', 'Art pencil', 'أثر رصاص مرن تتفاوت كثافته.', 'Graphite mark with flexible density.', 'pencil-2b', 'art-pencil'),
   preset('charcoal-stick', 'pencil', 'sketching', 'قلم فحم', 'Charcoal stick', 'أثر فحمي مطفأ وخشن الحواف.', 'Matte charcoal with rough edges.', 'pencil-2b', 'charcoal'),
@@ -71,8 +71,8 @@ export const BRUSH_STUDIO_PRESETS: readonly BrushStudioPreset[] = [
   preset('textured-brush', 'brush', 'materials', 'فرشاة خامة', 'Texture brush', 'ملمس متكرر ومتفاوت داخل جسم الأثر.', 'Varied procedural grain across the brush body.', 'brush', 'texture'),
   preset('grain-brush', 'brush', 'materials', 'فرشاة حبيبية', 'Grain brush', 'حبيبات دقيقة موزعة على طول المسار.', 'Fine, distributed grain along the stroke.', 'brush', 'grain'),
   preset('hatching', 'pencil', 'sketching', 'تظليل بخطوط', 'Hatching', 'مجموعة خطوط دقيقة متوازية.', 'Fine, parallel marks for hatching.', 'pencil', 'hatching'),
-  preset('ink-pen', 'pen', 'painting', 'قلم حبر', 'Ink pen', 'خط حبر ناعم ومتصل.', 'Smooth, continuous ink stroke.', 'pen', 'solid', undefined, 'pen'),
-  preset('round-brush', 'brush', 'painting', 'فرشاة دائرية', 'Round brush', 'جسم مرن ومستدير الأطراف.', 'Flexible body with rounded ends.', 'brush', 'round-brush', undefined, 'brush'),
+  preset('ink-pen', 'pen', 'painting', 'قلم حبر', 'Ink pen', 'خط حبر ناعم ومتصل.', 'Smooth, continuous ink stroke.', 'pen', 'solid'),
+  preset('round-brush', 'brush', 'painting', 'فرشاة دائرية', 'Round brush', 'جسم مرن ومستدير الأطراف.', 'Flexible body with rounded ends.', 'brush', 'round-brush'),
   preset('pressure-hard-edge', 'brush', 'painting', 'فرشاة ضغط حادة', 'Pressure — hard edge', 'تغير السمك مع حواف حادة.', 'Width variation with crisp edges.', 'brush', 'hard-edge'),
   preset('pressure-soft-edge', 'brush', 'painting', 'فرشاة ضغط ناعمة', 'Pressure — soft edge', 'تغير السمك مع حواف لينة.', 'Width variation with soft edges.', 'brush', 'soft-edge'),
   preset('round-paint-brush', 'brush', 'painting', 'فرشاة طلاء دائرية', 'Round paint brush', 'خط طلاء ممتلئ ومستدير.', 'Full, rounded paint stroke.', 'brush', 'round-paint'),
@@ -127,9 +127,11 @@ export interface BrushStudioState {
 
 export const BRUSH_STUDIO_STORAGE_KEY = 'aew:brush-studio:v1';
 export const BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY = 'aew:brush-studio:installable-presets-v1';
+export const BRUSH_STUDIO_REFERENCE_MIGRATION_KEY = 'aew:brush-studio:reference-presets-v2';
 const allInstallableBrushIds = BRUSH_STUDIO_PRESETS
   .filter((entry) => !entry.existingEquivalent)
   .map((entry) => entry.id);
+const newlyInstallableReferenceBrushIds = ['hb-pencil', '2b-pencil', 'ink-pen', 'round-brush'];
 export const DEFAULT_BRUSH_STUDIO_STATE: BrushStudioState = {
   installedIds: allInstallableBrushIds,
   hiddenIds: [],
@@ -186,18 +188,28 @@ export function readBrushStudioState(
   if (!storage) return DEFAULT_BRUSH_STUDIO_STATE;
   try {
     const raw = storage.getItem(BRUSH_STUDIO_STORAGE_KEY);
-    const state = raw ? normalizeBrushStudioState(JSON.parse(raw)) : DEFAULT_BRUSH_STUDIO_STATE;
-    if (storage.getItem(BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY) === 'done') return state;
-
-    // Populate the catalog's installable brushes once for existing and new
-    // users. Later empty lists are intentional and must remain empty.
-    const migrated = normalizeBrushStudioState({
-      ...state,
-      installedIds: [...state.installedIds, ...allInstallableBrushIds],
-    });
-    storage.setItem(BRUSH_STUDIO_STORAGE_KEY, JSON.stringify(migrated));
-    storage.setItem(BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY, 'done');
-    return migrated;
+    let state = raw ? normalizeBrushStudioState(JSON.parse(raw)) : DEFAULT_BRUSH_STUDIO_STATE;
+    if (storage.getItem(BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY) !== 'done') {
+      // Populate the catalog's installable brushes once for existing and new
+      // users. Later empty lists are intentional and must remain empty.
+      state = normalizeBrushStudioState({
+        ...state,
+        installedIds: [...state.installedIds, ...allInstallableBrushIds],
+      });
+      storage.setItem(BRUSH_STUDIO_STORAGE_KEY, JSON.stringify(state));
+      storage.setItem(BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY, 'done');
+    }
+    if (storage.getItem(BRUSH_STUDIO_REFERENCE_MIGRATION_KEY) !== 'done') {
+      // These visible reference brushes were previously routed to built-in
+      // tools, so add them once without repopulating brushes the user removed.
+      state = normalizeBrushStudioState({
+        ...state,
+        installedIds: [...state.installedIds, ...newlyInstallableReferenceBrushIds],
+      });
+      storage.setItem(BRUSH_STUDIO_STORAGE_KEY, JSON.stringify(state));
+      storage.setItem(BRUSH_STUDIO_REFERENCE_MIGRATION_KEY, 'done');
+    }
+    return state;
   } catch {
     return DEFAULT_BRUSH_STUDIO_STATE;
   }
@@ -211,6 +223,7 @@ export function writeBrushStudioState(
   try {
     storage.setItem(BRUSH_STUDIO_STORAGE_KEY, JSON.stringify(normalizeBrushStudioState(state)));
     storage.setItem(BRUSH_STUDIO_DEFAULTS_MIGRATION_KEY, 'done');
+    storage.setItem(BRUSH_STUDIO_REFERENCE_MIGRATION_KEY, 'done');
   } catch {
     // Brush shortcuts are optional local preferences and must not interrupt drawing.
   }
