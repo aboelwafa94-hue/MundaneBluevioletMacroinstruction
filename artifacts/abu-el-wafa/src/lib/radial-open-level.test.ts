@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nextRadialOpenLevel, radialNearScreenEdge } from './radial-open-level';
+import {
+  matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
+  normalizeMatepadArcLayout,
+} from './matepad-radial-geometry';
 
 test('MatePad radial center advances from circle to first arc, second arc, then circle', () => {
   assert.equal(nextRadialOpenLevel(0), 1);
@@ -13,4 +17,29 @@ test('radial remains open away from the edge and collapses inside the edge margi
   assert.equal(radialNearScreenEdge({ left: 400, top: 250, right: 456, bottom: 306 }, viewport), false);
   assert.equal(radialNearScreenEdge({ left: 14, top: 250, right: 70, bottom: 306 }, viewport), true);
   assert.equal(radialNearScreenEdge({ left: 400, top: 744, right: 456, bottom: 800 }, viewport), true);
+});
+
+test('Huawei radial keeps the old opposing layout for saved settings and stacks new installations by default', () => {
+  assert.equal(normalizeMatepadArcLayout(undefined, false), 'stacked');
+  assert.equal(normalizeMatepadArcLayout(undefined, true), 'opposed');
+  assert.equal(normalizeMatepadArcLayout('stacked', true), 'stacked');
+  assert.equal(normalizeMatepadArcLayout('opposed', false), 'opposed');
+});
+
+test('Huawei stacked arcs occupy the same side with a separate vertical lane', () => {
+  assert.deepEqual(matepadToolArcAngleRange('stacked'), { start: -68, end: 68 });
+  assert.equal(matepadToolArcSide('stacked', true), 'right');
+  assert.equal(matepadToolArcSide('stacked', false), 'left');
+  const right = matepadToolArcOffsetForLayout(-Math.PI / 4, 80, true, 'stacked', -44);
+  assert.ok(right.x > 0);
+  assert.ok(right.y < -44);
+});
+
+test('Huawei opposing arcs retain their existing sides and angle range', () => {
+  assert.deepEqual(matepadToolArcAngleRange('opposed'), { start: 130, end: 260 });
+  assert.equal(matepadToolArcSide('opposed', true), 'left');
+  assert.equal(matepadToolArcSide('opposed', false), 'right');
+  const rightFixedOppositeArc = matepadToolArcOffsetForLayout(195 * Math.PI / 180, 80, true, 'opposed', -44);
+  assert.ok(rightFixedOppositeArc.x < 0);
+  assert.ok(rightFixedOppositeArc.y < 0);
 });

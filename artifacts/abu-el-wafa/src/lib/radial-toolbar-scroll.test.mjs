@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { matepadToolArcOffset } from './matepad-radial-geometry.ts';
+import { matepadToolArcOffset, matepadToolArcOffsetForLayout } from './matepad-radial-geometry.ts';
 
 const appRoot = resolve(import.meta.dirname, '../..');
 
-test('Huawei radial keeps fixed controls on one arc and continuously scrolls tools on the other', async () => {
+test('Huawei radial keeps scrollable tools separate from fixed controls in both layouts', async () => {
   const [component, settings, css] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
     readFile(resolve(appRoot, 'src/pages/settings-center.tsx'), 'utf8'),
@@ -40,13 +40,15 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /data-testid="radial-mate-tool-half"/);
   assert.match(component, /data-radial-fixed-side=\{isMate \? \(mateFixedArcOnRight \? 'right' : 'left'\) : undefined\}/);
   assert.match(component, /const mateFixedArcOnRight = radialCenterX <= viewport\.width \/ 2/);
-  assert.match(component, /const mateToolArcStart = 130/);
-  assert.match(component, /const mateToolArcEnd = 260/);
+  assert.match(component, /const mateToolArcRange = matepadToolArcAngleRange\(p\.presentation\.matepadArcLayout\)/);
+  assert.match(component, /matepadToolArcOffsetForLayout\([\s\S]*?mateToolArcVerticalOffset/);
+  assert.match(component, /data-matepad-arc-layout=\{isMate \? p\.presentation\.matepadArcLayout : undefined\}/);
   assert.match(component, /Math\.abs\(mateToolArcEnd - mateToolArcStart\)/);
-  assert.match(component, /return mateFixedArcOnRight \? onLeft : !onLeft/);
-  assert.match(component, /data-radial-tool-side=\{mateFixedArcOnRight \? 'left' : 'right'\}/);
+  assert.match(component, /const toolSide = matepadToolArcSide\(p\.presentation\.matepadArcLayout, mateFixedArcOnRight\)/);
+  assert.match(component, /data-radial-tool-side=\{matepadToolArcSide\(p\.presentation\.matepadArcLayout, mateFixedArcOnRight\)\}/);
+  assert.match(component, /data-radial-layout=\{p\.presentation\.matepadArcLayout\}/);
   assert.match(component, /Math\.cos\(angle\) \* orbitRadius \* mateFixedArcXDirection/);
-  assert.match(component, /d=\{mateFixedArcOnRight \? 'M37 86 A38 38 0 0 1 37 14' : 'M63 86 A38 38 0 0 0 63 14'\}/);
+  assert.match(component, /p\.presentation\.matepadArcLayout === 'stacked'[\s\S]*?'M37 86 A38 38 0 0 1 37 14'/);
   assert.match(component, /data-testid=\{`radial-fixed-color-\$\{index \+ 1\}`\}/);
   assert.match(component, /data-testid=\{`radial-\$\{control\.id\}`\}/);
   assert.match(component, /data-radial-fixed-control/);
@@ -98,6 +100,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(component, /<span data-testid="radial-page-indicator" dir="ltr"/);
   assert.match(component, /isMate \? p\.presentation\.matepadRadialSize/);
   assert.match(component, /matepadIconSpacing: number/);
+  assert.match(component, /matepadArcLayout: normalizeMatepadArcLayout\(value\?\.matepadArcLayout, value != null\)/);
   assert.match(component, /matepadIconSpacing: Number\.isFinite\(value\?\.matepadIconSpacing\)/);
   assert.match(component, /const mateSpacingFactor = p\.presentation\.matepadIconSpacing \/ 100/);
   assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(closedSlotCount, mateSpacingFactor\)/);
@@ -107,6 +110,8 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(settings, /testId="range-matepad-radial-size" label="حجم Huawei Radial وهو مفتوح"/);
   assert.match(settings, /testId="range-matepad-radial-closed-size" label="حجم Huawei Radial وهو مطوي"/);
   assert.match(settings, /testId="range-matepad-icon-spacing" label="المسافة بين أيقونات Huawei Radial"/);
+  assert.match(settings, /testId="select-matepad-arc-layout"/);
+  assert.match(settings, /value=\{toolbarPresentation\.matepadArcLayout\}/);
   assert.match(settings, /id: 'matepad-icon-spacing', categoryId: 'radial'/);
   assert.match(settings, /id: 'closed-radial-items', categoryId: 'radial'/);
   assert.match(settings, /items=\{toolbarPresentation\.closedRadialItems\}/);
@@ -122,6 +127,7 @@ test('Huawei radial keeps fixed controls on one arc and continuously scrolls too
   assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
   assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*clip-path:\s*inset\(0 50% 0 0\)[^}]*touch-action:\s*none/s);
   assert.match(css, /\.radial-mate-tool-half\[data-radial-tool-side="right"\]\s*\{[^}]*clip-path:\s*inset\(0 0 0 50%\)/s);
+  assert.match(css, /\.radial-mate-tool-half\[data-radial-layout="stacked"\]\s*\{[^}]*clip-path:\s*inset\(-72px 50% -72px 0\)/s);
   assert.doesNotMatch(css, /\.radial-scroll-track\s*\{/);
 });
 
@@ -147,14 +153,16 @@ test('classic radial does not receive Huawei swipe or wheel handlers', async () 
 
 test('Huawei radial mirrors the tool arc on the right without reversing swipe direction', async () => {
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
-  assert.match(component, /matepadToolArcOffset\(angle, orbitRadius, !mateFixedArcOnRight\)/);
+  assert.match(component, /matepadToolArcOffsetForLayout\(/);
 
   for (const degrees of [130, 195, 260]) {
     const angle = degrees * Math.PI / 180;
     const leftArc = matepadToolArcOffset(angle, 96, false);
     const rightArc = matepadToolArcOffset(angle, 96, true);
+    const layoutArc = matepadToolArcOffsetForLayout(angle, 96, true, 'opposed');
     assert.ok(leftArc.x < 0, `left-side radial tool at ${degrees}° should stay left`);
     assert.ok(rightArc.x > 0, `right-side radial tool at ${degrees}° should mirror right`);
+    assert.ok(layoutArc.x < 0, `the legacy opposing layout should stay opposite the right fixed arc at ${degrees}°`);
     assert.ok(Math.abs(leftArc.x + rightArc.x) < 1e-9);
     assert.ok(Math.abs(leftArc.y - rightArc.y) < 1e-9,
       `vertical order should remain unchanged at ${degrees}°`);

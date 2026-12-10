@@ -9,4 +9,7 @@ test('split view keeps one reader bar and one drawer handle pair that follow the
   assert.doesNotMatch(source, /\(shortcutOwner \|\| sharedPaneLayout\)/);
   assert.doesNotMatch(source, /renderEdgeHandles\(pane\)/);
   assert.match(source, /onPointerDownCapture=\{\(\) => paneFocus\(pane\)\}/);
+  assert.match(source, /hideBottomQuickInputMode=\{layout\.mode === 'split' \|\| layout\.mode === 'compare'\}/);
+  assert.match(source, /\(!hideBottomQuickInputMode \|\| layer === 'board'\)/);
+  assert.match(source, /\{!hideBottomQuickInputMode && <button type="button" data-testid="button-quick-input-mode"/);
 });

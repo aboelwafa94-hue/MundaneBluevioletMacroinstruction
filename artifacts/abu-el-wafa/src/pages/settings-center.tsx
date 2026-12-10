@@ -312,6 +312,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'toolbar-layout': ['تخطيط الشريط', 'Toolbar layout', 'Smart Dock أو Huawei MatePad أو دائري مقسّم أو شريط أفقي.', 'Choose Smart Dock, Huawei radial, segmented radial, or horizontal toolbar.'],
   'toolbar-opacity': ['شفافية الشريط وحجمه', 'Toolbar opacity and size', 'ضبط الوضوح والحجم والموضع والقفل.', 'Adjust opacity, size, position, and lock.'],
   'matepad-icon-spacing': ['المسافة بين أيقونات Huawei Radial', 'Huawei radial icon spacing', 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.', 'Adjust spacing between colors, modes, and tool icons.'],
+  'matepad-arc-layout': ['ترتيب أقواس Huawei Radial', 'Huawei radial arc layout', 'اختر قوسين متتابعين على الجهة نفسها أو قوسًا على كل جهة.', 'Choose two stacked arcs on one side or one arc on each side.'],
   'closed-radial-items': ['أيقونات الراديال المطوي', 'Collapsed radial icons', 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.', 'Choose how many icons appear, which ones, and their order.'],
   'toolbar-order': ['ترتيب أدوات الشريط', 'Toolbar tool order', 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.', 'Reorder tools and choose which layouts show them.'],
   'smart-dock-tools': ['إدارة أدوات Smart Dock', 'Manage Smart Dock tools', 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.', 'Add, hide, and reorder tools with a live preview.'],
@@ -376,6 +377,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'system-control-bar-settings', categoryId: 'system-control-bar', title: 'إعدادات System Control Bar', description: 'إظهار أو إخفاء أزرار النظام، وموضع الشريط العائم واتجاهه وحجمه.' },
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
+  { id: 'matepad-arc-layout', categoryId: 'radial', title: 'ترتيب أقواس Huawei Radial', description: 'قوسان متتابعان أو قوس على كل جهة.' },
   { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
   { id: 'smart-dock-tools', categoryId: 'radial', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
@@ -2519,6 +2521,13 @@ export default function SettingsCenterPage() {
                 value={toolbarPresentation.radialIconStyle}
                 onChange={(radialIconStyle) => updateToolbarPresentation({ radialIconStyle: radialIconStyle as ToolbarPresentation['radialIconStyle'], floatingBarIconStyle: radialIconStyle as ToolbarPresentation['floatingBarIconStyle'] })}
                 options={[{ value: 'classic', label: 'Classic' }, { value: 'modern3d', label: 'Modern 3D' }]} />}
+              {toolbar.style === 'matepad' && <SelectField testId="select-matepad-arc-layout" label={t('شكل أقواس Huawei Radial', 'Huawei radial arc layout')}
+                value={toolbarPresentation.matepadArcLayout}
+                onChange={(matepadArcLayout) => updateToolbarPresentation({ matepadArcLayout: matepadArcLayout as ToolbarPresentation['matepadArcLayout'] })}
+                options={[
+                  { value: 'stacked', label: t('قوسان متتابعان', 'Stacked arcs') },
+                  { value: 'opposed', label: t('قوس يمين وقوس يسار', 'Opposing arcs') },
+                ]} />}
               {toolbar.style !== 'compact' && <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />}
               {toolbar.style !== 'compact' && <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
                 <RangeField testId="range-matepad-icon-size" label="أيقونات Huawei Radial" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"

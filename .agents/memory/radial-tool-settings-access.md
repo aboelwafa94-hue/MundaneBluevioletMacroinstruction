@@ -20,3 +20,9 @@ Anchor tool settings near the control that opened them and flip/clamp them withi
 **Why:** A far-edge settings sheet separates the controls from the selected pen or tool and is harder to follow while teaching.
 
 **How to apply:** Use the trigger's live screen position, keep the panel's header visible, and scroll only its contents when the panel is tall.
+
+Huawei Radial offers stacked same-side arcs and the original opposing-side arcs. Keep the stacked arrangement as the default for new settings; if an older saved presentation has no arrangement value, retain its opposing layout. Keep the existing first-arc → second-arc → closed tap cycle and swipe behavior.
+
+**Why:** The user approved both arrangements and asked to preserve the earlier layout as an option rather than remove it.
+
+**How to apply:** Store the selected arrangement in toolbar presentation settings. Place the second stacked arc toward the screen interior so it remains usable near top and bottom docks.

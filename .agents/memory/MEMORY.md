@@ -20,7 +20,7 @@
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
 - [Solution-cover reveal](solution-cover-reveal.md) — keep a persistent edge handle for quarter-step vertical reveals; eye toggles full reveal/cover, deletion stays separate, and ink is untouched.
 - [IndexedDB across rollbacks](indexeddb-rollback.md) — app code can be older than a user's persisted database; open the current version without deleting or downgrading data.
-- [Workspace bottom controls](workspace-bottom-controls.md) — right PDF dock cycles hidden, page-only, then all controls; adjust left background alpha without fading icons.
+- [Workspace bottom controls](workspace-bottom-controls.md) — keep fullscreen docks independent and hide only the duplicate input-mode button in split panes.
 - [Geometry-tool ink drawing](geometry-tool-ink-drawing.md) — ruler and protractor guides must expose a clear pen-drawing action, not only render as visual overlays.
 - [Subagent merge verification](subagent-merge-verification.md) — after delegated changes, inspect file contents and HEAD before inferring uncommitted edits were lost.
 - [Visual customization scope](visual-customization-scope.md) — theme wallpapers stay local and out of PDF/whiteboard; icon refresh must preserve behavior and layout.
@@ -29,7 +29,7 @@
 - [Android 17 local-network permission](android-17-local-network.md) — targetSdk 37 needs a manifest declaration and just-in-time runtime grant before local LAN access.
 - [Tauri Android builds on Replit](tauri-android-replit.md) — supply Vite env, confirm Rust toolchain, verify APKs, and use unique date-plus-R build names.
 - [Quick radial color opacity](quick-radial-color-opacity.md) — keep opacity per slot; shape alpha is separate from pen settings, and older annotations remain opaque.
-- [Radial tool settings access](radial-tool-settings-access.md) — tapping an already-selected radial tool opens its settings; keep the visible arrow as a direct option.
+- [Radial tool settings access](radial-tool-settings-access.md) — preserve repeat-tap settings access and both Huawei arc arrangements, including the old layout for existing settings.
 - [Radial laser migration](radial-laser-migration.md) — migrate the legacy laser shortcut once; preserve its removal after the new settings revision is saved.
 - [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
 - [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.

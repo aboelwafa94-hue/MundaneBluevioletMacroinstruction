@@ -1491,6 +1491,7 @@ export default function WorkspaceRoute() {
       <Workspace key={paneKey} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
         fullscreenModeMenu={workspaceOpenModeMenu}
         fullscreenBackOffset={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
+        hideBottomQuickInputMode={layout.mode === 'split' || layout.mode === 'compare'}
         splitResizeRevision={splitResizeRevision}
         splitPaneShare={layout.mode === 'split' || layout.mode === 'compare'
           ? pane === 'primary' ? layout.ratio : 1 - layout.ratio
@@ -2082,6 +2083,7 @@ export default function WorkspaceRoute() {
 function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', viewStateScope = null, isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
   hidePinnedFullscreenExit = false, fullscreenBackOffset = false, fullscreenModeMenu,
+  hideBottomQuickInputMode = false,
   fitOnResizeRevision = 0,
   splitResizeRevision = 0,
   splitPaneShare = 1,
@@ -2096,6 +2098,7 @@ function Workspace({
   isFullscreen: boolean;
   hidePinnedFullscreenExit?: boolean;
   fullscreenBackOffset?: boolean;
+  hideBottomQuickInputMode?: boolean;
   fullscreenModeMenu: ReactNode;
   fitOnResizeRevision?: number;
   splitResizeRevision?: number;
@@ -9607,11 +9610,11 @@ function Workspace({
           confirmLabel={t('مسح كل صفحات الملف', 'Clear all document pages')}
           onConfirm={() => { setAnnotationClearPrompt(null); void clearAllDocumentAnnotations(); }}
         />
-        {layout && !isFs && !shortcutOwner && (
+        {layout && !isFs && !shortcutOwner && (!hideBottomQuickInputMode || layer === 'board') && (
           <div aria-label={t('حالة القراءة', 'Reading status')} aria-live="polite" data-testid="text-current-page" className="theme-chrome pointer-events-none absolute bottom-4 start-4 z-20 h-8 px-3 rounded-full flex items-center gap-2 text-xs bg-[hsl(221_46%_8%/0.9)] border border-[hsl(218_30%_22%)] text-muted-foreground shadow-[var(--shadow-md)]">
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
-            <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode}
+            {!hideBottomQuickInputMode && <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode}
               data-android-touch-mode={androidAutoInputRouting ? (androidFingerWritingEnabled ? 'pen-and-touch' : 'pen-only') : undefined}
               aria-pressed={inputModeButtonPressed}
               aria-label={androidAutoInputRouting ? androidFingerModeAction : inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
@@ -9628,7 +9631,7 @@ function Workspace({
                 {androidAutoInputRouting ? androidFingerModeStatus : inputMode === 'scroll' ? 'SCROLL · تمرير' : 'WRITE · كتابة'}
                 {!androidAutoInputRouting && keys.toggleMode && <span className="opacity-60 font-mono-num"> [{keys.toggleMode}]</span>}
               </span>
-            </button>
+            </button>}
             {layer === 'board' && (
               <>
                 <button type="button" data-testid="button-manage-whiteboard-pages" title={t('إدارة صفحات السبورة والصور والقوالب', 'Manage board pages, photos and templates')}

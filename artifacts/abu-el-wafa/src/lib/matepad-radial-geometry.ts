@@ -1,3 +1,16 @@
+export type MatepadArcLayout = 'stacked' | 'opposed';
+
+export function normalizeMatepadArcLayout(value: unknown, hasSavedPresentation: boolean): MatepadArcLayout {
+  if (value === 'stacked' || value === 'opposed') return value;
+  return hasSavedPresentation ? 'opposed' : 'stacked';
+}
+
+export function matepadToolArcAngleRange(layout: MatepadArcLayout): { start: number; end: number } {
+  return layout === 'stacked'
+    ? { start: -68, end: 68 }
+    : { start: 130, end: 260 };
+}
+
 export function matepadToolArcOffset(
   angleRadians: number,
   radius: number,
@@ -8,4 +21,25 @@ export function matepadToolArcOffset(
     x: Math.cos(angleRadians) * radius * horizontalDirection,
     y: Math.sin(angleRadians) * radius,
   };
+}
+
+export function matepadToolArcOffsetForLayout(
+  angleRadians: number,
+  radius: number,
+  fixedArcOnRight: boolean,
+  layout: MatepadArcLayout,
+  verticalOffset = 0,
+): { x: number; y: number } {
+  const offset = matepadToolArcOffset(angleRadians, radius, !fixedArcOnRight);
+  return {
+    x: offset.x,
+    y: offset.y + (layout === 'stacked' ? verticalOffset : 0),
+  };
+}
+
+export function matepadToolArcSide(layout: MatepadArcLayout, fixedArcOnRight: boolean): 'left' | 'right' {
+  const range = matepadToolArcAngleRange(layout);
+  const middleAngle = ((range.start + range.end) / 2) * Math.PI / 180;
+  const { x } = matepadToolArcOffset(middleAngle, 1, !fixedArcOnRight);
+  return x < 0 ? 'left' : 'right';
 }
