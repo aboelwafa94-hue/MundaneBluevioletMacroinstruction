@@ -69,7 +69,8 @@ test('floating toolbar motion follows its speed setting and keeps reduced-motion
   assert.match(css, /@keyframes tool-settings-enter/);
   assert.match(css, /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.tool-settings-anchored-popover[\s\S]*?animation:\s*none/s);
   assert.match(css, /\.toolbar-action\[aria-pressed="true"\] > :is\(svg, \.floating-bar-3d-icon\)/);
-  assert.match(toolbar, /animationMs = p\.presentation\.animationSpeed === 'fast' \? 180 : p\.presentation\.animationSpeed === 'slow' \? 460 : 300/);
+  assert.match(toolbar, /const animationMs = window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches/);
+  assert.match(toolbar, /p\.presentation\.animationSpeed === 'fast' \? 180 : p\.presentation\.animationSpeed === 'slow' \? 460 : 300/);
 });
 
 test('toolbar hover, selection, and touch feedback stay separate across all three bars', () => {

@@ -56,6 +56,7 @@ export type ToolbarTheme = 'dark' | 'light';
 export type ToolbarThemeSetting = ToolbarTheme | 'auto';
 export type RadialIconStyle = 'classic' | 'modern3d';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
+export type MatepadArcOpenAnimation = 'ripple' | 'expand' | 'accordion' | 'slide' | 'spring' | 'fade' | 'none';
 export type ToolbarItem = 'select' | 'pen' | 'pencil' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
 export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls' | 'sticker-library' | MainToolbarItem;
 export type FloatingBarSeparator = 'separator1' | 'separator2' | 'separator3';
@@ -89,6 +90,7 @@ export interface ToolbarState { dock: Dock; x: number; y: number; positioned: bo
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; matepadArcLayout: MatepadArcLayout;
+  matepadArcOpenAnimation: MatepadArcOpenAnimation;
   matepadToolArcOffsetX: number; matepadToolArcOffsetY: number; matepadFixedArcOffsetX: number; matepadFixedArcOffsetY: number;
   matepadArcPinMode: MatepadArcPinMode; locked: boolean; autoClose: boolean;
   theme: ToolbarThemeSetting; radialIconStyle: RadialIconStyle; floatingBarTheme: ToolbarTheme; floatingBarIconStyle: RadialIconStyle; floatingBarOpacity: number;
@@ -99,6 +101,7 @@ export interface ToolbarPresentation {
 export const CLOSED_RADIAL_SLOTS = 6;
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, matepadArcLayout: 'stacked',
+  matepadArcOpenAnimation: 'ripple',
   matepadToolArcOffsetX: 0, matepadToolArcOffsetY: 0, matepadFixedArcOffsetX: 0, matepadFixedArcOffsetY: 0,
   matepadArcPinMode: 'automatic', locked: false, autoClose: true, theme: 'auto', radialIconStyle: 'classic', animationSpeed: 'normal',
   floatingBarTheme: 'light', floatingBarIconStyle: 'modern3d', floatingBarOpacity: 92,
@@ -241,6 +244,11 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
       ? Math.max(80, Math.min(150, Math.round(Number(value!.matepadIconSpacing) / 5) * 5))
       : DEFAULT_TOOLBAR_PRESENTATION.matepadIconSpacing,
     matepadArcLayout: normalizeMatepadArcLayout(value?.matepadArcLayout, value != null),
+    matepadArcOpenAnimation: value?.matepadArcOpenAnimation === 'expand'
+      || value?.matepadArcOpenAnimation === 'accordion' || value?.matepadArcOpenAnimation === 'slide'
+      || value?.matepadArcOpenAnimation === 'spring' || value?.matepadArcOpenAnimation === 'fade'
+      || value?.matepadArcOpenAnimation === 'none'
+      ? value.matepadArcOpenAnimation : 'ripple',
     matepadToolArcOffsetX: normalizeMatepadArcOffset(value?.matepadToolArcOffsetX),
     matepadToolArcOffsetY: normalizeMatepadArcOffset(value?.matepadToolArcOffsetY),
     matepadFixedArcOffsetX: normalizeMatepadArcOffset(value?.matepadFixedArcOffsetX),
@@ -2952,6 +2960,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateArcCloseTimerRef = useRef<number | null>(null);
   const wasMateFullOpenRef = useRef(false);
   const animationMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    || (isMate && p.presentation.matepadArcOpenAnimation === 'none')
     ? 0 : p.presentation.animationSpeed === 'fast' ? 180 : p.presentation.animationSpeed === 'slow' ? 460 : 300;
   const animationMsRef = useRef(animationMs);
   animationMsRef.current = animationMs;
@@ -3323,7 +3332,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : p.tool === 'pen' || p.tool === 'pencil' ? t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)
       : t(TOOL_META[p.tool as ToolbarItem].ar, TOOL_META[p.tool as ToolbarItem].en);
   const triggerRadialRipple = (level: 1 | 2) => {
-    if (animationMs <= 0) return;
+    if (animationMs <= 0 || p.presentation.matepadArcOpenAnimation !== 'ripple') return;
     setRadialRippleLevel(level);
     setRadialRippleKey((current) => current + 1);
   };
@@ -4158,7 +4167,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
        data-radial-fixed-side={isMate ? (mateFixedArcOnRight ? 'right' : 'left') : undefined}
        data-radial-gesture-active={radialMotionSuppressed ? 'true' : undefined}
        role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
-        data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-closing={mateArcsClosing ? 'true' : undefined} data-radial-level={isMate ? mateRadialLevel : undefined} data-radial-tool-arc-visible={mateToolArcVisible} data-matepad-arc-layout={isMate ? p.presentation.matepadArcLayout : undefined} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
+        data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-closing={mateArcsClosing ? 'true' : undefined} data-radial-level={isMate ? mateRadialLevel : undefined} data-radial-tool-arc-visible={mateToolArcVisible} data-matepad-arc-layout={isMate ? p.presentation.matepadArcLayout : undefined} data-radial-animation={isMate ? p.presentation.matepadArcOpenAnimation : undefined} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div data-radial-surface className="relative grid place-items-center" style={{
       width: open ? radialWidth : isMate ? closedMateBaseWidth : radialWidth,
       height: open ? openSize : isMate ? closedMateBaseHeight : radialHeight,
@@ -4320,7 +4329,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 className="grid size-3.5 place-items-center rounded-full text-muted-foreground hover:text-[hsl(var(--gold))] touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-2.5" /></button>
             </div>}
       </>}
-      {isMate && radialRippleLevel !== null && <span key={radialRippleKey}
+      {isMate && p.presentation.matepadArcOpenAnimation === 'ripple' && radialRippleLevel !== null && <span key={radialRippleKey}
         data-testid="radial-opening-ripple" data-radial-ripple-level={radialRippleLevel}
         className="radial-opening-ripple"
         style={{ '--radial-ripple-scale': (radialRippleLevel === 2 ? openSize : Math.max(96, closedMateBaseWidth)) / 24 } as CSSProperties}

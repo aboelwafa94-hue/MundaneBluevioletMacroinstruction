@@ -50,3 +50,9 @@ The opening ripple must use colors that contrast with the selected toolbar theme
 **Why:** The user specifically asked how the effect would remain visible in the light theme.
 
 **How to apply:** Scope ripple colors to the toolbar theme, use app theme tokens when toolbar theme is automatic, and keep the ripple transparent and pointer-inert.
+
+Use one saved arc-opening animation choice for both arcs: Ripple by default, with Expand, Accordion, Slide, Spring, Fade, and None as alternatives. Keep the previews and animations lightweight and honor reduced-motion preferences.
+
+**Why:** The user chose a shared setting for both arcs and asked for a broader gallery of familiar opening and closing effects.
+
+**How to apply:** Normalize missing or invalid saved values to Ripple; changing the selection should immediately update both arcs.

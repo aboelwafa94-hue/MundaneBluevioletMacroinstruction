@@ -23,6 +23,7 @@ import { StartupScreenEditor } from '@/components/startup-screen-editor';
 import { ThemePaletteGallery } from '@/components/theme-palette-gallery';
 import { WhiteboardSettingsEditor } from '@/components/whiteboard-settings-editor';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
+import { MatepadArcAnimationPicker } from '@/components/matepad-arc-animation-picker';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
 import { useToast } from '@/hooks/use-toast';
@@ -2630,6 +2631,11 @@ export default function SettingsCenterPage() {
           </SettingCard>
           </TabOnly>
           <TabOnly tab="radial" current={toolbarTabNow}>
+          {toolbar.style === 'matepad' && <SettingCard id="matepad-arc-animation" title="حركة فتح أقواس Huawei Radial"
+            description="اختر حركة واحدة للقوسين، مع معاينة سريعة لكل اختيار.">
+            <MatepadArcAnimationPicker value={toolbarPresentation.matepadArcOpenAnimation}
+              onChange={(matepadArcOpenAnimation) => updateToolbarPresentation({ matepadArcOpenAnimation })} />
+          </SettingCard>}
           {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}

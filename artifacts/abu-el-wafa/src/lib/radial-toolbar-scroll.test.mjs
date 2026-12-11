@@ -227,6 +227,27 @@ test('Huawei radial swipes continuously across entries instead of stepping by wh
   assert.match(component, /index - closedScrollFraction/);
 });
 
+test('MatePad arc animation choices are shared, persisted, and previewable', async () => {
+  const [component, settings, picker, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/pages/settings-center.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/components/matepad-arc-animation-picker.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+  assert.match(component, /matepadArcOpenAnimation: 'ripple'/);
+  assert.match(component, /matepadArcOpenAnimation: value\?\.matepadArcOpenAnimation === 'expand'[\s\S]*?value\.matepadArcOpenAnimation : 'ripple'/);
+  assert.match(component, /data-radial-animation=\{isMate \? p\.presentation\.matepadArcOpenAnimation : undefined\}/);
+  assert.match(settings, /MatepadArcAnimationPicker value=\{toolbarPresentation\.matepadArcOpenAnimation\}/);
+  for (const animation of ['ripple', 'expand', 'accordion', 'slide', 'spring', 'fade', 'none']) {
+    assert.match(picker, new RegExp(`id: '${animation}'`));
+  }
+  for (const animation of ['expand', 'accordion', 'slide', 'spring', 'fade', 'none']) {
+    assert.match(css, new RegExp(`data-radial-animation="${animation}"`));
+  }
+  assert.match(css, /@keyframes radial-opening-ripple/);
+  assert.match(picker, /One choice applies to both arcs/);
+});
+
 test('edge tap opens the first Huawei arc without changing drag and hides the center tool-name tooltip', async () => {
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   const clickStart = component.indexOf('const onRadialCenterClick =');
