@@ -22,6 +22,11 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /inset-x-0 -top-\[21px\] -bottom-\[21px\] cursor-row-resize/);
   assert.match(source, /dividerDragOffset\.current = .* - trackCenter/);
   assert.match(source, /const pointerAxis = \(layout\.orientation === 'vertical' \? event\.clientX : event\.clientY\) - dividerDragOffset\.current/);
+  assert.match(source, /window\.addEventListener\('pointermove', moveListener, \{ capture: true, passive: false \}\)/);
+  assert.match(source, /window\.addEventListener\('pointerup', endListener, true\)/);
+  assert.match(source, /window\.addEventListener\('pointercancel', endListener, true\)/);
+  assert.match(source, /pointerEvent\.pointerId === pointerId/);
+  assert.doesNotMatch(source, /onPointerMove=\{moveDivider\}/);
   assert.match(source, /layout\.ratio > 0\.06 && layout\.ratio < 0\.94 && <div data-testid="workspace-split-divider-controls"/);
   assert.match(source, /aria-valuemin=\{0\} aria-valuemax=\{100\}/);
   assert.match(source, /Math\.max\(0, Math\.min\(1, nextRatio\)\)/);

@@ -1329,27 +1329,44 @@ export default function WorkspaceRoute() {
   };
 
   const splitRef = useRef<HTMLDivElement>(null);
+  const dividerTrackRef = useRef<HTMLDivElement>(null);
+  const dividerHandleRef = useRef<HTMLDivElement>(null);
+  const dividerPointerIdRef = useRef<number | null>(null);
+  const dividerWindowListenersRef = useRef<{
+    move: (event: PointerEvent) => void;
+    end: (event: PointerEvent) => void;
+  } | null>(null);
   const dividerDragMoved = useRef(false);
   const dividerDragOffset = useRef(0);
-  const startDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const trackRect = event.currentTarget.parentElement?.getBoundingClientRect();
-    if (trackRect) {
-      const trackCenter = layout.orientation === 'vertical'
-        ? trackRect.left + trackRect.width / 2
-        : trackRect.top + trackRect.height / 2;
-      dividerDragOffset.current = (layout.orientation === 'vertical' ? event.clientX : event.clientY) - trackCenter;
-    }
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dividerDrag.current = true;
+  const endDividerDrag = (event: { pointerId: number }) => {
+    const pointerId = dividerPointerIdRef.current;
+    if (pointerId === null || event.pointerId !== pointerId) return;
+    dividerPointerIdRef.current = null;
+    dividerDrag.current = false;
+    setDraggingDivider(false);
+    const moved = dividerDragMoved.current;
     dividerDragMoved.current = false;
-    setDraggingDivider(true);
+    dividerDragOffset.current = 0;
+    const listeners = dividerWindowListenersRef.current;
+    if (listeners) {
+      window.removeEventListener('pointermove', listeners.move, true);
+      window.removeEventListener('pointerup', listeners.end, true);
+      window.removeEventListener('pointercancel', listeners.end, true);
+      dividerWindowListenersRef.current = null;
+    }
+    try {
+      if (dividerHandleRef.current?.hasPointerCapture(pointerId)) {
+        dividerHandleRef.current.releasePointerCapture(pointerId);
+      }
+    } catch { /* Pointer capture may already be lost; the window listeners still ended the drag. */ }
+    if (moved && layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
   };
-  const moveDivider = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!dividerDrag.current || !splitRef.current) return;
+  const moveDivider = (event: PointerEvent) => {
+    if (!dividerDrag.current || event.pointerId !== dividerPointerIdRef.current || !splitRef.current) return;
+    event.preventDefault();
     const rect = splitRef.current.getBoundingClientRect();
     const pointerAxis = (layout.orientation === 'vertical' ? event.clientX : event.clientY) - dividerDragOffset.current;
-    const dividerRect = event.currentTarget.parentElement?.getBoundingClientRect();
+    const dividerRect = dividerTrackRef.current?.getBoundingClientRect();
     const dividerSize = layout.orientation === 'vertical' ? dividerRect?.width ?? 6 : dividerRect?.height ?? 6;
     const axisStart = layout.orientation === 'vertical' ? rect.left : rect.top;
     const axisLength = layout.orientation === 'vertical' ? rect.width : rect.height;
@@ -1361,6 +1378,42 @@ export default function WorkspaceRoute() {
     patchLayout({ ratio: splitRatioFromPointer(axisRatio, layout.orientation, direction) });
     dividerDragMoved.current = true;
   };
+  const startDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (dividerPointerIdRef.current !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    event.preventDefault();
+    const trackRect = dividerTrackRef.current?.getBoundingClientRect();
+    if (trackRect) {
+      const trackCenter = layout.orientation === 'vertical'
+        ? trackRect.left + trackRect.width / 2
+        : trackRect.top + trackRect.height / 2;
+      dividerDragOffset.current = (layout.orientation === 'vertical' ? event.clientX : event.clientY) - trackCenter;
+    }
+    dividerPointerIdRef.current = event.pointerId;
+    dividerDrag.current = true;
+    dividerDragMoved.current = false;
+    setDraggingDivider(true);
+    const pointerId = event.pointerId;
+    const moveListener = (pointerEvent: PointerEvent) => {
+      if (pointerEvent.pointerId === pointerId) moveDivider(pointerEvent);
+    };
+    const endListener = (pointerEvent: PointerEvent) => endDividerDrag(pointerEvent);
+    dividerWindowListenersRef.current = { move: moveListener, end: endListener };
+    window.addEventListener('pointermove', moveListener, { capture: true, passive: false });
+    window.addEventListener('pointerup', endListener, true);
+    window.addEventListener('pointercancel', endListener, true);
+    try { event.currentTarget.setPointerCapture(pointerId); } catch { /* Window listeners keep web and touch drags alive without capture. */ }
+  };
+  useEffect(() => () => {
+    const listeners = dividerWindowListenersRef.current;
+    if (listeners) {
+      window.removeEventListener('pointermove', listeners.move, true);
+      window.removeEventListener('pointerup', listeners.end, true);
+      window.removeEventListener('pointercancel', listeners.end, true);
+    }
+    dividerWindowListenersRef.current = null;
+    dividerPointerIdRef.current = null;
+    dividerDrag.current = false;
+  }, []);
   const handleDividerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const direction = splitRef.current ? getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl' : 'ltr';
     const step = event.shiftKey ? 0.1 : 0.02;
@@ -1377,15 +1430,6 @@ export default function WorkspaceRoute() {
     event.preventDefault();
     patchLayout({ ratio: Math.max(0, Math.min(1, nextRatio)) });
     if (layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
-  };
-  const endDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    dividerDrag.current = false;
-    setDraggingDivider(false);
-    const moved = dividerDragMoved.current;
-    dividerDragMoved.current = false;
-    dividerDragOffset.current = 0;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    if (moved && layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
   };
   const startFloatingDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (layout.floating.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button,input')) return;
@@ -1876,14 +1920,12 @@ export default function WorkspaceRoute() {
             {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="theme-chrome absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
           : <div ref={splitRef} data-testid="split-workspace-panes" className={cn('flex h-full min-h-0 min-w-0', layout.orientation === 'vertical' ? 'flex-row' : 'flex-col')}>
             <div style={{ flex: `0 0 calc(${layout.ratio * 100}% - ${layout.ratio * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
-            <div data-testid="workspace-split-divider-track" className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
-              <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
+            <div ref={dividerTrackRef} data-testid="workspace-split-divider-track" className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
+              <div ref={dividerHandleRef} role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
                 aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')}
                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(layout.ratio * 100)}
                 data-testid="workspace-split-divider"
-                onPointerDown={startDividerDrag} onPointerMove={moveDivider}
-                onPointerUp={(event) => endDividerDrag(event)}
-                onPointerCancel={endDividerDrag}
+                onPointerDown={startDividerDrag}
                 onKeyDown={handleDividerKeyDown}
                 className={cn('group absolute z-20 touch-none select-none', layout.orientation === 'vertical'
                   ? 'inset-y-0 -left-[21px] -right-[21px] cursor-col-resize'
