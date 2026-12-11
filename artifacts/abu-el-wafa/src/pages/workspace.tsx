@@ -101,7 +101,10 @@ import {
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
 } from '@/lib/drawing-tool-settings';
 import { isAndroidDeviceRuntime, recordPdfImportFailure, recordPdfRuntimeEvent } from '@/lib/pdf-runtime-diagnostics';
-import { isAppFastScrollActive, isAppScrollRenderHeld, setAppPinchZoomHold } from '@/lib/app-render-holds';
+import {
+  isAppFastScrollActive, isAppScrollRenderHeld, setAppInteractionRenderHold,
+  setAppPinchZoomHold,
+} from '@/lib/app-render-holds';
 import { cn } from '@/lib/utils';
 import {
   boardPageReferencesKey, DEFAULT_LAYER_VIEW, layerViewFor, normalizeBoardPageReferences,
@@ -1335,6 +1338,7 @@ export default function WorkspaceRoute() {
   const dividerPointerCaptureTargetRef = useRef<HTMLElement | null>(null);
   const dividerPointerIdRef = useRef<number | null>(null);
   const dividerFrameRef = useRef(0);
+  const dividerHoldReleaseFramesRef = useRef<number[]>([]);
   const dividerLatestAxisRef = useRef<number | null>(null);
   const dividerStartAxisRef = useRef<number | null>(null);
   const dividerRatioRef = useRef(layout.ratio);
@@ -1352,6 +1356,23 @@ export default function WorkspaceRoute() {
   } | null>(null);
   const dividerDragMoved = useRef(false);
   const dividerDragOffset = useRef(0);
+  const cancelDividerHoldRelease = () => {
+    for (const frame of dividerHoldReleaseFramesRef.current) cancelAnimationFrame(frame);
+    dividerHoldReleaseFramesRef.current = [];
+  };
+  const scheduleDividerHoldRelease = () => {
+    cancelDividerHoldRelease();
+    const firstFrame = requestAnimationFrame(() => {
+      const secondFrame = requestAnimationFrame(() => {
+        dividerHoldReleaseFramesRef.current = [];
+        if (dividerPointerIdRef.current === null) {
+          setAppInteractionRenderHold('split-divider-resize', false);
+        }
+      });
+      dividerHoldReleaseFramesRef.current = [secondFrame];
+    });
+    dividerHoldReleaseFramesRef.current = [firstFrame];
+  };
   const applyDividerPointerAxis = (pointerAxis: number) => {
     const geometry = dividerGeometryRef.current;
     if (!geometry || !Number.isFinite(pointerAxis)) return dividerRatioRef.current;
@@ -1408,6 +1429,9 @@ export default function WorkspaceRoute() {
     if (moved && layout.secondaryId) {
       setLayout((current) => ({ ...current, ratio: dividerRatioRef.current }));
       setSplitResizeRevision((revision) => revision + 1);
+      scheduleDividerHoldRelease();
+    } else {
+      setAppInteractionRenderHold('split-divider-resize', false);
     }
   };
   const moveDivider = (event: PointerEvent) => {
@@ -1430,6 +1454,7 @@ export default function WorkspaceRoute() {
   };
   const startDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (dividerPointerIdRef.current !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    cancelDividerHoldRelease();
     const startedOnButton = (event.target as Element).closest('button') !== null;
     if (!startedOnButton) event.preventDefault();
     const splitRect = splitRef.current?.getBoundingClientRect();
@@ -1460,6 +1485,7 @@ export default function WorkspaceRoute() {
     dividerPointerIdRef.current = event.pointerId;
     dividerDrag.current = true;
     dividerDragMoved.current = false;
+    setAppInteractionRenderHold('split-divider-resize', true);
     setDraggingDivider(true);
     const pointerId = event.pointerId;
     const moveListener = (pointerEvent: PointerEvent) => {
@@ -1486,12 +1512,14 @@ export default function WorkspaceRoute() {
     dividerWindowListenersRef.current = null;
     dividerPointerIdRef.current = null;
     dividerPointerCaptureTargetRef.current = null;
+    cancelDividerHoldRelease();
     if (dividerFrameRef.current) cancelAnimationFrame(dividerFrameRef.current);
     dividerFrameRef.current = 0;
     dividerLatestAxisRef.current = null;
     dividerStartAxisRef.current = null;
     dividerGeometryRef.current = null;
     dividerDrag.current = false;
+    setAppInteractionRenderHold('split-divider-resize', false);
   }, []);
   const handleDividerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const direction = splitRef.current ? getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl' : 'ltr';
@@ -3466,23 +3494,33 @@ function Workspace({
     setFitRequest((request) => request + 1);
   }, [captureCurrentPdfAnchor, isPdfFullscreen, layer, page]);
   const appliedSplitResizeRevision = useRef(splitResizeRevision);
+  const splitResizeAwaitingFitRef = useRef(false);
   useEffect(() => {
     if (splitResizeRevision <= appliedSplitResizeRevision.current) return;
-    appliedSplitResizeRevision.current = splitResizeRevision;
-    if (layer !== 'page' || meta?.kind !== 'pdf' || zoomLocked || splitPaneShare < 0.02) return;
-    if (splitFitMode === 'page') fitPageReferencePage.current = page;
-    else fitWidthReferencePage.current = page;
+    const shouldFitPdf = layer === 'page' && meta?.kind === 'pdf' && !zoomLocked && splitPaneShare >= 0.02;
+    if (shouldFitPdf) {
+      if (splitFitMode === 'page') fitPageReferencePage.current = page;
+      else fitWidthReferencePage.current = page;
+    }
+    splitResizeAwaitingFitRef.current = true;
     const frame = requestAnimationFrame(() => {
+      appliedSplitResizeRevision.current = splitResizeRevision;
       const container = containerRef.current;
       if (container) {
         const width = container.clientWidth;
         const height = container.clientHeight;
         setBox((current) => current.w === width && current.h === height ? current : { w: width, h: height });
       }
-      setFit(splitFitMode);
-      setFitRequest((request) => request + 1);
+      if (shouldFitPdf) {
+        setFit(splitFitMode);
+        setFitRequest((request) => request + 1);
+      }
+      splitResizeAwaitingFitRef.current = false;
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      splitResizeAwaitingFitRef.current = false;
+    };
   }, [layer, meta?.kind, page, splitFitMode, splitPaneShare, splitResizeRevision, zoomLocked]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(
@@ -3648,6 +3686,8 @@ function Workspace({
     wheelRafRef.current = requestAnimationFrame(step);
   }, []);
   const [box, setBox] = useState({ w: 0, h: 0 });
+  const splitDividerDraggingRef = useRef(splitDividerDragging);
+  splitDividerDraggingRef.current = splitDividerDragging;
   const layerViewsRef = useRef<LayerViewMap>({
     ...(initialView.layerViews ?? {}),
     [initialLayer]: initialLayerView,
@@ -4784,6 +4824,7 @@ function Workspace({
     const el = containerRef.current;
     if (!el) return;
     const updateBox = () => {
+      if (splitDividerDraggingRef.current || splitResizeAwaitingFitRef.current) return;
       const w = el.clientWidth;
       const h = el.clientHeight;
       setBox((current) => current.w === w && current.h === h ? current : { w, h });
@@ -4795,7 +4836,7 @@ function Workspace({
   }, [meta]);
   const maxPtW = layout?.maxPtW ?? 0;
   useEffect(() => {
-    if (splitDividerDragging) return;
+    if (splitDividerDragging || splitResizeAwaitingFitRef.current) return;
     if (!sizes || !box.w) return;
     const explicitlyRequested = lastFitRequest.current !== fitRequest;
     const updateFittedZoom = (target: number) => setZoom((current) =>

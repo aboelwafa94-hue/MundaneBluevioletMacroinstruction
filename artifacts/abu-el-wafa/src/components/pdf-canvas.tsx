@@ -543,7 +543,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
 
   useEffect(() => subscribeAppRenderHolds(() => {
     const androidRuntime = isAndroidTauriRuntime();
-    tileRefreshRef.current?.();
+    if (!isAppInteractionRenderHeld('split-divider-resize')) tileRefreshRef.current?.();
     if (androidRuntime && isAppFastScrollActive() && motionPreviewPriorityRef.current <= 1) {
       motionPreviewRef.current?.();
     }
@@ -612,9 +612,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     };
 
     const scheduleScan = () => {
-      if (controller.signal.aborted || scheduledFrame) return;
+      if (controller.signal.aborted || isAppInteractionRenderHeld('split-divider-resize') || scheduledFrame) return;
       scheduledFrame = window.requestAnimationFrame(() => {
         scheduledFrame = 0;
+        if (isAppInteractionRenderHeld('split-divider-resize')) return;
         void scan();
       });
     };
@@ -652,7 +653,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           ? 2
           : Math.max(0, priorityRef.current - 0.25);
         release = await acquire(priority, tileController.signal, undefined, 'tile');
-        if (controller.signal.aborted || tileController.signal.aborted || !wantedTileKeys.has(key)) return;
+        if (controller.signal.aborted || tileController.signal.aborted
+          || isAppInteractionRenderHeld('split-divider-resize') || !wantedTileKeys.has(key)) return;
         const outputWidth = Math.max(1, Math.ceil(plan.pageWidth * tileScale * effectiveDpr));
         const outputHeight = Math.max(1, Math.ceil(plan.pageHeight * tileScale * effectiveDpr));
         canvas.width = outputWidth;
@@ -741,6 +743,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     };
 
     const scan = async () => {
+      if (isAppInteractionRenderHeld('split-divider-resize')) return;
       if (scanRunning) {
         scanAgain = true;
         return;
@@ -757,7 +760,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const page = pageProxyPromise
           ? await pageProxyPromise
           : await (pageProxyPromise = pdf.getPage(pageNumber));
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || isAppInteractionRenderHeld('split-divider-resize')) return;
         const baseViewport = page.getViewport({ scale: 1 });
         const scaleX = canvas.clientWidth / Math.max(1, baseViewport.width);
         const scaleY = canvas.clientHeight / Math.max(1, baseViewport.height);
@@ -795,6 +798,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           tileScale,
           visible,
         });
+        if (isAppInteractionRenderHeld('split-divider-resize')) return;
         const generation = currentPdfCacheGeneration(docId);
         const cachedViews: PdfTileView[] = [];
         const requests: Array<{ plan: PdfVisibleTile; key: string }> = [];

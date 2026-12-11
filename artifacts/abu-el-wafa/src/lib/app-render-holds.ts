@@ -45,8 +45,10 @@ export function isAppPinchZoomActive(): boolean {
   return pinchZoomActive;
 }
 
-export function isAppInteractionRenderHeld(): boolean {
-  return activeInteractions.size > 0;
+export function isAppInteractionRenderHeld(interactionKey?: string): boolean {
+  return interactionKey === undefined
+    ? activeInteractions.size > 0
+    : activeInteractions.has(interactionKey);
 }
 
 export function shouldPauseBackgroundRender(priority: number): boolean {

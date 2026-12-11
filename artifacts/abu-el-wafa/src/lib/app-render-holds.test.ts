@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  isAppFastScrollActive, isAppPinchZoomActive, setAppInteractionRenderHold,
+  isAppFastScrollActive, isAppInteractionRenderHeld, isAppPinchZoomActive, setAppInteractionRenderHold,
   setAppPinchZoomHold, setAppScrollRenderHold, shouldPauseBackgroundRender,
   subscribeAppRenderHolds,
 } from './app-render-holds';
@@ -24,6 +24,15 @@ test('multiple active interactions keep background work paused until the last on
   assert.equal(shouldPauseBackgroundRender(1), true);
   setAppInteractionRenderHold('page-b:2', false);
   assert.equal(shouldPauseBackgroundRender(1), false);
+});
+
+test('a named interaction hold can be queried without confusing other active interactions', () => {
+  setAppInteractionRenderHold('split-divider-resize', true);
+  assert.equal(isAppInteractionRenderHeld(), true);
+  assert.equal(isAppInteractionRenderHeld('split-divider-resize'), true);
+  assert.equal(isAppInteractionRenderHeld('writing-page'), false);
+  setAppInteractionRenderHold('split-divider-resize', false);
+  assert.equal(isAppInteractionRenderHeld('split-divider-resize'), false);
 });
 
 test('scroll and writing holds release independently', () => {
