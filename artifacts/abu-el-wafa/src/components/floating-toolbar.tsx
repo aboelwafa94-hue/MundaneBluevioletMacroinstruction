@@ -40,7 +40,7 @@ import { RADIAL_MODERN_3D_ASSET_NAMES, radialModern3DIconIsMirrored } from '@/li
 import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 import { nextRadialOpenLevel, radialNearScreenEdge, type RadialOpenLevel } from '@/lib/radial-open-level';
 import {
-  matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
+  matepadArcPath, matepadStackedArcRadii, matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
   matepadPinnedArcLevel, normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
   type MatepadArcLayout, type MatepadArcPinMode,
 } from '@/lib/matepad-radial-geometry';
@@ -3180,6 +3180,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const orbitRadius = isMate
     ? Math.round(Math.max(baseOrbitRadius, minNeighbourChord / (2 * Math.sin((Math.PI / 180) * neighbourStepDegrees / 2))))
     : baseOrbitRadius;
+  const { fixedArcRadius: mateFixedArcOrbitRadius, toolArcRadius: mateToolArcOrbitRadius } =
+    isMate && p.presentation.matepadArcLayout === 'stacked'
+      ? matepadStackedArcRadii(orbitRadius)
+      : { fixedArcRadius: orbitRadius, toolArcRadius: orbitRadius };
   const radialWidth = open ? openSize : isMate ? Math.max(70, closedMateBaseWidth * closedMateScale) : 56;
   const radialHeight = open ? openSize + 42 : isMate ? closedMateBaseHeight * closedMateScale : 56;
   const radialParent = rootRef.current?.offsetParent as HTMLElement | null;
@@ -3196,28 +3200,15 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           : p.state.positioned || p.state.dock === 'float'
             ? (radialParentRect?.left ?? 0) + p.state.x + radialWidth / 2
             : viewport.width / 2;
-  const radialCenterY = drag
-    ? (radialParentRect?.top ?? 0) + drag.y + radialHeight / 2
-    : radialRect
-      ? radialRect.top + radialRect.height / 2
-      : p.state.dock === 'top'
-        ? (p.fullscreen ? 48 : 12) + radialHeight / 2
-        : p.state.dock === 'bottom'
-          ? viewport.height - 16 - radialHeight / 2
-          : p.state.positioned || p.state.dock === 'float'
-            ? p.state.y + radialHeight / 2
-            : viewport.height / 2;
   const mateFixedArcOnRight = radialCenterX <= viewport.width / 2;
-  const mateStackedArcOffset = Math.max(40, Math.min(48, Math.round(openSize * 0.27)));
-  const mateToolArcVerticalOffset = p.presentation.matepadArcLayout === 'stacked'
-    ? radialCenterY <= viewport.height / 2 ? mateStackedArcOffset : -mateStackedArcOffset
-    : 0;
   const mateToolArcOffsetX = p.presentation.matepadToolArcOffsetX;
   const mateToolArcOffsetY = p.presentation.matepadToolArcOffsetY;
   const mateFixedArcOffsetX = p.presentation.matepadFixedArcOffsetX;
   const mateFixedArcOffsetY = p.presentation.matepadFixedArcOffsetY;
-  const mateToolArcSvgTransform = `translate(${mateToolArcOffsetX * 100 / openSize} ${(mateToolArcVerticalOffset + mateToolArcOffsetY) * 100 / openSize})`;
+  const mateToolArcSvgTransform = `translate(${mateToolArcOffsetX * 100 / openSize} ${mateToolArcOffsetY * 100 / openSize})`;
   const mateFixedArcSvgTransform = `translate(${mateFixedArcOffsetX * 100 / openSize} ${mateFixedArcOffsetY * 100 / openSize})`;
+  const mateStackedToolArcPath = matepadArcPath(mateToolArcOrbitRadius, openSize, mateFixedArcOnRight ? 'right' : 'left');
+  const mateStackedFixedArcPath = matepadArcPath(mateFixedArcOrbitRadius, openSize, mateFixedArcOnRight ? 'right' : 'left');
   const radialParentWidth = radialParent?.clientWidth ?? viewport.width;
   // Docked left/right radials sit at the screen edge by definition, so they tuck too (before, only a free-floating
   // radial did, and dropping it at the edge docked it, which made the tuck unreachable).
@@ -3722,7 +3713,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateToolArcRange = matepadToolArcAngleRange(p.presentation.matepadArcLayout);
   const mateToolArcStart = mateToolArcRange.start;
   const mateToolArcEnd = mateToolArcRange.end;
-  const mateArcLength = orbitRadius * (Math.abs(mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
+  const mateArcLength = mateToolArcOrbitRadius * (Math.abs(mateToolArcEnd - mateToolArcStart) * Math.PI / 180);
   const mateVisibleCount = Math.min(mateEntries.length, Math.max(1, Math.floor(mateArcLength / (36 * mateSpacingFactor)) + 1));
   const mateMaxScrollStart = Math.max(0, mateEntries.length - mateVisibleCount);
   mateMaxScrollStartRef.current = mateMaxScrollStart;
@@ -4019,7 +4010,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         : (index / visiblePageEntries.length) * Math.PI * 2 + Math.PI / visiblePageEntries.length;
     const baseOffset = isMate
       ? matepadToolArcOffsetForLayout(
-        angle, orbitRadius, mateFixedArcOnRight, p.presentation.matepadArcLayout, mateToolArcVerticalOffset,
+        angle, mateToolArcOrbitRadius, mateFixedArcOnRight, p.presentation.matepadArcLayout,
       )
       : { x: Math.cos(angle) * orbitRadius, y: Math.sin(angle) * orbitRadius };
     const x = baseOffset.x;
@@ -4185,22 +4176,26 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
            {mateToolArcVisible && <>
              <path className="radial-matepad-c-track"
                d={p.presentation.matepadArcLayout === 'stacked'
-                 ? mateFixedArcOnRight ? 'M63 14 A38 38 0 0 1 63 86' : 'M37 14 A38 38 0 0 0 37 86'
+                  ? mateStackedToolArcPath
                  : mateFixedArcOnRight ? 'M37 86 A38 38 0 0 1 37 14' : 'M63 86 A38 38 0 0 0 63 14'}
-                transform={mateToolArcOffsetX || mateToolArcOffsetY || mateToolArcVerticalOffset
+                 transform={mateToolArcOffsetX || mateToolArcOffsetY
                   ? mateToolArcSvgTransform : undefined} />
                <path className="radial-matepad-c-face"
                  d={p.presentation.matepadArcLayout === 'stacked'
-                   ? mateFixedArcOnRight ? 'M63 14 A38 38 0 0 1 63 86' : 'M37 14 A38 38 0 0 0 37 86'
-                   : mateFixedArcOnRight ? 'M37 86 A38 38 0 0 1 37 14' : 'M63 86 A38 38 0 0 0 63 14'}
-                  transform={mateToolArcOffsetX || mateToolArcOffsetY || mateToolArcVerticalOffset
+                    ? mateStackedToolArcPath
+                    : mateFixedArcOnRight ? 'M37 14 A38 38 0 0 1 37 86' : 'M63 14 A38 38 0 0 0 63 86'}
+                   transform={mateToolArcOffsetX || mateToolArcOffsetY
                     ? mateToolArcSvgTransform : undefined} />
            </>}
-            <path className="radial-matepad-fixed-track"
-               d={mateFixedArcOnRight ? 'M63 14 A38 38 0 0 1 63 86' : 'M37 14 A38 38 0 0 0 37 86'}
+             <path className="radial-matepad-fixed-track"
+                d={p.presentation.matepadArcLayout === 'stacked'
+                  ? mateStackedFixedArcPath
+                  : mateFixedArcOnRight ? 'M63 14 A38 38 0 0 1 63 86' : 'M37 14 A38 38 0 0 0 37 86'}
                transform={mateFixedArcOffsetX || mateFixedArcOffsetY ? mateFixedArcSvgTransform : undefined} />
             <path className="radial-matepad-fixed-face"
-               d={mateFixedArcOnRight ? 'M63 14 A38 38 0 0 1 63 86' : 'M37 14 A38 38 0 0 0 37 86'}
+                d={p.presentation.matepadArcLayout === 'stacked'
+                  ? mateStackedFixedArcPath
+                  : mateFixedArcOnRight ? 'M63 14 A38 38 0 0 1 63 86' : 'M37 14 A38 38 0 0 0 37 86'}
                transform={mateFixedArcOffsetX || mateFixedArcOffsetY ? mateFixedArcSvgTransform : undefined} />
          </svg>}
             {radialVisualOpen && isMate && mateToolArcVisible && <div ref={radialToolHalfRef} data-radial-visible={open ? 'true' : 'false'} data-testid="radial-mate-tool-half"
@@ -4215,8 +4210,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           {radialVisualOpen && isMate && <div data-testid="radial-mate-fixed-arc" data-radial-visible={open ? 'true' : 'false'} className="radial-mate-fixed-arc absolute inset-0 z-[4]">
            {p.quickColors.map((color, index) => {
              const angle = (-68 + index * 27) * Math.PI / 180;
-               const x = Math.cos(angle) * orbitRadius * mateFixedArcXDirection + mateFixedArcOffsetX;
-               const y = Math.sin(angle) * orbitRadius + mateFixedArcOffsetY;
+                const x = Math.cos(angle) * mateFixedArcOrbitRadius * mateFixedArcXDirection + mateFixedArcOffsetX;
+                const y = Math.sin(angle) * mateFixedArcOrbitRadius + mateFixedArcOffsetY;
              return <button key={`mate-fixed-color-${index}`} type="button" data-radial-ignore-swipe data-radial-fixed-control
                data-testid={`radial-fixed-color-${index + 1}`}
                 {...radialPenHoverProps(`fixed-color-${index}`)}
@@ -4234,8 +4229,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
            })}
            {mateFixedControls.map((control) => {
              const angle = control.angle * Math.PI / 180;
-               const x = Math.cos(angle) * orbitRadius * mateFixedArcXDirection + mateFixedArcOffsetX;
-               const y = Math.sin(angle) * orbitRadius + mateFixedArcOffsetY;
+                const x = Math.cos(angle) * mateFixedArcOrbitRadius * mateFixedArcXDirection + mateFixedArcOffsetX;
+                const y = Math.sin(angle) * mateFixedArcOrbitRadius + mateFixedArcOffsetY;
               return <Tooltip key={control.id}>
                 <TooltipTrigger asChild>
                   <button type="button" data-radial-ignore-swipe data-radial-fixed-control

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { matepadToolArcOffset, matepadToolArcOffsetForLayout } from './matepad-radial-geometry.ts';
+import { matepadStackedArcRadii, matepadToolArcOffset, matepadToolArcOffsetForLayout } from './matepad-radial-geometry.ts';
 
 const appRoot = resolve(import.meta.dirname, '../..');
 
@@ -44,14 +44,18 @@ test('Huawei radial keeps scrollable tools separate from fixed controls in both 
   assert.match(component, /const mateToolArcSvgTransform = `translate\(\$\{mateToolArcOffsetX \* 100 \/ openSize\}/);
   assert.match(component, /const mateFixedArcSvgTransform = `translate\(\$\{mateFixedArcOffsetX \* 100 \/ openSize\}/);
   assert.match(component, /style=\{\{ transform: `translate\(\$\{mateToolArcOffsetX\}px, \$\{mateToolArcOffsetY\}px\)` \}\}/);
-  assert.match(component, /Math\.cos\(angle\) \* orbitRadius \* mateFixedArcXDirection \+ mateFixedArcOffsetX/);
-  assert.match(component, /matepadToolArcOffsetForLayout\([\s\S]*?mateToolArcVerticalOffset/);
+  assert.match(component, /Math\.cos\(angle\) \* mateFixedArcOrbitRadius \* mateFixedArcXDirection \+ mateFixedArcOffsetX/);
+  assert.match(component, /matepadToolArcOffsetForLayout\([\s\S]*?mateToolArcOrbitRadius/);
+  assert.match(component, /matepadStackedArcRadii\(orbitRadius\)/);
+  assert.match(component, /mateStackedToolArcPath/);
+  assert.match(component, /mateStackedFixedArcPath/);
+  assert.doesNotMatch(component, /mateToolArcVerticalOffset|mateStackedArcOffset/);
   assert.match(component, /data-matepad-arc-layout=\{isMate \? p\.presentation\.matepadArcLayout : undefined\}/);
   assert.match(component, /Math\.abs\(mateToolArcEnd - mateToolArcStart\)/);
   assert.match(component, /const toolSide = matepadToolArcSide\(p\.presentation\.matepadArcLayout, mateFixedArcOnRight\)/);
   assert.match(component, /data-radial-tool-side=\{matepadToolArcSide\(p\.presentation\.matepadArcLayout, mateFixedArcOnRight\)\}/);
   assert.match(component, /data-radial-layout=\{p\.presentation\.matepadArcLayout\}/);
-  assert.match(component, /Math\.cos\(angle\) \* orbitRadius \* mateFixedArcXDirection/);
+  assert.match(component, /Math\.cos\(angle\) \* mateFixedArcOrbitRadius \* mateFixedArcXDirection/);
   assert.match(component, /p\.presentation\.matepadArcLayout === 'stacked'[\s\S]*?'M37 86 A38 38 0 0 1 37 14'/);
   assert.match(component, /data-testid=\{`radial-fixed-color-\$\{index \+ 1\}`\}/);
   assert.match(component, /data-testid=\{`radial-\$\{control\.id\}`\}/);

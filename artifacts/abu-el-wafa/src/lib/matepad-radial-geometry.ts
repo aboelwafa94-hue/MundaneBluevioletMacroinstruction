@@ -41,14 +41,33 @@ export function matepadToolArcOffsetForLayout(
   angleRadians: number,
   radius: number,
   fixedArcOnRight: boolean,
-  layout: MatepadArcLayout,
-  verticalOffset = 0,
+  _layout: MatepadArcLayout,
 ): { x: number; y: number } {
-  const offset = matepadToolArcOffset(angleRadians, radius, !fixedArcOnRight);
-  return {
-    x: offset.x,
-    y: offset.y + (layout === 'stacked' ? verticalOffset : 0),
-  };
+  return matepadToolArcOffset(angleRadians, radius, !fixedArcOnRight);
+}
+
+export function matepadStackedArcRadii(baseOrbitRadius: number): {
+  fixedArcRadius: number;
+  toolArcRadius: number;
+} {
+  const minimumGap = 36;
+  const minimumFixedRadius = 40;
+  const fixedArcRadius = Math.max(minimumFixedRadius, baseOrbitRadius - minimumGap);
+  const toolArcRadius = Math.max(baseOrbitRadius, fixedArcRadius + minimumGap);
+  return { fixedArcRadius, toolArcRadius };
+}
+
+export function matepadArcPath(radiusPx: number, openSize: number, side: 'left' | 'right'): string {
+  const radius = radiusPx * 100 / openSize;
+  const angle = 68 * Math.PI / 180;
+  const xOffset = radius * Math.cos(angle);
+  const yOffset = radius * Math.sin(angle);
+  const format = (value: number) => Number(value.toFixed(3)).toString();
+  const x = format(50 + (side === 'right' ? xOffset : -xOffset));
+  const startY = format(50 - yOffset);
+  const endY = format(50 + yOffset);
+  const sweep = side === 'right' ? 1 : 0;
+  return `M${x} ${startY} A${format(radius)} ${format(radius)} 0 0 ${sweep} ${x} ${endY}`;
 }
 
 export function matepadToolArcSide(layout: MatepadArcLayout, fixedArcOnRight: boolean): 'left' | 'right' {
