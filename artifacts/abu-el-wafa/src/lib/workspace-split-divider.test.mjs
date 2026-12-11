@@ -21,7 +21,11 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /inset-y-0 -left-\[21px\] -right-\[21px\] cursor-col-resize/);
   assert.match(source, /inset-x-0 -top-\[21px\] -bottom-\[21px\] cursor-row-resize/);
   assert.match(source, /dividerDragOffset\.current = .* - trackCenter/);
-  assert.match(source, /const pointerAxis = \(layout\.orientation === 'vertical' \? event\.clientX : event\.clientY\) - dividerDragOffset\.current/);
+  assert.match(source, /const pointerAxis = geometry\.orientation === 'vertical' \? event\.clientX : event\.clientY/);
+  assert.match(source, /dividerFrameRef\.current = requestAnimationFrame/);
+  assert.match(source, /dividerLatestAxisRef\.current/);
+  assert.match(source, /primarySplitPaneRef\.current\.style\.flex/);
+  assert.match(source, /secondarySplitPaneRef\.current\.style\.flex/);
   assert.match(source, /window\.addEventListener\('pointermove', moveListener, \{ capture: true, passive: false \}\)/);
   assert.match(source, /window\.addEventListener\('pointerup', endListener, true\)/);
   assert.match(source, /window\.addEventListener\('pointercancel', endListener, true\)/);
@@ -30,13 +34,19 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /workspace-split-divider-controls" onPointerDownCapture=\{startDividerDrag\}/);
   assert.match(source, /const startedOnButton = \(event\.target as Element\)\.closest\('button'\) !== null/);
   assert.match(source, /if \(!startedOnButton\) event\.preventDefault\(\)/);
+  const moveHandler = source.slice(source.indexOf('const moveDivider ='), source.indexOf('const startDividerDrag ='));
+  assert.doesNotMatch(moveHandler, /patchLayout|setLayout/, 'drag frames update only pane flex styles, not workspace React state');
+  const endHandler = source.slice(source.indexOf('const endDividerDrag ='), source.indexOf('const moveDivider ='));
+  assert.match(endHandler, /setLayout\(\(current\) => \(\{ \.\.\.current, ratio: dividerRatioRef\.current \}\)\)/,
+    'the final ratio is committed once when the pointer is released');
+  assert.match(endHandler, /applyDividerPointerAxis\(finalAxis\)/, 'the release position is applied even if the last frame has not run');
   assert.match(source, /layout\.ratio > 0\.06 && layout\.ratio < 0\.94 && <div data-testid="workspace-split-divider-controls"/);
   assert.match(source, /aria-valuemin=\{0\} aria-valuemax=\{100\}/);
   assert.match(source, /Math\.max\(0, Math\.min\(1, nextRatio\)\)/);
   assert.match(source, /style=\{\{ flex: `0 0 calc\(\$\{layout\.ratio \* 100\}% - \$\{layout\.ratio \* 6\}px\)` \}\}/);
   assert.match(source, /workspace-split-divider-track/);
   assert.doesNotMatch(source, /closePane\(.*divider|setLayout\(.*secondaryId: null.*divider/);
-  assert.match(source, /if \(moved && layout\.secondaryId\) setSplitResizeRevision/);
+  assert.match(source, /if \(moved && layout\.secondaryId\) \{[\s\S]{0,180}setSplitResizeRevision/);
   assert.match(source, /splitResizeRevision=\{splitResizeRevision\}/);
   assert.match(source, /splitPaneShare < 0\.02/);
   assert.match(source, /splitFitMode=\{\(layout\.mode === 'split' \|\| layout\.mode === 'compare'\) && layout\.orientation === 'horizontal' \? 'page' : 'width'\}/);

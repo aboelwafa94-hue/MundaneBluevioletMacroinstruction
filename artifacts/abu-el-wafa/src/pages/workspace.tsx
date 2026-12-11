@@ -1329,24 +1329,68 @@ export default function WorkspaceRoute() {
   };
 
   const splitRef = useRef<HTMLDivElement>(null);
+  const primarySplitPaneRef = useRef<HTMLDivElement>(null);
+  const secondarySplitPaneRef = useRef<HTMLDivElement>(null);
   const dividerTrackRef = useRef<HTMLDivElement>(null);
   const dividerPointerCaptureTargetRef = useRef<HTMLElement | null>(null);
   const dividerPointerIdRef = useRef<number | null>(null);
+  const dividerFrameRef = useRef(0);
+  const dividerLatestAxisRef = useRef<number | null>(null);
+  const dividerStartAxisRef = useRef<number | null>(null);
+  const dividerRatioRef = useRef(layout.ratio);
+  const dividerGeometryRef = useRef<{
+    orientation: WorkspaceLayoutState['orientation'];
+    direction: 'ltr' | 'rtl';
+    axisStart: number;
+    axisLength: number;
+    dividerSize: number;
+  } | null>(null);
   const dividerWindowListenersRef = useRef<{
     move: (event: PointerEvent) => void;
     end: (event: PointerEvent) => void;
   } | null>(null);
   const dividerDragMoved = useRef(false);
   const dividerDragOffset = useRef(0);
+  const applyDividerPointerAxis = (pointerAxis: number) => {
+    const geometry = dividerGeometryRef.current;
+    if (!geometry || !Number.isFinite(pointerAxis)) return dividerRatioRef.current;
+    const axisRatio = (pointerAxis - dividerDragOffset.current - geometry.axisStart - geometry.dividerSize / 2)
+      / Math.max(geometry.axisLength - geometry.dividerSize, 1);
+    const ratio = splitRatioFromPointer(axisRatio, geometry.orientation, geometry.direction);
+    dividerRatioRef.current = ratio;
+    if (primarySplitPaneRef.current) {
+      primarySplitPaneRef.current.style.flex = `0 0 calc(${ratio * 100}% - ${ratio * 6}px)`;
+    }
+    if (secondarySplitPaneRef.current) {
+      const secondaryRatio = 1 - ratio;
+      secondarySplitPaneRef.current.style.flex = `0 0 calc(${secondaryRatio * 100}% - ${secondaryRatio * 6}px)`;
+    }
+    return ratio;
+  };
   const endDividerDrag = (event: { pointerId: number }) => {
     const pointerId = dividerPointerIdRef.current;
     if (pointerId === null || event.pointerId !== pointerId) return;
+    if (dividerFrameRef.current) {
+      cancelAnimationFrame(dividerFrameRef.current);
+      dividerFrameRef.current = 0;
+    }
+    const pointerEvent = event as PointerEvent;
+    const orientation = dividerGeometryRef.current?.orientation ?? layout.orientation;
+    const endAxis = orientation === 'vertical' ? pointerEvent.clientX : pointerEvent.clientY;
+    const finalAxis = Number.isFinite(endAxis) ? endAxis : dividerLatestAxisRef.current;
+    if (finalAxis !== null && (dividerDragMoved.current || finalAxis !== dividerStartAxisRef.current)) {
+      dividerDragMoved.current = true;
+      applyDividerPointerAxis(finalAxis);
+    }
     dividerPointerIdRef.current = null;
     dividerDrag.current = false;
     setDraggingDivider(false);
     const moved = dividerDragMoved.current;
     dividerDragMoved.current = false;
     dividerDragOffset.current = 0;
+    dividerLatestAxisRef.current = null;
+    dividerStartAxisRef.current = null;
+    dividerGeometryRef.current = null;
     const listeners = dividerWindowListenersRef.current;
     if (listeners) {
       window.removeEventListener('pointermove', listeners.move, true);
@@ -1360,36 +1404,58 @@ export default function WorkspaceRoute() {
       }
     } catch { /* Pointer capture may already be lost; the window listeners still ended the drag. */ }
     dividerPointerCaptureTargetRef.current = null;
-    if (moved && layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
+    if (moved && layout.secondaryId) {
+      setLayout((current) => ({ ...current, ratio: dividerRatioRef.current }));
+      setSplitResizeRevision((revision) => revision + 1);
+    }
   };
   const moveDivider = (event: PointerEvent) => {
-    if (!dividerDrag.current || event.pointerId !== dividerPointerIdRef.current || !splitRef.current) return;
+    if (!dividerDrag.current || event.pointerId !== dividerPointerIdRef.current) return;
     event.preventDefault();
-    const rect = splitRef.current.getBoundingClientRect();
-    const pointerAxis = (layout.orientation === 'vertical' ? event.clientX : event.clientY) - dividerDragOffset.current;
-    const dividerRect = dividerTrackRef.current?.getBoundingClientRect();
-    const dividerSize = layout.orientation === 'vertical' ? dividerRect?.width ?? 6 : dividerRect?.height ?? 6;
-    const axisStart = layout.orientation === 'vertical' ? rect.left : rect.top;
-    const axisLength = layout.orientation === 'vertical' ? rect.width : rect.height;
-    const axisRatio = (pointerAxis - axisStart - dividerSize / 2) / Math.max(axisLength - dividerSize, 1);
-    // In an RTL row, the primary pane is laid out from the right edge. Convert
-    // the pointer's left-to-right coordinate back to the primary-pane ratio so
-    // the divider follows the pointer instead of moving in the opposite way.
-    const direction = getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl';
-    patchLayout({ ratio: splitRatioFromPointer(axisRatio, layout.orientation, direction) });
-    dividerDragMoved.current = true;
+    const geometry = dividerGeometryRef.current;
+    if (!geometry) return;
+    const pointerAxis = geometry.orientation === 'vertical' ? event.clientX : event.clientY;
+    dividerLatestAxisRef.current = pointerAxis;
+    if (dividerStartAxisRef.current !== null && pointerAxis !== dividerStartAxisRef.current) {
+      dividerDragMoved.current = true;
+    }
+    if (dividerFrameRef.current) return;
+    dividerFrameRef.current = requestAnimationFrame(() => {
+      dividerFrameRef.current = 0;
+      if (!dividerDrag.current || dividerPointerIdRef.current !== event.pointerId) return;
+      const latestAxis = dividerLatestAxisRef.current;
+      if (latestAxis !== null) applyDividerPointerAxis(latestAxis);
+    });
   };
   const startDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (dividerPointerIdRef.current !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
     const startedOnButton = (event.target as Element).closest('button') !== null;
     if (!startedOnButton) event.preventDefault();
-    const trackRect = dividerTrackRef.current?.getBoundingClientRect();
-    if (trackRect) {
+    const splitRect = splitRef.current?.getBoundingClientRect();
+    const dividerRect = dividerTrackRef.current?.getBoundingClientRect();
+    const direction = splitRef.current ? getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl' : 'ltr';
+    const axisStart = layout.orientation === 'vertical' ? splitRect?.left : splitRect?.top;
+    const axisLength = layout.orientation === 'vertical' ? splitRect?.width : splitRect?.height;
+    const dividerSize = layout.orientation === 'vertical' ? dividerRect?.width : dividerRect?.height;
+    if (axisStart !== undefined && axisLength !== undefined) {
+      dividerGeometryRef.current = {
+        orientation: layout.orientation,
+        direction,
+        axisStart,
+        axisLength,
+        dividerSize: dividerSize ?? 6,
+      };
+    }
+    if (dividerRect) {
       const trackCenter = layout.orientation === 'vertical'
-        ? trackRect.left + trackRect.width / 2
-        : trackRect.top + trackRect.height / 2;
+        ? dividerRect.left + dividerRect.width / 2
+        : dividerRect.top + dividerRect.height / 2;
       dividerDragOffset.current = (layout.orientation === 'vertical' ? event.clientX : event.clientY) - trackCenter;
     }
+    const startAxis = layout.orientation === 'vertical' ? event.clientX : event.clientY;
+    dividerLatestAxisRef.current = startAxis;
+    dividerStartAxisRef.current = startAxis;
+    dividerRatioRef.current = layout.ratio;
     dividerPointerIdRef.current = event.pointerId;
     dividerDrag.current = true;
     dividerDragMoved.current = false;
@@ -1418,6 +1484,11 @@ export default function WorkspaceRoute() {
     dividerWindowListenersRef.current = null;
     dividerPointerIdRef.current = null;
     dividerPointerCaptureTargetRef.current = null;
+    if (dividerFrameRef.current) cancelAnimationFrame(dividerFrameRef.current);
+    dividerFrameRef.current = 0;
+    dividerLatestAxisRef.current = null;
+    dividerStartAxisRef.current = null;
+    dividerGeometryRef.current = null;
     dividerDrag.current = false;
   }, []);
   const handleDividerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1925,7 +1996,7 @@ export default function WorkspaceRoute() {
           ? <>{renderPane(layout.maximizedPane === 'primary' ? layout.primaryId : layout.secondaryId, layout.maximizedPane)}
             {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="theme-chrome absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
           : <div ref={splitRef} data-testid="split-workspace-panes" className={cn('flex h-full min-h-0 min-w-0', layout.orientation === 'vertical' ? 'flex-row' : 'flex-col')}>
-            <div style={{ flex: `0 0 calc(${layout.ratio * 100}% - ${layout.ratio * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
+            <div ref={primarySplitPaneRef} style={{ flex: `0 0 calc(${layout.ratio * 100}% - ${layout.ratio * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
             <div ref={dividerTrackRef} data-testid="workspace-split-divider-track" className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
               <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
                 aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')}
@@ -1964,7 +2035,7 @@ export default function WorkspaceRoute() {
                 </button>
               </div>}
             </div>
-            <div style={{ flex: `0 0 calc(${100 - layout.ratio * 100}% - ${(1 - layout.ratio) * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.secondaryId, 'secondary')}</div>
+            <div ref={secondarySplitPaneRef} style={{ flex: `0 0 calc(${100 - layout.ratio * 100}% - ${(1 - layout.ratio) * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.secondaryId, 'secondary')}</div>
           </div>
       )}
       {layout.mode === 'floating' && <>
