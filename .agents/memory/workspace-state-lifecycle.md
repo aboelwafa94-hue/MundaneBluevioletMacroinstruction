@@ -37,7 +37,7 @@ Dragging the split divider to either screen edge may reduce a pane to 0%, but mu
 
 **Why:** The user wants an edge-drag to hide one file without closing it, then restore it by pulling the same divider inward. They chose immediate stopping over a glide after release, and repeated fit recalculation while dragging risks visible redraws.
 
-**Why:** On touch web, divider controls that allow native manipulation gestures can cause the browser to cancel the active pointer drag. Keep the control overlay and its buttons at `touch-action: none`, and suppress a post-drag button click only when release returns to the same button.
+**Why:** On touch web, divider controls that allow native manipulation gestures can cause the browser to cancel the active pointer drag. Using `touch-action: none` on the controls and suppressing a post-drag click only when release returns to the same button resolved the freeze, as the user confirmed.
 
 **How to apply:** Test both orientations in RTL and LTR, drag from the handle and both overlaid buttons, verify no pointer cancellation or accidental swap/orientation click, drag each pane to 0% and restore it, verify its page/annotations survive and remain visible while restoring, confirm the divider stops at the release point, and confirm fitting runs only after release for visible PDF panes.
 
