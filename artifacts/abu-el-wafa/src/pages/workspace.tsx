@@ -1359,7 +1359,7 @@ export default function WorkspaceRoute() {
   } | null>(null);
   const dividerDragMoved = useRef(false);
   const dividerDragOffset = useRef(0);
-  const dividerStartedOnButtonRef = useRef(false);
+  const dividerStartedOnButtonRef = useRef<HTMLButtonElement | null>(null);
   const lockSplitPaneContent = (
     pane: HTMLDivElement | null,
     content: HTMLDivElement | null,
@@ -1446,8 +1446,11 @@ export default function WorkspaceRoute() {
     dividerDrag.current = false;
     setDraggingDivider(false);
     const moved = dividerDragMoved.current;
-    if (moved && dividerStartedOnButtonRef.current) dividerSuppressClickUntilRef.current = performance.now() + 300;
-    dividerStartedOnButtonRef.current = false;
+    const startedOnButton = dividerStartedOnButtonRef.current;
+    if (moved && startedOnButton && (event.target as Element).closest('button') === startedOnButton) {
+      dividerSuppressClickUntilRef.current = performance.now() + 300;
+    }
+    dividerStartedOnButtonRef.current = null;
     dividerDragMoved.current = false;
     dividerDragOffset.current = 0;
     dividerLatestAxisRef.current = null;
@@ -1495,7 +1498,7 @@ export default function WorkspaceRoute() {
   const startDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (dividerPointerIdRef.current !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
     cancelDividerHoldRelease();
-    const startedOnButton = (event.target as Element).closest('button') !== null;
+    const startedOnButton = (event.target as Element).closest('button') as HTMLButtonElement | null;
     dividerStartedOnButtonRef.current = startedOnButton;
     if (!startedOnButton) event.preventDefault();
     const splitRect = splitRef.current?.getBoundingClientRect();

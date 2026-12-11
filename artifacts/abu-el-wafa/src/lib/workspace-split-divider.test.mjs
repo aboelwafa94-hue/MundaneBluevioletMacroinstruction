@@ -6,7 +6,9 @@ test('the divider icons keep their small faint look and only gain spacing', asyn
   const source = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const start = source.indexOf('data-testid="workspace-split-divider-controls"');
   assert.notEqual(start, -1, 'the divider controls need a stable hook');
-  const group = source.slice(start, start + 450);
+  const groupClassStart = source.indexOf("className={cn('absolute left-1/2 top-1/2 z-30", start);
+  const groupClassEnd = source.indexOf("layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}", groupClassStart);
+  const group = source.slice(groupClassStart, groupClassEnd);
   assert.match(group, /gap-12/, 'the icons sit well away from the centre drag handle');
   assert.doesNotMatch(group, /bg-\[hsl|shadow-lg|border-border|rounded-full/, 'no chip, shadow or background around the icons');
   assert.match(source, /data-testid="button-swap-panes-divider"[\s\S]{0,900}?<ArrowLeftRight className="size-4"/);
@@ -42,10 +44,10 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /pointerEvent\.pointerId === pointerId/);
   assert.doesNotMatch(source, /onPointerMove=\{moveDivider\}/);
   assert.match(source, /workspace-split-divider-controls" onPointerDownCapture=\{startDividerDrag\}/);
-  assert.match(source, /workspace-split-divider-controls" onPointerDownCapture=\{startDividerDrag\}[\s\S]{0,350}touch-none/);
+  assert.match(source, /workspace-split-divider-controls" onPointerDownCapture=\{startDividerDrag\}[\s\S]{0,900}touch-none/);
   assert.match(source, /onClickCapture=\{\(event\) => \{[\s\S]{0,250}dividerSuppressClickUntilRef\.current/);
   assert.match(source, /dividerStartedOnButtonRef\.current = startedOnButton/);
-  assert.match(source, /const startedOnButton = \(event\.target as Element\)\.closest\('button'\) !== null/);
+  assert.match(source, /const startedOnButton = \(event\.target as Element\)\.closest\('button'\) as HTMLButtonElement \| null/);
   assert.match(source, /if \(!startedOnButton\) event\.preventDefault\(\)/);
   const moveHandler = source.slice(source.indexOf('const moveDivider ='), source.indexOf('const startDividerDrag ='));
   assert.doesNotMatch(moveHandler, /patchLayout|setLayout/, 'drag frames update only pane flex styles, not workspace React state');
