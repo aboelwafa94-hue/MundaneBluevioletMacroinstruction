@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
+  nextFlingRenderActive, SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
   shouldDeferVisiblePageRaster, shouldUseRenderedPageCache,
 } from './scroll-settle.ts';
 
@@ -20,6 +20,14 @@ test('a moving reader holds the raster until the surface settles, capped', () =>
   assert.equal(deferredRenderDelay(1050, 120), 210);
   noteScrollActivity(2000);
   assert.equal(deferredRenderDelay(2000, 120), Math.min(SCROLL_SETTLE_MAX_WAIT_MS, 120 + SCROLL_SETTLE_IDLE_MS));
+});
+
+test('scroll events cannot release Android raster hold before the fling ends', () => {
+  assert.equal(nextFlingRenderActive(false, 'fling'), true);
+  assert.equal(nextFlingRenderActive(true, 'scroll'), true);
+  assert.equal(nextFlingRenderActive(true, null), false);
+  assert.equal(nextFlingRenderActive(true, 'drag'), false);
+  assert.equal(nextFlingRenderActive(false, 'scroll'), false);
 });
 
 test('new visible-page rasters wait for scroll idle while direct page views stay immediate', () => {

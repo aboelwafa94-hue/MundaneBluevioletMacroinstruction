@@ -9,6 +9,15 @@
 export const SCROLL_SETTLE_IDLE_MS = 140;
 export const SCROLL_SETTLE_MAX_WAIT_MS = 520;
 
+export type ReaderMotionState = 'drag' | 'fling' | 'scroll' | null;
+
+/** Keep raster work held through a reported fling; scroll events cannot end it. */
+export function nextFlingRenderActive(active: boolean, state: ReaderMotionState) {
+  if (state === 'fling') return true;
+  if (state === 'drag' || state === null) return false;
+  return active;
+}
+
 /** A full raster already in cache is reused at every scroll speed. */
 export function shouldUseRenderedPageCache() {
   return true;

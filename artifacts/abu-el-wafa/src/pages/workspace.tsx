@@ -1,7 +1,7 @@
 import { edgeTuckSide, tuckedLeft, EDGE_TUCK_IDLE_MS } from '@/lib/edge-tuck';
 import { freeSideRoomPx } from '@/lib/free-side-room';
 import { isUsablePageSize, lookaheadPages, mergeLookaheadTargets, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, shouldApplyMeasurement, shouldPauseLookahead, type CachedPageSize } from '@/lib/page-size-cache';
-import { SCROLL_SETTLE_IDLE_MS, scrollIdleFor } from '@/lib/scroll-settle';
+import { nextFlingRenderActive, SCROLL_SETTLE_IDLE_MS, scrollIdleFor } from '@/lib/scroll-settle';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
@@ -2652,6 +2652,7 @@ function Workspace({
   // Android only: hold PDF work across finger movement and momentum. The
   // coordinator below allows only the visible page's tiny preview to continue.
   const scrollMotionRenderHoldRef = useRef(false);
+  const androidFlingRenderHoldRef = useRef(false);
   const renderHoldReleaseTimerRef = useRef<number | null>(null);
   const renderMotionUpdateRef = useRef<(state: 'drag' | 'fling' | 'scroll' | null) => void>(() => {});
   const handleScrollMotionStateChange = useCallback((state: 'drag' | 'fling' | null) => {
@@ -2664,6 +2665,7 @@ function Workspace({
     if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
     renderHoldReleaseTimerRef.current = null;
     scrollMotionRenderHoldRef.current = false;
+    androidFlingRenderHoldRef.current = false;
     setPdfRenderHold(false);
   }, []);
   const {
@@ -3158,6 +3160,7 @@ function Workspace({
     if (!androidAutoInputRouting) return;
     if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
     renderHoldReleaseTimerRef.current = null;
+    androidFlingRenderHoldRef.current = nextFlingRenderActive(androidFlingRenderHoldRef.current, state);
 
     if (state !== null) {
       setPdfRenderHold(true, fastScroll);
@@ -3165,6 +3168,10 @@ function Workspace({
       adaptivePrefetchAheadRef.current = 0;
       setScrollPad(androidMotionRenderPadding(continuousPdfMotionRef.current));
     }
+
+    // Scroll events can pause briefly during the tiny momentum tail. Keep
+    // rendering held until the input layer explicitly reports fling completion.
+    if (androidFlingRenderHoldRef.current) return;
 
     // A still finger is not motion. Resume quality rendering after the surface
     // has been idle long enough, even if pointer-up has not happened yet.
