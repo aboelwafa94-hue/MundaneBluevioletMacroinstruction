@@ -27,6 +27,9 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /window\.addEventListener\('pointercancel', endListener, true\)/);
   assert.match(source, /pointerEvent\.pointerId === pointerId/);
   assert.doesNotMatch(source, /onPointerMove=\{moveDivider\}/);
+  assert.match(source, /workspace-split-divider-controls" onPointerDownCapture=\{startDividerDrag\}/);
+  assert.match(source, /const startedOnButton = \(event\.target as Element\)\.closest\('button'\) !== null/);
+  assert.match(source, /if \(!startedOnButton\) event\.preventDefault\(\)/);
   assert.match(source, /layout\.ratio > 0\.06 && layout\.ratio < 0\.94 && <div data-testid="workspace-split-divider-controls"/);
   assert.match(source, /aria-valuemin=\{0\} aria-valuemax=\{100\}/);
   assert.match(source, /Math\.max\(0, Math\.min\(1, nextRatio\)\)/);

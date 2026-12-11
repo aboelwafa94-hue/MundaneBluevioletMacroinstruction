@@ -1330,7 +1330,7 @@ export default function WorkspaceRoute() {
 
   const splitRef = useRef<HTMLDivElement>(null);
   const dividerTrackRef = useRef<HTMLDivElement>(null);
-  const dividerHandleRef = useRef<HTMLDivElement>(null);
+  const dividerPointerCaptureTargetRef = useRef<HTMLElement | null>(null);
   const dividerPointerIdRef = useRef<number | null>(null);
   const dividerWindowListenersRef = useRef<{
     move: (event: PointerEvent) => void;
@@ -1355,10 +1355,11 @@ export default function WorkspaceRoute() {
       dividerWindowListenersRef.current = null;
     }
     try {
-      if (dividerHandleRef.current?.hasPointerCapture(pointerId)) {
-        dividerHandleRef.current.releasePointerCapture(pointerId);
+      if (dividerPointerCaptureTargetRef.current?.hasPointerCapture(pointerId)) {
+        dividerPointerCaptureTargetRef.current.releasePointerCapture(pointerId);
       }
     } catch { /* Pointer capture may already be lost; the window listeners still ended the drag. */ }
+    dividerPointerCaptureTargetRef.current = null;
     if (moved && layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
   };
   const moveDivider = (event: PointerEvent) => {
@@ -1380,7 +1381,8 @@ export default function WorkspaceRoute() {
   };
   const startDividerDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (dividerPointerIdRef.current !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
-    event.preventDefault();
+    const startedOnButton = (event.target as Element).closest('button') !== null;
+    if (!startedOnButton) event.preventDefault();
     const trackRect = dividerTrackRef.current?.getBoundingClientRect();
     if (trackRect) {
       const trackCenter = layout.orientation === 'vertical'
@@ -1401,7 +1403,10 @@ export default function WorkspaceRoute() {
     window.addEventListener('pointermove', moveListener, { capture: true, passive: false });
     window.addEventListener('pointerup', endListener, true);
     window.addEventListener('pointercancel', endListener, true);
-    try { event.currentTarget.setPointerCapture(pointerId); } catch { /* Window listeners keep web and touch drags alive without capture. */ }
+    if (!startedOnButton) {
+      dividerPointerCaptureTargetRef.current = event.currentTarget;
+      try { event.currentTarget.setPointerCapture(pointerId); } catch { /* Window listeners keep web and touch drags alive without capture. */ }
+    }
   };
   useEffect(() => () => {
     const listeners = dividerWindowListenersRef.current;
@@ -1412,6 +1417,7 @@ export default function WorkspaceRoute() {
     }
     dividerWindowListenersRef.current = null;
     dividerPointerIdRef.current = null;
+    dividerPointerCaptureTargetRef.current = null;
     dividerDrag.current = false;
   }, []);
   const handleDividerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -1921,7 +1927,7 @@ export default function WorkspaceRoute() {
           : <div ref={splitRef} data-testid="split-workspace-panes" className={cn('flex h-full min-h-0 min-w-0', layout.orientation === 'vertical' ? 'flex-row' : 'flex-col')}>
             <div style={{ flex: `0 0 calc(${layout.ratio * 100}% - ${layout.ratio * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
             <div ref={dividerTrackRef} data-testid="workspace-split-divider-track" className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
-              <div ref={dividerHandleRef} role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
+              <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
                 aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')}
                 aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(layout.ratio * 100)}
                 data-testid="workspace-split-divider"
@@ -1937,7 +1943,7 @@ export default function WorkspaceRoute() {
                   layout.orientation === 'vertical' ? 'left-1/2 top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2' : 'left-1/2 top-1/2 h-0.5 w-10 -translate-x-1/2 -translate-y-1/2')} />
               </div>
               {/* Same small, faint icons as before; only the spacing between them changed so they never touch. */}
-              {layout.ratio > 0.06 && layout.ratio < 0.94 && <div data-testid="workspace-split-divider-controls" className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-12',
+              {layout.ratio > 0.06 && layout.ratio < 0.94 && <div data-testid="workspace-split-divider-controls" onPointerDownCapture={startDividerDrag} className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-12',
                 layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
                 <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
                   aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
