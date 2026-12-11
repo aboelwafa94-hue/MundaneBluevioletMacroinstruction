@@ -1,5 +1,10 @@
 export type MatepadArcLayout = 'stacked' | 'opposed';
 
+export function normalizeMatepadArcOffset(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.max(-70, Math.min(70, Math.round(value)));
+}
+
 export function normalizeMatepadArcLayout(value: unknown, hasSavedPresentation: boolean): MatepadArcLayout {
   if (value === 'stacked' || value === 'opposed') return value;
   return hasSavedPresentation ? 'opposed' : 'stacked';

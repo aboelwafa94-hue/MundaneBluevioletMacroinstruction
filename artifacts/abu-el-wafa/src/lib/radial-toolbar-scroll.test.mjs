@@ -41,6 +41,10 @@ test('Huawei radial keeps scrollable tools separate from fixed controls in both 
   assert.match(component, /data-radial-fixed-side=\{isMate \? \(mateFixedArcOnRight \? 'right' : 'left'\) : undefined\}/);
   assert.match(component, /const mateFixedArcOnRight = radialCenterX <= viewport\.width \/ 2/);
   assert.match(component, /const mateToolArcRange = matepadToolArcAngleRange\(p\.presentation\.matepadArcLayout\)/);
+  assert.match(component, /const mateToolArcSvgTransform = `translate\(\$\{mateToolArcOffsetX \* 100 \/ openSize\}/);
+  assert.match(component, /const mateFixedArcSvgTransform = `translate\(\$\{mateFixedArcOffsetX \* 100 \/ openSize\}/);
+  assert.match(component, /style=\{\{ transform: `translate\(\$\{mateToolArcOffsetX\}px, \$\{mateToolArcOffsetY\}px\)` \}\}/);
+  assert.match(component, /Math\.cos\(angle\) \* orbitRadius \* mateFixedArcXDirection \+ mateFixedArcOffsetX/);
   assert.match(component, /matepadToolArcOffsetForLayout\([\s\S]*?mateToolArcVerticalOffset/);
   assert.match(component, /data-matepad-arc-layout=\{isMate \? p\.presentation\.matepadArcLayout : undefined\}/);
   assert.match(component, /Math\.abs\(mateToolArcEnd - mateToolArcStart\)/);
@@ -101,6 +105,10 @@ test('Huawei radial keeps scrollable tools separate from fixed controls in both 
   assert.match(component, /isMate \? p\.presentation\.matepadRadialSize/);
   assert.match(component, /matepadIconSpacing: number/);
   assert.match(component, /matepadArcLayout: normalizeMatepadArcLayout\(value\?\.matepadArcLayout, value != null\)/);
+  assert.match(component, /matepadToolArcOffsetX: normalizeMatepadArcOffset\(value\?\.matepadToolArcOffsetX\)/);
+  assert.match(component, /matepadToolArcOffsetY: normalizeMatepadArcOffset\(value\?\.matepadToolArcOffsetY\)/);
+  assert.match(component, /matepadFixedArcOffsetX: normalizeMatepadArcOffset\(value\?\.matepadFixedArcOffsetX\)/);
+  assert.match(component, /matepadFixedArcOffsetY: normalizeMatepadArcOffset\(value\?\.matepadFixedArcOffsetY\)/);
   assert.match(component, /matepadIconSpacing: Number\.isFinite\(value\?\.matepadIconSpacing\)/);
   assert.match(component, /const mateSpacingFactor = p\.presentation\.matepadIconSpacing \/ 100/);
   assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(closedSlotCount, mateSpacingFactor\)/);
@@ -112,6 +120,11 @@ test('Huawei radial keeps scrollable tools separate from fixed controls in both 
   assert.match(settings, /testId="range-matepad-icon-spacing" label="المسافة بين أيقونات Huawei Radial"/);
   assert.match(settings, /testId="select-matepad-arc-layout"/);
   assert.match(settings, /value=\{toolbarPresentation\.matepadArcLayout\}/);
+  assert.match(settings, /testId="range-matepad-tool-arc-offset-x"/);
+  assert.match(settings, /testId="range-matepad-tool-arc-offset-y"/);
+  assert.match(settings, /testId="range-matepad-fixed-arc-offset-x"/);
+  assert.match(settings, /testId="range-matepad-fixed-arc-offset-y"/);
+  assert.match(settings, /data-testid="help-matepad-arc-position"/);
   assert.match(settings, /id: 'matepad-icon-spacing', categoryId: 'radial'/);
   assert.match(settings, /id: 'closed-radial-items', categoryId: 'radial'/);
   assert.match(settings, /items=\{toolbarPresentation\.closedRadialItems\}/);

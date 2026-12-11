@@ -26,3 +26,9 @@ Huawei Radial offers stacked same-side arcs and the original opposing-side arcs.
 **Why:** The user approved both arrangements and asked to preserve the earlier layout as an option rather than remove it.
 
 **How to apply:** Store the selected arrangement in toolbar presentation settings. Place the second stacked arc toward the screen interior so it remains usable near top and bottom docks.
+
+Keep the open Huawei Radial tool arc and fixed-control arc independently positionable around the same center. Preserve internal swiping in the tool arc to reveal hidden entries; changing arc placement must not change swipe semantics.
+
+**Why:** The user wants to tune each arc's placement separately while retaining the established swipe-to-reveal behavior.
+
+**How to apply:** Persist bounded horizontal and vertical offsets per arc in toolbar presentation settings, and apply the same offset to each arc's controls and track.

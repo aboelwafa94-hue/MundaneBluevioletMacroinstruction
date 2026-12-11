@@ -3,7 +3,7 @@ import test from 'node:test';
 import { nextRadialOpenLevel, radialNearScreenEdge } from './radial-open-level';
 import {
   matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
-  normalizeMatepadArcLayout,
+  normalizeMatepadArcLayout, normalizeMatepadArcOffset,
 } from './matepad-radial-geometry';
 
 test('MatePad radial center advances from circle to first arc, second arc, then circle', () => {
@@ -24,6 +24,14 @@ test('Huawei radial keeps the old opposing layout for saved settings and stacks 
   assert.equal(normalizeMatepadArcLayout(undefined, true), 'opposed');
   assert.equal(normalizeMatepadArcLayout('stacked', true), 'stacked');
   assert.equal(normalizeMatepadArcLayout('opposed', false), 'opposed');
+});
+
+test('Huawei radial arc positions default safely and stay within screen-friendly bounds', () => {
+  assert.equal(normalizeMatepadArcOffset(undefined), 0);
+  assert.equal(normalizeMatepadArcOffset(Number.NaN), 0);
+  assert.equal(normalizeMatepadArcOffset(-120), -70);
+  assert.equal(normalizeMatepadArcOffset(120), 70);
+  assert.equal(normalizeMatepadArcOffset(14.6), 15);
 });
 
 test('Huawei stacked arcs occupy the same side with a separate vertical lane', () => {

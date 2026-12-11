@@ -313,6 +313,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'toolbar-opacity': ['شفافية الشريط وحجمه', 'Toolbar opacity and size', 'ضبط الوضوح والحجم والموضع والقفل.', 'Adjust opacity, size, position, and lock.'],
   'matepad-icon-spacing': ['المسافة بين أيقونات Huawei Radial', 'Huawei radial icon spacing', 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.', 'Adjust spacing between colors, modes, and tool icons.'],
   'matepad-arc-layout': ['ترتيب أقواس Huawei Radial', 'Huawei radial arc layout', 'اختر قوسين متتابعين على الجهة نفسها أو قوسًا على كل جهة.', 'Choose two stacked arcs on one side or one arc on each side.'],
+  'matepad-arc-position': ['موضع كل قوس في Huawei Radial', 'Huawei radial arc positions', 'اضبط موضع قوس الأدوات وقوس الأزرار بشكل مستقل مع بقاء المركز ثابتًا.', 'Set the tool and control arc positions independently while keeping the center fixed.'],
   'closed-radial-items': ['أيقونات الراديال المطوي', 'Collapsed radial icons', 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.', 'Choose how many icons appear, which ones, and their order.'],
   'toolbar-order': ['ترتيب أدوات الشريط', 'Toolbar tool order', 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.', 'Reorder tools and choose which layouts show them.'],
   'smart-dock-tools': ['إدارة أدوات Smart Dock', 'Manage Smart Dock tools', 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.', 'Add, hide, and reorder tools with a live preview.'],
@@ -378,6 +379,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
   { id: 'matepad-arc-layout', categoryId: 'radial', title: 'ترتيب أقواس Huawei Radial', description: 'قوسان متتابعان أو قوس على كل جهة.' },
+  { id: 'matepad-arc-position', categoryId: 'radial', title: 'موضع كل قوس في Huawei Radial', description: 'غيّر موضع قوس الأدوات وقوس الأزرار كلًّا على حدة.' },
   { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
   { id: 'smart-dock-tools', categoryId: 'radial', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
@@ -2534,6 +2536,20 @@ export default function SettingsCenterPage() {
                   onChange={(matepad) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, matepad } })} />
                 <RangeField testId="range-matepad-icon-spacing" label="المسافة بين أيقونات Huawei Radial" value={toolbarPresentation.matepadIconSpacing} min={80} max={150} step={5} suffix="%"
                   onChange={(matepadIconSpacing) => updateToolbarPresentation({ matepadIconSpacing })} />
+                {toolbar.style === 'matepad' && <>
+                  <RangeField testId="range-matepad-tool-arc-offset-x" label="موضع قوس الأدوات أفقيًا"
+                    value={toolbarPresentation.matepadToolArcOffsetX} min={-70} max={70} suffix=" px"
+                    onChange={(matepadToolArcOffsetX) => updateToolbarPresentation({ matepadToolArcOffsetX })} />
+                  <RangeField testId="range-matepad-tool-arc-offset-y" label="موضع قوس الأدوات رأسيًا"
+                    value={toolbarPresentation.matepadToolArcOffsetY} min={-70} max={70} suffix=" px"
+                    onChange={(matepadToolArcOffsetY) => updateToolbarPresentation({ matepadToolArcOffsetY })} />
+                  <RangeField testId="range-matepad-fixed-arc-offset-x" label="موضع قوس الأزرار أفقيًا"
+                    value={toolbarPresentation.matepadFixedArcOffsetX} min={-70} max={70} suffix=" px"
+                    onChange={(matepadFixedArcOffsetX) => updateToolbarPresentation({ matepadFixedArcOffsetX })} />
+                  <RangeField testId="range-matepad-fixed-arc-offset-y" label="موضع قوس الأزرار رأسيًا"
+                    value={toolbarPresentation.matepadFixedArcOffsetY} min={-70} max={70} suffix=" px"
+                    onChange={(matepadFixedArcOffsetY) => updateToolbarPresentation({ matepadFixedArcOffsetY })} />
+                </>}
                 <RangeField testId="range-matepad-radial-size" label="حجم Huawei Radial وهو مفتوح" value={toolbarPresentation.matepadRadialSize} min={144} max={420} suffix=" px"
                   onChange={(matepadRadialSize) => updateToolbarPresentation({ matepadRadialSize })} />
                 <RangeField testId="range-matepad-radial-closed-size" label="حجم Huawei Radial وهو مطوي" value={toolbarPresentation.matepadRadialClosedSize} min={64} max={120} suffix=" px"
@@ -2546,6 +2562,9 @@ export default function SettingsCenterPage() {
               </div>}
               {toolbar.style !== 'compact' && <p data-testid="help-matepad-icon-spacing" className="text-xs leading-relaxed text-muted-foreground">
                 ارفع النسبة لتباعد الألوان وأيقونة WRITE/SCROLL والأدوات؛ وخفّضها لتقريبها. التغيير خاص بـ Huawei Radial ولا يغيّر Smart Dock أو الراديال المقسّم.
+              </p>}
+              {toolbar.style === 'matepad' && <p data-testid="help-matepad-arc-position" className="text-xs leading-relaxed text-muted-foreground">
+                اضبط موضع قوس الأدوات وقوس الأزرار كلًّا على حدة؛ يظل مركز الراديال ثابتًا، وتبقى إزاحة كل قوس محفوظة. السحب داخل قوس الأدوات يظل للتنقل بين الأدوات المخفية.
               </p>}
               <p className="text-xs text-muted-foreground">المقاسات الجاهزة بداية سريعة؛ حرّك المنزلق لتحديد الحجم بالبكسل بدقة.</p>
               <ChoiceButtons value={toolbar.style === 'classic'
