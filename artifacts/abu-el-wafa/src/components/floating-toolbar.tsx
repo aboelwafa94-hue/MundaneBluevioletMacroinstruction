@@ -2947,6 +2947,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const isMate = p.state.style === 'matepad';
   const [open, setOpen] = useState(false);
   const [mateArcsClosing, setMateArcsClosing] = useState(false);
+  const [radialRippleKey, setRadialRippleKey] = useState(0);
+  const [radialRippleLevel, setRadialRippleLevel] = useState<1 | 2 | null>(null);
   const mateArcCloseTimerRef = useRef<number | null>(null);
   const wasMateFullOpenRef = useRef(false);
   const animationMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -3320,8 +3322,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     ? t(SHAPE_META[p.tool as ShapeTool].ar, SHAPE_META[p.tool as ShapeTool].en)
     : p.tool === 'pen' || p.tool === 'pencil' ? t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)
       : t(TOOL_META[p.tool as ToolbarItem].ar, TOOL_META[p.tool as ToolbarItem].en);
+  const triggerRadialRipple = (level: 1 | 2) => {
+    if (animationMs <= 0) return;
+    setRadialRippleLevel(level);
+    setRadialRippleKey((current) => current + 1);
+  };
   const close = useCallback(() => {
     mateQuickColorEditSlotRef.current = null;
+    setRadialRippleLevel(null);
     setMateRadialLevel(0);
     setEdgeTuckExpanded(false);
     setOpen(false);
@@ -3330,6 +3338,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     setFlyPosition(null);
   }, [setFly]);
   const openMateFull = () => {
+    if (!open) triggerRadialRipple(2);
     setMateRadialLevel(2);
     setOpen(true);
   };
@@ -3405,6 +3414,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     // keeps its three-step open cycle.
     if (edgeTucked) {
       event.preventDefault();
+      triggerRadialRipple(1);
       setEdgeTuckExpanded(true);
       setMateRadialLevel(1);
       return;
@@ -3412,8 +3422,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (isMate) {
       const nextLevel = mateRadialLevel === 0 && pinnedMateArcLevel > 0
         ? pinnedMateArcLevel : nextRadialOpenLevel(mateRadialLevel);
-      if (nextLevel === 0) close();
+      if (nextLevel === 0) {
+        setRadialRippleLevel(null);
+        close();
+      }
       else {
+        if (nextLevel === 1 || nextLevel === 2) {
+          if (nextLevel > mateRadialLevel) triggerRadialRipple(nextLevel);
+        }
         setMateRadialLevel(nextLevel);
         setOpen(nextLevel === 2);
       }
@@ -4304,6 +4320,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 className="grid size-3.5 place-items-center rounded-full text-muted-foreground hover:text-[hsl(var(--gold))] touch-none cursor-grab disabled:cursor-not-allowed"><GripVertical className="size-2.5" /></button>
             </div>}
       </>}
+      {isMate && radialRippleLevel !== null && <span key={radialRippleKey}
+        data-testid="radial-opening-ripple" data-radial-ripple-level={radialRippleLevel}
+        className="radial-opening-ripple"
+        style={{ '--radial-ripple-scale': (radialRippleLevel === 2 ? openSize : Math.max(96, closedMateBaseWidth)) / 24 } as CSSProperties}
+        onAnimationEnd={(event) => {
+          if (event.animationName === 'radial-opening-ripple') setRadialRippleLevel(null);
+        }}
+        aria-hidden="true" />}
       {!radialVisualOpen && isMate && <>
         {mateRadialLevel === 1 && <>
         <div key={edgeTucked ? 'tucked' : 'open'} data-testid="radial-closed-arc"

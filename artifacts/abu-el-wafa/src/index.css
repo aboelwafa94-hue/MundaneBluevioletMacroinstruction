@@ -777,6 +777,35 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   from { opacity: 1; transform: scale(1); }
   to { opacity: 0; transform: scale(.84); }
 }
+@keyframes radial-opening-ripple {
+  0% { transform: translate(-50%, -50%) scale(.12); opacity: .62; }
+  68% { opacity: .24; }
+  100% { transform: translate(-50%, -50%) scale(var(--radial-ripple-scale, 7)); opacity: 0; }
+}
+.radial-opening-ripple {
+  position: absolute;
+  z-index: 20;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--radial-ripple-ink, hsl(var(--primary)));
+  border-radius: 9999px;
+  box-shadow: 0 0 0 1px var(--radial-ripple-gold, hsl(var(--gold) / .48)),
+    0 0 14px var(--radial-ripple-halo, hsl(var(--primary) / .18));
+  pointer-events: none;
+  animation: radial-opening-ripple var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
+}
+[data-toolbar-theme="light"] .radial-opening-ripple {
+  --radial-ripple-ink: #176f7a;
+  --radial-ripple-gold: rgb(152 99 0 / .42);
+  --radial-ripple-halo: rgb(23 111 122 / .17);
+}
+[data-toolbar-theme="dark"] .radial-opening-ripple {
+  --radial-ripple-ink: #8fe8de;
+  --radial-ripple-gold: rgb(241 197 107 / .45);
+  --radial-ripple-halo: rgb(112 216 206 / .2);
+}
 .radial-matepad-c-svg {
   position: absolute;
   inset: 0;
@@ -3207,7 +3236,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   .radial-matepad-c-svg,
   .radial-mate-tool-half,
   .radial-mate-fixed-arc,
-  .radial-closed-arc {
+  .radial-closed-arc,
+  .radial-opening-ripple {
     animation: none !important;
     transition: none !important;
   }

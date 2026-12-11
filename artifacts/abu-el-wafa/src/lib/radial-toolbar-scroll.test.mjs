@@ -203,6 +203,8 @@ test('Huawei radial keeps arc changes together and suppresses tooltips during ge
   assert.match(component, /wasMateFullOpenRef\.current = isMate/);
   assert.match(component, /}, animationMsRef\.current\)/);
   assert.match(component, /mateArcsClosing && 'pointer-events-none'/);
+  assert.match(component, /if \(nextLevel > mateRadialLevel\) triggerRadialRipple\(nextLevel\)/);
+  assert.match(component, /data-testid="radial-opening-ripple"/);
   assert.match(component, /\{!radialMotionSuppressed && <TooltipContent/);
   assert.doesNotMatch(component, /data-radial-pop-in/);
   assert.doesNotMatch(css, /radial-icon-pop-in|data-radial-pop-in/);
@@ -211,7 +213,11 @@ test('Huawei radial keeps arc changes together and suppresses tooltips during ge
   assert.match(css, /@keyframes radial-arc-close/);
   assert.match(css, /\.radial-mate-fixed-arc\[data-radial-visible="false"\][\s\S]*?pointer-events:\s*none/);
   assert.match(css, /\.radial-mate-tool-half\[data-radial-visible="false"\][\s\S]*?radial-tool-arc-close/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.radial-mate-fixed-arc/);
+  assert.match(css, /@keyframes radial-opening-ripple/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.radial-opening-ripple/);
+  assert.match(css, /\[data-toolbar-theme="light"\] \.radial-opening-ripple/);
+  assert.match(css, /\[data-toolbar-theme="dark"\] \.radial-opening-ripple/);
+  assert.match(css, /\.radial-opening-ripple[\s\S]*?pointer-events:\s*none/);
 });
 
 test('Huawei radial swipes continuously across entries instead of stepping by whole icons', async () => {

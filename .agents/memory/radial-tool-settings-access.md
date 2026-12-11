@@ -44,3 +44,9 @@ Radial swipes should follow pointer movement continuously through fractional pos
 **Why:** The user asked for smooth, uninterrupted scrolling and polished arc transitions without steps or visual popping.
 
 **How to apply:** Keep fractional swipe offsets in the rendered positions, reserve easing for opening and closing, suppress incidental hover motion during gestures, and remove transitions when reduced motion is enabled.
+
+The opening ripple must use colors that contrast with the selected toolbar theme: deep petrol with restrained gold on light surfaces, and luminous aqua with warm gold on dark surfaces.
+
+**Why:** The user specifically asked how the effect would remain visible in the light theme.
+
+**How to apply:** Scope ripple colors to the toolbar theme, use app theme tokens when toolbar theme is automatic, and keep the ripple transparent and pointer-inert.
