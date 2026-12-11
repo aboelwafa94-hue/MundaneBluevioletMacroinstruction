@@ -26,6 +26,13 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /dividerLatestAxisRef\.current/);
   assert.match(source, /primarySplitPaneRef\.current\.style\.flex/);
   assert.match(source, /secondarySplitPaneRef\.current\.style\.flex/);
+  assert.match(source, /content\.style\.width = `\$\{pane\.clientWidth\}px`/);
+  assert.match(source, /content\.style\.height = `\$\{pane\.clientHeight\}px`/);
+  assert.match(source, /if \(\(orientation === 'vertical' \? pane\.clientWidth : pane\.clientHeight\) <= 1\) return/);
+  assert.match(source, /lockSplitPaneContent\([\s\S]{0,500}primarySplitContentRef\.current/);
+  assert.match(source, /unlockSplitPaneContent\(\)/);
+  assert.match(source, /data-testid="workspace-split-pane-content-primary"/);
+  assert.match(source, /data-testid="workspace-split-pane-content-secondary"/);
   assert.match(source, /window\.addEventListener\('pointermove', moveListener, \{ capture: true, passive: false \}\)/);
   assert.match(source, /window\.addEventListener\('pointerup', endListener, true\)/);
   assert.match(source, /window\.addEventListener\('pointercancel', cancelListener, true\)/);

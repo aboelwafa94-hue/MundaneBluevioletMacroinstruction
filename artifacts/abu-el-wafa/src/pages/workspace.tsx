@@ -1334,6 +1334,8 @@ export default function WorkspaceRoute() {
   const splitRef = useRef<HTMLDivElement>(null);
   const primarySplitPaneRef = useRef<HTMLDivElement>(null);
   const secondarySplitPaneRef = useRef<HTMLDivElement>(null);
+  const primarySplitContentRef = useRef<HTMLDivElement>(null);
+  const secondarySplitContentRef = useRef<HTMLDivElement>(null);
   const dividerTrackRef = useRef<HTMLDivElement>(null);
   const dividerPointerCaptureTargetRef = useRef<HTMLElement | null>(null);
   const dividerPointerIdRef = useRef<number | null>(null);
@@ -1356,6 +1358,39 @@ export default function WorkspaceRoute() {
   } | null>(null);
   const dividerDragMoved = useRef(false);
   const dividerDragOffset = useRef(0);
+  const lockSplitPaneContent = (
+    pane: HTMLDivElement | null,
+    content: HTMLDivElement | null,
+    orientation: WorkspaceLayoutState['orientation'],
+    anchor: 'start' | 'end',
+  ) => {
+    if (!pane || !content) return;
+    if ((orientation === 'vertical' ? pane.clientWidth : pane.clientHeight) <= 1) return;
+    content.style.position = 'absolute';
+    if (orientation === 'vertical') {
+      content.style.top = '0';
+      content.style.bottom = '0';
+      content.style.width = `${pane.clientWidth}px`;
+      content.style.height = 'auto';
+      content.style.left = anchor === 'start' ? '0' : 'auto';
+      content.style.right = anchor === 'end' ? '0' : 'auto';
+    } else {
+      content.style.left = '0';
+      content.style.right = '0';
+      content.style.height = `${pane.clientHeight}px`;
+      content.style.width = 'auto';
+      content.style.top = anchor === 'start' ? '0' : 'auto';
+      content.style.bottom = anchor === 'end' ? '0' : 'auto';
+    }
+  };
+  const unlockSplitPaneContent = () => {
+    for (const content of [primarySplitContentRef.current, secondarySplitContentRef.current]) {
+      if (!content) continue;
+      for (const property of ['position', 'top', 'right', 'bottom', 'left', 'width', 'height']) {
+        content.style.removeProperty(property);
+      }
+    }
+  };
   const cancelDividerHoldRelease = () => {
     for (const frame of dividerHoldReleaseFramesRef.current) cancelAnimationFrame(frame);
     dividerHoldReleaseFramesRef.current = [];
@@ -1404,6 +1439,7 @@ export default function WorkspaceRoute() {
       dividerDragMoved.current = true;
       applyDividerPointerAxis(finalAxis);
     }
+    unlockSplitPaneContent();
     dividerPointerIdRef.current = null;
     dividerDrag.current = false;
     setDraggingDivider(false);
@@ -1460,6 +1496,19 @@ export default function WorkspaceRoute() {
     const splitRect = splitRef.current?.getBoundingClientRect();
     const dividerRect = dividerTrackRef.current?.getBoundingClientRect();
     const direction = splitRef.current ? getComputedStyle(splitRef.current).direction as 'ltr' | 'rtl' : 'ltr';
+    const primaryAtRight = layout.orientation === 'vertical' && direction === 'rtl';
+    lockSplitPaneContent(
+      primarySplitPaneRef.current,
+      primarySplitContentRef.current,
+      layout.orientation,
+      primaryAtRight ? 'end' : 'start',
+    );
+    lockSplitPaneContent(
+      secondarySplitPaneRef.current,
+      secondarySplitContentRef.current,
+      layout.orientation,
+      primaryAtRight ? 'start' : 'end',
+    );
     const axisStart = layout.orientation === 'vertical' ? splitRect?.left : splitRect?.top;
     const axisLength = layout.orientation === 'vertical' ? splitRect?.width : splitRect?.height;
     const dividerSize = layout.orientation === 'vertical' ? dividerRect?.width : dividerRect?.height;
@@ -1519,6 +1568,7 @@ export default function WorkspaceRoute() {
     dividerStartAxisRef.current = null;
     dividerGeometryRef.current = null;
     dividerDrag.current = false;
+    unlockSplitPaneContent();
     setAppInteractionRenderHold('split-divider-resize', false);
   }, []);
   const handleDividerKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -2026,7 +2076,9 @@ export default function WorkspaceRoute() {
           ? <>{renderPane(layout.maximizedPane === 'primary' ? layout.primaryId : layout.secondaryId, layout.maximizedPane)}
             {!isFullscreen && <button type="button" data-testid="button-restore-split" onClick={() => patchLayout({ maximizedPane: null })} className="theme-chrome absolute bottom-3 end-3 z-50 flex h-9 items-center gap-1 rounded-lg border border-border bg-[hsl(221_46%_7%/0.9)] px-3 text-xs shadow-lg"><Minimize2 className="size-4" />{t('استعادة التقسيم', 'Restore split')}</button>}</>
           : <div ref={splitRef} data-testid="split-workspace-panes" className={cn('flex h-full min-h-0 min-w-0', layout.orientation === 'vertical' ? 'flex-row' : 'flex-col')}>
-            <div ref={primarySplitPaneRef} style={{ flex: `0 0 calc(${layout.ratio * 100}% - ${layout.ratio * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.primaryId || null, 'primary')}</div>
+            <div ref={primarySplitPaneRef} style={{ flex: `0 0 calc(${layout.ratio * 100}% - ${layout.ratio * 6}px)` }} className="relative min-h-0 min-w-0 overflow-hidden">
+              <div ref={primarySplitContentRef} data-testid="workspace-split-pane-content-primary" className="h-full min-h-0 min-w-0">{renderPane(layout.primaryId || null, 'primary')}</div>
+            </div>
             <div ref={dividerTrackRef} data-testid="workspace-split-divider-track" className={cn('relative z-20 shrink-0', layout.orientation === 'vertical' ? 'w-1.5' : 'h-1.5')}>
               <div role="separator" aria-orientation={layout.orientation === 'vertical' ? 'vertical' : 'horizontal'} tabIndex={0}
                 aria-label={t('اسحب لتغيير نسبة اللوحتين', 'Drag to resize panes')}
@@ -2065,7 +2117,9 @@ export default function WorkspaceRoute() {
                 </button>
               </div>}
             </div>
-            <div ref={secondarySplitPaneRef} style={{ flex: `0 0 calc(${100 - layout.ratio * 100}% - ${(1 - layout.ratio) * 6}px)` }} className="min-h-0 min-w-0 overflow-hidden">{renderPane(layout.secondaryId, 'secondary')}</div>
+            <div ref={secondarySplitPaneRef} style={{ flex: `0 0 calc(${100 - layout.ratio * 100}% - ${(1 - layout.ratio) * 6}px)` }} className="relative min-h-0 min-w-0 overflow-hidden">
+              <div ref={secondarySplitContentRef} data-testid="workspace-split-pane-content-secondary" className="h-full min-h-0 min-w-0">{renderPane(layout.secondaryId, 'secondary')}</div>
+            </div>
           </div>
       )}
       {layout.mode === 'floating' && <>
