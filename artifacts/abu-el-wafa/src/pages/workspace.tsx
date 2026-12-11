@@ -1344,6 +1344,7 @@ export default function WorkspaceRoute() {
   const dividerLatestAxisRef = useRef<number | null>(null);
   const dividerStartAxisRef = useRef<number | null>(null);
   const dividerRatioRef = useRef(layout.ratio);
+  const dividerSuppressClickUntilRef = useRef(0);
   const dividerGeometryRef = useRef<{
     orientation: WorkspaceLayoutState['orientation'];
     direction: 'ltr' | 'rtl';
@@ -1358,6 +1359,7 @@ export default function WorkspaceRoute() {
   } | null>(null);
   const dividerDragMoved = useRef(false);
   const dividerDragOffset = useRef(0);
+  const dividerStartedOnButtonRef = useRef(false);
   const lockSplitPaneContent = (
     pane: HTMLDivElement | null,
     content: HTMLDivElement | null,
@@ -1444,6 +1446,8 @@ export default function WorkspaceRoute() {
     dividerDrag.current = false;
     setDraggingDivider(false);
     const moved = dividerDragMoved.current;
+    if (moved && dividerStartedOnButtonRef.current) dividerSuppressClickUntilRef.current = performance.now() + 300;
+    dividerStartedOnButtonRef.current = false;
     dividerDragMoved.current = false;
     dividerDragOffset.current = 0;
     dividerLatestAxisRef.current = null;
@@ -1492,6 +1496,7 @@ export default function WorkspaceRoute() {
     if (dividerPointerIdRef.current !== null || (event.pointerType === 'mouse' && event.button !== 0)) return;
     cancelDividerHoldRelease();
     const startedOnButton = (event.target as Element).closest('button') !== null;
+    dividerStartedOnButtonRef.current = startedOnButton;
     if (!startedOnButton) event.preventDefault();
     const splitRect = splitRef.current?.getBoundingClientRect();
     const dividerRect = dividerTrackRef.current?.getBoundingClientRect();
@@ -2096,13 +2101,21 @@ export default function WorkspaceRoute() {
                   layout.orientation === 'vertical' ? 'left-1/2 top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2' : 'left-1/2 top-1/2 h-0.5 w-10 -translate-x-1/2 -translate-y-1/2')} />
               </div>
               {/* Same small, faint icons as before; only the spacing between them changed so they never touch. */}
-              {layout.ratio > 0.06 && layout.ratio < 0.94 && <div data-testid="workspace-split-divider-controls" onPointerDownCapture={startDividerDrag} className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 items-center gap-12',
+              {layout.ratio > 0.06 && layout.ratio < 0.94 && <div data-testid="workspace-split-divider-controls" onPointerDownCapture={startDividerDrag}
+                onClickCapture={(event) => {
+                  if (performance.now() <= dividerSuppressClickUntilRef.current) {
+                    dividerSuppressClickUntilRef.current = 0;
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }
+                }}
+                className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 touch-none items-center gap-12',
                 layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
                 <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
                   aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
                   title={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
                   onClick={swapSplitPanes}
-                  className="grid size-12 shrink-0 touch-manipulation place-items-center rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] disabled:opacity-40">
+                  className="grid size-12 shrink-0 touch-none place-items-center rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] disabled:opacity-40">
                   <ArrowLeftRight className="size-4" strokeWidth={2.9}
                     style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />
                 </button>
@@ -2110,7 +2123,7 @@ export default function WorkspaceRoute() {
                   aria-label={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
                   title={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
                   onClick={toggleSplitOrientation}
-                  className="grid size-12 shrink-0 touch-manipulation place-items-center rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
+                  className="grid size-12 shrink-0 touch-none place-items-center rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
                   {layout.orientation === 'vertical'
                     ? <PanelTop className="size-4" strokeWidth={2.9} style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />
                     : <PanelLeft className="size-4" strokeWidth={2.9} style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />}

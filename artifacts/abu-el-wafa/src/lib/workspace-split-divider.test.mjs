@@ -42,6 +42,9 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /pointerEvent\.pointerId === pointerId/);
   assert.doesNotMatch(source, /onPointerMove=\{moveDivider\}/);
   assert.match(source, /workspace-split-divider-controls" onPointerDownCapture=\{startDividerDrag\}/);
+  assert.match(source, /workspace-split-divider-controls" onPointerDownCapture=\{startDividerDrag\}[\s\S]{0,350}touch-none/);
+  assert.match(source, /onClickCapture=\{\(event\) => \{[\s\S]{0,250}dividerSuppressClickUntilRef\.current/);
+  assert.match(source, /dividerStartedOnButtonRef\.current = startedOnButton/);
   assert.match(source, /const startedOnButton = \(event\.target as Element\)\.closest\('button'\) !== null/);
   assert.match(source, /if \(!startedOnButton\) event\.preventDefault\(\)/);
   const moveHandler = source.slice(source.indexOf('const moveDivider ='), source.indexOf('const startDividerDrag ='));
