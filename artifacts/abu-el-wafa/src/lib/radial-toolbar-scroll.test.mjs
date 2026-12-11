@@ -12,7 +12,7 @@ test('Huawei radial keeps scrollable tools separate from fixed controls in both 
     readFile(resolve(appRoot, 'src/pages/settings-center.tsx'), 'utf8'),
     readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
   ]);
-  assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
+  assert.match(component, /ref=\{radialToolHalfRef\}[^>]*data-testid="radial-mate-tool-half"/);
   assert.match(component, /onPointerDown=\{onMateRingPointerDown\} onClickCapture=\{onMateRingClickCapture\}/);
   assert.match(component, /shouldStartRadialSwipe\(\{[\s\S]*?pointerType: event\.pointerType,[\s\S]*?isIgnoredTarget,[\s\S]*?\}\)/);
   assert.match(component, /const isArcToolButton = Boolean\(target\?\.closest\('\[data-radial-entry\] button'\)\)/);
@@ -85,7 +85,7 @@ test('Huawei radial keeps scrollable tools separate from fixed controls in both 
   assert.match(component, /id: 'utility-menu', angle: 90/);
   assert.match(component, /data-testid=\{`radial-\$\{control\.id\}`\}/);
   assert.match(component, /aria-expanded=\{control\.id === 'utility-menu' \? fly === 'utility' : undefined\}/);
-  const closedMateStart = component.indexOf('{!open && isMate && <>');
+  const closedMateStart = component.indexOf('{!radialVisualOpen && isMate && <>');
   const closedOtherStylesStart = component.indexOf('{!open && !isMate && <>', closedMateStart);
   assert.notEqual(closedMateStart, -1);
   assert.notEqual(closedOtherStylesStart, -1);
@@ -165,7 +165,7 @@ test('Huawei radial leaves touch space between the ellipsis and the second arc',
 
 test('classic radial does not receive Huawei swipe or wheel handlers', async () => {
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
-  assert.match(component, /ref=\{radialToolHalfRef\} data-testid="radial-mate-tool-half"/);
+  assert.match(component, /ref=\{radialToolHalfRef\}[^>]*data-testid="radial-mate-tool-half"/);
   assert.match(component, /if \(!isMate \|\| !open \|\| !toolHalf\) return/);
 });
 
@@ -199,10 +199,26 @@ test('Huawei radial keeps arc changes together and suppresses tooltips during ge
   assert.match(component, /endRadialSwipe\(\)/);
   assert.match(component, /const radialMotionSuppressed = radialSwipeActive \|\| Boolean\(drag\)/);
   assert.match(component, /data-radial-gesture-active=\{radialMotionSuppressed \? 'true' : undefined\}/);
+  assert.match(component, /const radialVisualOpen = open \|\| \(isMate && mateArcsClosing\)/);
+  assert.match(component, /wasMateFullOpenRef\.current = isMate/);
+  assert.match(component, /}, animationMsRef\.current\)/);
+  assert.match(component, /mateArcsClosing && 'pointer-events-none'/);
   assert.match(component, /\{!radialMotionSuppressed && <TooltipContent/);
   assert.doesNotMatch(component, /data-radial-pop-in/);
   assert.doesNotMatch(css, /radial-icon-pop-in|data-radial-pop-in/);
   assert.match(css, /\[data-radial-gesture-active="true"\] \.radial-tool-motion-icon/);
+  assert.match(css, /@keyframes radial-arc-open/);
+  assert.match(css, /@keyframes radial-arc-close/);
+  assert.match(css, /\.radial-mate-fixed-arc\[data-radial-visible="false"\][\s\S]*?pointer-events:\s*none/);
+  assert.match(css, /\.radial-mate-tool-half\[data-radial-visible="false"\][\s\S]*?radial-tool-arc-close/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.radial-mate-fixed-arc/);
+});
+
+test('Huawei radial swipes continuously across entries instead of stepping by whole icons', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  assert.match(component, /mateIndex! - normalizedMateScrollOffset/);
+  assert.match(component, /closedScrollFraction = normalizedClosedScrollOffset - closedFirstIndex/);
+  assert.match(component, /index - closedScrollFraction/);
 });
 
 test('edge tap opens the first Huawei arc without changing drag and hides the center tool-name tooltip', async () => {

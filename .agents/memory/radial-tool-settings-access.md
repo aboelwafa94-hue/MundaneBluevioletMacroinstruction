@@ -38,3 +38,9 @@ Huawei Radial pinning has three modes: automatic (default), keep the first arc, 
 **Why:** The user asked to choose whether zero, one, or both arcs remain open while preserving internal swipe navigation.
 
 **How to apply:** Normalize missing or invalid values to automatic, persist the mode with toolbar presentation settings, and keep pin behavior separate from the gesture that scrolls hidden tools.
+
+Radial swipes should follow pointer movement continuously through fractional positions in both compact and expanded arcs. Open and close the arcs as whole layers; do not stagger individual icons, and honor reduced-motion preferences.
+
+**Why:** The user asked for smooth, uninterrupted scrolling and polished arc transitions without steps or visual popping.
+
+**How to apply:** Keep fractional swipe offsets in the rendered positions, reserve easing for opening and closing, suppress incidental hover motion during gestures, and remove transitions when reduced motion is enabled.

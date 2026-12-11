@@ -761,6 +761,22 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   overflow: visible;
   touch-action: none;
 }
+@keyframes radial-arc-open {
+  from { opacity: 0; transform: scale(.84); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes radial-tool-arc-open {
+  from { opacity: 0; scale: .84; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes radial-tool-arc-close {
+  from { opacity: 1; scale: 1; }
+  to { opacity: 0; scale: .84; }
+}
+@keyframes radial-arc-close {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(.84); }
+}
 .radial-matepad-c-svg {
   position: absolute;
   inset: 0;
@@ -768,6 +784,15 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   height: 100%;
   overflow: visible;
   pointer-events: none;
+  transform-origin: center;
+  opacity: 0;
+  transform: scale(.84);
+}
+.radial-matepad-c-svg[data-radial-visible="true"] {
+  animation: radial-arc-open var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
+}
+.radial-matepad-c-svg[data-radial-visible="false"] {
+  animation: radial-arc-close var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
 }
 .radial-matepad-c-track,
 .radial-matepad-c-face {
@@ -786,6 +811,17 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .radial-mate-tool-half {
   clip-path: inset(0 50% 0 0);
   touch-action: none;
+  opacity: 0;
+  scale: .84;
+}
+.radial-mate-tool-half[data-radial-visible="true"] {
+  animation: radial-tool-arc-open var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
+  opacity: 1;
+  scale: 1;
+}
+.radial-mate-tool-half[data-radial-visible="false"] {
+  animation: radial-tool-arc-close var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
+  pointer-events: none;
 }
 .radial-mate-tool-half[data-radial-tool-side="right"] {
   clip-path: inset(0 0 0 50%);
@@ -801,6 +837,22 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   background-color: hsl(0 0% 98% / .97);
   color: hsl(221 38% 15%);
   transition: box-shadow 120ms ease, transform 120ms ease;
+}
+.radial-closed-arc {
+  transform-origin: center;
+  animation: radial-arc-open var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
+}
+.radial-mate-fixed-arc {
+  opacity: 0;
+  transform: scale(.84);
+  transform-origin: center;
+}
+.radial-mate-fixed-arc[data-radial-visible="true"] {
+  animation: radial-arc-open var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
+}
+.radial-mate-fixed-arc[data-radial-visible="false"] {
+  animation: radial-arc-close var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
+  pointer-events: none;
 }
 [data-radial-mode-drag="true"] { touch-action: none; user-select: none; -webkit-user-select: none; }
 @media (hover: hover) and (pointer: fine) {
@@ -3148,6 +3200,16 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   .smart-dock-frame :is(.toolbar-action > svg, .smart-dock-grip > svg, .smart-dock-action > svg, .floating-bar-3d-icon) {
     transform: none !important;
     filter: none !important;
+  }
+  [data-toolbar-style="matepad"],
+  [data-radial-surface],
+  .radial-matepad-c-ring,
+  .radial-matepad-c-svg,
+  .radial-mate-tool-half,
+  .radial-mate-fixed-arc,
+  .radial-closed-arc {
+    animation: none !important;
+    transition: none !important;
   }
   .studio-motion-surface,
   .studio-motion-dialog,
