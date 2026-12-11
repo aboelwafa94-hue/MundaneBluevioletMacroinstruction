@@ -33,11 +33,11 @@ Show one shared annotation toolbar across multiple open panes. Pointer activatio
 
 For split-divider controls, keep the visible glyph small and high-contrast while retaining a transparent 48px touch target; use theme-aware foreground color and opposing shadow for varied document backgrounds.
 
-Dragging the split divider to either screen edge may reduce a pane to 0%, but must keep its document mounted and the divider handle reversible. During pointer resizing, hold the current fit zoom; after release, fit visible side-by-side panes to width and top-and-bottom panes to page, without refitting a fully collapsed pane.
+Dragging the split divider to either screen edge may reduce a pane to 0%, but must keep its document mounted and the divider handle reversible. Keep divider tracking 1:1 with the pointer and stop immediately on release, with no post-release inertia. During pointer resizing, hold the current fit zoom; after release, fit visible side-by-side panes to width and top-and-bottom panes to page, without refitting a fully collapsed pane.
 
-**Why:** The user wants an edge-drag to hide one file without closing it, then restore it by pulling the same divider inward; repeated fit recalculation while dragging risks visible redraws.
+**Why:** The user wants an edge-drag to hide one file without closing it, then restore it by pulling the same divider inward. They chose immediate stopping over a glide after release, and repeated fit recalculation while dragging risks visible redraws.
 
-**How to apply:** Test both orientations in RTL and LTR, drag each pane to 0% and restore it, verify its page/annotations survive, and confirm fitting runs only after release for visible PDF panes.
+**How to apply:** Test both orientations in RTL and LTR, drag each pane to 0% and restore it, verify its page/annotations survive, confirm the divider stops at the release point, and confirm fitting runs only after release for visible PDF panes.
 
 In a split workspace, fullscreen is shared by both panes and the bottom reader controls follow the active pane. The shared whiteboard is a separate workspace layer scoped to the current document pair, independent of either PDF's page count; each document's page view and drawing preferences remain independent.
 
