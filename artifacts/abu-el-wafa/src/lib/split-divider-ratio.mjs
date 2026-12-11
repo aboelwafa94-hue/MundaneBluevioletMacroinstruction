@@ -12,3 +12,8 @@ export function splitRatioFromPointer(axisRatio, orientation, direction) {
   const bounded = Math.max(SPLIT_PANE_MIN_RATIO, Math.min(1 - SPLIT_PANE_MIN_RATIO, ratio));
   return Math.round(bounded * 10_000) / 10_000;
 }
+
+export function splitDividerEndAxis(reason, eventAxis, latestAxis) {
+  if (reason === 'pointerup' && Number.isFinite(eventAxis)) return eventAxis;
+  return Number.isFinite(latestAxis) ? latestAxis : null;
+}

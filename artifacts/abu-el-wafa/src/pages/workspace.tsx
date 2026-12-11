@@ -184,7 +184,7 @@ import penModeLightIconUrl from '../assets/mode-switch/pen-light.png?url';
 import { resolveArrowNavigation, shouldIgnoreGlobalDocumentKeys } from '@/lib/air-keyboard-navigation.mjs';
 import { historyChanges } from '@/lib/annotation-history.mjs';
 import {
-  splitRatioFromPointer,
+  splitDividerEndAxis, splitRatioFromPointer,
 } from '@/lib/split-divider-ratio.mjs';
 import {
   computePdfContinuousPageLayout, computePdfDisplayGeometry, getVisiblePdfPageRange,
@@ -1348,6 +1348,7 @@ export default function WorkspaceRoute() {
   const dividerWindowListenersRef = useRef<{
     move: (event: PointerEvent) => void;
     end: (event: PointerEvent) => void;
+    cancel: (event: PointerEvent) => void;
   } | null>(null);
   const dividerDragMoved = useRef(false);
   const dividerDragOffset = useRef(0);
@@ -1367,7 +1368,7 @@ export default function WorkspaceRoute() {
     }
     return ratio;
   };
-  const endDividerDrag = (event: { pointerId: number }) => {
+  const endDividerDrag = (event: PointerEvent, reason: 'pointerup' | 'pointercancel') => {
     const pointerId = dividerPointerIdRef.current;
     if (pointerId === null || event.pointerId !== pointerId) return;
     if (dividerFrameRef.current) {
@@ -1376,8 +1377,8 @@ export default function WorkspaceRoute() {
     }
     const pointerEvent = event as PointerEvent;
     const orientation = dividerGeometryRef.current?.orientation ?? layout.orientation;
-    const endAxis = orientation === 'vertical' ? pointerEvent.clientX : pointerEvent.clientY;
-    const finalAxis = Number.isFinite(endAxis) ? endAxis : dividerLatestAxisRef.current;
+    const eventAxis = orientation === 'vertical' ? pointerEvent.clientX : pointerEvent.clientY;
+    const finalAxis = splitDividerEndAxis(reason, eventAxis, dividerLatestAxisRef.current);
     if (finalAxis !== null && (dividerDragMoved.current || finalAxis !== dividerStartAxisRef.current)) {
       dividerDragMoved.current = true;
       applyDividerPointerAxis(finalAxis);
@@ -1395,7 +1396,7 @@ export default function WorkspaceRoute() {
     if (listeners) {
       window.removeEventListener('pointermove', listeners.move, true);
       window.removeEventListener('pointerup', listeners.end, true);
-      window.removeEventListener('pointercancel', listeners.end, true);
+      window.removeEventListener('pointercancel', listeners.cancel, true);
       dividerWindowListenersRef.current = null;
     }
     try {
@@ -1464,11 +1465,12 @@ export default function WorkspaceRoute() {
     const moveListener = (pointerEvent: PointerEvent) => {
       if (pointerEvent.pointerId === pointerId) moveDivider(pointerEvent);
     };
-    const endListener = (pointerEvent: PointerEvent) => endDividerDrag(pointerEvent);
-    dividerWindowListenersRef.current = { move: moveListener, end: endListener };
+    const endListener = (pointerEvent: PointerEvent) => endDividerDrag(pointerEvent, 'pointerup');
+    const cancelListener = (pointerEvent: PointerEvent) => endDividerDrag(pointerEvent, 'pointercancel');
+    dividerWindowListenersRef.current = { move: moveListener, end: endListener, cancel: cancelListener };
     window.addEventListener('pointermove', moveListener, { capture: true, passive: false });
     window.addEventListener('pointerup', endListener, true);
-    window.addEventListener('pointercancel', endListener, true);
+    window.addEventListener('pointercancel', cancelListener, true);
     if (!startedOnButton) {
       dividerPointerCaptureTargetRef.current = event.currentTarget;
       try { event.currentTarget.setPointerCapture(pointerId); } catch { /* Window listeners keep web and touch drags alive without capture. */ }
@@ -1479,7 +1481,7 @@ export default function WorkspaceRoute() {
     if (listeners) {
       window.removeEventListener('pointermove', listeners.move, true);
       window.removeEventListener('pointerup', listeners.end, true);
-      window.removeEventListener('pointercancel', listeners.end, true);
+      window.removeEventListener('pointercancel', listeners.cancel, true);
     }
     dividerWindowListenersRef.current = null;
     dividerPointerIdRef.current = null;
@@ -3470,8 +3472,17 @@ function Workspace({
     if (layer !== 'page' || meta?.kind !== 'pdf' || zoomLocked || splitPaneShare < 0.02) return;
     if (splitFitMode === 'page') fitPageReferencePage.current = page;
     else fitWidthReferencePage.current = page;
-    setFit(splitFitMode);
-    setFitRequest((request) => request + 1);
+    const frame = requestAnimationFrame(() => {
+      const container = containerRef.current;
+      if (container) {
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        setBox((current) => current.w === width && current.h === height ? current : { w: width, h: height });
+      }
+      setFit(splitFitMode);
+      setFitRequest((request) => request + 1);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [layer, meta?.kind, page, splitFitMode, splitPaneShare, splitResizeRevision, zoomLocked]);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<ToolPrefs>(() => normalizeToolPreferences(

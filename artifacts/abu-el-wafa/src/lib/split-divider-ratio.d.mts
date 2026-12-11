@@ -8,3 +8,9 @@ export function splitRatioFromPointer(
   orientation: SplitPaneOrientation,
   direction: SplitPaneDirection,
 ): number;
+
+export function splitDividerEndAxis(
+  reason: 'pointerup' | 'pointercancel',
+  eventAxis: number,
+  latestAxis: number | null,
+): number | null;

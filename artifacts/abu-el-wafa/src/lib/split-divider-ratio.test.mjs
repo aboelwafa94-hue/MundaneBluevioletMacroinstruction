@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPLIT_PANE_MIN_RATIO, splitRatioFromPointer } from './split-divider-ratio.mjs';
+import {
+  SPLIT_PANE_MIN_RATIO,
+  splitDividerEndAxis,
+  splitRatioFromPointer,
+} from './split-divider-ratio.mjs';
 
 test('RTL side-by-side split follows the physical divider direction', () => {
   assert.equal(splitRatioFromPointer(0.2, 'vertical', 'rtl'), 0.8);
@@ -33,4 +37,15 @@ test('edge ratios remain reversible in LTR, RTL, and top-and-bottom layouts', ()
   assert.equal(splitRatioFromPointer(1, 'horizontal', 'rtl'), 1);
   assert.equal(splitRatioFromPointer(0.31, 'vertical', 'ltr'), 0.31);
   assert.equal(splitRatioFromPointer(0.31, 'horizontal', 'rtl'), 0.31);
+});
+
+test('pointer cancellation keeps the last valid divider position', () => {
+  assert.equal(splitDividerEndAxis('pointercancel', 0, 0.42), 0.42);
+  assert.equal(splitDividerEndAxis('pointercancel', 1, 0.42), 0.42);
+  assert.equal(splitDividerEndAxis('pointercancel', 0, null), null);
+});
+
+test('a normal pointer release uses its final coordinate', () => {
+  assert.equal(splitDividerEndAxis('pointerup', 0.67, 0.61), 0.67);
+  assert.equal(splitDividerEndAxis('pointerup', Number.NaN, 0.61), 0.61);
 });

@@ -28,7 +28,10 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /secondarySplitPaneRef\.current\.style\.flex/);
   assert.match(source, /window\.addEventListener\('pointermove', moveListener, \{ capture: true, passive: false \}\)/);
   assert.match(source, /window\.addEventListener\('pointerup', endListener, true\)/);
-  assert.match(source, /window\.addEventListener\('pointercancel', endListener, true\)/);
+  assert.match(source, /window\.addEventListener\('pointercancel', cancelListener, true\)/);
+  assert.match(source, /endDividerDrag\(pointerEvent, 'pointerup'\)/);
+  assert.match(source, /endDividerDrag\(pointerEvent, 'pointercancel'\)/);
+  assert.match(source, /splitDividerEndAxis\(reason, eventAxis, dividerLatestAxisRef\.current\)/);
   assert.match(source, /pointerEvent\.pointerId === pointerId/);
   assert.doesNotMatch(source, /onPointerMove=\{moveDivider\}/);
   assert.match(source, /workspace-split-divider-controls" onPointerDownCapture=\{startDividerDrag\}/);
@@ -40,6 +43,7 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(endHandler, /setLayout\(\(current\) => \(\{ \.\.\.current, ratio: dividerRatioRef\.current \}\)\)/,
     'the final ratio is committed once when the pointer is released');
   assert.match(endHandler, /applyDividerPointerAxis\(finalAxis\)/, 'the release position is applied even if the last frame has not run');
+  assert.match(source, /window\.removeEventListener\('pointercancel', listeners\.cancel, true\)/);
   assert.match(source, /layout\.ratio > 0\.06 && layout\.ratio < 0\.94 && <div data-testid="workspace-split-divider-controls"/);
   assert.match(source, /aria-valuemin=\{0\} aria-valuemax=\{100\}/);
   assert.match(source, /Math\.max\(0, Math\.min\(1, nextRatio\)\)/);
@@ -52,7 +56,12 @@ test('the divider can collapse either pane fully and restore it without closing 
   assert.match(source, /splitFitMode=\{\(layout\.mode === 'split' \|\| layout\.mode === 'compare'\) && layout\.orientation === 'horizontal' \? 'page' : 'width'\}/);
   assert.match(source, /splitDividerDragging=\{draggingDivider && \(layout\.mode === 'split' \|\| layout\.mode === 'compare'\)\}/);
   assert.match(source, /if \(splitDividerDragging\) return/);
-  assert.match(source, /setFit\(splitFitMode\)/);
+  const splitFitHandler = source.slice(source.indexOf('const appliedSplitResizeRevision'), source.indexOf('const [renderError'));
+  assert.match(splitFitHandler, /const frame = requestAnimationFrame\(\(\) => \{/);
+  assert.match(splitFitHandler, /container\.clientWidth/);
+  assert.match(splitFitHandler, /setFit\(splitFitMode\)/);
+  assert.match(splitFitHandler, /setFitRequest\(\(request\) => request \+ 1\)/);
+  assert.match(splitFitHandler, /return \(\) => cancelAnimationFrame\(frame\)/);
   assert.match(source, /event\.key === 'Home'\) nextRatio = 0/);
   assert.match(source, /event\.key === 'End'\) nextRatio = 1/);
 });
