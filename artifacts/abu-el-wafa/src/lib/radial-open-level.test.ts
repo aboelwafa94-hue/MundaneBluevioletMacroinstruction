@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nextRadialOpenLevel, radialNearScreenEdge } from './radial-open-level';
 import {
-  matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
-  normalizeMatepadArcLayout, normalizeMatepadArcOffset,
+  matepadPinnedArcLevel, matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
+  normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
 } from './matepad-radial-geometry';
 
 test('MatePad radial center advances from circle to first arc, second arc, then circle', () => {
@@ -32,6 +32,16 @@ test('Huawei radial arc positions default safely and stay within screen-friendly
   assert.equal(normalizeMatepadArcOffset(-120), -70);
   assert.equal(normalizeMatepadArcOffset(120), 70);
   assert.equal(normalizeMatepadArcOffset(14.6), 15);
+});
+
+test('Huawei radial defaults to automatic collapse and maps pinned modes to the selected arc depth', () => {
+  assert.equal(normalizeMatepadArcPinMode(undefined), 'automatic');
+  assert.equal(normalizeMatepadArcPinMode('invalid'), 'automatic');
+  assert.equal(normalizeMatepadArcPinMode('one'), 'one');
+  assert.equal(normalizeMatepadArcPinMode('both'), 'both');
+  assert.equal(matepadPinnedArcLevel('automatic'), 0);
+  assert.equal(matepadPinnedArcLevel('one'), 1);
+  assert.equal(matepadPinnedArcLevel('both'), 2);
 });
 
 test('Huawei stacked arcs occupy the same side with a separate vertical lane', () => {

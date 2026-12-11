@@ -1,4 +1,13 @@
 export type MatepadArcLayout = 'stacked' | 'opposed';
+export type MatepadArcPinMode = 'automatic' | 'one' | 'both';
+
+export function normalizeMatepadArcPinMode(value: unknown): MatepadArcPinMode {
+  return value === 'one' || value === 'both' ? value : 'automatic';
+}
+
+export function matepadPinnedArcLevel(mode: MatepadArcPinMode): 0 | 1 | 2 {
+  return mode === 'one' ? 1 : mode === 'both' ? 2 : 0;
+}
 
 export function normalizeMatepadArcOffset(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return 0;

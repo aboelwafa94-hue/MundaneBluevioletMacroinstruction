@@ -41,7 +41,8 @@ import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 import { nextRadialOpenLevel, radialNearScreenEdge, type RadialOpenLevel } from '@/lib/radial-open-level';
 import {
   matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
-  normalizeMatepadArcLayout, normalizeMatepadArcOffset, type MatepadArcLayout,
+  matepadPinnedArcLevel, normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
+  type MatepadArcLayout, type MatepadArcPinMode,
 } from '@/lib/matepad-radial-geometry';
 import {
   shapeSupportsFill, shapeToolStyle, type ShapeLineStyle, type ShapeToolSettings, type ShapeToolStyle,
@@ -88,7 +89,8 @@ export interface ToolbarState { dock: Dock; x: number; y: number; positioned: bo
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; matepadArcLayout: MatepadArcLayout;
-  matepadToolArcOffsetX: number; matepadToolArcOffsetY: number; matepadFixedArcOffsetX: number; matepadFixedArcOffsetY: number; locked: boolean; autoClose: boolean;
+  matepadToolArcOffsetX: number; matepadToolArcOffsetY: number; matepadFixedArcOffsetX: number; matepadFixedArcOffsetY: number;
+  matepadArcPinMode: MatepadArcPinMode; locked: boolean; autoClose: boolean;
   theme: ToolbarThemeSetting; radialIconStyle: RadialIconStyle; floatingBarTheme: ToolbarTheme; floatingBarIconStyle: RadialIconStyle; floatingBarOpacity: number;
   floatingBarAutoCollapse: boolean; floatingBarAutoCollapseDelay: number;
   animationSpeed: ToolbarAnimation; order: ToolbarItem[]; radialOrder: RadialOrderItem[]; floatingBarOrder: FloatingBarItem[]; radialTools: RadialToolItem[]; barTools: FloatingBarTool[]; barVisibleCount: number; barToolsRevision?: number;
@@ -97,7 +99,8 @@ export interface ToolbarPresentation {
 export const CLOSED_RADIAL_SLOTS = 6;
 export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   opacity: 90, size: 'small', classicRadialSize: 260, matepadRadialSize: 176, matepadRadialClosedSize: 82, matepadIconSpacing: 110, matepadArcLayout: 'stacked',
-  matepadToolArcOffsetX: 0, matepadToolArcOffsetY: 0, matepadFixedArcOffsetX: 0, matepadFixedArcOffsetY: 0, locked: false, autoClose: true, theme: 'auto', radialIconStyle: 'classic', animationSpeed: 'normal',
+  matepadToolArcOffsetX: 0, matepadToolArcOffsetY: 0, matepadFixedArcOffsetX: 0, matepadFixedArcOffsetY: 0,
+  matepadArcPinMode: 'automatic', locked: false, autoClose: true, theme: 'auto', radialIconStyle: 'classic', animationSpeed: 'normal',
   floatingBarTheme: 'light', floatingBarIconStyle: 'modern3d', floatingBarOpacity: 92,
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
@@ -242,6 +245,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     matepadToolArcOffsetY: normalizeMatepadArcOffset(value?.matepadToolArcOffsetY),
     matepadFixedArcOffsetX: normalizeMatepadArcOffset(value?.matepadFixedArcOffsetX),
     matepadFixedArcOffsetY: normalizeMatepadArcOffset(value?.matepadFixedArcOffsetY),
+    matepadArcPinMode: normalizeMatepadArcPinMode(value?.matepadArcPinMode),
     locked: typeof value?.locked === 'boolean' ? value.locked : DEFAULT_TOOLBAR_PRESENTATION.locked,
     autoClose: typeof value?.autoClose === 'boolean' ? value.autoClose : DEFAULT_TOOLBAR_PRESENTATION.autoClose,
     theme: value?.theme === 'light' ? 'light' : value?.theme === 'dark' ? 'dark' : 'auto',
@@ -3183,6 +3187,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const edgeTuck = open ? null : edgeTuckGeom;
   const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
   const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null;
+  const pinnedMateArcLevel = matepadPinnedArcLevel(p.presentation.matepadArcPinMode);
+  useEffect(() => {
+    if (!isMate || pinnedMateArcLevel === 0 || edgeTucked) return;
+    setMateRadialLevel(pinnedMateArcLevel);
+    setOpen(pinnedMateArcLevel === 2);
+  }, [edgeTucked, isMate, p.presentation.matepadArcPinMode, pinnedMateArcLevel]);
   // Any state (first half, both halves) collapses to the centre icon when it is moved next to a side edge.
   useEffect(() => { if (open && edgeTuckGeom) close(); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag, p.state.x, p.state.y, p.state.dock]);
@@ -3362,7 +3372,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       return;
     }
     if (isMate) {
-      const nextLevel = nextRadialOpenLevel(mateRadialLevel);
+      const nextLevel = mateRadialLevel === 0 && pinnedMateArcLevel > 0
+        ? pinnedMateArcLevel : nextRadialOpenLevel(mateRadialLevel);
       if (nextLevel === 0) close();
       else {
         setMateRadialLevel(nextLevel);
@@ -3381,7 +3392,20 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const rect = center?.getBoundingClientRect();
     if (rect && radialNearScreenEdge(rect, viewport)) close();
   }, [close, drag, edgeFirstArcExpanded, isMate, mateRadialLevel, open, p.state.dock, p.state.positioned, p.state.x, p.state.y, rootRef, viewport]);
-  const closeAfterSelection = () => { if (p.presentation.autoClose) close(); };
+  const closeAfterSelection = () => {
+    if (!p.presentation.autoClose) return;
+    if (!isMate || pinnedMateArcLevel === 0) {
+      close();
+      return;
+    }
+    mateQuickColorEditSlotRef.current = null;
+    setMateRadialLevel(pinnedMateArcLevel);
+    setEdgeTuckExpanded(false);
+    setOpen(pinnedMateArcLevel === 2);
+    setFly(null);
+    setFlyAnchor(null);
+    setFlyPosition(null);
+  };
   const choose = (tool: ToolbarItem) => {
     if (tool === 'teacherTools') p.onTeacherTools();
     else p.onTool(tool === 'shapes' ? p.shape : tool);

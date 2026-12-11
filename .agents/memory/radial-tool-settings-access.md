@@ -32,3 +32,9 @@ Keep the open Huawei Radial tool arc and fixed-control arc independently positio
 **Why:** The user wants to tune each arc's placement separately while retaining the established swipe-to-reveal behavior.
 
 **How to apply:** Persist bounded horizontal and vertical offsets per arc in toolbar presentation settings, and apply the same offset to each arc's controls and track.
+
+Huawei Radial pinning has three modes: automatic (default), keep the first arc, or keep both arcs. In pinned modes, choosing a tool must not auto-collapse below the saved level; manual center taps can still change or close the menu.
+
+**Why:** The user asked to choose whether zero, one, or both arcs remain open while preserving internal swipe navigation.
+
+**How to apply:** Normalize missing or invalid values to automatic, persist the mode with toolbar presentation settings, and keep pin behavior separate from the gesture that scrolls hidden tools.
