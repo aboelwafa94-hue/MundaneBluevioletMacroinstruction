@@ -29,7 +29,7 @@
 - [Android 17 local-network permission](android-17-local-network.md) — targetSdk 37 needs a manifest declaration and just-in-time runtime grant before local LAN access.
 - [Tauri Android builds on Replit](tauri-android-replit.md) — supply Vite env, confirm Rust toolchain, verify APKs, and use unique date-plus-R build names.
 - [Quick radial color opacity](quick-radial-color-opacity.md) — keep opacity per slot; shape alpha is separate from pen settings, and older annotations remain opaque.
-- [Radial tool settings access](radial-tool-settings-access.md) — preserve repeat-tap settings access and both Huawei arc arrangements, including the old layout for existing settings.
+- [Radial tool settings access](radial-tool-settings-access.md) — preserve both Huawei arc layouts, independent item lists, positions, and swipe offsets.
 - [Radial laser migration](radial-laser-migration.md) — migrate the legacy laser shortcut once; preserve its removal after the new settings revision is saved.
 - [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
 - [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.

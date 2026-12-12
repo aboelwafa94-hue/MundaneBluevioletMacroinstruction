@@ -3077,7 +3077,11 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (mateArcCloseTimerRef.current !== null) window.clearTimeout(mateArcCloseTimerRef.current);
   }, []);
   useEffect(() => () => {
-    if (radialScrollPersistTimerRef.current !== null) window.clearTimeout(radialScrollPersistTimerRef.current);
+    for (const arc of ['tool', 'fixed'] as const) {
+      const timer = radialScrollPersistTimerRef.current[arc];
+      if (timer !== null) window.clearTimeout(timer);
+      radialScrollPersistTimerRef.current[arc] = null;
+    }
   }, []);
   const [flyAnchor, setFlyAnchor] = useState<{ x: number; y: number } | null>(null);
   const [flyPosition, setFlyPosition] = useState<{ left: number; top: number; side: 'left' | 'right' | 'top' | 'bottom' } | null>(null);
@@ -3092,7 +3096,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const radialSwipeCleanupRef = useRef<(() => void) | null>(null);
   const [radialSwipeActive, setRadialSwipeActive] = useState(false);
   const radialSwipeResetTimerRef = useRef<number | null>(null);
-  const radialScrollPersistTimerRef = useRef<number | null>(null);
+  const radialScrollPersistTimerRef = useRef<{ tool: number | null; fixed: number | null }>({ tool: null, fixed: null });
   const beginRadialSwipe = () => {
     if (radialSwipeResetTimerRef.current !== null) window.clearTimeout(radialSwipeResetTimerRef.current);
     radialSwipeResetTimerRef.current = null;
@@ -3871,6 +3875,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateToolMaxScroll = Math.max(0, mateToolEntries.length - mateToolVisibleCount);
   const mateFixedMaxScroll = Math.max(0, mateFixedEntries.length - mateFixedVisibleCount);
   mateArcMaxScrollRef.current = { tool: mateToolMaxScroll, fixed: mateFixedMaxScroll };
+  useEffect(() => {
+    const toolOffset = Math.max(0, Math.min(mateToolMaxScroll, p.presentation.matepadToolArcScrollOffset));
+    const fixedOffset = Math.max(0, Math.min(mateFixedMaxScroll, p.presentation.matepadFixedArcScrollOffset));
+    mateArcScrollOffsetsRef.current = { tool: toolOffset, fixed: fixedOffset };
+    setMateToolScrollOffset(toolOffset);
+    setMateFixedScrollOffset(fixedOffset);
+  }, [mateToolMaxScroll, mateFixedMaxScroll, p.presentation.matepadToolArcScrollOffset, p.presentation.matepadFixedArcScrollOffset]);
   const scheduleMateArcScroll = (arc: 'tool' | 'fixed', delta: number) => {
     mateArcPendingScrollRef.current[arc] += delta;
     if (mateArcScrollFramesRef.current[arc] !== null) return;
@@ -4094,10 +4105,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const scrollDelta = radialToolScrollDelta({ deltaX: -rawDelta * unitScale, itemExtent: mateSwipeItemExtent });
     if (scrollDelta !== null) {
       scheduleMateArcScroll(arc, scrollDelta);
-      if (radialScrollPersistTimerRef.current !== null) window.clearTimeout(radialScrollPersistTimerRef.current);
-      radialScrollPersistTimerRef.current = window.setTimeout(() => {
+      if (radialScrollPersistTimerRef.current[arc] !== null) window.clearTimeout(radialScrollPersistTimerRef.current[arc]!);
+      radialScrollPersistTimerRef.current[arc] = window.setTimeout(() => {
         flushAndSaveMateArcScroll(arc);
-        radialScrollPersistTimerRef.current = null;
+        radialScrollPersistTimerRef.current[arc] = null;
       }, 180);
     }
   }, [mateToolArcVisible, mateToolVisibleCount, mateFixedVisibleCount, mateToolMaxScroll, mateFixedMaxScroll, viewport.height,

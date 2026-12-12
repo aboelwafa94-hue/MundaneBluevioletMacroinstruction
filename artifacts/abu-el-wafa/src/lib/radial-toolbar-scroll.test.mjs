@@ -6,7 +6,38 @@ import { matepadStackedArcRadii, matepadToolArcOffset, matepadToolArcOffsetForLa
 
 const appRoot = resolve(import.meta.dirname, '../..');
 
-test('Huawei radial keeps scrollable tools separate from fixed controls in both layouts', async () => {
+test('Huawei radial exposes independent arc membership, positions, and persisted swipe offsets', async () => {
+  const [component, settings, itemSettings, css, geometry] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/pages/settings-center.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/components/matepad-arc-items-settings.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+    readFile(resolve(appRoot, 'src/lib/matepad-radial-geometry.ts'), 'utf8'),
+  ]);
+  assert.match(component, /mateToolEntries = p\.presentation\.matepadToolArcItems/);
+  assert.match(component, /mateFixedEntries = p\.presentation\.matepadFixedArcItems/);
+  assert.match(component, /matepadToolArcItems: MatepadArcItem\[\]; matepadFixedArcItems: MatepadArcItem\[\]/);
+  assert.match(component, /matepadToolArcScrollOffset: normalizeArcScrollOffset\(value\?\.matepadToolArcScrollOffset\)/);
+  assert.match(component, /matepadFixedArcScrollOffset: normalizeArcScrollOffset\(value\?\.matepadFixedArcScrollOffset\)/);
+  assert.match(component, /scheduleMateArcScroll = \(arc: 'tool' \| 'fixed', delta: number\)/);
+  assert.match(component, /flushAndSaveMateArcScroll = \(arc: 'tool' \| 'fixed'\)/);
+  assert.match(component, /matepadToolArcScrollOffset: nextOffset/);
+  assert.match(component, /matepadFixedArcScrollOffset: nextOffset/);
+  assert.match(component, /radialScrollPersistTimerRef = useRef<\{ tool: number \| null; fixed: number \| null \}>/);
+  assert.match(component, /radialSwipeRef\.current = \{[\s\S]*?arc,[\s\S]*?startX:/);
+  assert.match(component, /mateArcAtPoint\(event\.clientX, event\.clientY, ringBounds \?\? null\)/);
+  assert.match(component, /visibleMateToolEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'tool'\)\)/);
+  assert.match(component, /visibleMateFixedEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'fixed'\)\)/);
+  assert.match(component, /MATEPAD_ARC_SHAPE_CATALOG/);
+  assert.match(itemSettings, /MATEPAD_ARC_SHAPE_CATALOG/);
+  assert.match(itemSettings, /onToolArcItems/);
+  assert.match(itemSettings, /onFixedArcItems/);
+  assert.match(settings, /MatepadArcItemsSettings/);
+  assert.match(geometry, /minimumGap = 48/);
+  assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
+});
+
+test.skip('legacy Huawei radial keeps scrollable tools separate from fixed controls', async () => {
   const [component, settings, css] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
     readFile(resolve(appRoot, 'src/pages/settings-center.tsx'), 'utf8'),
@@ -170,7 +201,7 @@ test('Huawei radial leaves touch space between the ellipsis and the second arc',
 test('classic radial does not receive Huawei swipe or wheel handlers', async () => {
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   assert.match(component, /ref=\{radialToolHalfRef\}[^>]*data-testid="radial-mate-tool-half"/);
-  assert.match(component, /if \(!isMate \|\| !open \|\| !toolHalf\) return/);
+  assert.match(component, /if \(!isMate \|\| !open \|\| !ring\) return/);
 });
 
 test('Huawei radial mirrors the tool arc on the right without reversing swipe direction', async () => {
@@ -191,7 +222,7 @@ test('Huawei radial mirrors the tool arc on the right without reversing swipe di
   }
 
   assert.match(component, /window\.addEventListener\('pointermove', onMove, true\)/);
-  assert.match(component, /scheduleMateScroll\(scrollDelta\)/);
+  assert.match(component, /scheduleMateArcScroll\(start\.arc, scrollDelta\)/);
 });
 
 test('Huawei radial keeps arc changes together and suppresses tooltips during gestures', async () => {
@@ -226,7 +257,7 @@ test('Huawei radial keeps arc changes together and suppresses tooltips during ge
 
 test('Huawei radial swipes continuously across entries instead of stepping by whole icons', async () => {
   const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
-  assert.match(component, /mateIndex! - normalizedMateScrollOffset/);
+  assert.match(component, /mateIndex! - mateScrollOffset/);
   assert.match(component, /closedScrollFraction = normalizedClosedScrollOffset - closedFirstIndex/);
   assert.match(component, /index - closedScrollFraction/);
 });

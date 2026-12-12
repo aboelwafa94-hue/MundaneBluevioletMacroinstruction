@@ -33,6 +33,12 @@ Keep the open Huawei Radial tool arc and fixed-control arc independently positio
 
 **How to apply:** Persist bounded horizontal and vertical offsets per arc in toolbar presentation settings, and apply the same offset to each arc's controls and track.
 
+Each Huawei Radial arc has its own configurable item list and continuous swipe position. Swiping one arc must not move the other, and closing/reopening the arcs must restore each arc's last saved scroll position. Keep icon spacing even within each arc.
+
+**Why:** The user wants to control which icons appear on each arc and use the two arcs as independent tool lists.
+
+**How to apply:** Persist each list and its fractional scroll offset separately in toolbar presentation settings; clamp an offset when its list changes, and do not reset the other arc's list or position.
+
 Huawei Radial pinning has three modes: automatic (default), keep the first arc, or keep both arcs. In pinned modes, choosing a tool must not auto-collapse below the saved level; manual center taps can still change or close the menu.
 
 **Why:** The user asked to choose whether zero, one, or both arcs remain open while preserving internal swipe navigation.
