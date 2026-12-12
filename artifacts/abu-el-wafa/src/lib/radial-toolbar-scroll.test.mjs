@@ -118,15 +118,15 @@ test.skip('legacy Huawei radial keeps scrollable tools separate from fixed contr
   assert.match(component, /data-testid="radial-mate-tool-half"/);
   assert.match(component, /data-radial-fixed-side=\{isMate \? \(mateFixedArcOnRight \? 'right' : 'left'\) : undefined\}/);
   assert.match(component, /const mateFixedArcOnRight = radialCenterX <= viewport\.width \/ 2/);
-  assert.match(component, /const mateToolArcRange = matepadToolArcAngleRange\(p\.presentation\.matepadArcLayout\)/);
+  assert.match(component, /const mateToolArcAvailableRange = matepadToolArcAngleRange\(mateArcLayout\)/);
   assert.match(component, /const mateToolArcSvgTransform = `translate\(\$\{mateToolArcOffsetX \* 100 \/ openSize\}/);
   assert.match(component, /const mateFixedArcSvgTransform = `translate\(\$\{mateFixedArcOffsetX \* 100 \/ openSize\}/);
   assert.match(component, /style=\{\{ transform: `translate\(\$\{mateToolArcOffsetX\}px, \$\{mateToolArcOffsetY\}px\)` \}\}/);
   assert.match(component, /Math\.cos\(angle\) \* mateFixedArcOrbitRadius \* mateFixedArcXDirection \+ mateFixedArcOffsetX/);
   assert.match(component, /matepadToolArcOffsetForLayout\([\s\S]*?mateToolArcOrbitRadius/);
   assert.match(component, /matepadStackedArcRadii\(orbitRadius\)/);
-  assert.match(component, /mateStackedToolArcPath/);
-  assert.match(component, /mateStackedFixedArcPath/);
+  assert.match(component, /const mateToolArcPath = matepadArcPathForRange\(/);
+  assert.match(component, /const mateFixedArcPath = matepadArcPathForRange\(/);
   assert.doesNotMatch(component, /mateToolArcVerticalOffset|mateStackedArcOffset/);
   assert.match(component, /data-matepad-arc-layout=\{isMate \? p\.presentation\.matepadArcLayout : undefined\}/);
   assert.match(component, /Math\.abs\(mateToolArcEnd - mateToolArcStart\)/);
@@ -134,7 +134,7 @@ test.skip('legacy Huawei radial keeps scrollable tools separate from fixed contr
   assert.match(component, /data-radial-tool-side=\{matepadToolArcSide\(p\.presentation\.matepadArcLayout, mateFixedArcOnRight\)\}/);
   assert.match(component, /data-radial-layout=\{p\.presentation\.matepadArcLayout\}/);
   assert.match(component, /Math\.cos\(angle\) \* mateFixedArcOrbitRadius \* mateFixedArcXDirection/);
-  assert.match(component, /p\.presentation\.matepadArcLayout === 'stacked'[\s\S]*?'M37 86 A38 38 0 0 1 37 14'/);
+  assert.match(component, /matepadArcVisibleLayout\([\s\S]*?MATEPAD_TOOL_HIT_SIZE, 6/);
   assert.match(component, /data-testid=\{`radial-fixed-color-\$\{index \+ 1\}`\}/);
   assert.match(component, /data-testid=\{`radial-\$\{control\.id\}`\}/);
   assert.match(component, /data-radial-fixed-control/);
@@ -198,7 +198,7 @@ test.skip('legacy Huawei radial keeps scrollable tools separate from fixed contr
   assert.match(component, /const mateSpacingFactor = p\.presentation\.matepadIconSpacing \/ 100/);
   assert.match(component, /const closedMateOrbitRadius = closedRadialOrbitRadius\(closedSlotCount, mateSpacingFactor\)/);
   assert.match(component, /const closedMateFitScale = Math\.min\(\(viewport\.width - 24\) \/ closedMateBaseWidth, \(viewport\.height - 24\) \/ closedMateBaseHeight\)/);
-  assert.match(component, /mateArcLength \/ \(36 \* mateSpacingFactor\)/);
+  assert.match(component, /matepadArcVisibleLayout\(mateToolEntries\.length/);
   assert.match(component, /data-radial-spacing=\{isMate \? p\.presentation\.matepadIconSpacing : undefined\}/);
   assert.match(settings, /testId="range-matepad-radial-size" label="حجم Huawei Radial وهو مفتوح"/);
   assert.match(settings, /testId="range-matepad-radial-closed-size" label="حجم Huawei Radial وهو مطوي"/);

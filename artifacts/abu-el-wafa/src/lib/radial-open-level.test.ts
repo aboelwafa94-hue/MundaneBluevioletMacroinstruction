@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nextRadialOpenLevel, radialNearScreenEdge } from './radial-open-level';
 import {
-  matepadArcPath, matepadPinnedArcLevel, matepadStackedArcRadii, matepadToolArcAngleRange,
+  matepadArcPath, matepadArcVisibleLayout, matepadPinnedArcLevel, matepadRadialCanvasSize,
+  matepadStackedArcRadii, matepadToolArcAngleRange,
   matepadToolArcOffset, matepadToolArcOffsetForLayout, matepadToolArcSide, resolveMatepadStackedArcGeometry,
   normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
 } from './matepad-radial-geometry';
@@ -46,7 +47,8 @@ test('Huawei radial defaults to automatic collapse and maps pinned modes to the 
 });
 
 test('Huawei stacked arcs share a center and maintain radial clearance', () => {
-  assert.deepEqual(matepadToolArcAngleRange('stacked'), { start: -68, end: 68 });
+  assert.deepEqual(matepadToolArcAngleRange('stacked'), { start: -90, end: 90 });
+  assert.deepEqual(matepadToolArcAngleRange('opposed'), { start: 90, end: 270 });
   assert.equal(matepadToolArcSide('stacked', true), 'right');
   assert.equal(matepadToolArcSide('stacked', false), 'left');
   const right = matepadToolArcOffsetForLayout(-Math.PI / 4, 80, true, 'stacked');
@@ -62,6 +64,30 @@ test('Huawei stacked arcs share a center and maintain radial clearance', () => {
       'the second arc continues outward by button diameter plus visible clearance');
     assert.ok(pair.fixedArcRadius > pair.toolArcRadius);
   }
+});
+
+test('six tools fit on both arcs at their current screen size without overlapping', () => {
+  const hitDiameter = 36;
+  const innerRadius = hitDiameter / (2 * Math.sin(18 * Math.PI / 180));
+  const outerRadius = innerRadius + hitDiameter + 7;
+  const first = matepadArcVisibleLayout(9, innerRadius, { start: -90, end: 90 }, hitDiameter, 6);
+  const second = matepadArcVisibleLayout(24, outerRadius, { start: -90, end: 90 }, hitDiameter, 6);
+  assert.equal(first.visibleCount, 6);
+  assert.equal(second.visibleCount, 6);
+  assert.ok(second.range.end - second.range.start < first.range.end - first.range.start,
+    'the outer arc uses a shorter sweep so its buttons keep the same tight spacing');
+
+  for (const [layout, radius] of [[first, innerRadius], [second, outerRadius]]) {
+    const stepRadians = ((layout.range.end - layout.range.start) / (layout.visibleCount - 1)) * Math.PI / 180;
+    const centerDistance = 2 * radius * Math.sin(stepRadians / 2);
+    assert.ok(centerDistance >= hitDiameter - 1e-6,
+      `adjacent hit targets need at least ${hitDiameter}px center spacing, got ${centerDistance}`);
+  }
+  assert.ok(matepadStackedArcRadii(innerRadius, hitDiameter, 7).fixedArcRadius < 102);
+  assert.ok(matepadRadialCanvasSize(outerRadius, hitDiameter) <= 272,
+    'six compact targets do not enlarge the existing radial canvas');
+  assert.ok(matepadArcVisibleLayout(9, 40, { start: -90, end: 90 }, hitDiameter, 6).visibleCount < 6,
+    'small screens reduce the visible count rather than overlapping touch targets');
 });
 
 test('Huawei stacked arc tracks use the first and outer radii around one center', () => {
@@ -107,8 +133,8 @@ test('only a zero-offset viewport that cannot fit both rings reduces the first r
   assert.equal(geometry.canvasSize, 240);
 });
 
-test('Huawei opposing arcs retain their existing sides and angle range', () => {
-  assert.deepEqual(matepadToolArcAngleRange('opposed'), { start: 130, end: 260 });
+test('Huawei opposing arcs keep separate sides and provide a full safe sweep', () => {
+  assert.deepEqual(matepadToolArcAngleRange('opposed'), { start: 90, end: 270 });
   assert.equal(matepadToolArcSide('opposed', true), 'left');
   assert.equal(matepadToolArcSide('opposed', false), 'right');
   const rightFixedOppositeArc = matepadToolArcOffsetForLayout(195 * Math.PI / 180, 80, true, 'opposed');

@@ -68,3 +68,9 @@ Compact Huawei Radial by reducing orbit radii, not by shrinking tool buttons or 
 **Why:** The user chose radius-only compaction and emphasized that both arcs and the center must stay visually consistent and aligned with touch.
 
 **How to apply:** Preserve button dimensions and per-arc scrolling; calculate open-drag positions in viewport coordinates and persist the selected side with the floating toolbar position.
+
+Target six simultaneously visible tools on each Huawei arc, using the compact shortcut-sized faces with tighter even spacing and no overlapping touch targets. Keep additional tools reachable by swiping; reduce the visible count only when the viewport cannot safely fit six.
+
+**Why:** The user explicitly chose six icons per arc, the shortcut icon size as the reference, and reduced spacing without overlap.
+
+**How to apply:** Fit each arc using center-to-center chord distance for its radius, keep both arc lists and scroll positions independent, and avoid enlarging the radial footprint to add capacity.

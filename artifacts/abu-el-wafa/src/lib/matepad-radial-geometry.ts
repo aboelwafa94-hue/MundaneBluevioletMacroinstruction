@@ -1,5 +1,10 @@
 export type MatepadArcLayout = 'stacked' | 'opposed';
 export type MatepadArcPinMode = 'automatic' | 'one' | 'both';
+export interface MatepadArcAngleRange { start: number; end: number }
+export interface MatepadArcVisibleLayout {
+  visibleCount: number;
+  range: MatepadArcAngleRange;
+}
 
 export function normalizeMatepadArcPinMode(value: unknown): MatepadArcPinMode {
   return value === 'one' || value === 'both' ? value : 'automatic';
@@ -19,10 +24,47 @@ export function normalizeMatepadArcLayout(value: unknown, hasSavedPresentation: 
   return hasSavedPresentation ? 'opposed' : 'stacked';
 }
 
-export function matepadToolArcAngleRange(layout: MatepadArcLayout): { start: number; end: number } {
+export function matepadToolArcAngleRange(layout: MatepadArcLayout): MatepadArcAngleRange {
   return layout === 'stacked'
-    ? { start: -68, end: 68 }
-    : { start: 130, end: 260 };
+    ? { start: -90, end: 90 }
+    : { start: 90, end: 270 };
+}
+
+/** Fits equal-size touch targets along an arc without overlapping their centers. */
+export function matepadArcVisibleLayout(
+  itemCount: number,
+  radius: number,
+  availableRange: MatepadArcAngleRange,
+  hitDiameter = 36,
+  maximumVisible = 6,
+): MatepadArcVisibleLayout {
+  const safeItemCount = Number.isFinite(itemCount) ? Math.max(0, Math.floor(itemCount)) : 0;
+  const safeMaximum = Number.isFinite(maximumVisible) ? Math.max(0, Math.floor(maximumVisible)) : 0;
+  const safeRadius = Number.isFinite(radius) ? Math.max(0, radius) : 0;
+  const safeDiameter = Number.isFinite(hitDiameter) ? Math.max(0, hitDiameter) : 0;
+  const rangeStart = Number.isFinite(availableRange.start) ? availableRange.start : 0;
+  const rangeEnd = Number.isFinite(availableRange.end) ? availableRange.end : rangeStart;
+  const low = Math.min(rangeStart, rangeEnd);
+  const high = Math.max(rangeStart, rangeEnd);
+  const middle = (low + high) / 2;
+  const availableDegrees = high - low;
+  if (safeItemCount === 0 || safeMaximum === 0) {
+    return { visibleCount: 0, range: { start: middle, end: middle } };
+  }
+
+  const requestedCount = Math.min(safeItemCount, safeMaximum);
+  const angleStep = safeRadius > 0 && safeDiameter > 0
+    ? 2 * Math.asin(Math.min(1, safeDiameter / (2 * safeRadius))) * 180 / Math.PI
+    : 180;
+  const fitCount = angleStep > 0
+    ? Math.floor((availableDegrees + 1e-7) / angleStep) + 1
+    : requestedCount;
+  const visibleCount = Math.max(1, Math.min(requestedCount, fitCount));
+  if (visibleCount <= 1) {
+    return { visibleCount, range: { start: middle, end: middle } };
+  }
+  const span = Math.min(availableDegrees, angleStep * (visibleCount - 1));
+  return { visibleCount, range: { start: middle - span / 2, end: middle + span / 2 } };
 }
 
 export function matepadToolArcOffset(
@@ -133,16 +175,28 @@ export function resolveMatepadStackedArcGeometry(input: {
 }
 
 export function matepadArcPath(radiusPx: number, openSize: number, side: 'left' | 'right'): string {
-  const radius = radiusPx * 100 / openSize;
-  const angle = 68 * Math.PI / 180;
-  const xOffset = radius * Math.cos(angle);
-  const yOffset = radius * Math.sin(angle);
+  return matepadArcPathForRange(radiusPx, openSize, side === 'right' ? 1 : -1, { start: -90, end: 90 });
+}
+
+export function matepadArcPathForRange(
+  radiusPx: number,
+  openSize: number,
+  horizontalDirection: 1 | -1,
+  range: MatepadArcAngleRange,
+): string {
+  const radius = Math.max(0, radiusPx) * 100 / Math.max(1, openSize);
+  const pointAt = (angleDegrees: number) => {
+    const angle = angleDegrees * Math.PI / 180;
+    return {
+      x: 50 + horizontalDirection * Math.cos(angle) * radius,
+      y: 50 + Math.sin(angle) * radius,
+    };
+  };
+  const start = pointAt(range.start);
+  const end = pointAt(range.end);
   const format = (value: number) => Number(value.toFixed(3)).toString();
-  const x = format(50 + (side === 'right' ? xOffset : -xOffset));
-  const startY = format(50 - yOffset);
-  const endY = format(50 + yOffset);
-  const sweep = side === 'right' ? 1 : 0;
-  return `M${x} ${startY} A${format(radius)} ${format(radius)} 0 0 ${sweep} ${x} ${endY}`;
+  const sweep = horizontalDirection * (range.end - range.start) >= 0 ? 1 : 0;
+  return `M${format(start.x)} ${format(start.y)} A${format(radius)} ${format(radius)} 0 0 ${sweep} ${format(end.x)} ${format(end.y)}`;
 }
 
 export function matepadToolArcSide(layout: MatepadArcLayout, fixedArcOnRight: boolean): 'left' | 'right' {
