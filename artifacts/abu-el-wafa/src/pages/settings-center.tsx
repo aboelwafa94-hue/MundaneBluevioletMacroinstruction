@@ -91,6 +91,7 @@ import { settingsPenSectionTitle, settingsPlatform, settingsSectionVisible } fro
 import { SystemControlBarSettings } from '@/components/system-control-bar-settings';
 import { StealthClockSettingsCard } from '@/components/stealth-clock-settings';
 import { ExamClockSettingsCard } from '@/components/exam-clock-settings';
+import { MatepadArcItemsSettings } from '@/components/matepad-arc-items-settings';
 import {
   DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, FLOATING_BAR_SEPARATORS, RADIAL_SEPARATORS, RADIAL_TOOL_CATALOG, normalizeToolbarPresentation,
   type FloatingBarItem, type FloatingBarSeparator, type FloatingBarTool, type RadialOrderItem, type RadialSeparator, type RadialToolItem,
@@ -314,7 +315,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'toolbar-opacity': ['شفافية الشريط وحجمه', 'Toolbar opacity and size', 'ضبط الوضوح والحجم والموضع والقفل.', 'Adjust opacity, size, position, and lock.'],
   'matepad-icon-spacing': ['المسافة بين أيقونات Huawei Radial', 'Huawei radial icon spacing', 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.', 'Adjust spacing between colors, modes, and tool icons.'],
   'matepad-arc-layout': ['ترتيب أقواس Huawei Radial', 'Huawei radial arc layout', 'اختر قوسين متتابعين على الجهة نفسها أو قوسًا على كل جهة.', 'Choose two stacked arcs on one side or one arc on each side.'],
-  'matepad-arc-position': ['موضع كل قوس في Huawei Radial', 'Huawei radial arc positions', 'اضبط موضع قوس الأدوات وقوس الأزرار بشكل مستقل مع بقاء المركز ثابتًا.', 'Set the tool and control arc positions independently while keeping the center fixed.'],
+  'matepad-arc-position': ['موضع كل قوس في Huawei Radial', 'Huawei radial arc positions', 'اضبط موضع كل قوس أدوات بشكل مستقل مع بقاء المركز ثابتًا.', 'Set each tool arc position independently while keeping the center fixed.'],
   'matepad-arc-pinning': ['طي أقواس Huawei Radial أو تثبيتها', 'Collapse or pin Huawei radial arcs', 'تلقائي أو تثبيت قوس واحد أو القوسين مع استمرار السحب الداخلي.', 'Automatic, pin one arc, or pin both while keeping internal swiping.'],
   'closed-radial-items': ['أيقونات الراديال المطوي', 'Collapsed radial icons', 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.', 'Choose how many icons appear, which ones, and their order.'],
   'toolbar-order': ['ترتيب أدوات الشريط', 'Toolbar tool order', 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.', 'Reorder tools and choose which layouts show them.'],
@@ -381,7 +382,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'toolbar-opacity', categoryId: 'radial', title: 'شفافية الشريط وحجمه', description: 'ضبط الوضوح والحجم والموضع والقفل.' },
   { id: 'matepad-icon-spacing', categoryId: 'radial', title: 'المسافة بين أيقونات Huawei Radial', description: 'وسّع أو قرّب الألوان ووضع الكتابة/التمرير وأيقونات الأدوات.' },
   { id: 'matepad-arc-layout', categoryId: 'radial', title: 'ترتيب أقواس Huawei Radial', description: 'قوسان متتابعان أو قوس على كل جهة.' },
-  { id: 'matepad-arc-position', categoryId: 'radial', title: 'موضع كل قوس في Huawei Radial', description: 'غيّر موضع قوس الأدوات وقوس الأزرار كلًّا على حدة.' },
+  { id: 'matepad-arc-position', categoryId: 'radial', title: 'موضع كل قوس في Huawei Radial', description: 'غيّر موضع قوس الأدوات الأول والثاني كلًّا على حدة.' },
   { id: 'matepad-arc-pinning', categoryId: 'radial', title: 'طي أقواس Huawei Radial أو تثبيتها', description: 'اختر التبديل التلقائي أو تثبيت قوس أو قوسين.' },
   { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
@@ -2557,10 +2558,10 @@ export default function SettingsCenterPage() {
                   <RangeField testId="range-matepad-tool-arc-offset-y" label="موضع قوس الأدوات رأسيًا"
                     value={toolbarPresentation.matepadToolArcOffsetY} min={-70} max={70} suffix=" px"
                     onChange={(matepadToolArcOffsetY) => updateToolbarPresentation({ matepadToolArcOffsetY })} />
-                  <RangeField testId="range-matepad-fixed-arc-offset-x" label="موضع قوس الأزرار أفقيًا"
+                  <RangeField testId="range-matepad-fixed-arc-offset-x" label="موضع القوس الثاني أفقيًا"
                     value={toolbarPresentation.matepadFixedArcOffsetX} min={-70} max={70} suffix=" px"
                     onChange={(matepadFixedArcOffsetX) => updateToolbarPresentation({ matepadFixedArcOffsetX })} />
-                  <RangeField testId="range-matepad-fixed-arc-offset-y" label="موضع قوس الأزرار رأسيًا"
+                  <RangeField testId="range-matepad-fixed-arc-offset-y" label="موضع القوس الثاني رأسيًا"
                     value={toolbarPresentation.matepadFixedArcOffsetY} min={-70} max={70} suffix=" px"
                     onChange={(matepadFixedArcOffsetY) => updateToolbarPresentation({ matepadFixedArcOffsetY })} />
                 </>}
@@ -2631,6 +2632,15 @@ export default function SettingsCenterPage() {
           </SettingCard>
           </TabOnly>
           <TabOnly tab="radial" current={toolbarTabNow}>
+          {toolbar.style === 'matepad' && <SettingCard id="matepad-arc-items" title="أدوات كل قوس في Huawei Radial"
+            description="اختر أيقونات القوس الأول والثاني بصورة مستقلة.">
+            <MatepadArcItemsSettings
+              toolArcItems={toolbarPresentation.matepadToolArcItems}
+              fixedArcItems={toolbarPresentation.matepadFixedArcItems}
+              onToolArcItems={(matepadToolArcItems) => updateToolbarPresentation({ matepadToolArcItems })}
+              onFixedArcItems={(matepadFixedArcItems) => updateToolbarPresentation({ matepadFixedArcItems })}
+            />
+          </SettingCard>}
           {toolbar.style === 'matepad' && <SettingCard id="matepad-arc-animation" title="حركة فتح أقواس Huawei Radial"
             description="اختر حركة واحدة للقوسين، مع معاينة سريعة لكل اختيار.">
             <MatepadArcAnimationPicker value={toolbarPresentation.matepadArcOpenAnimation}
@@ -2715,7 +2725,7 @@ export default function SettingsCenterPage() {
                       حذف الفاصل
                     </button>
                   ) : <>
-                    {isRadialToolbar && <ToggleField testId={`toggle-radial-tool-${tool}`} label="إظهار في الراديال"
+                    {isRadialToolbar && toolbar.style !== 'matepad' && <ToggleField testId={`toggle-radial-tool-${tool}`} label="إظهار في الراديال"
                       checked={toolbarPresentation.radialTools.includes(tool as RadialToolItem)}
                       disabled={coreRadialTools.has(tool as RadialToolItem)
                         && toolbarPresentation.radialTools.includes(tool as RadialToolItem)

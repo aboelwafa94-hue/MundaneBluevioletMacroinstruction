@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, ClipboardCheck, Eraser, Grip, Highlighter, MousePoi
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
+import { MatepadArcItemsSettings } from '@/components/matepad-arc-items-settings';
 import { DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, RADIAL_TOOL_CATALOG, type FloatingBarTool, type RadialToolItem, type ToolbarItem, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import { MAIN_TOOLBAR_CATALOG } from '@/components/main-toolbar-customizer';
 import { useSettings } from '@/lib/settings';
@@ -217,7 +218,14 @@ export function ToolbarSettingsDialog({ open, onOpenChange, state, onState, pres
               </li>;
             })}
           </ol>
-          {state.style !== 'compact' && <div className="space-y-2 border-t border-border pt-3">
+          {state.style === 'matepad' ? <div className="border-t border-border pt-3">
+            <MatepadArcItemsSettings
+              toolArcItems={presentation.matepadToolArcItems}
+              fixedArcItems={presentation.matepadFixedArcItems}
+              onToolArcItems={(matepadToolArcItems) => patchPresentation({ matepadToolArcItems })}
+              onFixedArcItems={(matepadFixedArcItems) => patchPresentation({ matepadFixedArcItems })}
+            />
+          </div> : state.style !== 'compact' && <div className="space-y-2 border-t border-border pt-3">
             <div>
               <h4 className="text-xs font-semibold">{t('أيقونات الحلقة الرئيسية', 'Main radial icons')}</h4>
               <p className="text-[11px] leading-relaxed text-muted-foreground">{t('اختر أدوات الحلقة الأولى. الأدوات المخفية تبقى في صفحة المزيد، بينما تختفي أدوات المعلم بالكامل عند إلغاء تحديدها.', 'Choose the first-ring tools. Hidden tools remain on More; unchecking Teacher Tools removes it from the radial toolbar.')}</p>

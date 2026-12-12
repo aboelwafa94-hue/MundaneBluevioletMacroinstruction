@@ -50,7 +50,7 @@ export function matepadStackedArcRadii(baseOrbitRadius: number): {
   fixedArcRadius: number;
   toolArcRadius: number;
 } {
-  const minimumGap = 36;
+  const minimumGap = 48;
   const minimumFixedRadius = 40;
   const fixedArcRadius = Math.max(minimumFixedRadius, baseOrbitRadius - minimumGap);
   const toolArcRadius = Math.max(baseOrbitRadius, fixedArcRadius + minimumGap);
