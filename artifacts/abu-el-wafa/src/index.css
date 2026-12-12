@@ -1173,6 +1173,11 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: inset 0 0 0 1px hsl(0 0% 0% / .24), 0 0 0 1px hsl(0 0% 100% / .6);
   pointer-events: none;
 }
+.radial-tool-motion-icon.radial-quick-color-slot {
+  position: relative;
+  width: 22px;
+  height: 22px;
+}
 .radial-classic {
   border-color: transparent !important;
   box-shadow: none !important;

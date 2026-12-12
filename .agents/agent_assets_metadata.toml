@@ -336,3 +336,31 @@ mtime_ms = 1796745939375
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e188fe4f-46aa-4efe-871a-bfe988215c0b/5f8a8bff-48b5-45a0-b239-ed28862b325e"
 storage_version_token = "1796745971081454"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "wOPX3NKcCZfcrPqWX_wmM"
+uri = "file://generated-artifacts/huawei-radial-level-1.jpg"
+type = "image"
+title = "Huawei Radial — القوس الأول"
+description = "لقطة معاينة القوس الأول مع المركز بالحجم الثابت."
+logical_id = "8d275ee7-fcca-46df-b7de-452a7d77717f"
+content_hash = "sha256:62f160d0bae10a773791aa6dc1741176a1e7083a4acbbb8aaf0f44a05024e3ec"
+size = 33349
+mtime_ms = 1797063739812
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/8d275ee7-fcca-46df-b7de-452a7d77717f/422485d3-0e22-433d-8675-fe9d8323b5c0"
+storage_version_token = "1797063793727302"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "XDfq1XQ8LGWx-NEoYsMBA"
+uri = "file://generated-artifacts/huawei-radial-level-2.jpg"
+type = "image"
+title = "Huawei Radial — القوسان"
+description = "لقطة معاينة القوسين؛ بقي الأول ثابتًا وظهرت ألوان الأدوات في الثاني."
+logical_id = "2a4bb52c-6697-45d4-b4eb-117cb646310e"
+content_hash = "sha256:57f50b45f22f5de0c23baf1626d10429e380bde11cec6cdd74f8c565fab47b98"
+size = 35286
+mtime_ms = 1797063759896
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/2a4bb52c-6697-45d4-b4eb-117cb646310e/2ec13b1c-7210-40df-b76e-b1d92a64cff9"
+storage_version_token = "1797063794087374"
+content_type = "image/jpeg"

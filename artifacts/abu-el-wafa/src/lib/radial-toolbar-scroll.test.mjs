@@ -29,12 +29,17 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(component, /visibleMateToolEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'tool'\)\)/);
   assert.match(component, /visibleMateFixedEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'fixed'\)\)/);
   assert.match(component, /MATEPAD_ARC_SHAPE_CATALOG/);
+  assert.match(component, /radial-tool-motion-icon radial-quick-color-slot/);
+  assert.match(component, /const iconTint = radialIconTint\(entry\.id, p\.presentation\.theme, true\)/);
   assert.match(itemSettings, /MATEPAD_ARC_SHAPE_CATALOG/);
   assert.match(itemSettings, /onToolArcItems/);
   assert.match(itemSettings, /onFixedArcItems/);
   assert.match(settings, /MatepadArcItemsSettings/);
   assert.match(geometry, /const legacyToolGap = 48/);
   assert.match(geometry, /const fixedArcRadius = toolArcRadius \+ radialGap/);
+  assert.match(component, /const closedCenterX = closedMateCenterX \* closedMateScale/);
+  assert.match(component, /const closedCenterY = closedMateCenterY \* closedMateScale/);
+  assert.match(css, /\.radial-tool-motion-icon\.radial-quick-color-slot\s*\{\s*position:\s*relative;\s*width:\s*22px;\s*height:\s*22px/s);
   assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
 });
 

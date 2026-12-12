@@ -3287,21 +3287,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     || (mateArcsClosing && mateClosingLevelRef.current === 2));
   const closedMateRootWidth = Math.max(70, closedMateBaseWidth * closedMateScale);
   const closedMateRootHeight = closedMateBaseHeight * closedMateScale;
-  const mateCenterAnchorTranslate = isMate && open ? (() => {
-    const hasFixedPosition = Boolean(drag) || p.state.dock === 'float';
-    const horizontalAnchor = hasFixedPosition || p.state.dock === 'left'
-      || ((p.state.dock === 'top' || p.state.dock === 'bottom') && p.state.positioned)
-      ? 'left' : p.state.dock === 'right' ? 'right' : 'center';
-    const verticalAnchor = hasFixedPosition || p.state.dock === 'top'
-      || ((p.state.dock === 'left' || p.state.dock === 'right') && p.state.positioned)
-      ? 'top' : p.state.dock === 'bottom' ? 'bottom' : 'center';
-    const x = horizontalAnchor === 'left' ? (closedMateRootWidth - radialCanvasSize) / 2
-      : horizontalAnchor === 'right' ? (radialCanvasSize - closedMateRootWidth) / 2 : 0;
-    const y = verticalAnchor === 'top' ? (closedMateRootHeight - radialCanvasSize) / 2
-      : verticalAnchor === 'bottom' ? radialHeight - radialCanvasSize / 2 - closedMateRootHeight / 2
-        : (radialHeight - radialCanvasSize) / 2;
-    return `${x}px ${y}px`;
-  })() : undefined;
   const radialParent = rootRef.current?.offsetParent as HTMLElement | null;
   const radialParentRect = radialParent?.getBoundingClientRect();
   const radialRect = rootRef.current?.getBoundingClientRect();
@@ -3348,6 +3333,24 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
   const closedMateCenterX = mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22;
   const closedMateCenterY = closedMateOrbitRadius + 10;
+  const mateCenterAnchorTranslate = isMate && open ? (() => {
+    const closedCenterX = closedMateCenterX * closedMateScale;
+    const closedCenterY = closedMateCenterY * closedMateScale;
+    const hasFixedPosition = Boolean(drag) || p.state.dock === 'float';
+    const horizontalAnchor = hasFixedPosition || p.state.dock === 'left'
+      || ((p.state.dock === 'top' || p.state.dock === 'bottom') && p.state.positioned)
+      ? 'left' : p.state.dock === 'right' ? 'right' : 'center';
+    const verticalAnchor = hasFixedPosition || p.state.dock === 'top'
+      || ((p.state.dock === 'left' || p.state.dock === 'right') && p.state.positioned)
+      ? 'top' : p.state.dock === 'bottom' ? 'bottom' : 'center';
+    const x = horizontalAnchor === 'left' ? closedCenterX - radialCanvasSize / 2
+      : horizontalAnchor === 'right' ? radialCanvasSize / 2 - closedMateRootWidth + closedCenterX
+        : closedCenterX - closedMateRootWidth / 2;
+    const y = verticalAnchor === 'top' ? closedCenterY - radialCanvasSize / 2
+      : verticalAnchor === 'bottom' ? radialHeight - radialCanvasSize / 2 - closedMateRootHeight + closedCenterY
+        : (radialHeight - radialCanvasSize) / 2 + closedCenterY - closedMateRootHeight / 2;
+    return `${x}px ${y}px`;
+  })() : undefined;
   const closedRadialPosition = (index: number, count: number) => {
     const angle = (count === 1 ? 0 : -68 + (136 * index) / (count - 1)) * Math.PI / 180;
     return {
@@ -4313,9 +4316,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const classicLabelRow = Math.max(10, Math.min(13, Math.round(openSize * 0.034)));
     const classicDetailRow = Math.max(8, Math.min(10, Math.round(openSize * 0.026)));
     const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
-    const iconTint = entry.id === 'teacher-tools'
-      ? 'hsl(var(--foreground))'
-      : radialIconTint(entry.id, p.presentation.theme, true);
+    const iconTint = radialIconTint(entry.id, p.presentation.theme, true);
     const showColorIndicator = Boolean(entry.active && radialEntryShowsColor(entry.id));
     if (entry.separator) {
       return <div key={entry.id} aria-hidden="true" className="pointer-events-none absolute"
@@ -4376,7 +4377,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                   </span>}
                 </>
               : entry.quickColorIndex !== undefined
-                ? <span className="radial-tool-motion-icon"><span className="radial-quick-color-fill"
+                ? <span className="radial-tool-motion-icon radial-quick-color-slot"><span className="radial-quick-color-fill"
                   style={{ backgroundColor: p.quickColors[entry.quickColorIndex], opacity: entry.quickColorOpacity ?? 1 }} /></span>
                 : entry.customIcon
                   ? <span className="radial-tool-motion-icon">{entry.customIcon}</span>
