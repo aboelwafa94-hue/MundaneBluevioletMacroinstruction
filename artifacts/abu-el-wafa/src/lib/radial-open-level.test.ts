@@ -55,11 +55,9 @@ test('Huawei stacked arcs share a center and maintain radial clearance', () => {
   assert.equal(right.y, matepadToolArcOffset(-Math.PI / 4, 80, false).y);
 
   for (const baseOrbitRadius of [68, 80, 112]) {
-    const oldInnerRadius = Math.max(40, baseOrbitRadius - 48);
-    const oldFirstRadius = Math.max(baseOrbitRadius, oldInnerRadius + 48);
     const pair = matepadStackedArcRadii(baseOrbitRadius, 36, 12);
-    assert.equal(pair.toolArcRadius, oldFirstRadius,
-      'the original first arc radius must not depend on the expanded canvas');
+    assert.equal(pair.toolArcRadius, Math.max(40, baseOrbitRadius),
+      'the first arc uses the compact calculated radius without shrinking its buttons');
     assert.equal(pair.fixedArcRadius, pair.toolArcRadius + 48,
       'the second arc continues outward by button diameter plus visible clearance');
     assert.ok(pair.fixedArcRadius > pair.toolArcRadius);
@@ -93,7 +91,7 @@ test('stacked arc offsets clamp independently without rewriting preferences or c
   assert.ok(Math.hypot(
     withLargeDiagonalSecondOffset.fixedOffset.x,
     withLargeDiagonalSecondOffset.fixedOffset.y,
-  ) <= 10.001, 'the second vector is bounded by outer radius plus hit extent');
+  ) <= 18.001, 'the second vector is bounded by outer radius plus hit extent');
   assert.deepEqual(savedToolOffset, { x: 0, y: 0 });
   assert.deepEqual(savedFixedOffset, { x: 120, y: 120 });
   assert.ok(withLargeDiagonalSecondOffset.canvasSize <= 360);

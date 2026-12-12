@@ -72,11 +72,13 @@ export function radialToolDragDelta(input: {
   delta: number;
   axis: 'horizontal' | 'vertical';
   itemExtent?: number;
+  verticalDirection?: 1 | -1;
 }): number | null {
   const delta = Number.isFinite(input.delta) ? input.delta : 0;
   const itemExtent = Math.max(1, input.itemExtent ?? 36);
   if (delta === 0) return null;
-  return (input.axis === 'vertical' ? delta : -delta) / itemExtent;
+  const direction = input.axis === 'vertical' ? (input.verticalDirection ?? -1) : -1;
+  return direction * delta / itemExtent;
 }
 
 export function toolbarPanPosition(input: {

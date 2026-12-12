@@ -49,7 +49,7 @@ Radial swipes should follow pointer movement continuously through fractional pos
 
 **Why:** The user asked for smooth, uninterrupted scrolling and polished arc transitions without steps or visual popping.
 
-**How to apply:** Keep fractional swipe offsets in the rendered positions, reserve easing for opening and closing, suppress incidental hover motion during gestures, and remove transitions when reduced motion is enabled.
+**How to apply:** Keep fractional swipe offsets in the rendered positions, make vertical icon motion follow the finger (accounting for reversed angle order in the opposed tool arc), reserve easing for opening and closing, suppress incidental hover motion during gestures, and remove transitions when reduced motion is enabled.
 
 The opening ripple must use colors that contrast with the selected toolbar theme: deep petrol with restrained gold on light surfaces, and luminous aqua with warm gold on dark surfaces.
 
@@ -62,3 +62,9 @@ Use one saved arc-opening animation choice for both arcs: Ripple by default, wit
 **Why:** The user chose a shared setting for both arcs and asked for a broader gallery of familiar opening and closing effects.
 
 **How to apply:** Normalize missing or invalid saved values to Ripple; changing the selection should immediately update both arcs.
+
+Compact Huawei Radial by reducing orbit radii, not by shrinking tool buttons or icons. Keep the center fixed through closed, first-arc, and second-arc states, and retain the selected facing side for floating placements so a state transition cannot shift the center.
+
+**Why:** The user chose radius-only compaction and emphasized that both arcs and the center must stay visually consistent and aligned with touch.
+
+**How to apply:** Preserve button dimensions and per-arc scrolling; calculate open-drag positions in viewport coordinates and persist the selected side with the floating toolbar position.

@@ -89,15 +89,17 @@ test('radial horizontal swipes scroll continuously with drag distance', () => {
   assert.equal(radialToolScrollDelta({ deltaX: Number.NaN }), null);
 });
 
-test('Huawei radial swiping up reveals earlier tools from below and down reveals later tools from above', () => {
-  assert.equal(radialToolDragDelta({ delta: 36, axis: 'vertical' }), 1);
-  assert.equal(radialToolDragDelta({ delta: -36, axis: 'vertical' }), -1);
-  const visibleCount = 5;
+test('Huawei radial icons follow vertical finger movement in both arc layouts', () => {
+  assert.equal(radialToolDragDelta({ delta: -36, axis: 'vertical' }), 1);
+  assert.equal(radialToolDragDelta({ delta: 36, axis: 'vertical' }), -1);
   const startOffset = 8;
   const upOffset = startOffset + radialToolDragDelta({ delta: -36, axis: 'vertical' });
   const downOffset = startOffset + radialToolDragDelta({ delta: 36, axis: 'vertical' });
-  assert.equal(upOffset, 7, 'an upward drag adds an earlier item at the arc bottom');
-  assert.equal(downOffset + visibleCount - 1, startOffset + visibleCount, 'a downward drag adds the next item at the arc top');
+  assert.equal(upOffset, 9, 'an upward drag moves the icons upward on stacked arcs');
+  assert.equal(downOffset, 7, 'a downward drag moves the icons downward on stacked arcs');
+  assert.equal(radialToolDragDelta({ delta: -36, axis: 'vertical', verticalDirection: 1 }), -1,
+    'opposed tool arcs use the opposite scroll sign because their angle order is reversed');
+  assert.equal(radialToolDragDelta({ delta: 36, axis: 'vertical', verticalDirection: 1 }), 1);
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'horizontal' }), -1);
   assert.equal(radialToolDragDelta({ delta: Number.NaN, axis: 'vertical' }), null);
 });

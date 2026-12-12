@@ -364,3 +364,31 @@ mtime_ms = 1797063759896
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/2a4bb52c-6697-45d4-b4eb-117cb646310e/2ec13b1c-7210-40df-b76e-b1d92a64cff9"
 storage_version_token = "1797063794087374"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "pBXlo1nq1HHAKIwZDEtzb"
+uri = "file://generated-artifacts/huawei-radial-compact-first.jpg"
+type = "image"
+title = "Huawei Radial — القوس الأول"
+description = "معاينة الويب بعد تقليل نصف القطر مع الحفاظ على أحجام الأزرار."
+logical_id = "a4c46792-1bcb-4e18-805b-facd801bbe42"
+content_hash = "sha256:5796302aac9164df3e9fdcf82c78f4b90f4f22f6fc5a0e137d6467c9f7801a1c"
+size = 81517
+mtime_ms = 1797064982560
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/a4c46792-1bcb-4e18-805b-facd801bbe42/f16a6749-676a-47db-986e-cb039df8fae0"
+storage_version_token = "1797065003770131"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "f2MNFZ6ZpRYTFHgoSFzgg"
+uri = "file://generated-artifacts/huawei-radial-compact-second.jpg"
+type = "image"
+title = "Huawei Radial — القوسان"
+description = "معاينة الويب للقوسين؛ المركز والقوس الأول ثابتان عند فتح القوس الثاني."
+logical_id = "6b51c6f2-6ccc-4e8a-baab-ef4f75aafb04"
+content_hash = "sha256:2bb487d5babf004ae18b1fefe053debae917696292df5729ec612602190e54b7"
+size = 84172
+mtime_ms = 1797064983220
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/6b51c6f2-6ccc-4e8a-baab-ef4f75aafb04/d4f06fcf-2b27-4eb8-953a-1fb06a05ab85"
+storage_version_token = "1797065004151883"
+content_type = "image/jpeg"

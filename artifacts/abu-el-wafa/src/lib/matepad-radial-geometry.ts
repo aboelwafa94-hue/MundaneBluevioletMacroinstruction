@@ -55,14 +55,11 @@ export function matepadStackedArcRadii(
   toolArcRadius: number;
   radialGap: number;
 } {
-  const legacyToolGap = 48;
   const radialGap = Math.max(0, itemDiameter) + Math.max(0, visibleClearance);
-  const minimumFixedRadius = 40;
-  // Keep the first/tool arc exactly where the previous geometry placed it.
-  // The second/fixed arc now continues outward by one button diameter plus
-  // visible clearance, instead of consuming the inner space beside the hub.
-  const legacyInnerRadius = Math.max(minimumFixedRadius, baseOrbitRadius - legacyToolGap);
-  const toolArcRadius = Math.max(baseOrbitRadius, legacyInnerRadius + legacyToolGap);
+  const minimumToolRadius = 40;
+  // Keep tool buttons at full size while using a compact, calculated orbit.
+  // The second arc remains outside it by one button diameter plus clearance.
+  const toolArcRadius = Math.max(minimumToolRadius, baseOrbitRadius);
   const fixedArcRadius = toolArcRadius + radialGap;
   return { fixedArcRadius, toolArcRadius, radialGap };
 }

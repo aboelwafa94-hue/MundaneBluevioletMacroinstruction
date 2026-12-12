@@ -63,7 +63,16 @@ export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete'
 export type FloatingBarSeparator = 'separator1' | 'separator2' | 'separator3';
 export type FloatingBarItem = FloatingBarTool | FloatingBarSeparator | 'palette' | 'strokeWidth';
 export type RadialSeparator = 'radialSeparator1' | 'radialSeparator2' | 'radialSeparator3';
-type GripPointerStart = Pick<React.PointerEvent<HTMLElement>, 'button' | 'clientX' | 'clientY' | 'pointerId' | 'currentTarget'>;
+type RadialDragMetrics = {
+  openCenterX: number;
+  openCenterY: number;
+  closedCenterXIfArcOnRight: number;
+  closedCenterXIfArcOnLeft: number;
+  closedCenterY: number;
+};
+type GripPointerStart = Pick<React.PointerEvent<HTMLElement>, 'button' | 'clientX' | 'clientY' | 'pointerId' | 'currentTarget'> & {
+  radialDragMetrics?: RadialDragMetrics;
+};
 export type RadialMainAction = Exclude<MainToolbarItem, 'page-nav' | 'zoom-controls' | 'quick-controls' | 'presenter'>;
 export type RadialUtilityAction =
   | 'previous-page' | 'next-page' | 'undo' | 'redo' | 'zoom-in' | 'zoom-out'
@@ -102,7 +111,7 @@ export const RADIAL_TOOL_IDS: RadialToolItem[] = [
   ...RADIAL_MAIN_ACTION_IDS, ...RADIAL_UTILITY_ACTION_IDS,
 ];
 export interface PenPreset { brush: Brush; color: string; level: number; width?: number }
-export interface ToolbarState { dock: Dock; x: number; y: number; positioned: boolean; hidden: boolean; collapsed: boolean; style: ToolbarStyle }
+export interface ToolbarState { dock: Dock; x: number; y: number; positioned: boolean; hidden: boolean; collapsed: boolean; style: ToolbarStyle; matepadArcSide?: 'left' | 'right' }
 export const DEFAULT_TOOLBAR: ToolbarState = { dock: 'top', x: 80, y: 80, positioned: false, hidden: false, collapsed: false, style: 'matepad' };
 export interface ToolbarPresentation {
   opacity: number; size: 'small' | 'medium' | 'large'; classicRadialSize: number; matepadRadialSize: number; matepadRadialClosedSize: number; matepadIconSpacing: number; matepadArcLayout: MatepadArcLayout;
@@ -1154,6 +1163,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const dragInfo = useRef<{
     ox: number; oy: number; pw: number; ph: number; w: number; h: number; boundsHeight: number; px: number; py: number;
     startX: number; startY: number; x: number; y: number; moved: boolean; collapsedFloatingBar: boolean;
+    radialDragMetrics?: RadialDragMetrics;
   } | null>(null);
   const { dock } = p.state;
   const vertical = toolbarDockAxis(dock) === 'vertical';
@@ -1577,6 +1587,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       px: pb.left, py: pb.top,
       startX: e.clientX, startY: e.clientY, x: startX, y: r.top - pb.top, moved: false,
       collapsedFloatingBar: p.state.style === 'compact' && p.state.collapsed,
+      radialDragMetrics: e.radialDragMetrics,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
     setFly(null);
@@ -1585,8 +1596,12 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const onGripMove = (e: React.PointerEvent) => {
     const d = dragInfo.current; if (!d) return;
     if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 5) d.moved = true;
-    d.x = Math.max(0, Math.min(d.pw - d.w, e.clientX - d.px - d.ox));
-    d.y = Math.max(0, Math.min(d.ph - d.boundsHeight, e.clientY - d.py - d.oy));
+    const minX = d.radialDragMetrics ? 8 - d.px : 0;
+    const maxX = d.radialDragMetrics ? window.innerWidth - d.px - d.w - 8 : d.pw - d.w;
+    const minY = d.radialDragMetrics ? 8 - d.py : 0;
+    const maxY = d.radialDragMetrics ? window.innerHeight - d.py - d.boundsHeight - 8 : d.ph - d.boundsHeight;
+    d.x = Math.max(minX, Math.min(maxX, e.clientX - d.px - d.ox));
+    d.y = Math.max(minY, Math.min(maxY, e.clientY - d.py - d.oy));
     if (dragFrameRef.current !== null) return;
     dragFrameRef.current = window.requestAnimationFrame(() => {
       dragFrameRef.current = null;
@@ -1611,18 +1626,36 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       window.setTimeout(() => { suppressToolbarClickRef.current = false; }, 150);
     }
     const next = resolveToolbarDragDrop({
-      pointerX: e.clientX - d.px,
-      pointerY: e.clientY - d.py,
+      pointerX: d.radialDragMetrics ? e.clientX : e.clientX - d.px,
+      pointerY: d.radialDragMetrics ? e.clientY : e.clientY - d.py,
       offsetX: d.ox,
       offsetY: d.oy,
-      parentWidth: d.pw,
-      parentHeight: d.ph,
+      parentWidth: d.radialDragMetrics ? window.innerWidth : d.pw,
+      parentHeight: d.radialDragMetrics ? window.innerHeight : d.ph,
       toolbarWidth: d.w,
       toolbarHeight: d.h,
     });
+    let matepadArcSide: ToolbarState['matepadArcSide'];
+    if (d.radialDragMetrics) {
+      const targetScreenLeft = next.x;
+      const targetScreenTop = next.y;
+      if (next.dock === 'float') {
+        const centerOnScreenX = targetScreenLeft + d.radialDragMetrics.openCenterX;
+        matepadArcSide = centerOnScreenX <= window.innerWidth / 2 ? 'right' : 'left';
+        const closedCenterX = matepadArcSide === 'right'
+          ? d.radialDragMetrics.closedCenterXIfArcOnRight
+          : d.radialDragMetrics.closedCenterXIfArcOnLeft;
+        next.x = targetScreenLeft - d.px + d.radialDragMetrics.openCenterX - closedCenterX;
+        next.y = targetScreenTop - d.py + d.radialDragMetrics.openCenterY - d.radialDragMetrics.closedCenterY;
+      } else {
+        next.x = targetScreenLeft - d.px;
+        next.y = targetScreenTop - d.py;
+      }
+    }
     p.onState({
       ...p.state,
       ...next,
+      ...(p.state.style === 'matepad' ? { matepadArcSide: next.dock === 'float' ? matepadArcSide : undefined } : {}),
       ...(shouldExpandFloatingBarAfterDrop(p.state.style, next.dock) ? { collapsed: false } : {}),
     });
     setDrag(null);
@@ -3247,14 +3280,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const userClosedMateScale = p.presentation.matepadRadialClosedSize / 82;
   const closedMateFitScale = Math.min((viewport.width - 24) / closedMateBaseWidth, (viewport.height - 24) / closedMateBaseHeight);
   const closedMateScale = Math.max(0.5, Math.min(userClosedMateScale, closedMateFitScale));
-  const baseOrbitRadius = Math.round(openSize * (isMate ? 0.38 : isClassic ? 0.24 : 0.42));
+  const baseOrbitRadius = Math.round(openSize * (isMate ? 0.31 : isClassic ? 0.24 : 0.42));
   /*
-   * The selected tool carries a 2px ring and every tool with options carries a
-   * badge that sits outside its button, so the arc needs more room between
-   * neighbours than the button size alone. Widen the orbit just enough that
-   * adjacent buttons keep a ring-and-badge gap.
+   * Keep the button diameters fixed while bringing the arcs closer together.
+   * The remaining swipe window shows fewer entries on compact screens, and
+   * continuous arc scrolling still reaches every saved tool.
    */
-  const minNeighbourChord = itemSize + 16;
+  const minNeighbourChord = itemSize + 8;
   const neighbourStepDegrees = 36 * Math.min(1, mateSpacingFactor);
   const orbitRadius = isMate
     ? Math.round(Math.max(baseOrbitRadius, minNeighbourChord / (2 * Math.sin((Math.PI / 180) * neighbourStepDegrees / 2))))
@@ -3301,7 +3333,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           : p.state.positioned || p.state.dock === 'float'
             ? (radialParentRect?.left ?? 0) + p.state.x + radialWidth / 2
             : viewport.width / 2;
-  const mateFixedArcOnRight = radialCenterX <= viewport.width / 2;
+  const mateFixedArcOnRight = !drag && isMate && p.state.dock === 'float' && p.state.positioned && p.state.matepadArcSide
+    ? p.state.matepadArcSide === 'right'
+    : radialCenterX <= viewport.width / 2;
   const mateToolArcSvgTransform = `translate(${mateToolArcOffsetX * 100 / radialCanvasSize} ${mateToolArcOffsetY * 100 / radialCanvasSize})`;
   const mateFixedArcSvgTransform = `translate(${mateFixedArcOffsetX * 100 / radialCanvasSize} ${mateFixedArcOffsetY * 100 / radialCanvasSize})`;
   const mateStackedToolArcPath = matepadArcPath(mateToolArcOrbitRadius, radialCanvasSize, mateFixedArcOnRight ? 'right' : 'left');
@@ -3333,6 +3367,20 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
   const closedMateCenterX = mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22;
   const closedMateCenterY = closedMateOrbitRadius + 10;
+  const mateRadialDragMetrics: RadialDragMetrics = {
+    openCenterX: radialCanvasSize / 2,
+    openCenterY: radialCanvasSize / 2,
+    closedCenterXIfArcOnRight: 22 * closedMateScale,
+    closedCenterXIfArcOnLeft: (closedMateBaseWidth - 22) * closedMateScale,
+    closedCenterY: closedMateCenterY * closedMateScale,
+  };
+  const mateClosedDragMetrics: RadialDragMetrics = {
+    openCenterX: closedMateCenterX * closedMateScale,
+    openCenterY: closedMateCenterY * closedMateScale,
+    closedCenterXIfArcOnRight: 22 * closedMateScale,
+    closedCenterXIfArcOnLeft: (closedMateBaseWidth - 22) * closedMateScale,
+    closedCenterY: closedMateCenterY * closedMateScale,
+  };
   const mateCenterAnchorTranslate = isMate && open ? (() => {
     const closedCenterX = closedMateCenterX * closedMateScale;
     const closedCenterY = closedMateCenterY * closedMateScale;
@@ -3494,7 +3542,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       onGripDown({
         button: 0, pointerId: gesture.pointerId, clientX: gesture.startX, clientY: gesture.startY,
         currentTarget: event.currentTarget,
-      } as unknown as React.PointerEvent<HTMLElement>);
+        radialDragMetrics: isMate ? (open ? mateRadialDragMetrics : mateClosedDragMetrics) : undefined,
+      });
     }
     if (gesture.dragging) {
       event.preventDefault();
@@ -4081,6 +4130,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           delta: coordinate - previousCoordinate,
           axis: start.axis,
           itemExtent: mateSwipeItemExtent,
+          verticalDirection: start.arc === 'tool' && p.presentation.matepadArcLayout === 'opposed' ? 1 : -1,
         });
         if (scrollDelta !== null) {
           scheduleMateArcScroll(start.arc, scrollDelta);
@@ -4258,12 +4308,25 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const parent = rootRef.current?.offsetParent as HTMLElement | null;
   const parentWidth = parent?.clientWidth ?? viewport.width;
   const parentHeight = parent?.clientHeight ?? viewport.height;
+  const [radialAnchorX, radialAnchorY] = mateCenterAnchorTranslate
+    ? mateCenterAnchorTranslate.split(/\s+/).map((value) => Number.parseFloat(value) || 0)
+    : [0, 0];
+  const floatAnchorX = isMate && open && !drag ? radialAnchorX : 0;
+  const floatAnchorY = isMate && open && !drag ? radialAnchorY : 0;
+  const floatMinX = isMate ? 8 - (radialParentRect?.left ?? 0) - floatAnchorX : 8 - floatAnchorX;
+  const floatMaxX = isMate
+    ? viewport.width - 8 - (radialParentRect?.left ?? 0) - radialWidth - floatAnchorX
+    : parentWidth - radialWidth - 8 - floatAnchorX;
+  const floatMinY = isMate ? 8 - (radialParentRect?.top ?? 0) - floatAnchorY : 8 - floatAnchorY;
+  const floatMaxY = isMate
+    ? viewport.height - 8 - (radialParentRect?.top ?? 0) - radialHeight - floatAnchorY
+    : parentHeight - radialHeight - 8 - floatAnchorY;
   const baseRadialPos: CSSProperties = drag
     ? { left: drag.x, top: drag.y }
     : p.state.dock === 'float'
       ? {
-          left: Math.max(8, Math.min(p.state.x, parentWidth - radialWidth - 8)),
-          top: Math.max(8, Math.min(p.state.y, parentHeight - radialHeight - 8)),
+          left: Math.max(floatMinX, Math.min(p.state.x, floatMaxX)),
+          top: Math.max(floatMinY, Math.min(p.state.y, floatMaxY)),
         }
       : pos;
   const radialPos: CSSProperties = !open && isMate && !drag && p.state.positioned
@@ -4416,7 +4479,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       fly ? 'z-[70]' : edgeTuckExpanded ? 'z-[85]' : 'z-30',
       !drag && 'transition-[top,left,right,bottom,width,height,transform,translate] ease-out')}
       style={{ ...radialPos, ...(edgeTucked && edgeTuck ? { transform: `translateX(${edgeTuck.shift}px)` } : {}),
-        translate: mateCenterAnchorTranslate,
+        translate: drag ? undefined : mateCenterAnchorTranslate,
         width: radialWidth, height: radialHeight,
         transitionDuration: drag ? '0ms' : `${animationMs}ms`,
         transitionTimingFunction: 'cubic-bezier(.22, 1, .36, 1)',
@@ -4499,7 +4562,14 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           ? <div data-testid="button-radial-grip" role="group" aria-label={t('مقبض تحريك الشريط', 'Toolbar drag handle')} tabIndex={p.presentation.locked ? -1 : 0}
               onPointerDown={(event) => {
                 if ((event.target as HTMLElement).closest('[data-testid="button-radial-close"]')) return;
-                onGripDown(event);
+               onGripDown({
+                 button: event.button,
+                 clientX: event.clientX,
+                 clientY: event.clientY,
+                 pointerId: event.pointerId,
+                 currentTarget: event.currentTarget,
+                 radialDragMetrics: mateRadialDragMetrics,
+               });
               }} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
               className="radial-center-surface radial-c-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"

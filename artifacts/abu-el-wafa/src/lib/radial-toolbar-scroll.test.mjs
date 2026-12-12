@@ -28,6 +28,7 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(component, /mateArcAtPoint\(event\.clientX, event\.clientY, ringBounds \?\? null\)/);
   assert.match(component, /visibleMateToolEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'tool'\)\)/);
   assert.match(component, /visibleMateFixedEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'fixed'\)\)/);
+  assert.match(component, /verticalDirection: start\.arc === 'tool' && p\.presentation\.matepadArcLayout === 'opposed' \? 1 : -1/);
   assert.match(component, /MATEPAD_ARC_SHAPE_CATALOG/);
   assert.match(component, /radial-tool-motion-icon radial-quick-color-slot/);
   assert.match(component, /const iconTint = radialIconTint\(entry\.id, p\.presentation\.theme, true\)/);
@@ -35,10 +36,18 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(itemSettings, /onToolArcItems/);
   assert.match(itemSettings, /onFixedArcItems/);
   assert.match(settings, /MatepadArcItemsSettings/);
-  assert.match(geometry, /const legacyToolGap = 48/);
+  assert.match(geometry, /const minimumToolRadius = 40/);
   assert.match(geometry, /const fixedArcRadius = toolArcRadius \+ radialGap/);
   assert.match(component, /const closedCenterX = closedMateCenterX \* closedMateScale/);
   assert.match(component, /const closedCenterY = closedMateCenterY \* closedMateScale/);
+  assert.match(component, /radialDragMetrics: mateRadialDragMetrics/);
+  assert.match(component, /if \(d\.radialDragMetrics\) \{[\s\S]*?if \(next\.dock === 'float'\)/);
+  assert.match(component, /matepadArcSide\?: 'left' \| 'right'/);
+  assert.match(component, /matepadArcSide: next\.dock === 'float' \? matepadArcSide : undefined/);
+  assert.match(component, /p\.state\.matepadArcSide === 'right'/);
+  assert.match(component, /const baseOrbitRadius = Math\.round\(openSize \* \(isMate \? 0\.31/);
+  assert.match(component, /const minNeighbourChord = itemSize \+ 8/);
+  assert.match(component, /const floatAnchorX = isMate && open && !drag \? radialAnchorX : 0/);
   assert.match(css, /\.radial-tool-motion-icon\.radial-quick-color-slot\s*\{\s*position:\s*relative;\s*width:\s*22px;\s*height:\s*22px/s);
   assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
 });
@@ -53,11 +62,11 @@ test('Huawei radial keeps one stable first-arc geometry while the concentric sec
   assert.match(component, /const mateSecondArcVisible = isMate && \(mateRadialLevel === 2/);
   assert.match(component, /radialVisualOpen && isMate && mateToolArcVisible/);
   assert.match(component, /radialVisualOpen && mateSecondArcVisible/);
-  assert.match(component, /translate: mateCenterAnchorTranslate/);
+  assert.match(component, /translate: drag \? undefined : mateCenterAnchorTranslate/);
   assert.match(component, /const mateCenterAnchorTranslate = isMate && open/);
   assert.match(component, /visibleMateToolEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'tool'\)\)/);
   assert.match(component, /visibleMateFixedEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'fixed'\)\)/);
-  assert.match(geometry, /const legacyToolGap = 48/);
+  assert.match(geometry, /const minimumToolRadius = 40/);
   assert.match(geometry, /const fixedArcRadius = toolArcRadius \+ radialGap/);
   assert.match(component, /resolveMatepadStackedArcGeometry\(\{[\s\S]*?toolOffset:[\s\S]*?fixedOffset:/);
   assert.match(component, /mateCanvasViewportLimit/);
@@ -87,7 +96,7 @@ test.skip('legacy Huawei radial keeps scrollable tools separate from fixed contr
   assert.match(component, /radialSuppressClickRef\.current = true/);
   assert.match(component, /data-radial-ignore-swipe/);
   assert.match(component, /toolHalf\.addEventListener\('wheel', onMateRingWheel, \{ passive: false \}\)/);
-  assert.match(component, /radialToolDragDelta\(\{\s*delta: coordinate - previousCoordinate,\s*axis: start\.axis,\s*itemExtent: 36,\s*\}\)/);
+  assert.match(component, /radialToolDragDelta\(\{\s*delta: coordinate - previousCoordinate,\s*axis: start\.axis,\s*itemExtent: mateSwipeItemExtent,\s*verticalDirection: start\.arc === 'tool' && p\.presentation\.matepadArcLayout === 'opposed' \? 1 : -1,\s*\}\)/);
   assert.match(component, /radialToolScrollDelta\(\{ deltaX: -rawDelta \* unitScale, itemExtent: 80 \}\)/);
   assert.match(component, /const mateEntries = \[\s*\.\.\.mainEntriesWithSeparators,\s*\.\.\.shapeEntries,\s*\.\.\.utilityEntries,/);
   assert.match(component, /mateEntries\.slice\(mateFirstIndex, mateLastIndex\)/);
@@ -227,13 +236,11 @@ test('Huawei radial leaves touch space between the ellipsis and the second arc',
     `first tool and ellipsis need separate hit areas, got ${centerDistance.toFixed(1)}px`);
 });
 
-test('stacked Huawei arcs keep the original first radius and continue outward by a uniform hit-area gap', () => {
+test('stacked Huawei arcs compact their radius and keep the full button size', () => {
   for (const baseOrbitRadius of [52, 68, 92, 126]) {
-    const legacyInnerRadius = Math.max(40, baseOrbitRadius - 48);
-    const originalFirstRadius = Math.max(baseOrbitRadius, legacyInnerRadius + 48);
     const radii = matepadStackedArcRadii(baseOrbitRadius, 36, 12);
-    assert.equal(radii.toolArcRadius, originalFirstRadius,
-      'the first arc keeps its previous open-size-derived position');
+    assert.equal(radii.toolArcRadius, Math.max(40, baseOrbitRadius),
+      'the first arc uses the compact radius and keeps the button size');
     assert.equal(radii.fixedArcRadius - radii.toolArcRadius, 48,
       'the second arc is one 36px button plus 12px clearance farther out');
     assert.ok(radii.fixedArcRadius > radii.toolArcRadius);
