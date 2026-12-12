@@ -1,5 +1,5 @@
 export type ToolbarIconSizes = { matepad: number; radial: number; dock: number };
-export const DEFAULT_TOOLBAR_ICON_SIZES: ToolbarIconSizes = { matepad: 18, radial: 18, dock: 18 };
+export const DEFAULT_TOOLBAR_ICON_SIZES: ToolbarIconSizes = { matepad: 16, radial: 18, dock: 18 };
 
 export function normalizeToolbarIconSizes(value: unknown): ToolbarIconSizes {
   const candidate = value && typeof value === 'object' && !Array.isArray(value)

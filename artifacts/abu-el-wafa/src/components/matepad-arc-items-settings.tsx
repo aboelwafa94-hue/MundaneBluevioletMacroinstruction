@@ -1,4 +1,5 @@
 import { MATEPAD_ARC_CONTROL_CATALOG, MATEPAD_ARC_SHAPE_CATALOG, RADIAL_TOOL_CATALOG, type MatepadArcItem } from '@/components/floating-toolbar';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -9,6 +10,13 @@ interface Props {
 }
 
 const catalog = [...RADIAL_TOOL_CATALOG, ...MATEPAD_ARC_SHAPE_CATALOG, ...MATEPAD_ARC_CONTROL_CATALOG];
+const moveItem = (items: MatepadArcItem[], index: number, delta: -1 | 1) => {
+  const target = index + delta;
+  if (target < 0 || target >= items.length) return items;
+  const next = [...items];
+  [next[index], next[target]] = [next[target]!, next[index]!];
+  return next;
+};
 
 export function MatepadArcItemsSettings({
   toolArcItems, fixedArcItems, onToolArcItems, onFixedArcItems,
@@ -44,6 +52,30 @@ export function MatepadArcItemsSettings({
           </button>;
         })}
       </div>
+      <ol className="max-h-40 space-y-1 overflow-y-auto border-t border-border pt-2" aria-label={`${label} ترتيب الأيقونات`}>
+        {items.map((id, index) => {
+          const item = catalog.find((candidate) => candidate.id === id);
+          if (!item) return null;
+          const Icon = item.icon;
+          return <li key={id} data-testid={`matepad-${arc}-arc-order-${id}`}
+            className="flex min-h-9 items-center gap-2 rounded-lg border border-border/70 bg-background/30 px-2">
+            <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate text-xs">{item.labelAr}</span>
+            <button type="button" data-testid={`matepad-${arc}-arc-order-up-${id}`}
+              aria-label={`تحريك ${item.labelAr} لأعلى`} disabled={index === 0}
+              onClick={() => onChange(moveItem(items, index, -1))}
+              className="grid size-7 place-items-center rounded-md hover:bg-secondary disabled:opacity-30">
+              <ChevronUp className="size-3.5" />
+            </button>
+            <button type="button" data-testid={`matepad-${arc}-arc-order-down-${id}`}
+              aria-label={`تحريك ${item.labelAr} لأسفل`} disabled={index === items.length - 1}
+              onClick={() => onChange(moveItem(items, index, 1))}
+              className="grid size-7 place-items-center rounded-md hover:bg-secondary disabled:opacity-30">
+              <ChevronDown className="size-3.5" />
+            </button>
+          </li>;
+        })}
+      </ol>
     </section>
   );
 

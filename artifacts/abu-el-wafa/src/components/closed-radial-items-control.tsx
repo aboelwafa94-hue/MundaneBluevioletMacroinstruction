@@ -39,9 +39,9 @@ export function ClosedRadialItemsControl({
     <section data-testid="closed-radial-items-control" className={cn('space-y-3', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h4 className="text-sm font-semibold">{t('أيقونات الراديال المطوي', 'Collapsed radial icons')}</h4>
+          <h4 className="text-sm font-semibold">{t('اختصارات Huawei Radial عند الحافة', 'Huawei radial edge shortcuts')}</h4>
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            {t('اختر أي عدد من الاختصارات المتاحة؛ تتباعد تلقائيًا حسب العدد. زر الوسط يظل للفتح والتحريك.', 'Choose any number of available shortcuts; spacing adapts to the count. The center button stays available to open and move the radial.')}
+            {t('اختر الأيقونات التي تظهر عند فتح الراديال المطوي قرب حافة الشاشة، ورتّبها. تختفي الاختصارات عند فتح القوسين؛ ويظل زر الوسط للفتح والتحريك.', 'Choose and order the shortcuts shown when the collapsed radial is opened near a screen edge. They hide when the two arcs open; the center button remains available to open and move the radial.')}
           </p>
         </div>
         <output data-testid="closed-radial-item-count" className="rounded-full border border-border px-2.5 py-1 text-xs font-mono-num">

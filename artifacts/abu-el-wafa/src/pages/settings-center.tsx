@@ -2547,7 +2547,7 @@ export default function SettingsCenterPage() {
                 ]} />}
               {toolbar.style !== 'compact' && <RangeField testId="input-toolbar-opacity" label="شفافية الخلفية" value={toolbarPresentation.opacity} min={0} max={100} onChange={(v) => updateToolbarPresentation({ opacity: v })} />}
               {toolbar.style !== 'compact' && <div className="grid gap-3 rounded-xl border border-border p-3 md:grid-cols-2">
-                <RangeField testId="range-matepad-icon-size" label="أيقونات Huawei Radial" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"
+                <RangeField testId="range-matepad-icon-size" label="حجم أيقونات الاختصارات والقوسين" value={toolbarPresentation.iconSizes.matepad} min={12} max={32} suffix=" px"
                   onChange={(matepad) => updateToolbarPresentation({ iconSizes: { ...toolbarPresentation.iconSizes, matepad } })} />
                 <RangeField testId="range-matepad-icon-spacing" label="المسافة بين أيقونات Huawei Radial" value={toolbarPresentation.matepadIconSpacing} min={80} max={150} step={5} suffix="%"
                   onChange={(matepadIconSpacing) => updateToolbarPresentation({ matepadIconSpacing })} />
@@ -2577,6 +2577,9 @@ export default function SettingsCenterPage() {
               </div>}
               {toolbar.style !== 'compact' && <p data-testid="help-matepad-icon-spacing" className="text-xs leading-relaxed text-muted-foreground">
                 ارفع النسبة لتباعد الألوان وأيقونة WRITE/SCROLL والأدوات؛ وخفّضها لتقريبها. التغيير خاص بـ Huawei Radial ولا يغيّر Smart Dock أو الراديال المقسّم.
+              </p>}
+              {toolbar.style === 'matepad' && <p className="text-xs leading-relaxed text-muted-foreground">
+                حجم الأيقونة يطبق على الاختصارات السريعة والقوسين معًا؛ تظل دوائر الألوان السريعة أصغر.
               </p>}
               {toolbar.style === 'matepad' && <p data-testid="help-matepad-arc-position" className="text-xs leading-relaxed text-muted-foreground">
                 اضبط موضع قوس الأدوات وقوس الأزرار كلًّا على حدة؛ يظل مركز الراديال ثابتًا، وتبقى إزاحة كل قوس محفوظة. السحب داخل قوس الأدوات يظل للتنقل بين الأدوات المخفية.
@@ -2646,7 +2649,7 @@ export default function SettingsCenterPage() {
             <MatepadArcAnimationPicker value={toolbarPresentation.matepadArcOpenAnimation}
               onChange={(matepadArcOpenAnimation) => updateToolbarPresentation({ matepadArcOpenAnimation })} />
           </SettingCard>}
-          {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="تخصيص الجزء المطوي" description="هذا التخصيص خاص بـ Huawei Radial، ويظل محفوظًا عند تغيير التخطيط.">
+          {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="اختصارات Huawei Radial عند الحافة" description="اختر ورتّب الاختصارات التي تظهر عند اللمسة الأولى قرب الحافة؛ وتختفي عند فتح القوسين.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}
               onChange={(closedRadialItems) => updateToolbarPresentation({ closedRadialItems })}
