@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   DEFAULT_CLOSED_RADIAL_ITEMS,
   CLOSED_RADIAL_ITEM_IDS,
+  closedRadialDragDelta,
   closedRadialOrbitRadius,
   moveClosedRadialItem,
   normalizeClosedRadialItems,
@@ -36,6 +37,12 @@ test('closed radial can add the laser, calculator, whiteboard, and teacher tools
   const selected = requested.reduce((items, item) => toggleClosedRadialItem(items, item, true), []);
   assert.deepEqual(selected, requested);
   assert.deepEqual(toggleClosedRadialItem(selected, 'calculator', false), ['laser', 'whiteboard', 'teacherTools']);
+});
+
+test('collapsed shortcut swipes move the icons with the finger', () => {
+  assert.ok(closedRadialDragDelta(-30) > 0, 'upward finger movement advances icons toward the top');
+  assert.ok(closedRadialDragDelta(30) < 0, 'downward finger movement advances icons toward the bottom');
+  assert.equal(closedRadialDragDelta(Number.NaN), 0);
 });
 
 test('closed radial order moves selected items and ignores out-of-range moves', () => {

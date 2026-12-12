@@ -14,3 +14,4 @@ export function normalizeClosedRadialItems(value: unknown): ClosedRadialItem[];
 export function toggleClosedRadialItem(value: unknown, item: ClosedRadialItem, checked: boolean): ClosedRadialItem[];
 export function moveClosedRadialItem(value: unknown, item: ClosedRadialItem, delta: number): ClosedRadialItem[];
 export function closedRadialOrbitRadius(count: number, spacingFactor?: number, minimumSpacing?: number): number;
+export function closedRadialDragDelta(deltaY: number, itemExtent?: number): number;

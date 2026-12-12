@@ -9,6 +9,7 @@ test('collapsed Radial Huawei shows a fixed number of slots and scrolls the rest
   assert.match(component, /closedRadialItems\.slice\(\s*closedFirstIndex,\s*closedFirstIndex \+ CLOSED_RADIAL_SLOTS \+ \(closedMaxScroll > 0 \? 1 : 0\),?\s*\)/);
   assert.match(component, /closedScrollFraction = normalizedClosedScrollOffset - closedFirstIndex/);
   assert.match(component, /closedMaxScroll > 0 \? index - closedScrollFraction : index/);
+  assert.match(component, /scheduleClosedScroll\(closedRadialDragDelta\(dy\)\)/);
   assert.match(component, /closedMaxScroll > 0 \? CLOSED_RADIAL_SLOTS : closedVisibleItems\.length/);
   assert.match(component, /closedRadialOrbitRadius\(closedSlotCount, mateSpacingFactor\)/);
   assert.match(component, /data-testid="radial-closed-arc"\s+onPointerDown=\{onClosedArcPointerDown\}/);

@@ -3783,3 +3783,57 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
 
 /* 3D models route: hide the floating tip card so it cannot cover grid buttons or viewer controls. */
 :root[data-hide-floating-tips="true"] [data-testid="startup-advice-notice"] { display: none; }
+
+/* Keep MatePad's full-arc circles visually aligned with the 28px edge shortcuts.
+   The 36px button remains the touch target; only its visible face is compact. */
+.radial-c-tool-button {
+  position: relative;
+  isolation: isolate;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.radial-c-tool-button::before {
+  position: absolute;
+  inset: 4px;
+  z-index: 0;
+  border: 1px solid hsl(220 18% 52% / .3);
+  border-radius: 9999px;
+  background: hsl(0 0% 98% / .97);
+  box-shadow: 0 2px 6px hsl(222 60% 2% / .26), inset 0 1px 0 white;
+  content: "";
+  pointer-events: none;
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+.radial-c-tool-button > * {
+  position: relative;
+  z-index: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .radial-c-tool-button:hover::before {
+    border-color: hsl(41 68% 50% / .9);
+    background: hsl(0 0% 100% / .99);
+    box-shadow: 0 2px 8px hsl(222 60% 2% / .32), inset 0 1px 0 white;
+  }
+}
+.radial-c-tool-button[data-active="true"]::before {
+  border-color: hsl(var(--gold));
+  background: hsl(45 95% 86% / .98);
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .95), 0 2px 8px hsl(222 60% 2% / .28);
+  transform: scale(1.14);
+}
+[data-toolbar-theme="light"] .radial-c-tool-button[data-active="true"]::before {
+  border-color: hsl(0 0% 7% / .96);
+  background: hsl(45 95% 93% / .99);
+  box-shadow: 0 0 0 1.5px hsl(0 0% 7% / .9), 0 2px 7px hsl(222 20% 8% / .2);
+}
+.radial-c-tool-button[data-radial-modern-3d="true"]::before {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.radial-c-tool-button[data-radial-modern-3d="true"][data-active="true"]::before {
+  border-color: hsl(var(--gold));
+  box-shadow: 0 0 0 2px hsl(var(--gold) / .95);
+}

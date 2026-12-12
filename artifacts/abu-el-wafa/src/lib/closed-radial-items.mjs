@@ -94,3 +94,10 @@ export function closedRadialOrbitRadius(count, spacingFactor = 1, minimumSpacing
   const requiredRadius = (minimumSpacing * safeSpacing) / (2 * Math.sin(step / 2));
   return Math.ceil(Math.max(baseRadius, requiredRadius));
 }
+
+/** A vertical finger drag moves the visible shortcuts in that same direction. */
+export function closedRadialDragDelta(deltaY, itemExtent = 30) {
+  const delta = Number.isFinite(deltaY) ? deltaY : 0;
+  const extent = Math.max(1, Number(itemExtent) || 30);
+  return delta === 0 ? 0 : -delta / extent;
+}

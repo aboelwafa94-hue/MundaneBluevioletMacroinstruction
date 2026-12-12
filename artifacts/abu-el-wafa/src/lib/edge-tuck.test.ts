@@ -37,13 +37,12 @@ test('radial tuck is wired without touching the drag handlers', () => {
   assert.match(src, /const edgeTuckGeom = isMate && !drag/);
 });
 
-test('radial closed arc icons pop in one after another, visual only and reduced-motion safe', () => {
+test('radial closed arc uses its configured opening animation and respects no-motion mode', () => {
   const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8');
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
-  assert.match(css, /@keyframes radial-icon-pop-in/);
-  assert.match(css, /\[data-radial-pop-in\] > \*:nth-child\(2\) \{ animation-delay: 45ms; \}/);
-  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\[data-radial-pop-in\] > \* \{ animation: none; \}/);
-  assert.match(src, /key=\{edgeTucked \? 'tucked' : 'open'\} data-radial-pop-in/);
+  assert.match(css, /\.radial-closed-arc\s*\{[^}]*animation:\s*radial-arc-open/s);
+  assert.match(css, /\[data-radial-animation="none"\] \.radial-closed-arc \{ animation: none; \}/);
+  assert.match(src, /data-testid="radial-closed-arc"/);
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
 });
 
@@ -77,14 +76,22 @@ test('tucked radial: the first tap reveals the first half rather than opening th
   const edgeBranch = clickHandler.slice(edgeBranchStart, edgeBranchEnd);
   assert.match(edgeBranch, /setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
   assert.doesNotMatch(edgeBranch, /setOpen\(true\)/);
-  assert.match(src, /mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded/);
+  assert.match(src, /mateRadialLevel === 0 \|\| drag \|\| edgeRadialExpanded/);
 });
 
 test('radial at the side edge keeps the first arc open and the revealed centre above the edge-swipe strip', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
   assert.match(src, /const edgeTuck = open \? null : edgeTuckGeom;/);
-  assert.match(src, /if \(open && edgeTuckGeom\) close\(\);/);
-  assert.match(src, /const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null/);
-  assert.match(src, /if \(!isMate \|\| mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded\) return/);
+  assert.match(src, /if \(open && edgeTuckGeom && !edgeRadialExpanded\) close\(\)/);
+  assert.match(src, /const edgeRadialExpanded = mateRadialLevel > 0 && edgeTuckExpanded && edgeTuckGeom !== null/);
+  assert.match(src, /if \(!isMate \|\| mateRadialLevel === 0 \|\| drag \|\| edgeRadialExpanded\) return/);
   assert.match(src, /edgeTuckExpanded \? 'z-\[85\]'/);
+});
+
+test('edge shortcuts hide when both arcs open and the third tap returns to tucked center', () => {
+  const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
+  assert.match(src, /if \(edgeTucked\) \{[\s\S]*?setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
+  assert.match(src, /setOpen\(nextLevel > 0 && \(nextLevel === 2 \|\| !edgeTuckExpanded\)\)/);
+  assert.match(src, /\{!radialVisualOpen && isMate && <>[\s\S]*?data-testid="radial-closed-arc"/);
+  assert.match(src, /setMateRadialLevel\(0\);\s*setEdgeTuckExpanded\(false\);\s*setOpen\(false\)/);
 });

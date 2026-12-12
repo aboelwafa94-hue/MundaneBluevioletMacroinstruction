@@ -29,7 +29,7 @@ import { radialToolDragDelta, radialToolScrollDelta, radialToolSettingsPosition,
 import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
-import { closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
+import { closedRadialDragDelta, closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { radialEdgeTuck } from '@/lib/edge-tuck';
 import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
@@ -3293,7 +3293,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
    * The remaining swipe window shows fewer entries on compact screens, and
    * continuous arc scrolling still reaches every saved tool.
    */
-  const minNeighbourChord = itemSize + 8;
+   const minNeighbourChord = isMate ? MATEPAD_TOOL_BUTTON_SIZE + 8 : itemSize + 8;
   const neighbourStepDegrees = 36 * Math.min(1, mateSpacingFactor);
   const orbitRadius = isMate
     ? Math.round(Math.max(baseOrbitRadius, minNeighbourChord / (2 * Math.sin((Math.PI / 180) * neighbourStepDegrees / 2))))
@@ -3361,7 +3361,6 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : null;
   const edgeTuck = open ? null : edgeTuckGeom;
   const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
-  const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null;
   const edgeRadialExpanded = mateRadialLevel > 0 && edgeTuckExpanded && edgeTuckGeom !== null;
   const pinnedMateArcLevel = matepadPinnedArcLevel(p.presentation.matepadArcPinMode);
   useEffect(() => {
@@ -3457,7 +3456,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       e.preventDefault();
       const dy = e.clientY - st.lastY;
       st.lastY = e.clientY;
-       scheduleClosedScroll(-dy / 30);
+       scheduleClosedScroll(closedRadialDragDelta(dy));
     };
     const finish = (e: globalThis.PointerEvent) => {
       const st = closedSwipeRef.current;
@@ -4707,8 +4706,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               style={{ left: position.left - 14, top: position.top - 14, ...radialHoverOffset(position.left - closedMateCenterX, position.top - closedMateCenterY) }}>
               <span className="radial-tool-motion-icon">{radialIconVisual(p.inputMode === 'write' ? 'input-mode-write' : 'input-mode-scroll',
                 p.inputMode === 'write'
-                  ? <AnnotationPenIcon className="size-4" style={{ color: '#ffffff', strokeWidth: 2.8, opacity: 1 }} />
-                  : <Hand className="size-4" style={{ color: '#174e63', strokeWidth: 2.8, opacity: 1 }} />, 16)}
+                  ? <AnnotationPenIcon style={{ width: mateIconSize, height: mateIconSize, color: '#ffffff', strokeWidth: 2.8, opacity: 1 }} />
+                  : <Hand style={{ width: mateIconSize, height: mateIconSize, color: '#174e63', strokeWidth: 2.8, opacity: 1 }} />, mateIconSize)}
               </span>
             </button>;
           }

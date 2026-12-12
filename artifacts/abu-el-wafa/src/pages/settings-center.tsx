@@ -317,7 +317,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'matepad-arc-layout': ['ترتيب أقواس Huawei Radial', 'Huawei radial arc layout', 'اختر قوسين متتابعين على الجهة نفسها أو قوسًا على كل جهة.', 'Choose two stacked arcs on one side or one arc on each side.'],
   'matepad-arc-position': ['موضع كل قوس في Huawei Radial', 'Huawei radial arc positions', 'اضبط موضع كل قوس أدوات بشكل مستقل مع بقاء المركز ثابتًا.', 'Set each tool arc position independently while keeping the center fixed.'],
   'matepad-arc-pinning': ['طي أقواس Huawei Radial أو تثبيتها', 'Collapse or pin Huawei radial arcs', 'تلقائي أو تثبيت قوس واحد أو القوسين مع استمرار السحب الداخلي.', 'Automatic, pin one arc, or pin both while keeping internal swiping.'],
-  'closed-radial-items': ['أيقونات الراديال المطوي', 'Collapsed radial icons', 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.', 'Choose how many icons appear, which ones, and their order.'],
+  'closed-radial-items': ['اختصارات Huawei Radial عند الحافة', 'Huawei radial edge shortcuts', 'اختر الأيقونات السريعة التي تظهر قرب الحافة ورتّبها.', 'Choose and order the quick icons shown near the screen edge.'],
   'toolbar-order': ['ترتيب أدوات الشريط', 'Toolbar tool order', 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.', 'Reorder tools and choose which layouts show them.'],
   'smart-dock-tools': ['إدارة أدوات Smart Dock', 'Manage Smart Dock tools', 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.', 'Add, hide, and reorder tools with a live preview.'],
   'smart-dock-docking': ['تثبيت الشريط الذكي', 'Dock Smart Dock', 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.', 'Dock it to an edge and configure compact or hidden behavior.'],
@@ -384,7 +384,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'matepad-arc-layout', categoryId: 'radial', title: 'ترتيب أقواس Huawei Radial', description: 'قوسان متتابعان أو قوس على كل جهة.' },
   { id: 'matepad-arc-position', categoryId: 'radial', title: 'موضع كل قوس في Huawei Radial', description: 'غيّر موضع قوس الأدوات الأول والثاني كلًّا على حدة.' },
   { id: 'matepad-arc-pinning', categoryId: 'radial', title: 'طي أقواس Huawei Radial أو تثبيتها', description: 'اختر التبديل التلقائي أو تثبيت قوس أو قوسين.' },
-  { id: 'closed-radial-items', categoryId: 'radial', title: 'أيقونات الراديال المطوي', description: 'اختيار عدد الأيقونات الظاهرة ونوعها وترتيبها.' },
+  { id: 'closed-radial-items', categoryId: 'radial', title: 'اختصارات Huawei Radial عند الحافة', description: 'اختر الاختصارات السريعة التي تظهر قرب الحافة ورتّبها.' },
   { id: 'toolbar-order', categoryId: 'radial', title: 'ترتيب أدوات الشريط', description: 'إعادة ترتيب الأدوات وإظهارها في التخطيطات.' },
   { id: 'smart-dock-tools', categoryId: 'radial', title: 'إدارة أدوات Smart Dock', description: 'إضافة الأدوات وإخفاؤها وإعادة ترتيبها مع معاينة مباشرة.' },
   { id: 'smart-dock-docking', categoryId: 'radial', title: 'تثبيت الشريط الذكي', description: 'تثبيت أعلى أو أسفل أو يمين أو يسار مع الوضع المدمج والإخفاء.' },
@@ -2649,7 +2649,7 @@ export default function SettingsCenterPage() {
             <MatepadArcAnimationPicker value={toolbarPresentation.matepadArcOpenAnimation}
               onChange={(matepadArcOpenAnimation) => updateToolbarPresentation({ matepadArcOpenAnimation })} />
           </SettingCard>}
-          {toolbar.style !== 'compact' && <SettingCard id="closed-radial-items" title="اختصارات Huawei Radial عند الحافة" description="اختر ورتّب الاختصارات التي تظهر عند اللمسة الأولى قرب الحافة؛ وتختفي عند فتح القوسين.">
+          {toolbar.style === 'matepad' && <SettingCard id="closed-radial-items" title="اختصارات Huawei Radial عند الحافة" description="اختر ورتّب الاختصارات التي تظهر عند اللمسة الأولى قرب الحافة؛ وتختفي عند فتح القوسين.">
             <ClosedRadialItemsControl
               items={toolbarPresentation.closedRadialItems}
               onChange={(closedRadialItems) => updateToolbarPresentation({ closedRadialItems })}

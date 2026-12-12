@@ -28,13 +28,15 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(component, /mateArcAtPoint\(event\.clientX, event\.clientY, ringBounds \?\? null\)/);
   assert.match(component, /visibleMateToolEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'tool'\)\)/);
   assert.match(component, /visibleMateFixedEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'fixed'\)\)/);
-  assert.match(component, /verticalDirection: start\.arc === 'tool' && p\.presentation\.matepadArcLayout === 'opposed' \? 1 : -1/);
+  assert.match(component, /verticalDirection: start\.arc === 'tool' && mateArcLayout === 'opposed' \? 1 : -1/);
   assert.match(component, /MATEPAD_ARC_SHAPE_CATALOG/);
   assert.match(component, /radial-tool-motion-icon radial-quick-color-slot/);
   assert.match(component, /const iconTint = radialIconTint\(entry\.id, p\.presentation\.theme, true\)/);
   assert.match(itemSettings, /MATEPAD_ARC_SHAPE_CATALOG/);
   assert.match(itemSettings, /onToolArcItems/);
   assert.match(itemSettings, /onFixedArcItems/);
+  assert.match(itemSettings, /matepad-\$\{arc\}-arc-order-up-\$\{id\}/);
+  assert.match(itemSettings, /onChange\(moveItem\(items, index, -1\)\)/);
   assert.match(settings, /MatepadArcItemsSettings/);
   assert.match(geometry, /const minimumToolRadius = 40/);
   assert.match(geometry, /const fixedArcRadius = toolArcRadius \+ radialGap/);
@@ -46,9 +48,15 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(component, /matepadArcSide: next\.dock === 'float' \? matepadArcSide : undefined/);
   assert.match(component, /p\.state\.matepadArcSide === 'right'/);
   assert.match(component, /const baseOrbitRadius = Math\.round\(openSize \* \(isMate \? 0\.31/);
-  assert.match(component, /const minNeighbourChord = itemSize \+ 8/);
+  assert.match(component, /const minNeighbourChord = isMate \? MATEPAD_TOOL_BUTTON_SIZE \+ 8 : itemSize \+ 8/);
+  assert.match(component, /const mateArcLayout = isMate && edgeTuckExpanded && !drag\s*\?\s*'stacked' as const : p\.presentation\.matepadArcLayout/);
+  assert.match(component, /const mateIconSize = p\.presentation\.iconSizes\.matepad/);
   assert.match(component, /const floatAnchorX = isMate && open && !drag \? radialAnchorX : 0/);
+  assert.match(component, /edgeRadialExpanded\s*\?\s*\{ left: p\.state\.x, top: p\.state\.y \}/);
+  assert.match(component, /isMate \? MATEPAD_TOOL_HIT_SIZE : itemSize \+ 2/);
+  assert.match(component, /p\.presentation\.iconSizes\.matepad/);
   assert.match(css, /\.radial-tool-motion-icon\.radial-quick-color-slot\s*\{\s*position:\s*relative;\s*width:\s*22px;\s*height:\s*22px/s);
+  assert.match(css, /\.radial-c-tool-button::before\s*\{[^}]*inset:\s*4px/s);
   assert.match(css, /\.radial-matepad-c-ring\s*\{[^}]*touch-action:\s*none;/s);
 });
 
@@ -64,6 +72,7 @@ test('Huawei radial keeps one stable first-arc geometry while the concentric sec
   assert.match(component, /radialVisualOpen && mateSecondArcVisible/);
   assert.match(component, /translate: drag \? undefined : mateCenterAnchorTranslate/);
   assert.match(component, /const mateCenterAnchorTranslate = isMate && open/);
+  assert.match(component, /if \(open && edgeTuckGeom && !edgeRadialExpanded\) close\(\)/);
   assert.match(component, /visibleMateToolEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'tool'\)\)/);
   assert.match(component, /visibleMateFixedEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'fixed'\)\)/);
   assert.match(geometry, /const minimumToolRadius = 40/);
@@ -342,8 +351,8 @@ test('edge tap opens the first Huawei arc without changing drag and hides the ce
   const clickHandler = component.slice(clickStart, effectStart);
 
   assert.match(clickHandler, /if \(edgeTucked\) \{[\s\S]*?setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
-  assert.match(component, /const edgeFirstArcExpanded = mateRadialLevel === 1 && edgeTuckExpanded && edgeTuckGeom !== null/);
-  assert.match(component, /mateRadialLevel === 0 \|\| drag \|\| edgeFirstArcExpanded/);
+  assert.match(component, /const edgeRadialExpanded = mateRadialLevel > 0 && edgeTuckExpanded && edgeTuckGeom !== null/);
+  assert.match(component, /mateRadialLevel === 0 \|\| drag \|\| edgeRadialExpanded/);
   assert.match(component, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
   assert.doesNotMatch(component, /radial-closed-half-arc/);
 

@@ -81,7 +81,7 @@ export function MatepadArcItemsSettings({
 
   return <div className="space-y-3" data-testid="matepad-arc-items-settings">
     <p className="text-xs leading-relaxed text-muted-foreground">
-      اختر محتوى كل قوس بشكل مستقل. يمكن للقوسين عرض الأداة نفسها أو مجموعات مختلفة، ويُحفظ موضع السحب لكل قوس.
+      اختر أدوات كل قوس ورتّبها بصورة مستقلة. يمكن للقوسين عرض الأداة نفسها أو مجموعات مختلفة، ويُحفظ موضع السحب لكل قوس.
     </p>
     {renderArc('tool', 'أدوات القوس الأول', toolArcItems, onToolArcItems)}
     {renderArc('fixed', 'أدوات القوس الثاني', fixedArcItems, onFixedArcItems)}
