@@ -3,7 +3,7 @@ import test from 'node:test';
 import { nextRadialOpenLevel, radialNearScreenEdge } from './radial-open-level';
 import {
   matepadArcPath, matepadPinnedArcLevel, matepadStackedArcRadii, matepadToolArcAngleRange,
-  matepadToolArcOffset, matepadToolArcOffsetForLayout, matepadToolArcSide,
+  matepadToolArcOffset, matepadToolArcOffsetForLayout, matepadToolArcSide, resolveMatepadStackedArcGeometry,
   normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
 } from './matepad-radial-geometry';
 
@@ -54,22 +54,59 @@ test('Huawei stacked arcs share a center and maintain radial clearance', () => {
   assert.ok(right.y < 0);
   assert.equal(right.y, matepadToolArcOffset(-Math.PI / 4, 80, false).y);
 
-  const standard = matepadStackedArcRadii(80);
-  assert.equal(standard.fixedArcRadius, 44);
-  assert.equal(standard.toolArcRadius, 80);
-  assert.equal(standard.toolArcRadius - standard.fixedArcRadius, 36);
-  const small = matepadStackedArcRadii(68);
-  assert.equal(small.fixedArcRadius, 40);
-  assert.equal(small.toolArcRadius, 76);
-  assert.equal(small.toolArcRadius - small.fixedArcRadius, 36);
+  for (const baseOrbitRadius of [68, 80, 112]) {
+    const oldInnerRadius = Math.max(40, baseOrbitRadius - 48);
+    const oldFirstRadius = Math.max(baseOrbitRadius, oldInnerRadius + 48);
+    const pair = matepadStackedArcRadii(baseOrbitRadius, 36, 12);
+    assert.equal(pair.toolArcRadius, oldFirstRadius,
+      'the original first arc radius must not depend on the expanded canvas');
+    assert.equal(pair.fixedArcRadius, pair.toolArcRadius + 48,
+      'the second arc continues outward by button diameter plus visible clearance');
+    assert.ok(pair.fixedArcRadius > pair.toolArcRadius);
+  }
 });
 
-test('Huawei stacked arc tracks use different radii around the same center on both sides', () => {
-  const right = matepadArcPath(80, 176, 'right');
-  const left = matepadArcPath(44, 176, 'left');
+test('Huawei stacked arc tracks use the first and outer radii around one center', () => {
+  const pair = matepadStackedArcRadii(80, 36, 12);
+  const right = matepadArcPath(pair.fixedArcRadius, 340, 'right');
+  const left = matepadArcPath(pair.toolArcRadius, 340, 'left');
   assert.match(right, /^M\d+(\.\d+)? \d+(\.\d+)? A\d+(\.\d+)? \d+(\.\d+)? 0 0 1 /);
   assert.match(left, /^M\d+(\.\d+)? \d+(\.\d+)? A\d+(\.\d+)? \d+(\.\d+)? 0 0 0 /);
   assert.ok(Number(right.match(/ A([\d.]+)/)?.[1]) > Number(left.match(/ A([\d.]+)/)?.[1]));
+});
+
+test('stacked arc offsets clamp independently without rewriting preferences or changing the first radius', () => {
+  const savedToolOffset = { x: 0, y: 0 };
+  const savedFixedOffset = { x: 120, y: 120 };
+  const withoutSecondOffset = resolveMatepadStackedArcGeometry({
+    baseOrbitRadius: 80, itemDiameter: 36, visibleClearance: 12, maximumCanvasSize: 360,
+    toolOffset: savedToolOffset, fixedOffset: { x: 0, y: 0 },
+  });
+  const withLargeDiagonalSecondOffset = resolveMatepadStackedArcGeometry({
+    baseOrbitRadius: 80, itemDiameter: 36, visibleClearance: 12, maximumCanvasSize: 360,
+    toolOffset: savedToolOffset, fixedOffset: savedFixedOffset,
+  });
+
+  assert.equal(withLargeDiagonalSecondOffset.toolArcRadius, withoutSecondOffset.toolArcRadius);
+  assert.equal(withLargeDiagonalSecondOffset.fixedArcRadius, withoutSecondOffset.fixedArcRadius);
+  assert.deepEqual(withLargeDiagonalSecondOffset.toolOffset, { x: 0, y: 0 });
+  assert.ok(Math.hypot(
+    withLargeDiagonalSecondOffset.fixedOffset.x,
+    withLargeDiagonalSecondOffset.fixedOffset.y,
+  ) <= 10.001, 'the second vector is bounded by outer radius plus hit extent');
+  assert.deepEqual(savedToolOffset, { x: 0, y: 0 });
+  assert.deepEqual(savedFixedOffset, { x: 120, y: 120 });
+  assert.ok(withLargeDiagonalSecondOffset.canvasSize <= 360);
+});
+
+test('only a zero-offset viewport that cannot fit both rings reduces the first radius', () => {
+  const geometry = resolveMatepadStackedArcGeometry({
+    baseOrbitRadius: 80, itemDiameter: 36, visibleClearance: 12, maximumCanvasSize: 240,
+    toolOffset: { x: 0, y: 0 }, fixedOffset: { x: 0, y: 0 },
+  });
+  assert.ok(geometry.toolArcRadius < 88);
+  assert.equal(geometry.fixedArcRadius - geometry.toolArcRadius, 48);
+  assert.equal(geometry.canvasSize, 240);
 });
 
 test('Huawei opposing arcs retain their existing sides and angle range', () => {

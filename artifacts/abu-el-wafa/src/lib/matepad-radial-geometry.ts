@@ -46,15 +46,93 @@ export function matepadToolArcOffsetForLayout(
   return matepadToolArcOffset(angleRadians, radius, !fixedArcOnRight);
 }
 
-export function matepadStackedArcRadii(baseOrbitRadius: number): {
+export function matepadStackedArcRadii(
+  baseOrbitRadius: number,
+  itemDiameter = 36,
+  visibleClearance = 12,
+): {
   fixedArcRadius: number;
   toolArcRadius: number;
+  radialGap: number;
 } {
-  const minimumGap = 48;
+  const legacyToolGap = 48;
+  const radialGap = Math.max(0, itemDiameter) + Math.max(0, visibleClearance);
   const minimumFixedRadius = 40;
-  const fixedArcRadius = Math.max(minimumFixedRadius, baseOrbitRadius - minimumGap);
-  const toolArcRadius = Math.max(baseOrbitRadius, fixedArcRadius + minimumGap);
-  return { fixedArcRadius, toolArcRadius };
+  // Keep the first/tool arc exactly where the previous geometry placed it.
+  // The second/fixed arc now continues outward by one button diameter plus
+  // visible clearance, instead of consuming the inner space beside the hub.
+  const legacyInnerRadius = Math.max(minimumFixedRadius, baseOrbitRadius - legacyToolGap);
+  const toolArcRadius = Math.max(baseOrbitRadius, legacyInnerRadius + legacyToolGap);
+  const fixedArcRadius = toolArcRadius + radialGap;
+  return { fixedArcRadius, toolArcRadius, radialGap };
+}
+
+export function matepadRadialCanvasSize(
+  outerArcRadius: number,
+  itemDiameter: number,
+  optionHitAreaReach = 16,
+  customOffsetExtent = 0,
+): number {
+  const fullHitExtent = Math.max(0, itemDiameter) / 2 + Math.max(0, optionHitAreaReach);
+  return Math.ceil(2 * (Math.max(0, outerArcRadius) + fullHitExtent + Math.max(0, customOffsetExtent)));
+}
+
+export interface MatepadArcOffset {
+  x: number;
+  y: number;
+}
+
+function clampMatepadOffsetVector(offset: MatepadArcOffset, maximumLength: number): MatepadArcOffset {
+  const length = Math.hypot(offset.x, offset.y);
+  const limit = Math.max(0, maximumLength);
+  if (!Number.isFinite(length) || length <= limit || length === 0) {
+    return Number.isFinite(length) ? { ...offset } : { x: 0, y: 0 };
+  }
+  const scale = limit / length;
+  return { x: offset.x * scale, y: offset.y * scale };
+}
+
+export function resolveMatepadStackedArcGeometry(input: {
+  baseOrbitRadius: number;
+  itemDiameter: number;
+  visibleClearance: number;
+  maximumCanvasSize: number;
+  toolOffset: MatepadArcOffset;
+  fixedOffset: MatepadArcOffset;
+  optionHitAreaReach?: number;
+}) {
+  const optionHitAreaReach = input.optionHitAreaReach ?? 16;
+  const radii = matepadStackedArcRadii(input.baseOrbitRadius, input.itemDiameter, input.visibleClearance);
+  const hitExtent = Math.max(0, input.itemDiameter) / 2 + Math.max(0, optionHitAreaReach);
+  const maxCanvas = Math.max(0, input.maximumCanvasSize);
+  const maxOuterRadiusAtZeroOffset = Math.max(0, maxCanvas / 2 - hitExtent);
+  const toolArcRadius = Math.min(
+    radii.toolArcRadius,
+    Math.max(0, maxOuterRadiusAtZeroOffset - radii.radialGap),
+  );
+  const fixedArcRadius = toolArcRadius + radii.radialGap;
+  const toolOffset = clampMatepadOffsetVector(
+    input.toolOffset,
+    maxOuterRadiusAtZeroOffset - toolArcRadius,
+  );
+  const fixedOffset = clampMatepadOffsetVector(
+    input.fixedOffset,
+    maxOuterRadiusAtZeroOffset - fixedArcRadius,
+  );
+  const outerExtent = Math.max(
+    toolArcRadius + Math.hypot(toolOffset.x, toolOffset.y),
+    fixedArcRadius + Math.hypot(fixedOffset.x, fixedOffset.y),
+  );
+  return {
+    toolArcRadius,
+    fixedArcRadius,
+    radialGap: radii.radialGap,
+    toolOffset,
+    fixedOffset,
+    canvasSize: Math.min(maxCanvas, matepadRadialCanvasSize(
+      outerExtent, input.itemDiameter, optionHitAreaReach,
+    )),
+  };
 }
 
 export function matepadArcPath(radiusPx: number, openSize: number, side: 'left' | 'right'): string {

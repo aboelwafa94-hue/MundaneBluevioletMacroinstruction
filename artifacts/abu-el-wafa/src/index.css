@@ -1433,6 +1433,30 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   pointer-events: none;
   user-select: none;
 }
+.radial-modern-icon-frame {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+}
+.radial-modern-icon-frame .radial-modern-3d-icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+.radial-modern-icon-frame[data-image-failed="true"] .radial-modern-3d-icon {
+  display: none;
+}
+.radial-modern-icon-fallback {
+  display: none;
+  place-items: center;
+}
+.radial-modern-icon-frame[data-image-failed="true"] .radial-modern-icon-fallback {
+  display: grid;
+}
 @media (hover: hover) and (pointer: fine) {
   .radial-tool-button:hover { border-color: hsl(41 68% 50% / .9); background: hsl(0 0% 100% / .99); }
 }
@@ -1595,6 +1619,12 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   background: hsl(220 28% 11% / var(--toolbar-surface-opacity, .98));
   color: hsl(41 60% 72%);
   box-shadow: 0 4px 12px hsl(222 60% 2% / .35), inset 0 1px 0 hsl(0 0% 100% / .12);
+}
+.radial-closed-center.radial-c-center-surface {
+  border-color: hsl(0 0% 100% / .05);
+  background: hsl(0 0% 8% / var(--toolbar-surface-opacity, .99));
+  color: hsl(0 0% 96%);
+  box-shadow: 0 4px 14px hsl(0 0% 0% / .2);
 }
 @media (hover: hover) and (pointer: fine) {
   .radial-closed-center:hover { box-shadow: 0 0 0 2px hsl(var(--gold) / .25), 0 4px 12px hsl(222 60% 2% / .35); }

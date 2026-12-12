@@ -57,8 +57,11 @@ test('3D images replace only Huawei radial icons and keep their layout handlers 
   assert.match(toolbar, /const isModern3D = isMate && p\.presentation\.radialIconStyle === 'modern3d'/);
   assert.match(toolbar, /Math\.round\(size \* 1\.75\)/);
   assert.match(toolbar, /data-radial-modern-3d=\{isModern3D \? 'true' : undefined\}/);
-  assert.match(toolbar, /radialIconVisual\(centerToolIconId,[\s\S]*?isModern3D \? 20 : 16/);
-  assert.match(toolbar, /radial-c-center-tool-icon absolute grid size-7 place-items-center', isModern3D && 'size-9'/);
+  assert.match(toolbar, /radialIconVisual\(centerToolIconId,[\s\S]*?isModern3D \? 13 : 16/);
+  assert.match(toolbar, /radial-c-center-tool-icon absolute grid size-7 place-items-center/);
+  assert.match(toolbar, /onError=\{\(event\) => event\.currentTarget\.parentElement\?\.setAttribute\('data-image-failed', 'true'\)\}/);
+  assert.match(toolbar, /radial-modern-icon-fallback/);
+  assert.match(css, /\.radial-modern-icon-frame\[data-image-failed="true"\] \.radial-modern-icon-fallback/);
   assert.match(toolbar, /!\s*isModern3D && <span aria-hidden="true" data-testid="radial-current-color"/);
   assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*opacity:\s*1 !important;[^}]*drop-shadow/s);
   assert.match(css, /\.radial-modern-3d-icon\s*\{[^}]*max-width: 100%;[^}]*max-height: 100%/s);
