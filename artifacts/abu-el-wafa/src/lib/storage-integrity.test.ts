@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AnnObj } from './annotations';
@@ -34,6 +35,7 @@ const annotation = (id: string) => [{ id } as unknown as AnnObj];
 test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page annotations, and reading position', async () => {
   const previousStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const previousFileReader = Object.getOwnPropertyDescriptor(globalThis, 'FileReader');
+  const previousIndexedDb = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
   const storage = new MemoryStorage();
   class TestFileReader {
     result: string | ArrayBuffer | null = null;
@@ -61,16 +63,18 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
 
     await db.putFolder({ id: 'grade-3', name: 'Third Secondary', createdAt: 1, parentId: null });
     await db.putFolder({ id: 'biology', name: 'Biology', createdAt: 2, parentId: 'grade-3' });
+    await db.putFolder({ id: 'unit-1', name: 'Unit 1', createdAt: 3, parentId: 'biology' });
+    await db.putFolder({ id: 'revision', name: 'Revision', createdAt: 4, parentId: 'unit-1' });
     const pdfBytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 0, 1]);
     const pptxBytes = new Uint8Array([80, 75, 3, 4, 0, 1, 2, 3, 4]);
     const largePdfBytes = new Uint8Array(4 * 1024 * 1024).fill(7);
-    await db.createDoc(meta('pdf-one', 'pdf', 'Arabic exam', 7, 'biology'), new Blob([pdfBytes], { type: 'application/pdf' }));
+    await db.createDoc(meta('pdf-one', 'pdf', 'Arabic exam', 7, 'revision'), new Blob([pdfBytes], { type: 'application/pdf' }));
     await db.createDoc(
-      { ...meta('large-pdf', 'pdf', 'Large exam', 2, 'biology'), size: largePdfBytes.byteLength },
+      { ...meta('large-pdf', 'pdf', 'Large exam', 2, 'unit-1'), size: largePdfBytes.byteLength },
       new Blob([largePdfBytes], { type: 'application/pdf' }),
     );
     await db.createDoc(meta('presentation-one', 'pptx', 'Biology lesson', 4, 'biology'), new Blob([pptxBytes], { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }));
-    await db.createDoc(meta('note-one', 'note', 'Study note', 1, 'biology'));
+    await db.createDoc(meta('note-one', 'note', 'Study note', 1, 'grade-3'));
     await db.saveStartupPortrait(new Blob(['saved startup portrait'], { type: 'image/jpeg' }));
     await db.saveStartupBackground(new Blob(['saved startup background'], { type: 'image/webp' }));
     const photoBlobKey = 'aew:whiteboard-photo:local-test-photo';
@@ -146,27 +150,30 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     );
     assert.equal((await db.getDoc('large-pdf'))?.size, largePdfBytes.byteLength, 'invalid base64 must not clear current document data');
 
-    await db.deleteDoc('pdf-one');
-    await db.deleteDoc('large-pdf');
-    await db.deleteDoc('presentation-one');
-    await db.saveAnnotationBatch(sharedBoardOwner, [[sharedBoardPage, []]]);
-    await db.deleteBlob(photoBlobKey);
-    await db.deleteStartupPortrait();
-    await db.deleteStartupBackground();
-    storage.removeItem(whiteboardPhotoLibraryKey);
-    await db.deleteFolder('biology');
-    await db.deleteFolder('grade-3');
+    const isolatedStorage = new MemoryStorage();
+    isolatedStorage.setItem('aew:toolbar', JSON.stringify({ size: 0.2 }));
+    isolatedStorage.setItem('aew:target-only', 'remove on restore');
+    isolatedStorage.setItem('unrelated-preference', 'keep in target profile');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: isolatedStorage });
+    Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: new IDBFactory() });
+    db.resetDbConnection();
+    await db.putFolder({ id: 'target-only-folder', name: 'Target only', createdAt: 10, parentId: null });
     await db.createDoc(meta('temporary', 'pdf', 'Temporary', 1), new Blob(['temporary'], { type: 'application/pdf' }));
-    storage.setItem('aew:toolbar', JSON.stringify({ size: 0.2 }));
 
     await db.importLocalBackup(new File([backup], 'local-backup.json', { type: 'application/json' }));
+    assert.equal(await db.getDoc('temporary'), undefined, 'restoring into the isolated profile replaces its previous documents');
     assert.equal((await db.getDoc('pdf-one'))?.lastPage, 7);
+    assert.equal((await db.getDoc('pdf-one'))?.folderId, 'revision');
     assert.equal((await db.getDoc('large-pdf'))?.size, largePdfBytes.byteLength);
+    assert.equal((await db.getDoc('large-pdf'))?.folderId, 'unit-1');
     assert.equal((await db.getDoc('presentation-one'))?.lastPage, 4);
     assert.equal((await db.getDoc('presentation-one'))?.folderId, 'biology');
+    assert.equal((await db.getDoc('note-one'))?.folderId, 'grade-3');
     assert.deepEqual((await db.listFolders()).map(({ id, parentId }) => [id, parentId]).sort(), [
       ['biology', 'grade-3'],
       ['grade-3', null],
+      ['revision', 'unit-1'],
+      ['unit-1', 'biology'],
     ]);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('pdf-one'))!.arrayBuffer()), pdfBytes);
     assert.deepEqual(new Uint8Array(await (await db.getBlob('large-pdf'))!.arrayBuffer()), largePdfBytes);
@@ -188,9 +195,10 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     assert.equal((await db.getAnnotations(sharedBoardPage))[0]?.id, 'shared-board-photo',
       'shared whiteboard images and their local assets remain restorable');
     assert.equal(await db.hasPresentationAnnotationRecovery('presentation-one'), false);
-    assert.equal(storage.getItem('aew:toolbar'), JSON.stringify({ size: 0.8 }));
-    assert.equal(storage.getItem('aew:page-settings:presentation-one'), JSON.stringify({ turnMode: 'spread' }));
-    assert.equal(storage.getItem('unrelated-preference'), 'keep');
+    assert.equal(isolatedStorage.getItem('aew:toolbar'), JSON.stringify({ size: 0.8 }));
+    assert.equal(isolatedStorage.getItem('aew:page-settings:presentation-one'), JSON.stringify({ turnMode: 'spread' }));
+    assert.equal(isolatedStorage.getItem('aew:target-only'), null);
+    assert.equal(isolatedStorage.getItem('unrelated-preference'), 'keep in target profile');
 
     const legacyBackup = JSON.parse(await backup.text());
     delete legacyBackup.docs.find((doc: { id: string }) => doc.id === 'pdf-one').kind;
@@ -202,5 +210,8 @@ test('local backup/restore preserves PDF and PPTX bytes, folder tree, per-page a
     else Reflect.deleteProperty(globalThis, 'localStorage');
     if (previousFileReader) Object.defineProperty(globalThis, 'FileReader', previousFileReader);
     else Reflect.deleteProperty(globalThis, 'FileReader');
+    if (previousIndexedDb) Object.defineProperty(globalThis, 'indexedDB', previousIndexedDb);
+    else Reflect.deleteProperty(globalThis, 'indexedDB');
+    db.resetDbConnection();
   }
 });
