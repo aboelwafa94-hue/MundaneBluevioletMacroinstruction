@@ -3359,6 +3359,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : null;
   const edgeTuck = open ? null : edgeTuckGeom;
   const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
+  const mateEdgeTuckMotion = isMate && !drag && edgeTuckGeom !== null && !open
+    && (edgeTuckExpanded || mateArcsClosing);
   const edgeRadialExpanded = mateRadialLevel > 0 && edgeTuckExpanded && edgeTuckGeom !== null;
   const pinnedMateArcLevel = matepadPinnedArcLevel(p.presentation.matepadArcPinMode);
   useEffect(() => {
@@ -4502,7 +4504,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       isMate && mateRadialLevel === 0 ? 'pointer-events-none' : 'pointer-events-auto',
       mateArcsClosing && 'pointer-events-none',
       fly ? 'z-[70]' : edgeTuckExpanded ? 'z-[85]' : 'z-30',
-      !drag && 'transition-[top,left,right,bottom,width,height,transform,translate] ease-out')}
+      !drag && (isMate
+        ? mateEdgeTuckMotion ? 'transition-[transform] ease-out' : 'transition-none'
+        : 'transition-[top,left,right,bottom,width,height,transform,translate] ease-out'))}
       style={{ ...radialPos, ...(edgeTucked && edgeTuck ? { transform: `translateX(${edgeTuck.shift}px)` } : {}),
         translate: drag ? undefined : mateCenterAnchorTranslate,
         width: radialWidth, height: radialHeight,
@@ -4519,7 +4523,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       height: open ? radialCanvasSize : isMate ? closedMateBaseHeight : radialHeight,
       transform: !open && isMate ? `scale(${closedMateScale})` : undefined,
       transformOrigin: 'center',
-      transition: drag ? 'none' : `width ${animationMs}ms cubic-bezier(.22, 1, .36, 1), height ${animationMs}ms cubic-bezier(.22, 1, .36, 1), transform ${animationMs}ms cubic-bezier(.22, 1, .36, 1)`,
+       transition: drag || isMate ? 'none' : `width ${animationMs}ms cubic-bezier(.22, 1, .36, 1), height ${animationMs}ms cubic-bezier(.22, 1, .36, 1), transform ${animationMs}ms cubic-bezier(.22, 1, .36, 1)`,
     }}>
       <div ref={isMate ? radialRingRef : undefined} aria-hidden={!open} data-testid={isMate ? 'radial-matepad-c-ring' : undefined} className={cn(
         'absolute inset-0 rounded-full border shadow-[0_14px_34px_-16px_hsl(222_60%_2%/0.9)] transition-[opacity,transform] ease-out',
