@@ -43,6 +43,10 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(component, /const closedMateRenderedCenterX = closedMateSurfaceOriginX \+ closedMateCenterX \* closedMateScale/);
   assert.match(component, /const closedMateRenderedCenterY = closedMateSurfaceOriginY \+ closedMateCenterY \* closedMateScale/);
   assert.match(component, /matepadRadialCenterAnchorOffset\(\{/);
+  assert.match(component, /mateCenterScreenAnchor\.x - \(rect\.left \+ rect\.width \/ 2\)/);
+  assert.match(component, /setMateCenterCorrection\(\(current\) => \(\{ x: current\.x \+ dx, y: current\.y \+ dy \}\)\)/);
+  assert.match(component, /if \(isMate && open\) captureMateCenterAnchor\(\)/);
+  assert.match(component, /clearMateCenterAnchor\(\);\s*onGripDown/);
   assert.match(component, /radialDragMetrics: mateRadialDragMetrics/);
   assert.match(component, /if \(d\.radialDragMetrics\) \{[\s\S]*?if \(next\.dock === 'float'\)/);
   assert.match(component, /matepadArcSide\?: 'left' \| 'right'/);
@@ -75,7 +79,7 @@ test('Huawei radial keeps one stable first-arc geometry while the concentric sec
   assert.match(component, /const mateSecondArcVisible = isMate && \(mateRadialLevel === 2/);
   assert.match(component, /radialVisualOpen && isMate && mateToolArcVisible/);
   assert.match(component, /radialVisualOpen && mateSecondArcVisible/);
-  assert.match(component, /translate: drag \? undefined : mateCenterAnchorTranslate/);
+  assert.match(component, /translate: radialRootTranslate/);
   assert.match(component, /const mateCenterAnchorTranslate = isMate && radialGeometryOpen/);
   assert.match(component, /const radialGeometryOpen = open \|\| \(isMate && mateArcsClosing\)/);
   assert.match(component, /const radialWidth = radialGeometryOpen \? radialCanvasSize/);

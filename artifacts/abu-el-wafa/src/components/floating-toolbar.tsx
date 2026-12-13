@@ -3048,6 +3048,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const { t } = useSettings();
   const isMate = p.state.style === 'matepad';
   const [open, setOpen] = useState(false);
+  const [mateCenterScreenAnchor, setMateCenterScreenAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [mateCenterCorrection, setMateCenterCorrection] = useState({ x: 0, y: 0 });
   const [mateArcsClosing, setMateArcsClosing] = useState(false);
   const [radialRippleKey, setRadialRippleKey] = useState(0);
   const [radialRippleLevel, setRadialRippleLevel] = useState<1 | 2 | null>(null);
@@ -3083,6 +3085,18 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateArcScrollFramesRef = useRef<{ tool: number | null; fixed: number | null }>({ tool: null, fixed: null });
   const mateArcMaxScrollRef = useRef({ tool: 0, fixed: 0 });
   const [mateToolArcVisible, setMateToolArcVisible] = useState(true);
+  const captureMateCenterAnchor = useCallback((element?: HTMLElement | null) => {
+    if (!isMate) return;
+    const center = element ?? rootRef.current?.querySelector<HTMLElement>(
+      '[data-testid="button-radial-open"], [data-testid="button-radial-close"]',
+    );
+    const rect = center?.getBoundingClientRect();
+    if (rect) setMateCenterScreenAnchor({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+  }, [isMate, rootRef]);
+  const clearMateCenterAnchor = useCallback(() => {
+    setMateCenterScreenAnchor(null);
+    setMateCenterCorrection({ x: 0, y: 0 });
+  }, []);
   // Edge tuck: first tap on a tucked radial brings back the first arc half; a second tap opens the full radial.
   const [edgeTuckExpanded, setEdgeTuckExpanded] = useState(false);
   // At the screen edge, use inward-facing geometry so both arcs stay reachable
@@ -3435,6 +3449,21 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     });
     return `${offset.x}px ${offset.y}px`;
   })() : undefined;
+  useLayoutEffect(() => {
+    if (!isMate || !mateCenterScreenAnchor || drag) return;
+    const center = rootRef.current?.querySelector<HTMLElement>(
+      '[data-testid="button-radial-open"], [data-testid="button-radial-close"]',
+    );
+    const rect = center?.getBoundingClientRect();
+    if (!rect) return;
+    const dx = mateCenterScreenAnchor.x - (rect.left + rect.width / 2);
+    const dy = mateCenterScreenAnchor.y - (rect.top + rect.height / 2);
+    if (Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) return;
+    setMateCenterCorrection((current) => ({ x: current.x + dx, y: current.y + dy }));
+  }, [
+    drag, isMate, mateCenterAnchorTranslate, mateCenterCorrection.x, mateCenterCorrection.y,
+    mateCenterScreenAnchor, radialCanvasSize, radialGeometryOpen, radialHeight, radialWidth, rootRef,
+  ]);
   const closedRadialPosition = (index: number, count: number) => {
     const angle = (count === 1 ? 0 : -68 + (136 * index) / (count - 1)) * Math.PI / 180;
     return {
@@ -3527,6 +3556,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     setRadialRippleKey((current) => current + 1);
   };
   const close = useCallback(() => {
+    if (isMate && open) captureMateCenterAnchor();
     mateQuickColorEditSlotRef.current = null;
     setRadialRippleLevel(null);
     setMateRadialLevel(0);
@@ -3535,8 +3565,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     setFly(null);
     setFlyAnchor(null);
     setFlyPosition(null);
-  }, [isMate, open, setFly]);
+  }, [captureMateCenterAnchor, isMate, open, setFly]);
   const openMateFull = () => {
+    if (!open) captureMateCenterAnchor();
     if (!open) triggerRadialRipple(2);
     setMateRadialLevel(2);
     setOpen(true);
@@ -3558,6 +3589,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       const outward = edgeTuck.side === 'left' ? dx : -dx;
       // Must stay below the 7px drag threshold below, or the grip drag wins and the reveal never fires.
       if (outward >= 5 && outward > Math.abs(dy)) {
+        captureMateCenterAnchor(event.currentTarget);
         closedCenterGestureRef.current = null;
         beginRadialSwipe();
         endRadialSwipe();
@@ -3575,6 +3607,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (!gesture.dragging && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) >= 7) {
       gesture.dragging = true;
       started = true;
+      clearMateCenterAnchor();
       onGripDown({
         button: 0, pointerId: gesture.pointerId, clientX: gesture.startX, clientY: gesture.startY,
         currentTarget: event.currentTarget,
@@ -3610,6 +3643,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       event.stopPropagation();
       return;
     }
+    captureMateCenterAnchor(event.currentTarget);
     // A radial docked at the screen edge first unfolds; the centered MatePad radial
     // keeps its three-step open cycle.
     if (edgeTucked) {
@@ -3682,10 +3716,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   };
   const setLevelClose = (level: number) => { p.onLevel(level); if (p.presentation.autoClose) close(); };
   useEffect(() => {
-    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    const onResize = () => {
+      clearMateCenterAnchor();
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, []);
+  }, [clearMateCenterAnchor]);
   useEffect(() => {
     if (fly !== 'color') mateQuickColorEditSlotRef.current = null;
   }, [fly]);
@@ -4359,9 +4396,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const parent = rootRef.current?.offsetParent as HTMLElement | null;
   const parentWidth = parent?.clientWidth ?? viewport.width;
   const parentHeight = parent?.clientHeight ?? viewport.height;
-  const [radialAnchorX, radialAnchorY] = mateCenterAnchorTranslate
+  const [radialBaseAnchorX, radialBaseAnchorY] = mateCenterAnchorTranslate
     ? mateCenterAnchorTranslate.split(/\s+/).map((value) => Number.parseFloat(value) || 0)
     : [0, 0];
+  const radialAnchorX = radialBaseAnchorX + (isMate && mateCenterScreenAnchor ? mateCenterCorrection.x : 0);
+  const radialAnchorY = radialBaseAnchorY + (isMate && mateCenterScreenAnchor ? mateCenterCorrection.y : 0);
+  const radialRootTranslate = isMate && !drag && (radialGeometryOpen || mateCenterScreenAnchor)
+    ? `${radialAnchorX}px ${radialAnchorY}px` : undefined;
   const floatAnchorX = isMate && radialGeometryOpen && !drag ? radialAnchorX : 0;
   const floatAnchorY = isMate && radialGeometryOpen && !drag ? radialAnchorY : 0;
   const floatMinX = isMate ? 8 - (radialParentRect?.left ?? 0) - floatAnchorX : 8 - floatAnchorX;
@@ -4532,7 +4573,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       fly ? 'z-[70]' : edgeTuckExpanded ? 'z-[85]' : 'z-30',
       !drag && (isMate ? 'transition-none' : 'transition-[top,left,right,bottom,width,height,transform,translate] ease-out'))}
       style={{ ...radialPos,
-        translate: drag ? undefined : mateCenterAnchorTranslate,
+        translate: radialRootTranslate,
         width: radialWidth, height: radialHeight,
         transitionDuration: drag ? '0ms' : `${animationMs}ms`,
         transitionTimingFunction: 'cubic-bezier(.22, 1, .36, 1)',
