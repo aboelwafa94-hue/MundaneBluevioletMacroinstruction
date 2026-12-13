@@ -50,3 +50,4 @@
 - [Android signing key safety](android-signing-key-safety.md) — never copy signing key files into candidate branches; debug APKs may not upgrade installs signed with another key.
 - [Chrome local-sync bridge](chrome-local-sync-bridge.md) — Chrome reaches the installed app through an origin-bound loopback session; peer TLS pinning and file traffic stay native.
 - [Application development branch](application-development-branch.md) — continue Abu El Wafa Studio work on `integration/instinct-replit-candidate`; do not create another branch.
+- [School library performance target](school-library-performance.md) — keep large local libraries responsive on the intended third-generation Core i5 Windows PC with 8 GB RAM.

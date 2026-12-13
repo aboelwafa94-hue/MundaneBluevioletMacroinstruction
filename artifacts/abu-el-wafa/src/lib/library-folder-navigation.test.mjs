@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 
 const library = await readFile(new URL('../pages/library.tsx', import.meta.url), 'utf8');
+const libraryIndex = await readFile(new URL('./library-index.ts', import.meta.url), 'utf8');
 const stylesheet = await readFile(new URL('../index.css', import.meta.url), 'utf8');
 
 test('the All filter returns from a folder to the library root', () => {
@@ -63,7 +64,8 @@ test('the entire library sidebar navigation scrolls while settings stay reachabl
 });
 
 test('compact folder cards preview only three documents, including nested-folder contents', () => {
-  assert.match(library, /const folderPreviewDocs = useMemo\(\(\) => \{[\s\S]*?let parentId = doc\.folderId;[\s\S]*?if \(preview\.length < 3\)/);
+  assert.match(library, /buildLibraryIndex\(docs, folders\)/);
+  assert.match(libraryIndex, /let parentId = doc\.folderId;[\s\S]*?if \(preview\.length < 3\)/);
   assert.equal((library.match(/data-testid=\{`folder-preview-\$\{f\.id\}`\}/g) ?? []).length, 2);
   assert.match(library, /function FolderGrid\(\{ children \}[\s\S]*?repeat\(auto-fill, minmax\(min\(100%, 8\.5rem\), 10\.25rem\)\)/);
   assert.match(library, /folderPreviewDocs\.get\(f\.id\)[\s\S]*?<MiniThumb key=\{doc\.id\} doc=\{doc\} compact \/>/);
@@ -77,6 +79,22 @@ test('compact folder cards preview only three documents, including nested-folder
   const folderCards = [...library.matchAll(/<button data-testid=\{`card-folder-\$\{f\.id\}`\}[\s\S]*?<\/button>/g)];
   assert.equal(folderCards.length, 2);
   assert.ok(folderCards.every(([card]) => !card.includes('مجلدات فرعية') && !card.includes('subfolders')));
+});
+
+test('large result grids render in bounded batches while preserving full result counts', () => {
+  assert.match(library, /const renderLimit = renderState\.key === renderKey \? renderState\.limit : 96/);
+  assert.match(library, /visible\.slice\(0, renderLimit\)/);
+  assert.match(library, /renderedDocs\.map\(\(d, i\) =>/);
+  assert.match(library, /data-testid="button-library-load-more"/);
+  assert.match(library, /visible\.length\} من \$\{docs\.length\}/);
+  assert.match(library, /draggable=\{d\.kind === 'pdf' \|\| d\.kind === 'pptx'\}/);
+});
+
+test('folder drag targets stay responsive and moves update only the document folder assignment', () => {
+  assert.match(library, /const moveTo = \(d: DocMeta, fid: string \| null\) => updateDoc\(d\.id, \{ folderId: fid \}\)/);
+  assert.match(library, /onDrop=\{\(e\) => handleFolderDrop\(e, f\)\}/);
+  assert.match(library, /onDrop=\{\(e\) => handleDocDrop\(e, d\)\}/);
+  assert.match(library, /e\.dataTransfer\.setData\('application\/x-aew-document', d\.id\)/);
 });
 
 test('folder previews rise above the library sidebar while hovered, focused, or pinned open', () => {
