@@ -35,8 +35,8 @@ export function fitModeRenderPadding(
   return direction < 0 ? { back: safeAhead, fwd: 0 } : { back: 0, fwd: safeAhead };
 }
 
-/** Protect the active Fit page, nearby prefetched pages, and recent history. */
-export function fitModeRasterRetentionPages(
+/** Protect the active page, nearby prefetched pages, and recent history. */
+export function pdfRasterRetentionPages(
   activePage: number,
   recentlyVisited: number[],
   direction: -1 | 1,
@@ -52,6 +52,9 @@ export function fitModeRasterRetentionPages(
   return [...new Set(candidates)]
     .filter((page) => Number.isInteger(page) && page > 0 && page <= pageCount);
 }
+
+/** Backwards-compatible alias for existing Fit-mode callers. */
+export const fitModeRasterRetentionPages = pdfRasterRetentionPages;
 
 export function adaptivePagePadding(
   enabled: boolean,

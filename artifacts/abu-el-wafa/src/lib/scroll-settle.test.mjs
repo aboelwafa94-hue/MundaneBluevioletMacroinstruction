@@ -43,7 +43,7 @@ test('a cached full-page raster stays reusable at every Android scroll speed', (
 
 test('scroll events update the visible page window before frame-coalesced bookkeeping', () => {
   const start = workspaceSource.indexOf('const onScroll = useCallback(() => {');
-  const end = workspaceSource.indexOf('}, [androidAutoInputRouting, isPdfFullscreen, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updateAndroidRenderMotion]);', start);
+  const end = workspaceSource.indexOf('}, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);', start);
   assert.ok(start >= 0 && end > start, 'workspace scroll handler must exist');
   const body = workspaceSource.slice(start, end);
   const sync = body.indexOf('syncVisibleRangeOnScroll();');

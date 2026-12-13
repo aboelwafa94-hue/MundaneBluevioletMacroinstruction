@@ -144,10 +144,10 @@ import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
 import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, fitModePageRenderPriority, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import {
-  adaptivePagePadding, fitModeRasterRetentionPages, fitModeRenderPadding, nextAdaptivePrefetchAhead,
+  adaptivePagePadding, pdfRasterRetentionPages, fitModeRenderPadding, nextAdaptivePrefetchAhead,
   type PdfRenderPressure,
 } from '@/lib/pdf-adaptive-rendering';
-import { getPdfImageCacheStats, setRecentAndroidPdfPages } from '@/lib/pdf-render-cache';
+import { getPdfImageCacheStats, setRecentPdfPages } from '@/lib/pdf-render-cache';
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
   ANDROID_FRAME_SAMPLE_WINDOW_MS, FRAME_TIMING_ACTIVE_WINDOW_MS, FRAME_TIMING_IDLE_MS, FRAME_TIMING_UPDATED_EVENT,
@@ -2477,7 +2477,7 @@ function Workspace({
   }, [adviceItem]);
   const fitModeForPdfRenderRef = useRef(false);
   const landscapePageCacheRef = useRef(false);
-  const expandedAndroidPageWindowRef = useRef(false);
+  const expandedPdfPageWindowRef = useRef(false);
   const [performanceSettings, setPerformanceSettings] = useState(readPerformanceSettings);
   useEffect(() => {
     const refreshPerformance = () => setPerformanceSettings(readPerformanceSettings());
@@ -2491,14 +2491,14 @@ function Workspace({
     if (!performanceSettings.renderNeighbors) {
       adaptivePrefetchAheadRef.current = 0;
       setScrollPad(NO_RENDER_PADDING);
-    } else if (androidAutoInputRouting && !scrollMotionRenderHoldRef.current) {
-      const fitMode = expandedAndroidPageWindowRef.current;
+    } else if (!scrollMotionRenderHoldRef.current) {
+      const fitMode = expandedPdfPageWindowRef.current;
       adaptivePrefetchAheadRef.current = fitMode ? 2 : 1;
       setScrollPad(fitMode
         ? fitModeRenderPadding(true, true, scrollDirectionRef.current, adaptivePrefetchAheadRef.current)
         : adaptivePagePadding(true, false, scrollDirectionRef.current, 1));
     }
-  }, [androidAutoInputRouting, performanceSettings.renderNeighbors]);
+  }, [performanceSettings.renderNeighbors]);
   const goSettings = useCallback((section: string) => {
     const from = window.location.pathname;
     setSoftFullscreen(false);
@@ -2928,8 +2928,8 @@ function Workspace({
     lastTouchAt: studentTouchAt,
     now: Date.now(),
   });
-  // Android only: hold PDF work across finger movement and momentum. The
-  // coordinator below allows only the visible page's tiny preview to continue.
+  // Hold full PDF rasters during scrolling; the render queue can continue only
+  // with lightweight previews for pages currently near the viewport.
   const scrollMotionRenderHoldRef = useRef(false);
   const androidFlingRenderHoldRef = useRef(false);
   const renderHoldReleaseTimerRef = useRef<number | null>(null);
@@ -3488,17 +3488,19 @@ function Workspace({
     });
   }, [docId, meta?.kind, pageSettings, pdf]);
   const adaptivePrefetchAheadRef = useRef(0);
-  const recentAndroidPageHistoryRef = useRef<{ docId: string; pages: number[] }>({ docId, pages: [] });
+  const recentPdfPageHistoryRef = useRef<{ docId: string; pages: number[] }>({ docId, pages: [] });
   const scrollPadResetRef = useRef<number | null>(null);
   const continuousPdfMotionRef = useRef(false);
-  const updateAndroidRenderMotion = useCallback((
+  const updatePdfRenderMotion = useCallback((
     state: 'drag' | 'fling' | 'scroll' | null,
     fastScroll?: boolean,
   ) => {
-    if (!androidAutoInputRouting) return;
+    if (layer !== 'page' || meta?.kind !== 'pdf') return;
     if (renderHoldReleaseTimerRef.current !== null) window.clearTimeout(renderHoldReleaseTimerRef.current);
     renderHoldReleaseTimerRef.current = null;
-    androidFlingRenderHoldRef.current = nextFlingRenderActive(androidFlingRenderHoldRef.current, state);
+    androidFlingRenderHoldRef.current = androidAutoInputRouting
+      ? nextFlingRenderActive(androidFlingRenderHoldRef.current, state)
+      : false;
 
     if (state !== null) {
       setPdfRenderHold(true, fastScroll);
@@ -3509,7 +3511,7 @@ function Workspace({
 
     // Scroll events can pause briefly during the tiny momentum tail. Keep
     // rendering held until the input layer explicitly reports fling completion.
-    if (androidFlingRenderHoldRef.current) return;
+    if (androidAutoInputRouting && androidFlingRenderHoldRef.current) return;
 
     // A still finger is not motion. Resume quality rendering after the surface
     // has been idle long enough, even if pointer-up has not happened yet.
@@ -3517,7 +3519,7 @@ function Workspace({
       renderHoldReleaseTimerRef.current = null;
       scrollMotionRenderHoldRef.current = false;
       scrollSpeedRef.current = { ...scrollSpeedRef.current, speed: 0 };
-      const fitMode = expandedAndroidPageWindowRef.current;
+      const fitMode = expandedPdfPageWindowRef.current;
       const initialAhead = renderNeighborsRef.current ? (fitMode ? 2 : 1) : 0;
       adaptivePrefetchAheadRef.current = initialAhead;
       setScrollPad(fitMode
@@ -3528,21 +3530,21 @@ function Workspace({
           scrollDirectionRef.current,
           initialAhead,
         ));
-      if (fitMode && renderNeighborsRef.current) {
-        const recent = recentAndroidPageHistoryRef.current;
+      {
+        const recent = recentPdfPageHistoryRef.current;
         const history = recent.docId === docId ? recent.pages : [pageRef.current];
-        setRecentAndroidPdfPages(docId, fitModeRasterRetentionPages(
+        setRecentPdfPages(docId, pdfRasterRetentionPages(
           pageRef.current,
           history,
           scrollDirectionRef.current,
-          initialAhead,
+          renderNeighborsRef.current ? initialAhead : 0,
           meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
         ));
       }
       setPdfRenderHold(false);
     }, SCROLL_SETTLE_IDLE_MS);
   }, [androidAutoInputRouting, docId, layer, meta?.kind, meta?.pageCount]);
-  renderMotionUpdateRef.current = updateAndroidRenderMotion;
+  renderMotionUpdateRef.current = updatePdfRenderMotion;
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   useEffect(() => {
     setTeacherMenuOpen(false);
@@ -3592,32 +3594,30 @@ function Workspace({
     : hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
   fitModeForPdfRenderRef.current = layer === 'page' && meta?.kind === 'pdf'
     && (fit === 'width' || fit === 'page');
-  expandedAndroidPageWindowRef.current = fitModeForPdfRenderRef.current
+  expandedPdfPageWindowRef.current = fitModeForPdfRenderRef.current
     || landscapePageCacheRef.current;
   useEffect(() => {
-    if (!androidAutoInputRouting || layer !== 'page' || meta?.kind !== 'pdf') return;
-    const currentHistory = recentAndroidPageHistoryRef.current;
+    if (layer !== 'page' || meta?.kind !== 'pdf') return;
+    const currentHistory = recentPdfPageHistoryRef.current;
     const previousPages = currentHistory.docId === docId ? currentHistory.pages : [];
     const nextHistory = previousPages[0] === page
       ? previousPages
       : [page, ...previousPages.filter((recentPage) => recentPage !== page)].slice(0, 3);
-    recentAndroidPageHistoryRef.current = { docId, pages: nextHistory };
+    recentPdfPageHistoryRef.current = { docId, pages: nextHistory };
     const pageCount = meta.pageCount ?? Number.MAX_SAFE_INTEGER;
-    const fitMode = expandedAndroidPageWindowRef.current;
+    const fitMode = expandedPdfPageWindowRef.current;
     if (!scrollMotionRenderHoldRef.current) {
       adaptivePrefetchAheadRef.current = renderNeighborsRef.current ? (fitMode ? 2 : 1) : 0;
     }
     const ahead = scrollMotionRenderHoldRef.current ? 0 : adaptivePrefetchAheadRef.current;
-    const cachePages = fitMode
-      ? fitModeRasterRetentionPages(
-        page,
-        nextHistory,
-        scrollDirectionRef.current,
-        ahead,
-        pageCount,
-      )
-      : nextHistory;
-    setRecentAndroidPdfPages(docId, cachePages);
+    const cachePages = pdfRasterRetentionPages(
+      page,
+      nextHistory,
+      scrollDirectionRef.current,
+      renderNeighborsRef.current ? ahead : 0,
+      pageCount,
+    );
+    setRecentPdfPages(docId, cachePages);
     if (!scrollMotionRenderHoldRef.current) {
       setScrollPad(fitMode
         ? fitModeRenderPadding(true, renderNeighborsRef.current, scrollDirectionRef.current, ahead)
@@ -3628,7 +3628,7 @@ function Workspace({
           ahead,
         ));
     }
-  }, [androidAutoInputRouting, docId, fit, layer, meta?.kind, meta?.pageCount, page, performanceSettings.renderNeighbors]);
+  }, [docId, fit, layer, meta?.kind, meta?.pageCount, page, performanceSettings.renderNeighbors]);
   const [fitRequest, setFitRequest] = useState(0);
   useEffect(() => {
     if (!isPdfFullscreen) setZoomPickMode(null);
@@ -4540,13 +4540,13 @@ function Workspace({
       setPageJumpPreview(null);
     }
     if (renderedPage === pageRef.current) setRenderedPageDocId(docId);
-    if (meta?.kind !== 'pdf') return;
+    if (layer !== 'page' || meta?.kind !== 'pdf') return;
     finishPdfTiming('firstPage', docId, renderedPage);
     finishPdfTiming('pageJump', docId, renderedPage);
     if (renderedPage === pageRef.current) finishPdfTiming('documentSwitch', docId, renderedPage);
-    if (!androidAutoInputRouting || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
+    if (scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
 
-    const fitMode = expandedAndroidPageWindowRef.current;
+    const fitMode = expandedPdfPageWindowRef.current;
     const minimumAhead = fitMode ? 2 : 1;
     const currentAhead = adaptivePrefetchAheadRef.current;
     if (currentAhead === 0) {
@@ -4554,17 +4554,15 @@ function Workspace({
       setScrollPad(fitMode
         ? fitModeRenderPadding(true, true, scrollDirectionRef.current, minimumAhead)
         : adaptivePagePadding(true, false, scrollDirectionRef.current, minimumAhead));
-      if (fitMode) {
-        const recent = recentAndroidPageHistoryRef.current;
-        const history = recent.docId === docId ? recent.pages : [pageRef.current];
-        setRecentAndroidPdfPages(docId, fitModeRasterRetentionPages(
-          pageRef.current,
-          history,
-          scrollDirectionRef.current,
-          minimumAhead,
-          meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
-        ));
-      }
+      const recent = recentPdfPageHistoryRef.current;
+      const history = recent.docId === docId ? recent.pages : [pageRef.current];
+      setRecentPdfPages(docId, pdfRasterRetentionPages(
+        pageRef.current,
+        history,
+        scrollDirectionRef.current,
+        minimumAhead,
+        meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
+      ));
       return;
     }
     const expectedPage = pageRef.current + scrollDirectionRef.current * currentAhead;
@@ -4575,23 +4573,21 @@ function Workspace({
     setScrollPad(fitMode
       ? fitModeRenderPadding(true, true, scrollDirectionRef.current, nextAhead)
       : adaptivePagePadding(true, false, scrollDirectionRef.current, nextAhead));
-    if (fitMode) {
-      const recent = recentAndroidPageHistoryRef.current;
-      const history = recent.docId === docId ? recent.pages : [pageRef.current];
-      setRecentAndroidPdfPages(docId, fitModeRasterRetentionPages(
-        pageRef.current,
-        history,
-        scrollDirectionRef.current,
-        nextAhead,
-        meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
-      ));
-    }
-  }, [androidAutoInputRouting, docId, meta?.kind, meta?.pageCount]);
+    const recent = recentPdfPageHistoryRef.current;
+    const history = recent.docId === docId ? recent.pages : [pageRef.current];
+    setRecentPdfPages(docId, pdfRasterRetentionPages(
+      pageRef.current,
+      history,
+      scrollDirectionRef.current,
+      nextAhead,
+      meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
+    ));
+  }, [docId, layer, meta?.kind, meta?.pageCount]);
 
   useEffect(() => {
     const applyLatestSample = () => {
-      if (!androidAutoInputRouting || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
-      const fitMode = expandedAndroidPageWindowRef.current;
+      if (layer !== 'page' || meta?.kind !== 'pdf' || scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
+      const fitMode = expandedPdfPageWindowRef.current;
       const currentAhead = adaptivePrefetchAheadRef.current;
       if (currentAhead < 1) return;
       const minimumAhead = fitMode ? 2 : 1;
@@ -4601,21 +4597,19 @@ function Workspace({
       setScrollPad(fitMode
         ? fitModeRenderPadding(true, true, scrollDirectionRef.current, nextAhead)
         : adaptivePagePadding(true, false, scrollDirectionRef.current, nextAhead));
-      if (fitMode) {
-        const recent = recentAndroidPageHistoryRef.current;
-        const history = recent.docId === docId ? recent.pages : [pageRef.current];
-        setRecentAndroidPdfPages(docId, fitModeRasterRetentionPages(
-          pageRef.current,
-          history,
-          scrollDirectionRef.current,
-          nextAhead,
-          meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
-        ));
-      }
+      const recent = recentPdfPageHistoryRef.current;
+      const history = recent.docId === docId ? recent.pages : [pageRef.current];
+      setRecentPdfPages(docId, pdfRasterRetentionPages(
+        pageRef.current,
+        history,
+        scrollDirectionRef.current,
+        nextAhead,
+        meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
+      ));
     };
     window.addEventListener(FRAME_TIMING_UPDATED_EVENT, applyLatestSample);
     return () => window.removeEventListener(FRAME_TIMING_UPDATED_EVENT, applyLatestSample);
-  }, [androidAutoInputRouting, docId, meta?.kind, meta?.pageCount]);
+  }, [docId, layer, meta?.kind, meta?.pageCount]);
 
   useEffect(() => {
     return () => {
@@ -4922,7 +4916,7 @@ function Workspace({
     && box.w > box.h;
   const currentPdfRenderScale = layout?.renderScales[page - 1] ?? zoom;
   landscapePageCacheRef.current = landscapePageCacheMode && currentPdfRenderScale <= 2.5;
-  expandedAndroidPageWindowRef.current = fitModeForPdfRenderRef.current
+  expandedPdfPageWindowRef.current = fitModeForPdfRenderRef.current
     || landscapePageCacheRef.current;
   const pageCount = layer === 'board' ? whiteboardPages.length : sizes?.length ?? meta?.pageCount ?? 1;
   const rotateCurrentPageBy = (delta: number) => {
@@ -5199,11 +5193,11 @@ function Workspace({
       const speed = scrollSpeedRef.current.speed;
       if (Math.abs(speed) >= 0.05) scrollDirectionRef.current = speed < 0 ? -1 : 1;
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
-      const androidRuntime = androidAutoInputRouting;
-      const nextPad = androidRuntime
+      const adaptivePdfWindow = layer === 'page' && meta?.kind === 'pdf';
+      const nextPad = adaptivePdfWindow
         ? scrollMotionRenderHoldRef.current
           ? androidMotionRenderPadding(continuousPdfMotionRef.current)
-          : expandedAndroidPageWindowRef.current
+          : expandedPdfPageWindowRef.current
             ? fitModeRenderPadding(
               true,
               renderNeighborsRef.current,
@@ -5221,7 +5215,7 @@ function Workspace({
           renderWindowPadding(speed, extent || 1, MAX_RENDER_AHEAD),
         );
       setScrollPad((cur) => (cur.back === nextPad.back && cur.fwd === nextPad.fwd ? cur : nextPad));
-      if (androidRuntime) {
+      if (adaptivePdfWindow) {
         if (scrollPadResetRef.current !== null) window.clearTimeout(scrollPadResetRef.current);
         scrollPadResetRef.current = null;
       } else {
@@ -5346,11 +5340,11 @@ function Workspace({
       const speed = smoothScrollSpeed(last.speed, deltaPx, elapsedMs);
       scrollSpeedRef.current = { at: nowAt, pos, speed };
       if (Math.abs(speed) >= 0.05) scrollDirectionRef.current = speed < 0 ? -1 : 1;
-      if (androidAutoInputRouting) {
+      if (layer === 'page' && meta?.kind === 'pdf') {
         fastScroll = isFastScrollSample(speed, deltaPx, elapsedMs, isAppFastScrollActive());
       }
     }
-    if (androidAutoInputRouting) updateAndroidRenderMotion('scroll', fastScroll);
+    if (layer === 'page' && meta?.kind === 'pdf') updatePdfRenderMotion('scroll', fastScroll);
     if (el) {
       if (horizontalPanLockedRef.current && el.scrollWidth > el.clientWidth) {
         const centeredLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
@@ -5378,7 +5372,7 @@ function Workspace({
         };
       }
     });
-  }, [androidAutoInputRouting, isPdfFullscreen, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updateAndroidRenderMotion]);
+  }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
 
   // Sampling does not update UI during motion. Android runs a fixed 30-second
@@ -9253,8 +9247,7 @@ function Workspace({
                 const n = i + 1;
                 const pageIsVisible = i >= range.vf && i <= range.vl;
                 const isContinuousPdf = layer === 'page' && meta!.kind === 'pdf' && activeTurnMode === 'continuous';
-                const fitModeNeighbors = androidAutoInputRouting
-                  && expandedAndroidPageWindowRef.current
+                const fitModeNeighbors = expandedPdfPageWindowRef.current
                   && layer === 'page'
                   && meta!.kind === 'pdf';
                 const slotRenderPriority = fitModeNeighbors
@@ -9270,7 +9263,7 @@ function Workspace({
                     pageIsVisible,
                     isContinuousPdf,
                   );
-                const slotMotionPreviewPriority = androidAutoInputRouting && isContinuousPdf
+                const slotMotionPreviewPriority = isContinuousPdf
                   ? pdfPageMotionPreviewPriority(n, page, pageIsVisible, true)
                   : slotRenderPriority;
                 const k = annotationKeyFor(layer, n);

@@ -60,12 +60,17 @@ test('fast Android scrolling prioritizes visible previews and explicit page jump
   }
 });
 
-test('non-Android rendering keeps the shared hold behavior', () => {
+test('web and Windows pause full rasters during scroll but keep nearby previews available', () => {
   setAppScrollRenderHold(true);
   try {
-    assert.equal(shouldPausePdfRender(0, false), false);
-    assert.equal(shouldPausePdfRender(1, false), false);
+    assert.equal(shouldPausePdfRender(0, false), true);
+    assert.equal(shouldPausePdfRender(1, false), true);
     assert.equal(shouldPausePdfRender(2, false), true);
+    assert.equal(shouldPausePdfRender(0, false, 'preview'), false);
+    assert.equal(shouldPausePdfRender(1, false, 'preview'), false);
+    assert.equal(shouldPausePdfRender(2, false, 'preview'), true);
+    assert.equal(shouldPausePdfRender(0, false, 'page-jump'), false);
+    assert.equal(shouldPausePdfRender(1, false, 'page-jump'), true);
   } finally {
     setAppScrollRenderHold(false);
   }

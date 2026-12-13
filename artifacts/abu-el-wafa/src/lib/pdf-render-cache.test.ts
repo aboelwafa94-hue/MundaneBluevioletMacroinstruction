@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   ByteLruCache, cachePdfPreview, cachePdfRaster, currentPdfCacheGeneration, fullPdfImageKey, getCachedPdfPreview, getCachedPdfRaster,
   cachePdfTile, getCachedPdfTile, getPdfImageCacheStats, invalidatePdfImageCache,
-  pdfTileImageKey, previewPdfImageKey, setPdfImageCacheBudgetBytes, setRecentAndroidPdfPages,
+  pdfTileImageKey, previewPdfImageKey, setPdfImageCacheBudgetBytes, setRecentPdfPages,
 } from './pdf-render-cache';
 
 type Value = { name: string };
@@ -62,7 +62,7 @@ test('retained visible-page images survive normal LRU eviction while respecting 
   assert.equal(cache.usedBytes, 80);
 });
 
-test('Android preserves the last three visited pages while offscreen pages are prefetched', () => {
+test('all runtimes preserve recent pages while offscreen pages are prefetched', () => {
   const docId = `recent-pages-test-${Date.now()}`;
   const generation = currentPdfCacheGeneration(docId);
   const budgetBefore = getPdfImageCacheStats().budgetBytes;
@@ -70,7 +70,7 @@ test('Android preserves the last three visited pages while offscreen pages are p
     docId, generation, pageNumber, scale: 1, dpr: 1, rotation: 0,
   }));
   setPdfImageCacheBudgetBytes(5 * 16);
-  const cachePage = (index: number, retainRecentAndroidPage = false) => {
+  const cachePage = (index: number, retainRecentPage = false) => {
     const pageNumber = index + 1;
     const image = { width: 2, height: 2 } as unknown as CanvasImageSource;
     assert.equal(cachePdfRaster(keys[index]!, {
@@ -87,10 +87,10 @@ test('Android preserves the last three visited pages while offscreen pages are p
       baseWidth: 2,
       baseHeight: 2,
       bytes: 16,
-    }, retainRecentAndroidPage), true);
+    }, retainRecentPage), true);
   };
   for (let index = 0; index < 5; index++) cachePage(index);
-  setRecentAndroidPdfPages(docId, [5, 4, 3]);
+  setRecentPdfPages(docId, [5, 4, 3]);
   cachePage(5, true);
   cachePage(6, true);
 
@@ -106,7 +106,7 @@ test('Android preserves the last three visited pages while offscreen pages are p
   setPdfImageCacheBudgetBytes(budgetBefore);
 });
 
-test('Android fit-mode retention protects recent and directional pages before evicting older rasters', () => {
+test('fit-mode retention protects recent and directional pages before evicting older rasters', () => {
   const docId = `fit-retention-test-${Date.now()}`;
   const generation = currentPdfCacheGeneration(docId);
   const budgetBefore = getPdfImageCacheStats().budgetBytes;
@@ -114,7 +114,7 @@ test('Android fit-mode retention protects recent and directional pages before ev
   const keyFor = (pageNumber: number) => fullPdfImageKey({
     docId, generation, pageNumber, scale: 1, dpr: 1, rotation: 0,
   });
-  setRecentAndroidPdfPages(docId, [9, 8, 7, 6, 5, 4, 3]);
+  setRecentPdfPages(docId, [9, 8, 7, 6, 5, 4, 3]);
   const cachePage = (pageNumber: number, retain = false) => {
     const image = { width: 2, height: 2 } as unknown as CanvasImageSource;
     assert.equal(cachePdfRaster(keyFor(pageNumber), {
@@ -143,7 +143,7 @@ test('Android fit-mode retention protects recent and directional pages before ev
   setPdfImageCacheBudgetBytes(budgetBefore);
 });
 
-test('Android keeps a recent low-resolution preview when memory pressure evicts its full raster', () => {
+test('recent low-resolution previews survive when memory pressure evicts a full raster', () => {
   const docId = `recent-preview-test-${Date.now()}`;
   const generation = currentPdfCacheGeneration(docId);
   const budgetBefore = getPdfImageCacheStats().budgetBytes;
@@ -153,7 +153,7 @@ test('Android keeps a recent low-resolution preview when memory pressure evicts 
   const previewKey = previewPdfImageKey({ docId, generation, pageNumber: 7, rotation: 0 });
   const image = { width: 2, height: 2 } as unknown as CanvasImageSource;
   setPdfImageCacheBudgetBytes(40);
-  setRecentAndroidPdfPages(docId, [7]);
+  setRecentPdfPages(docId, [7]);
   assert.equal(cachePdfRaster(rasterKey, {
     kind: 'raster', docId, generation, pageNumber: 7, rotation: 0, scale: 1, dpr: 1,
     image, width: 2, height: 2, baseWidth: 2, baseHeight: 2, bytes: 32,

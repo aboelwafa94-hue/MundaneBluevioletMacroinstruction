@@ -12,6 +12,7 @@ const renderWindow = readFileSync(new URL('./scroll-render-window.ts', import.me
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
 const renderHold = readFileSync(new URL('./app-render-holds.ts', import.meta.url), 'utf8');
+const renderScheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
 const frameTiming = readFileSync(new URL('./frame-timing.ts', import.meta.url), 'utf8');
 
 test('the fling keeps its launch and decay while ending with a finer low-speed tail', () => {
@@ -57,13 +58,13 @@ test('Android separates slow full-quality rendering from fast low-resolution pre
   assert.match(renderHold, /setAppInteractionRenderHold/);
 });
 
-test('Android adapts PDF prefetch and hold state to current motion', () => {
+test('PDF prefetch and render holds adapt to current motion', () => {
   assert.match(workspace, /renderMotionUpdateRef\.current\(state\);/);
-  assert.match(workspace, /const updateAndroidRenderMotion = useCallback/);
+  assert.match(workspace, /const updatePdfRenderMotion = useCallback/);
   assert.match(workspace, /fastScroll = isFastScrollSample\(speed, deltaPx, elapsedMs, isAppFastScrollActive\(\)\)/);
-  assert.match(workspace, /updateAndroidRenderMotion\('scroll', fastScroll\)/);
+  assert.match(workspace, /updatePdfRenderMotion\('scroll', fastScroll\)/);
   assert.match(workspace, /adaptivePagePadding\(/);
-  assert.match(workspace, /updateAndroidRenderMotion\('scroll', fastScroll\)/);
+  assert.match(workspace, /updatePdfRenderMotion\('scroll', fastScroll\)/);
   assert.doesNotMatch(workspace, /MAX_FLING_PREVIEW_AHEAD|ANDROID_FLING_PREVIEW_LOOKAHEAD_MS/);
   assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*handlePinchZoomStateChange,\s*\);/);
   assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*androidFlingRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
@@ -71,16 +72,25 @@ test('Android adapts PDF prefetch and hold state to current motion', () => {
 });
 
 test('the PDF render-release timer waits for the explicit end of an Android fling', () => {
-  const start = workspace.indexOf('const updateAndroidRenderMotion = useCallback');
-  const end = workspace.indexOf('renderMotionUpdateRef.current = updateAndroidRenderMotion', start);
+  const start = workspace.indexOf('const updatePdfRenderMotion = useCallback');
+  const end = workspace.indexOf('renderMotionUpdateRef.current = updatePdfRenderMotion', start);
   const body = workspace.slice(start, end);
   assert.match(workspace, /const androidFlingRenderHoldRef = useRef\(false\)/);
   assert.match(body, /nextFlingRenderActive\(androidFlingRenderHoldRef\.current, state\)/);
-  const flingGuard = body.indexOf('if (androidFlingRenderHoldRef.current) return;');
+  const flingGuard = body.indexOf('if (androidAutoInputRouting && androidFlingRenderHoldRef.current) return;');
   const releaseTimer = body.indexOf('renderHoldReleaseTimerRef.current = window.setTimeout');
   assert.ok(flingGuard >= 0 && releaseTimer > flingGuard,
     'scroll silence during a live fling must not start raster release');
   assert.match(body, /SCROLL_SETTLE_IDLE_MS\);\s*\}, \[androidAutoInputRouting/);
+});
+
+test('web and Windows use the settled PDF lookahead and retain the rolling raster window', () => {
+  assert.match(workspace, /if \(layer !== 'page' \|\| meta\?\.kind !== 'pdf'\) return;/);
+  assert.match(workspace, /const minimumAhead = fitMode \? 2 : 1/);
+  assert.match(workspace, /fitModeRenderPadding\(true, renderNeighborsRef\.current, scrollDirectionRef\.current, ahead\)/);
+  assert.match(workspace, /setRecentPdfPages\(docId, pdfRasterRetentionPages/);
+  assert.match(workspace, /const fitModeNeighbors = expandedPdfPageWindowRef\.current/);
+  assert.match(renderScheduling, /if \(!androidRuntime && isAppScrollRenderHeld\(\)\) \{[\s\S]*?if \(kind === 'full'\) return true/);
 });
 
 test('touch motion reports drag, fling, and release states', () => {

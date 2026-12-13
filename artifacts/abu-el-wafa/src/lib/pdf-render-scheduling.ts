@@ -9,6 +9,13 @@ export function shouldPausePdfRender(
   kind: 'full' | 'preview' | 'page-jump' | 'tile' = 'full',
 ): boolean {
   if (androidRuntime && isAppPinchZoomActive()) return kind !== 'tile' || priority > 1;
+  if (!androidRuntime && isAppScrollRenderHeld()) {
+    if (isAppInteractionRenderHeld() && priority !== 0) return true;
+    if (kind === 'full') return true;
+    if (kind === 'page-jump') return priority !== 0;
+    if (kind === 'tile') return priority > 1;
+    return !Number.isFinite(priority) || priority > 1;
+  }
   // Fast Android motion uses previews for visible pages. A direct page jump
   // may finish its active full raster after the preview; other full rasters wait.
   if (androidRuntime && isAppScrollRenderHeld()) {
