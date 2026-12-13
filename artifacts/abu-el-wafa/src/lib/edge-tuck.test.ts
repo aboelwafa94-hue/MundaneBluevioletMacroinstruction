@@ -22,11 +22,11 @@ test('inspiration button tucks, expands on tap, and keeps its drag handlers', ()
 });
 
 import { radialEdgeTuck } from './edge-tuck.ts';
-test('radial tucks only at the very edge and keeps its centre icon half visible', () => {
-  const base = { width: 110, parentWidth: 1000, centerOffset: 22 };
-  assert.deepEqual(radialEdgeTuck({ ...base, left: 8, arcOnRight: true }), { side: 'left', shift: -30 });
+test('radial edge mode is detected without translating the centre away from touch', () => {
+  const base = { width: 110, parentWidth: 1000 };
+  assert.deepEqual(radialEdgeTuck({ ...base, left: 8, arcOnRight: true }), { side: 'left' });
   assert.equal(radialEdgeTuck({ ...base, left: 300, arcOnRight: true }), null);
-  assert.deepEqual(radialEdgeTuck({ ...base, left: 1000 - 110 - 8, centerOffset: 88, arcOnRight: false }), { side: 'right', shift: 1000 - (882 + 88) });
+  assert.deepEqual(radialEdgeTuck({ ...base, left: 1000 - 110 - 8, arcOnRight: false }), { side: 'right' });
   assert.equal(radialEdgeTuck({ ...base, left: 500, arcOnRight: false }), null);
 });
 test('radial tuck is wired without touching the drag handlers', () => {
@@ -55,7 +55,7 @@ test('tucked radial: edge tap reveals the first half while drag remains a separa
   assert.match(src, /setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\)/);
   assert.match(src, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
   // A dock-left radial at the edge is tucked; one far from the edge is not.
-  assert.deepEqual(radialEdgeTuck({ left: 8, width: 110, parentWidth: 1200, centerOffset: 22, arcOnRight: true }), { side: 'left', shift: -30 });
+  assert.deepEqual(radialEdgeTuck({ left: 8, width: 110, parentWidth: 1200, arcOnRight: true }), { side: 'left' });
 });
 
 test('pen/hand toggle tucks half into a side edge, a tap slides it out first, and it re-tucks when idle', async () => {
@@ -81,11 +81,15 @@ test('tucked radial: the first tap reveals the first half rather than opening th
 
 test('radial at the side edge keeps the first arc open and the revealed centre above the edge-swipe strip', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
-  assert.match(src, /const edgeTuck = open \? null : edgeTuckGeom;/);
+  assert.match(src, /const edgeTuck = radialGeometryOpen \? null : edgeTuckGeom;/);
   assert.match(src, /if \(open && edgeTuckGeom && !edgeRadialExpanded\) close\(\)/);
   assert.match(src, /const edgeRadialExpanded = mateRadialLevel > 0 && edgeTuckExpanded && edgeTuckGeom !== null/);
   assert.match(src, /if \(!isMate \|\| mateRadialLevel === 0 \|\| drag \|\| edgeRadialExpanded\) return/);
   assert.match(src, /edgeTuckExpanded \? 'z-\[85\]'/);
+  assert.doesNotMatch(src, /transform: `translateX\(\$\{edgeTuck\.shift\}px\)`/);
+  assert.match(src, /const radialGeometryOpen = open \|\| \(isMate && mateArcsClosing\)/);
+  assert.match(src, /const mateCenterAnchorTranslate = isMate && radialGeometryOpen/);
+  assert.match(src, /const radialWidth = radialGeometryOpen \? radialCanvasSize/);
 });
 
 test('edge shortcuts hide when both arcs open and the third tap returns to tucked center', () => {
@@ -93,5 +97,6 @@ test('edge shortcuts hide when both arcs open and the third tap returns to tucke
   assert.match(src, /if \(edgeTucked\) \{[\s\S]*?setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
   assert.match(src, /setOpen\(nextLevel > 0 && \(nextLevel === 2 \|\| !edgeTuckExpanded\)\)/);
   assert.match(src, /\{!radialVisualOpen && isMate && <>[\s\S]*?data-testid="radial-closed-arc"/);
-  assert.match(src, /setMateRadialLevel\(0\);\s*setEdgeTuckExpanded\(false\);\s*setOpen\(false\)/);
+  assert.match(src, /setMateRadialLevel\(0\);\s*if \(!isMate \|\| !open\) setEdgeTuckExpanded\(false\);\s*setOpen\(false\)/);
+  assert.match(src, /mateArcCloseTimerRef\.current = window\.setTimeout\(\(\) => \{[\s\S]*?setEdgeTuckExpanded\(false\)/);
 });

@@ -70,6 +70,14 @@ export function workspaceEdgeSwipeTuning(settings: WorkspaceFileDrawerSettings, 
   };
 }
 
+export const WORKSPACE_FILE_CARD_DRAG_THRESHOLD_PX = 8;
+export const WORKSPACE_FILE_CARD_TOUCH_HOLD_MS = 350;
+
+export function classifyWorkspaceFileCardTouchMove(dx: number, dy: number): 'pending' | 'scroll' | 'cancel' {
+  if (Math.hypot(dx, dy) < WORKSPACE_FILE_CARD_DRAG_THRESHOLD_PX) return 'pending';
+  return Math.abs(dy) >= Math.abs(dx) * 1.15 ? 'scroll' : 'cancel';
+}
+
 export function isWithinWorkspaceEdgeSwipeZone(
   edge: WorkspaceFileDrawerEdge,
   pointerX: number,

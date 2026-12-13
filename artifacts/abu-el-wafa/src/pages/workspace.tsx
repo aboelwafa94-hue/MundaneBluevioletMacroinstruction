@@ -123,7 +123,7 @@ import { capturePageFlowAnchor, capturePageFlowGeometryAnchor, pageFlowGeometryS
 import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
-  isInwardEdgeSwipe, isWithinWorkspaceEdgeSwipeZone, isWorkspaceFileDrawerDrop, resolveWorkspaceFileDropTarget, shouldCloseWorkspaceFileDrawerOnDragOut, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceEdgeSwipeTuning, workspaceFileDrawerActionForEdge,
+  classifyWorkspaceFileCardTouchMove, isInwardEdgeSwipe, isWithinWorkspaceEdgeSwipeZone, isWorkspaceFileDrawerDrop, resolveWorkspaceFileDropTarget, shouldCloseWorkspaceFileDrawerOnDragOut, WORKSPACE_FILE_CARD_DRAG_THRESHOLD_PX, WORKSPACE_FILE_CARD_TOUCH_HOLD_MS, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceEdgeSwipeTuning, workspaceFileDrawerActionForEdge,
   swapWorkspacePanes, toggleWorkspaceSplitOrientation, workspaceViewStorageKey,
   type WorkspaceFileDrawerAction, type WorkspaceFileDrawerEdge, type WorkspaceFileDrawerSettings,
   type WorkspaceFileDropTarget, type WorkspaceFileRect, type WorkspacePaneViewScope,
@@ -345,6 +345,19 @@ type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
 type WorkspaceOpenMode = WorkspaceMode;
 type WorkspacePane = 'primary' | 'secondary';
+type WorkspaceFileCardPointerDrag = {
+  docId: string;
+  pointerId: number;
+  pointerType: string;
+  x: number;
+  y: number;
+  lastY: number;
+  moved: boolean;
+  drawerClosed: boolean;
+  touchArmed: boolean;
+  holdTimer: number | null;
+  phase: 'pending' | 'scrolling' | 'dragging' | 'cancelled';
+};
 type PaneZoomSyncRequest = { targetPane: WorkspacePane; targetDocId: string; zoom: number; revision: number };
 type WorkspaceLayoutState = {
   openIds: string[];
@@ -573,7 +586,7 @@ export default function WorkspaceRoute() {
   const [openDocumentsDrawer, setOpenDocumentsDrawer] = useState(false);
   const [openDocumentsDrawerEdge, setOpenDocumentsDrawerEdge] = useState<WorkspaceFileDrawerEdge>('left');
   const [libraryFileDrag, setLibraryFileDrag] = useState<{ id: string; x: number; y: number; target: WorkspaceFileDropTarget } | null>(null);
-  const openDocumentPointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean; drawerClosed: boolean } | null>(null);
+  const openDocumentPointerDrag = useRef<WorkspaceFileCardPointerDrag | null>(null);
   const suppressOpenDocumentClick = useRef(false);
   const workspaceTabPointer = useRef<{ docId: string; pointerId: number; x: number; y: number; startedAt: number; moved: boolean } | null>(null);
   const lastWorkspaceTabTap = useRef<{ docId: string; at: number } | null>(null);
@@ -1226,19 +1239,75 @@ export default function WorkspaceRoute() {
     if (next.primaryId !== layout.primaryId) navigate(`/document/${encodeURIComponent(next.primaryId)}`);
   };
   const beginOpenDocumentDrag = (docId: string, event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || !event.isPrimary) return;
     suppressOpenDocumentClick.current = false;
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    openDocumentPointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, drawerClosed: false };
+    const drag: WorkspaceFileCardPointerDrag = {
+      docId, pointerId: event.pointerId, pointerType: event.pointerType,
+      x: event.clientX, y: event.clientY, lastY: event.clientY,
+      moved: false, drawerClosed: false, touchArmed: event.pointerType !== 'touch',
+      holdTimer: null, phase: 'pending',
+    };
+    openDocumentPointerDrag.current = drag;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Continue with pointer events when capture is unavailable.
+    }
+    if (event.pointerType === 'touch') {
+      drag.holdTimer = window.setTimeout(() => {
+        if (openDocumentPointerDrag.current === drag && drag.phase === 'pending') drag.touchArmed = true;
+      }, WORKSPACE_FILE_CARD_TOUCH_HOLD_MS);
+    }
   };
   const moveOpenDocumentDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = openDocumentPointerDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (drag.phase === 'scrolling') {
+      const list = event.currentTarget.closest<HTMLElement>('[data-testid="workspace-open-documents-list"]');
+      if (list) list.scrollTop -= event.clientY - drag.lastY;
+      drag.lastY = event.clientY;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (drag.phase === 'cancelled') {
+      event.stopPropagation();
+      return;
+    }
+    if (drag.phase === 'pending' && drag.pointerType === 'touch' && !drag.touchArmed) {
+      event.stopPropagation();
+      const intent = classifyWorkspaceFileCardTouchMove(dx, dy);
+      if (intent === 'pending') return;
+      if (drag.holdTimer !== null) window.clearTimeout(drag.holdTimer);
+      drag.holdTimer = null;
+      if (intent === 'scroll') {
+        drag.phase = 'scrolling';
+        drag.lastY = event.clientY;
+        const list = event.currentTarget.closest<HTMLElement>('[data-testid="workspace-open-documents-list"]');
+        if (list) list.scrollTop -= dy;
+        suppressOpenDocumentClick.current = true;
+      } else {
+        drag.phase = 'cancelled';
+        suppressOpenDocumentClick.current = true;
+      }
+      event.preventDefault();
+      return;
+    }
+    if (drag.phase === 'pending' && Math.hypot(dx, dy) >= WORKSPACE_FILE_CARD_DRAG_THRESHOLD_PX) {
+      if (drag.holdTimer !== null) window.clearTimeout(drag.holdTimer);
+      drag.holdTimer = null;
+      drag.phase = 'dragging';
+      drag.moved = true;
+    }
+    if (drag.phase !== 'dragging') {
+      event.stopPropagation();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    drag.moved = true;
     const drawer = event.currentTarget.closest<HTMLElement>('[data-testid="workspace-open-documents-drawer"]');
     if (shouldCloseWorkspaceFileDrawerOnDragOut(
       event.clientX,
@@ -1255,9 +1324,12 @@ export default function WorkspaceRoute() {
     const drag = openDocumentPointerDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     event.stopPropagation();
-    if (drag.moved) {
+    if (drag.holdTimer !== null) window.clearTimeout(drag.holdTimer);
+    if (drag.phase === 'dragging' && drag.moved) {
       event.preventDefault();
       handleLibraryFileDrag(drag.docId, event.clientX, event.clientY, cancelled ? 'cancel' : 'drop');
+      suppressOpenDocumentClick.current = true;
+    } else if (drag.phase === 'scrolling' || drag.phase === 'cancelled') {
       suppressOpenDocumentClick.current = true;
     }
     openDocumentPointerDrag.current = null;
@@ -2211,7 +2283,8 @@ export default function WorkspaceRoute() {
       </>}
       <aside data-testid="workspace-open-documents-drawer" aria-label={t('الملفات المفتوحة', 'Open documents')}
         aria-hidden={!openDocumentsDrawer} inert={!openDocumentsDrawer}
-        className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 z-[65] flex w-[min(12rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+        className={cn('aew-motion-drawer theme-chrome absolute inset-y-0 flex w-[min(12rem,calc(100vw-1rem))] flex-col border-border bg-[hsl(221_44%_9%/0.98)] shadow-2xl backdrop-blur-md transition-[transform,opacity] duration-200 ease-out will-change-transform',
+          openDocumentsDrawer ? 'z-[90]' : 'z-[35]',
           openDocumentsDrawerEdge === 'left' ? 'left-0 border-e' : 'right-0 border-s',
           openDocumentsDrawer ? 'translate-x-0 opacity-100' : cn('pointer-events-none opacity-0', openDocumentsDrawerEdge === 'left' ? '-translate-x-full' : 'translate-x-full'))}>
           <div className="flex items-center gap-2 border-b border-border p-3">
@@ -2220,7 +2293,7 @@ export default function WorkspaceRoute() {
             <button type="button" data-testid="button-close-open-documents-drawer" aria-label={t('إغلاق قائمة الملفات المفتوحة', 'Close open documents')}
               onClick={() => setOpenDocumentsDrawer(false)} className="grid size-8 place-items-center rounded-lg hover:bg-secondary"><X className="size-4" /></button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-2">
+          <div data-testid="workspace-open-documents-list" className="min-h-0 flex-1 overflow-y-auto px-2">
             <div className="flex flex-col gap-2">
             {layout.openIds.map((docId) => {
               const doc = docsById.get(docId);
@@ -2234,7 +2307,7 @@ export default function WorkspaceRoute() {
                   if (suppressOpenDocumentClick.current) { event.preventDefault(); event.stopPropagation(); suppressOpenDocumentClick.current = false; return; }
                   activateTab(docId); setOpenDocumentsDrawer(false);
                 }}
-                className={cn('relative flex min-h-[10.5rem] min-w-0 select-none flex-col items-center rounded-lg border-b border-border/70 px-2 py-3 text-center transition-colors hover:bg-secondary',
+                 className={cn('relative flex min-h-[10.5rem] min-w-0 touch-none select-none flex-col items-center rounded-lg border-b border-border/70 px-2 py-3 text-center transition-colors hover:bg-secondary',
                   docId === layout.primaryId && 'bg-[hsl(var(--petrol)/.15)]')}>
                 <span className="relative block aspect-[3/4] w-24 shrink-0 self-center overflow-hidden rounded-md border border-border/70 bg-[hsl(var(--paper))]">
                   {doc.thumbnail
@@ -2251,10 +2324,6 @@ export default function WorkspaceRoute() {
                 <span className="mt-1.5 block w-full truncate text-xs font-medium">{doc.title}</span>
                 <span className="block w-full truncate text-[10px] text-muted-foreground">{doc.pageCount} {t('صفحات', 'pages')}</span>
                 <span aria-hidden="true" data-testid={`workspace-open-doc-drag-${docId}`} title={t('اسحب الملف إلى الصفحة أو طرف الشاشة للتقسيم', 'Drag the file to a pane or screen edge to split')}
-                  onPointerDown={(event) => beginOpenDocumentDrag(docId, event)}
-                  onPointerMove={moveOpenDocumentDrag}
-                  onPointerUp={(event) => finishOpenDocumentDrag(event)}
-                  onPointerCancel={(event) => finishOpenDocumentDrag(event, true)}
                   onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
                   className="absolute end-2 top-2 grid size-10 touch-none place-items-center rounded-md bg-background/85 text-muted-foreground shadow hover:text-[hsl(var(--gold))]">
                   <GripVertical className="size-4" />
@@ -2279,18 +2348,9 @@ export default function WorkspaceRoute() {
           : libraryFileDrag.target === 'split-right' ? 'right-0 inset-y-0 w-1/5'
             : libraryFileDrag.target === 'split-top' ? 'top-0 inset-x-0 h-1/5'
               : libraryFileDrag.target === 'split-bottom' ? 'bottom-0 inset-x-0 h-1/5' : 'inset-0';
-        const targetLabel = libraryFileDrag.target === 'floating' ? t('استبدال ملف النافذة العائمة', 'Replace floating PDF')
-          : libraryFileDrag.target === 'primary' ? t('استبدال الملف الأساسي', 'Replace primary PDF')
-            : libraryFileDrag.target === 'split-left' ? t('تقسيم · الملف الجديد يسارًا', 'Split · new file on the left')
-              : libraryFileDrag.target === 'split-right' ? t('تقسيم · الملف الجديد يمينًا', 'Split · new file on the right')
-                : libraryFileDrag.target === 'split-top' ? t('تقسيم · الملف الجديد أعلى', 'Split · new file on top')
-                  : libraryFileDrag.target === 'split-bottom' ? t('تقسيم · الملف الجديد أسفل', 'Split · new file on bottom')
-                    : t('استبدال الملف في اللوحة', 'Replace file in pane');
         return <div data-testid={`file-drop-preview-${libraryFileDrag.target}`} aria-hidden="true"
-          className={cn('pointer-events-none absolute z-[75] flex items-center justify-center border-2 border-[hsl(var(--gold))] bg-[hsl(var(--petrol)/.18)] p-3 text-center text-sm font-semibold text-foreground shadow-inner', targetClass)}
-          style={style}>
-          <span className="rounded-lg border border-[hsl(var(--gold)/.6)] bg-[hsl(221_46%_7%/.92)] px-3 py-2 shadow-lg">{targetLabel}</span>
-        </div>;
+          className={cn('pointer-events-none absolute z-[75] border border-[hsl(var(--gold)/.45)] bg-transparent', targetClass)}
+          style={style} />;
       })()}
       <div ref={setFloatingToolbarHost} data-testid="workspace-floating-toolbar-host"
         className="pointer-events-none absolute inset-x-0 bottom-0 z-[60]"
@@ -2982,7 +3042,7 @@ function Workspace({
     devicePressureInputReports[inputDeviceProfile]?.pen?.status === 'variable' ? 'available' : 'undetected';
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesPanelSide, setFilesPanelSide] = useState<'end' | WorkspaceFileDrawerEdge>('end');
-  const libraryFilePointerDrag = useRef<{ docId: string; pointerId: number; x: number; y: number; moved: boolean; drawerClosed: boolean } | null>(null);
+  const libraryFilePointerDrag = useRef<WorkspaceFileCardPointerDrag | null>(null);
   const suppressFileOpenClick = useRef(false);
   useEffect(() => {
     if (!shortcutOwner) return;
@@ -3014,19 +3074,75 @@ function Workspace({
     return () => document.removeEventListener('pointerdown', closeLibraryFilesFromDocumentSurface, true);
   }, [filesOpen]);
   const beginLibraryFilePointerDrag = (docId: string, event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || !event.isPrimary) return;
     suppressFileOpenClick.current = false;
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    libraryFilePointerDrag.current = { docId, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, drawerClosed: false };
+    const drag: WorkspaceFileCardPointerDrag = {
+      docId, pointerId: event.pointerId, pointerType: event.pointerType,
+      x: event.clientX, y: event.clientY, lastY: event.clientY,
+      moved: false, drawerClosed: false, touchArmed: event.pointerType !== 'touch',
+      holdTimer: null, phase: 'pending',
+    };
+    libraryFilePointerDrag.current = drag;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Continue with pointer events when capture is unavailable.
+    }
+    if (event.pointerType === 'touch') {
+      drag.holdTimer = window.setTimeout(() => {
+        if (libraryFilePointerDrag.current === drag && drag.phase === 'pending') drag.touchArmed = true;
+      }, WORKSPACE_FILE_CARD_TOUCH_HOLD_MS);
+    }
   };
   const moveLibraryFilePointerDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = libraryFilePointerDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (drag.phase === 'scrolling') {
+      const list = event.currentTarget.closest<HTMLElement>('[data-testid="files-sidebar-grid"]');
+      if (list) list.scrollTop -= event.clientY - drag.lastY;
+      drag.lastY = event.clientY;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (drag.phase === 'cancelled') {
+      event.stopPropagation();
+      return;
+    }
+    if (drag.phase === 'pending' && drag.pointerType === 'touch' && !drag.touchArmed) {
+      event.stopPropagation();
+      const intent = classifyWorkspaceFileCardTouchMove(dx, dy);
+      if (intent === 'pending') return;
+      if (drag.holdTimer !== null) window.clearTimeout(drag.holdTimer);
+      drag.holdTimer = null;
+      if (intent === 'scroll') {
+        drag.phase = 'scrolling';
+        drag.lastY = event.clientY;
+        const list = event.currentTarget.closest<HTMLElement>('[data-testid="files-sidebar-grid"]');
+        if (list) list.scrollTop -= dy;
+        suppressFileOpenClick.current = true;
+      } else {
+        drag.phase = 'cancelled';
+        suppressFileOpenClick.current = true;
+      }
+      event.preventDefault();
+      return;
+    }
+    if (drag.phase === 'pending' && Math.hypot(dx, dy) >= WORKSPACE_FILE_CARD_DRAG_THRESHOLD_PX) {
+      if (drag.holdTimer !== null) window.clearTimeout(drag.holdTimer);
+      drag.holdTimer = null;
+      drag.phase = 'dragging';
+      drag.moved = true;
+    }
+    if (drag.phase !== 'dragging') {
+      event.stopPropagation();
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    drag.moved = true;
     const drawer = event.currentTarget.closest<HTMLElement>('[data-testid="files-sidebar"]');
     if (shouldCloseWorkspaceFileDrawerOnDragOut(
       event.clientX,
@@ -3043,9 +3159,12 @@ function Workspace({
     const drag = libraryFilePointerDrag.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     event.stopPropagation();
-    if (drag.moved) {
+    if (drag.holdTimer !== null) window.clearTimeout(drag.holdTimer);
+    if (drag.phase === 'dragging' && drag.moved) {
       event.preventDefault();
       onLibraryFileDrag?.(drag.docId, event.clientX, event.clientY, cancelled ? 'cancel' : 'drop');
+      suppressFileOpenClick.current = true;
+    } else if (drag.phase === 'scrolling' || drag.phase === 'cancelled') {
       suppressFileOpenClick.current = true;
     }
     libraryFilePointerDrag.current = null;
@@ -9513,7 +9632,7 @@ function Workspace({
                   if (suppressFileOpenClick.current) { event.preventDefault(); event.stopPropagation(); suppressFileOpenClick.current = false; return; }
                   navigate(`/document/${encodeURIComponent(d.id)}`);
                 }}
-                  className={cn('relative flex min-h-[10.5rem] min-w-0 select-none flex-col items-center rounded-lg border-b border-border/70 px-2 py-3 text-center transition-colors hover:bg-secondary', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
+                  className={cn('relative flex min-h-[10.5rem] min-w-0 touch-none select-none flex-col items-center rounded-lg border-b border-border/70 px-2 py-3 text-center transition-colors hover:bg-secondary', d.id === docId && 'bg-[hsl(var(--petrol)/0.22)] ring-1 ring-[hsl(var(--petrol)/0.55)]')}>
                 <span className="relative block aspect-[3/4] w-24 shrink-0 self-center overflow-hidden rounded-md border border-border/70 bg-[hsl(var(--paper))]">
                     {d.thumbnail
                       ? <img data-testid={`sidebar-file-cover-${d.id}`} src={d.thumbnail} alt="" loading="lazy" decoding="async" draggable={false} className="h-full w-full object-cover object-top" />
@@ -9529,10 +9648,6 @@ function Workspace({
                   <span className="mt-1.5 block w-full truncate text-xs font-medium">{d.title}</span>
                   <span className="block w-full truncate text-[10px] text-muted-foreground">{d.pageCount} {t('صفحات', 'pages')}</span>
                   <span aria-hidden="true" data-testid={`sidebar-file-drag-${d.id}`} title={t('اسحب الملف إلى مساحة العمل', 'Drag file into workspace')}
-                    onPointerDown={(event) => beginLibraryFilePointerDrag(d.id, event)}
-                    onPointerMove={moveLibraryFilePointerDrag}
-                    onPointerUp={(event) => finishLibraryFilePointerDrag(event)}
-                    onPointerCancel={(event) => finishLibraryFilePointerDrag(event, true)}
                     onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
                     className="absolute end-2 top-2 grid size-10 touch-none place-items-center rounded-md bg-background/85 text-muted-foreground shadow hover:text-[hsl(var(--gold))]">
                     <GripVertical className="size-4" />

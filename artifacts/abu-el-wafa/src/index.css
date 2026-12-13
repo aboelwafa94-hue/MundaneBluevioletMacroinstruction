@@ -1018,10 +1018,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   clip-path: inset(0 0 0 50%);
 }
 .radial-mate-tool-half[data-radial-layout="stacked"] {
-  clip-path: inset(-72px 50% -72px 0);
+  clip-path: inset(-72px calc(50% - 18px) -72px 0);
 }
 .radial-mate-tool-half[data-radial-layout="stacked"][data-radial-tool-side="right"] {
-  clip-path: inset(-72px 0 -72px 50%);
+  clip-path: inset(-72px 0 -72px calc(50% - 18px));
 }
 .radial-fixed-control {
   border-color: hsl(220 18% 40% / .48);

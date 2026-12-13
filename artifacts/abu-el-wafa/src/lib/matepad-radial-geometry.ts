@@ -37,6 +37,7 @@ export function matepadArcVisibleLayout(
   availableRange: MatepadArcAngleRange,
   hitDiameter = 36,
   maximumVisible = 6,
+  edgeClearance = 0,
 ): MatepadArcVisibleLayout {
   const safeItemCount = Number.isFinite(itemCount) ? Math.max(0, Math.floor(itemCount)) : 0;
   const safeMaximum = Number.isFinite(maximumVisible) ? Math.max(0, Math.floor(maximumVisible)) : 0;
@@ -46,8 +47,13 @@ export function matepadArcVisibleLayout(
   const rangeEnd = Number.isFinite(availableRange.end) ? availableRange.end : rangeStart;
   const low = Math.min(rangeStart, rangeEnd);
   const high = Math.max(rangeStart, rangeEnd);
-  const middle = (low + high) / 2;
-  const availableDegrees = high - low;
+  const edgeInsetDegrees = safeRadius > 0 && edgeClearance > 0
+    ? Math.asin(Math.min(1, edgeClearance / safeRadius)) * 180 / Math.PI
+    : 0;
+  const safeLow = Math.min(high, low + edgeInsetDegrees);
+  const safeHigh = Math.max(low, high - edgeInsetDegrees);
+  const middle = (safeLow + safeHigh) / 2;
+  const availableDegrees = safeHigh - safeLow;
   if (safeItemCount === 0 || safeMaximum === 0) {
     return { visibleCount: 0, range: { start: middle, end: middle } };
   }
@@ -65,6 +71,41 @@ export function matepadArcVisibleLayout(
   }
   const span = Math.min(availableDegrees, angleStep * (visibleCount - 1));
   return { visibleCount, range: { start: middle - span / 2, end: middle + span / 2 } };
+}
+
+/** Finds the smallest orbit that fits the requested count while keeping full buttons inside a half-arc. */
+export function matepadArcRadiusForVisibleCount(
+  itemCount: number,
+  availableRange: MatepadArcAngleRange,
+  hitDiameter = 36,
+  maximumVisible = 6,
+  edgeClearance = hitDiameter / 2,
+  minimumRadius = 0,
+  maximumRadius = Number.POSITIVE_INFINITY,
+): number {
+  const safeItemCount = Number.isFinite(itemCount) ? Math.max(0, Math.floor(itemCount)) : 0;
+  const safeMaximum = Number.isFinite(maximumVisible) ? Math.max(0, Math.floor(maximumVisible)) : 0;
+  const targetCount = Math.min(safeItemCount, safeMaximum);
+  const lowBound = Math.max(0, Number.isFinite(minimumRadius) ? minimumRadius : 0);
+  const highBound = Number.isFinite(maximumRadius)
+    ? Math.max(lowBound, maximumRadius)
+    : Math.max(lowBound, Math.max(hitDiameter, 1) * 16);
+  if (targetCount <= 1) return lowBound;
+
+  const fits = (candidateRadius: number) => matepadArcVisibleLayout(
+    safeItemCount, candidateRadius, availableRange, hitDiameter, safeMaximum, edgeClearance,
+  ).visibleCount >= targetCount;
+  if (!fits(highBound)) return highBound;
+  if (fits(lowBound)) return lowBound;
+
+  let low = lowBound;
+  let high = highBound;
+  for (let iteration = 0; iteration < 40; iteration += 1) {
+    const middle = (low + high) / 2;
+    if (fits(middle)) high = middle;
+    else low = middle;
+  }
+  return Math.ceil(high * 100) / 100;
 }
 
 export function matepadToolArcOffset(

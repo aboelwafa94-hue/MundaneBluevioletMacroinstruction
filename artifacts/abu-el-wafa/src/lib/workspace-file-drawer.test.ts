@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
   applyWorkspaceFileDrop,
+  classifyWorkspaceFileCardTouchMove,
   closeDuplicatePdfPane,
   DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS,
   isInwardEdgeSwipe,
@@ -12,6 +13,7 @@ import {
   shouldCloseWorkspaceFileDrawerOnDragOut,
   swapWorkspacePanes,
   toggleWorkspaceSplitOrientation,
+  WORKSPACE_FILE_CARD_TOUCH_HOLD_MS,
   WORKSPACE_EDGE_SHORTCUT_ACTIONS,
   workspaceViewStorageKey,
   workspaceEdgeSwipeTuning,
@@ -109,6 +111,13 @@ test('edge swipe direction and touch sensitivity reject vertical gestures', () =
   assert.equal(isInwardEdgeSwipe('left', 40, 36, 28, 1.15), false);
 });
 
+test('book-card touch waits for a hold, then preserves vertical list scrolling', () => {
+  assert.equal(WORKSPACE_FILE_CARD_TOUCH_HOLD_MS, 350);
+  assert.equal(classifyWorkspaceFileCardTouchMove(3, 4), 'pending');
+  assert.equal(classifyWorkspaceFileCardTouchMove(2, 18), 'scroll');
+  assert.equal(classifyWorkspaceFileCardTouchMove(18, 2), 'cancel');
+});
+
 test('file drop targets distinguish center replacement, split edges, and the floating PDF', () => {
   assert.equal(resolveWorkspaceFileDropTarget({ mode: 'single', x: 500, y: 400, canvas }), 'primary');
   assert.equal(resolveWorkspaceFileDropTarget({ mode: 'single', x: 5, y: 400, canvas }), 'split-left');
@@ -146,12 +155,14 @@ test('both pointer-drag flows close their own drawer without ending the captured
   const libraryStart = workspace.slice(workspace.indexOf('const beginLibraryFilePointerDrag'), workspace.indexOf('const moveLibraryFilePointerDrag'));
 
   assert.match(openStart, /setPointerCapture\(event\.pointerId\)/);
-  assert.match(openDrag, /Math\.hypot\(event\.clientX - drag\.x, event\.clientY - drag\.y\) < 8/);
+  assert.match(openDrag, /classifyWorkspaceFileCardTouchMove\(dx, dy\)/);
+  assert.match(openDrag, /Math\.hypot\(dx, dy\) >= WORKSPACE_FILE_CARD_DRAG_THRESHOLD_PX/);
   assert.match(openDrag, /closest<HTMLElement>\('\[data-testid="workspace-open-documents-drawer"\]'\)/);
   assert.match(openDrag, /shouldCloseWorkspaceFileDrawerOnDragOut\([\s\S]*?setOpenDocumentsDrawer\(false\)/);
   assert.match(openDrag, /handleLibraryFileDrag\(drag\.docId, event\.clientX, event\.clientY, 'move'\)/);
   assert.match(libraryStart, /setPointerCapture\(event\.pointerId\)/);
-  assert.match(libraryDrag, /Math\.hypot\(event\.clientX - drag\.x, event\.clientY - drag\.y\) < 8/);
+  assert.match(libraryDrag, /classifyWorkspaceFileCardTouchMove\(dx, dy\)/);
+  assert.match(libraryDrag, /Math\.hypot\(dx, dy\) >= WORKSPACE_FILE_CARD_DRAG_THRESHOLD_PX/);
   assert.match(libraryDrag, /closest<HTMLElement>\('\[data-testid="files-sidebar"\]'\)/);
   assert.match(libraryDrag, /shouldCloseWorkspaceFileDrawerOnDragOut\([\s\S]*?setFilesOpen\(false\)/);
   assert.match(libraryDrag, /onLibraryFileDrag\?\.\(drag\.docId, event\.clientX, event\.clientY, 'move'\)/);
@@ -313,7 +324,7 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /data-testid="button-sync-zoom"/);
   assert.match(workspace, /data-testid="button-swap-panes-divider"/);
   assert.match(workspace, /data-testid="button-toggle-split-orientation-divider"/);
-  assert.match(workspace, /className="grid size-12 shrink-0 touch-manipulation[^"]*bg-transparent text-foreground/);
+  assert.match(workspace, /className="grid size-12 shrink-0 touch-none[^"]*bg-transparent text-foreground/);
   assert.match(workspace, /ArrowLeftRight className="size-4" strokeWidth=\{2\.9\}/);
   assert.match(workspace, /data-testid="workspace-floating-toolbar-host"/);
   assert.match(workspace, /workspace-whiteboard:/);
@@ -336,6 +347,8 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /data-testid="workspace-document-loading"/);
   assert.match(edgeZones, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
   assert.match(edgeZones, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
+  assert.match(edgeZones, /const edges: Array<\{ edge: WorkspaceFileDrawerEdge; action: WorkspaceFileDrawerAction; label: string \}> = \[\s*\{ edge: 'left'[\s\S]*?\{ edge: 'right'/);
+  assert.match(edgeZones, /pointer-events-auto absolute z-\[80\] touch-pan-y bg-transparent/);
   assert.match(edgeZones, /height: resolveEdgeHandleHeight\(handleLengthPercent\)/);
   assert.match(edgeZones, /height: `\$\{settings\.lengthPct\}%`/);
   assert.match(workspace, /<WorkspaceEdgeZones[\s\S]*?onBegin=\{beginEdgeGesture\}/);
@@ -346,14 +359,27 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /data-testid=\{`sidebar-file-\$\{d\.id\}`\}\s+onPointerDown=\{\(event\) => beginLibraryFilePointerDrag\(d\.id, event\)\}/);
   assert.match(workspace, /filesOpen \? 'z-\[90\]' : 'z-\[35\]'/);
   assert.match(workspace, /data-testid=\{`workspace-open-doc-\$\{docId\}`\}\s+onPointerDown=\{\(event\) => beginOpenDocumentDrag\(docId, event\)\}/);
-  assert.match(workspace, /onPointerDown=\{\(event\) => beginOpenDocumentDrag\(docId, event\)\}/);
-  assert.match(workspace, /beginOpenDocumentDrag\(docId, event\)/);
-  assert.match(workspace, /beginLibraryFilePointerDrag\(d\.id, event\)/);
-  assert.match(workspace, /data-testid=\{`sidebar-file-drag-\$\{d\.id\}`\}[\s\S]*?onPointerDown=\{\(event\) => beginLibraryFilePointerDrag\(d\.id, event\)\}[\s\S]*?onPointerMove=\{moveLibraryFilePointerDrag\}[\s\S]*?onPointerUp=\{\(event\) => finishLibraryFilePointerDrag\(event\)\}/);
+  assert.match(workspace, /openDocumentsDrawer \? 'z-\[90\]' : 'z-\[35\]'/);
+  assert.match(workspace, /data-testid="workspace-open-documents-list"/);
+  assert.match(workspace, /data-testid=\{`workspace-open-doc-\$\{docId\}`\}[\s\S]*?touch-none/);
+  assert.match(workspace, /data-testid=\{`sidebar-file-\$\{d\.id\}`\}[\s\S]*?touch-none/);
+  assert.match(workspace, /data-testid=\{`sidebar-file-drag-\$\{d\.id\}`\}[\s\S]*?onClick=\{\(event\) => \{ event\.preventDefault\(\); event\.stopPropagation\(\); \}\}/);
+  const libraryGripStart = workspace.indexOf('data-testid={`sidebar-file-drag-${d.id}`}');
+  const libraryGripEnd = workspace.indexOf('</span>', libraryGripStart);
+  const openDocumentsGripStart = workspace.indexOf('data-testid={`workspace-open-doc-drag-${docId}`}');
+  const openDocumentsGripEnd = workspace.indexOf('</span>', openDocumentsGripStart);
+  assert.ok(libraryGripStart >= 0 && libraryGripEnd > libraryGripStart);
+  assert.ok(openDocumentsGripStart >= 0 && openDocumentsGripEnd > openDocumentsGripStart);
+  assert.doesNotMatch(workspace.slice(libraryGripStart, libraryGripEnd), /onPointerDown=/);
+  assert.doesNotMatch(workspace.slice(openDocumentsGripStart, openDocumentsGripEnd), /onPointerDown=/);
   assert.match(workspace, /const targetForFileDrop = \(x: number, y: number\) => \{\s*if \(isPointerOverFileDrawer\(x, y\)\) return null;/);
   assert.match(workspace, /if \(phase === 'drop'\) \{\s*setLibraryFileDrag\(null\);\s*if \(isPointerOverFileDrawer\(x, y\)\) return;/);
-  assert.match(workspace, /const beginOpenDocumentDrag = \(docId: string, event: ReactPointerEvent<HTMLElement>\) => \{\s*if \(event\.button !== 0\) return;\s*suppressOpenDocumentClick\.current = false;/);
-  assert.match(workspace, /const beginLibraryFilePointerDrag = \(docId: string, event: ReactPointerEvent<HTMLElement>\) => \{\s*if \(event\.button !== 0\) return;\s*suppressFileOpenClick\.current = false;/);
+  assert.match(workspace, /const beginOpenDocumentDrag = \(docId: string, event: ReactPointerEvent<HTMLElement>\) => \{\s*if \(event\.button !== 0 \|\| !event\.isPrimary\) return;/);
+  assert.match(workspace, /const beginLibraryFilePointerDrag = \(docId: string, event: ReactPointerEvent<HTMLElement>\) => \{\s*if \(event\.button !== 0 \|\| !event\.isPrimary\) return;/);
+  assert.match(workspace, /classifyWorkspaceFileCardTouchMove\(dx, dy\)/);
+  assert.match(workspace, /WORKSPACE_FILE_CARD_TOUCH_HOLD_MS/);
+  assert.match(workspace, /list\.scrollTop -= event\.clientY - drag\.lastY/);
+  assert.match(workspace, /pointer-events-none absolute z-\[75\][\s\S]*?bg-transparent/);
   assert.doesNotMatch(workspace, /setTimeout\(\(\) => \{ suppress(?:OpenDocument|FileOpen)Click\.current = false; \}, 0\)/);
   assert.match(workspace, /finishOpenDocumentDrag\(event, true\)/);
   assert.match(workspace, /finishLibraryFilePointerDrag\(event, true\)/);
@@ -374,12 +400,13 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(settings, /setWorkspaceFileDrawer\(\{ \.\.\.DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS \}\)/);
   assert.match(workspace, /androidEdgeGestures && event\.pointerType === 'touch'[\s\S]*isWithinWorkspaceEdgeSwipeZone\(edge, event\.clientX, bounds\.left, bounds\.right, activationWidth\)/);
   assert.match(workspace, /workspaceEdgeSwipeTuning\(fileDrawerSettings, touchEnhancement\)/);
+  assert.match(workspace, /isInwardEdgeSwipe\(active\.edge, dx, dy, tuning\.triggerDistance, tuning\.horizontalDominance\)/);
 });
 
 test('whiteboard view does not wait for a document canvas and stable viewport sizes do not churn layout', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /const documentSurfaceReady = !!meta && viewReady\s*&& \(layer === 'board' \|\| meta\.kind === 'note' \|\| renderedPageDocId === docId\)/);
-  assert.match(workspace, /const updateBox = \(\) => \{\s*const w = el\.clientWidth;\s*const h = el\.clientHeight;\s*setBox\(\(current\) => current\.w === w && current\.h === h \? current : \{ w, h \}\);\s*\};\s*const ro = new ResizeObserver\(updateBox\)/);
+  assert.match(workspace, /const updateBox = \(\) => \{\s*(?:if \(splitDividerDraggingRef\.current \|\| splitResizeAwaitingFitRef\.current\) return;\s*)?const w = el\.clientWidth;\s*const h = el\.clientHeight;\s*setBox\(\(current\) => current\.w === w && current\.h === h \? current : \{ w, h \}\);\s*\};\s*const ro = new ResizeObserver\(updateBox\)/);
   assert.match(workspace, /const noteRuleSpacing = Math\.max\(1, Math\.round\(\(p\.paper === 'lined' \? 26 : 18\) \* p\.zoom\)\)/);
   assert.match(workspace, /const boardRuleSpacing = Math\.max\(8, Math\.round\(p\.boardLineSpacing \* p\.boardLineScale\)\)/);
   assert.match(workspace, /top: Math\.round\(p\.top\), left: Math\.round\(p\.left\)/);

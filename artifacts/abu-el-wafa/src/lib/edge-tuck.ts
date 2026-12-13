@@ -18,19 +18,14 @@ export function tuckedLeft(side: TuckSide, viewportWidth: number, hitSize: numbe
 
 export const RADIAL_EDGE_MARGIN = 8;
 
-/**
- * Closed matepad radial near a side edge: returns how far to slide it so only the centre icon stays
- * on screen, half hidden past the edge. Null when it is not at the edge (arc stays open as usual).
- * `centerOffset` is the centre icon's x inside the radial; the arc extends away from the edge.
- */
+/** Identifies the edge interaction mode without translating the toolbar's centre away from its touch point. */
 export function radialEdgeTuck(input: {
-  left: number; width: number; parentWidth: number; centerOffset: number; arcOnRight: boolean; snap?: number;
-}): { side: TuckSide; shift: number } | null {
+  left: number; width: number; parentWidth: number; arcOnRight: boolean; snap?: number;
+}): { side: TuckSide } | null {
   const snap = input.snap ?? EDGE_TUCK_SNAP_DISTANCE;
-  const center = input.left + input.centerOffset;
-  if (input.arcOnRight && input.left <= RADIAL_EDGE_MARGIN + snap) return { side: 'left', shift: -center };
+  if (input.arcOnRight && input.left <= RADIAL_EDGE_MARGIN + snap) return { side: 'left' };
   if (!input.arcOnRight && input.left + input.width >= input.parentWidth - RADIAL_EDGE_MARGIN - snap) {
-    return { side: 'right', shift: input.parentWidth - center };
+    return { side: 'right' };
   }
   return null;
 }

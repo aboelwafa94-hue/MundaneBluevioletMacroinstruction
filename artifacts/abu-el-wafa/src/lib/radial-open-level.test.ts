@@ -3,7 +3,7 @@ import test from 'node:test';
 import { nextRadialOpenLevel, radialNearScreenEdge } from './radial-open-level';
 import {
   matepadArcPath, matepadArcVisibleLayout, matepadPinnedArcLevel, matepadRadialCanvasSize,
-  matepadStackedArcRadii, matepadToolArcAngleRange,
+  matepadArcRadiusForVisibleCount, matepadStackedArcRadii, matepadToolArcAngleRange,
   matepadToolArcOffset, matepadToolArcOffsetForLayout, matepadToolArcSide, resolveMatepadStackedArcGeometry,
   normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
 } from './matepad-radial-geometry';
@@ -88,6 +88,23 @@ test('six tools fit on both arcs at their current screen size without overlappin
     'six compact targets do not enlarge the existing radial canvas');
   assert.ok(matepadArcVisibleLayout(9, 40, { start: -90, end: 90 }, hitDiameter, 6).visibleCount < 6,
     'small screens reduce the visible count rather than overlapping touch targets');
+});
+
+test('opposed Huawei arcs inset their end buttons and calculate enough radius for six complete hit targets', () => {
+  const range = matepadToolArcAngleRange('opposed');
+  const hitDiameter = 36;
+  const edgeClearance = hitDiameter / 2 + 2;
+  const radius = matepadArcRadiusForVisibleCount(9, range, hitDiameter, 6, edgeClearance, 58, 120);
+  const layout = matepadArcVisibleLayout(9, radius, range, hitDiameter, 6, edgeClearance);
+
+  assert.equal(layout.visibleCount, 6);
+  assert.ok(radius > 58);
+  assert.ok(matepadRadialCanvasSize(radius, hitDiameter) <= 272);
+  const edgeAngle = Math.asin(edgeClearance / radius) * 180 / Math.PI;
+  assert.ok(layout.range.start >= range.start + edgeAngle - 1e-6);
+  assert.ok(layout.range.end <= range.end - edgeAngle + 1e-6);
+  const stepRadians = ((layout.range.end - layout.range.start) / (layout.visibleCount - 1)) * Math.PI / 180;
+  assert.ok(2 * radius * Math.sin(stepRadians / 2) >= hitDiameter - 1e-6);
 });
 
 test('Huawei stacked arc tracks use the first and outer radii around one center', () => {
