@@ -1,5 +1,15 @@
 export type AndroidInputSource = 'stylus' | 'finger';
 
+export function androidInputSourceForPointer(
+  pointerType: string,
+  isPrimary: boolean,
+  fingerWritingEnabled: boolean,
+): AndroidInputSource | null {
+  if (pointerType === 'pen') return 'stylus';
+  if (pointerType === 'touch' && isPrimary && fingerWritingEnabled) return 'finger';
+  return null;
+}
+
 export const ANDROID_INPUT_PROFILES_KEY = 'aew:android-tool-profiles:v1';
 export const ANDROID_INPUT_PROFILES_VERSION = 1 as const;
 

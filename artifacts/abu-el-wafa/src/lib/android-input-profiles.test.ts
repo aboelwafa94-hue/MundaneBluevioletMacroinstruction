@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  androidInputSourceForPointer,
   androidInputProfilesStorageKey,
   readAndroidInputProfiles,
   replaceAndroidInputProfile,
   writeAndroidInputProfiles,
   type StorageLike,
 } from './android-input-profiles';
+
+test('stylus has priority while finger source changes only for an enabled primary touch', () => {
+  assert.equal(androidInputSourceForPointer('pen', false, true), 'stylus');
+  assert.equal(androidInputSourceForPointer('touch', true, true), 'finger');
+  assert.equal(androidInputSourceForPointer('touch', false, true), null);
+  assert.equal(androidInputSourceForPointer('touch', true, false), null);
+  assert.equal(androidInputSourceForPointer('mouse', true, true), null);
+});
 
 class MemoryStorage implements StorageLike {
   private readonly values = new Map<string, string>();

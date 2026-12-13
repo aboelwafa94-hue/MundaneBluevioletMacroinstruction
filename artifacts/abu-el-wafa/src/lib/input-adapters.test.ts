@@ -16,7 +16,7 @@ import {
   ANDROID_STYLUS_CAPTURE_RECOVERY_MS,
   ANDROID_INPUT_PREFERENCES_KEY, DEFAULT_ANDROID_INPUT_PREFERENCES,
   DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, WINDOWS_SCREEN_TOUCH_GESTURES_KEY,
-  advanceAndroidMultiTouchTapSequence, getAndroidMultiTouchGestureAction, normalizeAndroidInputPreferences, readAndroidInputPreferences,
+  advanceAndroidMultiTouchTapSequence, androidInputModeFromPreferences, getAndroidMultiTouchGestureAction, nextAndroidInputMode, normalizeAndroidInputPreferences, readAndroidInputPreferences,
   normalizeWindowsScreenTouchGestures, readWindowsScreenTouchGestures, writeWindowsScreenTouchGestures,
   replayBufferedAndroidPenMoves, shouldAllowAndroidSingleFingerShortcut, shouldDeferAndroidStylusGuardRelease, shouldRecognizeAndroidPenDoubleTap, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
   shouldJoinAndroidMultiTouchTapSequence, shouldJoinAndroidTwoFingerTapSequence, shouldRecognizeAndroidMultiTouchTap,
@@ -94,6 +94,19 @@ test('Android pen-only and pen-plus-touch modes are independent from mouse and W
   assert.equal(resolvePointerInteractionMode('scroll', 'touch', false, false), 'scroll');
   assert.equal(resolvePointerInteractionMode('scroll', 'pen', true, true), 'write');
   assert.equal(resolvePointerInteractionMode('scroll', 'mouse', true, true), 'scroll');
+});
+
+test('Finger Only enables touch writing without allowing stylus ink', () => {
+  const legacyDual = normalizeAndroidInputPreferences({ fingerWritingEnabled: true });
+  assert.equal(legacyDual.fingerOnlyEnabled, false);
+  assert.equal(androidInputModeFromPreferences(legacyDual), 'pen-and-finger');
+  assert.equal(nextAndroidInputMode('pen-only'), 'pen-and-finger');
+  assert.equal(nextAndroidInputMode('pen-and-finger'), 'finger-only');
+  assert.equal(nextAndroidInputMode('finger-only'), 'pen-only');
+  assert.equal(resolvePointerInteractionMode('write', 'pen', true, true, true), 'scroll');
+  assert.equal(resolvePointerInteractionMode('scroll', 'touch', true, true, true), 'write');
+  assert.equal(canUseAnnotationPointer('pen', true, true, false, true), false);
+  assert.equal(canUseAnnotationPointer('touch', true, true, false, true), true);
 });
 
 test('scroll-mode pointer dragging moves the page horizontally and vertically together', () => {
@@ -216,11 +229,15 @@ test('Android input preferences persist safely and clamp the pen shortcut settin
     fingerWritingEnabled: true,
     penDoubleTap: { enabled: true, action: 'undo', windowMs: 1000 },
   });
+  assert.equal(selected.fingerOnlyEnabled, false);
   assert.equal(selected.penDoubleTap.windowMs, 500);
   writeAndroidInputPreferences(storage, selected);
   assert.equal(values.has(ANDROID_INPUT_PREFERENCES_KEY), true);
   assert.deepEqual(readAndroidInputPreferences(storage), selected);
   assert.deepEqual(normalizeAndroidInputPreferences(null), DEFAULT_ANDROID_INPUT_PREFERENCES);
+  const fingerOnly = normalizeAndroidInputPreferences({ fingerOnlyEnabled: true });
+  assert.equal(fingerOnly.fingerWritingEnabled, true);
+  assert.equal(androidInputModeFromPreferences(fingerOnly), 'finger-only');
 });
 
 test('Android multi-finger shortcuts default to undo, redo, and fit page and persist independently', () => {

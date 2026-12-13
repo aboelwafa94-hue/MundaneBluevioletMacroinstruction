@@ -354,6 +354,7 @@ export function DesktopDrawingOverlayWindow() {
           moveSelectedObjectInScroll={false}
           androidAutoInputRouting={false}
           androidFingerWritingEnabled={false}
+          androidFingerOnlyEnabled={false}
           windowsDesktopInput={true}
           onSelect={setSelected}
           onToolChange={(tool) => updateTool(tool, tool === 'select')}

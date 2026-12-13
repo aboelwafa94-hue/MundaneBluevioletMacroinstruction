@@ -11,6 +11,7 @@ export const WINDOWS_SCREEN_TOUCH_GESTURES_EVENT = 'aew:windows-screen-touch-ges
 
 export interface AndroidInputPreferences {
   fingerWritingEnabled: boolean;
+  fingerOnlyEnabled: boolean;
   penDoubleTap: {
     enabled: boolean;
     action: TactGestureAction;
@@ -22,6 +23,17 @@ export interface AndroidInputPreferences {
     action: TactGestureAction;
   };
   multiTouchGestures: AndroidMultiTouchGestureSettings;
+}
+
+export type AndroidInputMode = 'pen-only' | 'pen-and-finger' | 'finger-only';
+
+export function androidInputModeFromPreferences(preferences: Pick<AndroidInputPreferences, 'fingerWritingEnabled' | 'fingerOnlyEnabled'>): AndroidInputMode {
+  if (preferences.fingerOnlyEnabled) return 'finger-only';
+  return preferences.fingerWritingEnabled ? 'pen-and-finger' : 'pen-only';
+}
+
+export function nextAndroidInputMode(mode: AndroidInputMode): AndroidInputMode {
+  return mode === 'pen-only' ? 'pen-and-finger' : mode === 'pen-and-finger' ? 'finger-only' : 'pen-only';
 }
 
 export type ScreenTouchGestureId =
@@ -116,6 +128,7 @@ export function replayBufferedAndroidPenMoves<T>(moves: readonly T[], replay: (m
 
 export const DEFAULT_ANDROID_INPUT_PREFERENCES: AndroidInputPreferences = {
   fingerWritingEnabled: false,
+  fingerOnlyEnabled: false,
   penDoubleTap: {
     enabled: false,
     action: 'togglePenEraser',
@@ -240,11 +253,13 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
     ? source.multiTouchGestures as Record<string, unknown>
     : {};
   const windowMs = Number(rawTap.windowMs);
+  const fingerOnlyEnabled = source.fingerOnlyEnabled === true;
   const rawBody = source.penBodyDoubleTap && typeof source.penBodyDoubleTap === 'object'
     ? source.penBodyDoubleTap as Record<string, unknown>
     : {};
   return {
-    fingerWritingEnabled: source.fingerWritingEnabled === true,
+    fingerWritingEnabled: fingerOnlyEnabled || source.fingerWritingEnabled === true,
+    fingerOnlyEnabled,
     penDoubleTap: {
       enabled: rawTap.enabled === true,
       action: typeof rawTap.action === 'string' && validTactActions.has(rawTap.action as TactGestureAction)

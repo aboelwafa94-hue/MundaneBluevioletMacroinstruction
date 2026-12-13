@@ -20,7 +20,7 @@ import {
   ANDROID_STYLUS_CAPTURE_RECOVERY_MS,
   DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, WINDOWS_SCREEN_TOUCH_GESTURES_EVENT,
   WINDOWS_SCREEN_TOUCH_GESTURES_KEY,
-  normalizeAndroidInputPreferences, normalizeWindowsScreenTouchGestures,
+  androidInputModeFromPreferences, nextAndroidInputMode, normalizeAndroidInputPreferences, normalizeWindowsScreenTouchGestures,
   readAndroidInputPreferences, readWindowsScreenTouchGestures,
   shouldAllowAndroidSingleFingerShortcut, shouldRecognizeAndroidPenDoubleTap, PEN_TAP_MAX_DISTANCE_PX, PEN_TAP_MAX_DURATION_MS,
   replayBufferedAndroidPenMoves, shouldDeferAndroidStylusGuardRelease, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
@@ -28,7 +28,7 @@ import {
   ANDROID_MULTI_TOUCH_TAP_MOVE_TOLERANCE_PX,
   advanceAndroidMultiTouchTapSequence as advanceScreenTouchTapSequence,
   settleAndroidMultiTouchTapSequence as settleScreenTouchTapSequence,
-  type AndroidInputPreferences, type AndroidMultiTouchTapSample,
+  type AndroidInputMode, type AndroidInputPreferences, type AndroidMultiTouchTapSample,
   type AndroidMultiTouchTapSequence, type AndroidPenTapSample,
   type ScreenTouchGestureSettings,
 } from '@/lib/android-input-preferences';
@@ -707,10 +707,12 @@ export function useInputMode(
   useEffect(() => { writeJSON(KEY, { mode }); }, [mode]);
   const setAndroidFingerWritingEnabled = useCallback((enabled: boolean) => {
     if (!androidAutoRouting) return;
-    if (androidInputPreferencesRef.current.fingerWritingEnabled === enabled) return;
+    if (androidInputPreferencesRef.current.fingerWritingEnabled === enabled
+      && !androidInputPreferencesRef.current.fingerOnlyEnabled) return;
     const next = normalizeAndroidInputPreferences({
       ...androidInputPreferencesRef.current,
       fingerWritingEnabled: enabled,
+      fingerOnlyEnabled: false,
     });
     androidInputPreferencesRef.current = next;
     setAndroidInputPreferences(next);
@@ -721,6 +723,22 @@ export function useInputMode(
     () => setAndroidFingerWritingEnabled(!androidInputPreferencesRef.current.fingerWritingEnabled),
     [setAndroidFingerWritingEnabled],
   );
+  const setAndroidInputMode = useCallback((mode: AndroidInputMode) => {
+    if (!androidAutoRouting) return;
+    const next = normalizeAndroidInputPreferences({
+      ...androidInputPreferencesRef.current,
+      fingerWritingEnabled: mode !== 'pen-only',
+      fingerOnlyEnabled: mode === 'finger-only',
+    });
+    if (androidInputModeFromPreferences(next) === androidInputModeFromPreferences(androidInputPreferencesRef.current)) return;
+    androidInputPreferencesRef.current = next;
+    setAndroidInputPreferences(next);
+    writeAndroidInputPreferences(window.localStorage, next);
+    window.dispatchEvent(new Event(ANDROID_INPUT_PREFERENCES_EVENT));
+  }, [androidAutoRouting]);
+  const cycleAndroidInputMode = useCallback(() => {
+    setAndroidInputMode(nextAndroidInputMode(androidInputModeFromPreferences(androidInputPreferencesRef.current)));
+  }, [setAndroidInputMode]);
   const setScrollAxis = useCallback((next: ScrollAxis) => {
     const normalized = normalizeAxis(next);
     if (scrollAxisOverride !== undefined) {
@@ -1067,7 +1085,11 @@ export function useInputMode(
     }
     const pointerMode = resolvePointerInteractionMode(
       modeRef.current, e.pointerType, androidAutoRouting, androidInputPreferencesRef.current.fingerWritingEnabled,
+      androidInputPreferencesRef.current.fingerOnlyEnabled,
     );
+    if (androidAutoRouting && e.pointerType === 'pen' && androidInputPreferencesRef.current.fingerOnlyEnabled) {
+      setActiveStylusPointer(e.pointerId);
+    }
     const selectedAnnotationPointer = shouldMoveSelectedAnnotationInScrollMode(
       pointerMode,
       e.pointerType,
@@ -1386,6 +1408,7 @@ export function useInputMode(
         e.pointerType,
         androidAutoRouting,
         androidInputPreferencesRef.current.fingerWritingEnabled,
+        androidInputPreferencesRef.current.fingerOnlyEnabled,
       ) === 'scroll') {
         // A single-slide touch is handled by the PPTX swipe recognizer, while
         // the blocked two-finger path above remains available for pinch zoom.
@@ -1404,6 +1427,7 @@ export function useInputMode(
     }
     const pointerMode = resolvePointerInteractionMode(
       modeRef.current, e.pointerType, androidAutoRouting, androidInputPreferencesRef.current.fingerWritingEnabled,
+      androidInputPreferencesRef.current.fingerOnlyEnabled,
     );
     if (pointerMode === 'write') {
       if (pen.current !== null && e.pointerType !== 'pen') { e.preventDefault(); e.stopPropagation(); }
@@ -1700,7 +1724,8 @@ export function useInputMode(
   return {
     mode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput,
     androidFingerWritingEnabled: androidAutoRouting && androidInputPreferences.fingerWritingEnabled,
-    toggleAndroidFingerWriting,
+    androidFingerOnlyEnabled: androidAutoRouting && androidInputPreferences.fingerOnlyEnabled,
+    toggleAndroidFingerWriting, cycleAndroidInputMode,
     pointerHandlers: {
     onPointerDownCapture, onPointerMoveCapture,
     onPointerUpCapture: finishPointer, onPointerCancelCapture: finishPointer,

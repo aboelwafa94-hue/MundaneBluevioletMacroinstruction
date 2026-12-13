@@ -47,9 +47,10 @@ export function resolvePointerInteractionMode(
   pointerType: string,
   androidAutoRouting: boolean,
   androidFingerWritingEnabled = false,
+  androidFingerOnlyEnabled = false,
 ): PointerInteractionMode {
   if (!androidAutoRouting) return selectedMode;
-  if (pointerType === 'pen') return 'write';
+  if (pointerType === 'pen') return androidFingerOnlyEnabled ? 'scroll' : 'write';
   if (pointerType === 'touch') return androidFingerWritingEnabled ? 'write' : 'scroll';
   return selectedMode;
 }
@@ -67,8 +68,10 @@ export function canUseAnnotationPointer(
   androidAutoRouting: boolean,
   androidFingerWritingEnabled: boolean,
   interactive: boolean,
+  androidFingerOnlyEnabled = false,
 ): boolean {
   if (!androidAutoRouting) return interactive;
+  if (androidFingerOnlyEnabled && pointerType === 'pen') return false;
   return pointerType === 'pen'
     || (pointerType === 'touch' && androidFingerWritingEnabled)
     || (pointerType === 'mouse' && interactive);

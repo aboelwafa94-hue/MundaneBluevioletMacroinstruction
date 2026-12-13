@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import { lazy, memo, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowUp, BringToFront, ClipboardPaste, Copy, CopyPlus, Crop, Download, Eye, EyeOff,
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
@@ -32,6 +32,7 @@ import { pressureReportForInput, type PressureInputReport } from '@/lib/pen-pres
 import { scaleInkStrokeForZoom } from '@/lib/annotation-scale';
 import { canUseAnnotationPointer as canUseAnnotationPointerForPlatform, detectRuntimeInputEnvironment, getPlatformInputAdapter } from '@/lib/input-adapters';
 import { setAppInteractionRenderHold } from '@/lib/app-render-holds';
+import { androidInputSourceForPointer, type AndroidInputSource } from '@/lib/android-input-profiles';
 import {
   createParametricGeometry, crystalLatticeGuideLabels, crystalParameterControls, crystalParametersForCell, isParametricShape,
   rotateCrystalCell, updateCrystalCellParameters,
@@ -566,6 +567,8 @@ interface Props {
   moveSelectedObjectInScroll: boolean;
   androidAutoInputRouting: boolean;
   androidFingerWritingEnabled: boolean;
+  androidFingerOnlyEnabled: boolean;
+  onAndroidInputSourceChange?: (source: AndroidInputSource) => void;
   windowsDesktopInput: boolean;
   onSelect: (ids: string[]) => void;
   onToolChange: (tool: Tool) => void;
@@ -689,7 +692,7 @@ function finalizeDrawingStroke(d: StrokeObj, g: Gesture, scale: number, settings
 type Point2 = { x: number; y: number };
 type EraserSample = Point2 & { radius: number };
 
-export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, sideRoom = 0, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, persistentSelectionMode = false, temporarySelectionReturnStyle, onTemporarySelectionReturnStyleChange, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
+export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, scaleX, scaleY, sideRoom = 0, tool, eraserMode, eraserOnlyHighlighter, eraserSensitivity, eraserPressureEnabled, pressureCapability, color, width, shapeOpacity, shapeToolSettings, onSetShapeDefault, textOpacity, highlightOpacity, textSize, brush = 'pen', brushPresetId, selected, persistentSelectionMode = false, temporarySelectionReturnStyle, onTemporarySelectionReturnStyleChange, interactive, moveSelectedObjectInScroll, androidAutoInputRouting, androidFingerWritingEnabled, androidFingerOnlyEnabled, onAndroidInputSourceChange, windowsDesktopInput, onSelect, onToolChange, onCommit, penSettings, drawingProfile, highlightBehindInk, onPressureCapability, onPressureReport, smartShapeSettings, scientificDiagramEditor, onExportScientificDiagram, onRestoreScientificDiagram, pageNumber, isCurrentPage, canPasteSelection, onCopySelection, onPasteSelection, onMoveSelectionAcrossPages }: Props) {
   const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
@@ -705,6 +708,18 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     onCommit(recoverable);
   };
   const svgRef = useRef<SVGSVGElement>(null);
+  const inputSourceChangeRef = useRef(onAndroidInputSourceChange);
+  inputSourceChangeRef.current = onAndroidInputSourceChange;
+  useLayoutEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || !androidAutoInputRouting || !onAndroidInputSourceChange) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const source = androidInputSourceForPointer(event.pointerType, event.isPrimary, androidFingerWritingEnabled);
+      if (source) inputSourceChangeRef.current?.(source);
+    };
+    svg.addEventListener('pointerdown', onPointerDown);
+    return () => svg.removeEventListener('pointerdown', onPointerDown);
+  }, [androidAutoInputRouting, androidFingerWritingEnabled, onAndroidInputSourceChange]);
   const [draft, setDraft] = useState<AnnObj | null>(null);
   const [angleConstruction, setAngleConstructionState] = useState<AngleConstruction | null>(null);
   const angleConstructionRef = useRef<AngleConstruction | null>(null);
@@ -767,7 +782,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const activeShapeHoldTimer = useRef<{ timer: number; strokeId: string; x: number; y: number } | null>(null);
   const recognizedShapePreview = useRef<{ stroke: StrokeObj; shape: RecognizedShape; pressureWidthFactor: number } | null>(null);
   const canUseAnnotationPointer = (pointerType: string) => canUseAnnotationPointerForPlatform(
-    pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive,
+    pointerType, androidAutoInputRouting, androidFingerWritingEnabled, interactive, androidFingerOnlyEnabled,
   );
   const scheduleDraftRender = (next: AnnObj | null) => {
     pendingDraftRender.current = next;

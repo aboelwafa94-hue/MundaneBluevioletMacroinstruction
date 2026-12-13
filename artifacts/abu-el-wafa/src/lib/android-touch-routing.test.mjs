@@ -7,10 +7,11 @@ const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta
 const adapters = readFileSync(new URL('./input-adapters.ts', import.meta.url), 'utf8');
 const annotation = readFileSync(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 
-test('Android floating mode button toggles finger writing and retains the non-Android mode path', () => {
+test('Android input switch cycles three modes and retains the non-Android mode path', () => {
   assert.match(workspace, /data-testid="button-pen-scroll-write-toggle"/);
-  assert.match(workspace, /if \(androidAutoInputRouting\) toggleAndroidFingerWriting\(\);\s*else switchInputMode\(inputMode === 'write' \? 'scroll' : 'write'\)/);
-  assert.match(workspace, /data-android-touch-mode=\{androidAutoInputRouting \? \(androidFingerWritingEnabled \? 'pen-and-touch' : 'pen-only'\) : undefined\}/);
+  assert.match(workspace, /if \(androidAutoInputRouting\) cycleAndroidInputMode\(\);\s*else switchInputMode\(inputMode === 'write' \? 'scroll' : 'write'\)/);
+  assert.match(workspace, /data-android-touch-mode=\{androidAutoInputRouting \? \(androidFingerOnlyEnabled \? 'finger-only' : androidFingerWritingEnabled \? 'pen-and-finger' : 'pen-only'\) : undefined\}/);
+  assert.match(inputMode, /nextAndroidInputMode\(androidInputModeFromPreferences\(androidInputPreferencesRef\.current\)\)/);
   assert.match(adapters, /if \(!androidAutoRouting\) return selectedMode/);
 });
 
@@ -54,6 +55,8 @@ test('Android touch setting persists locally and keeps the active-pen touch guar
   assert.match(inputMode, /shouldAllowPointerPanning\(/);
   assert.match(workspace, /androidFingerWritingEnabled=\{androidFingerWritingEnabled\}/);
   assert.match(workspace, /androidFingerWritingEnabled=\{p\.androidFingerWritingEnabled\}/);
+  assert.match(workspace, /androidFingerOnlyEnabled=\{p\.androidFingerOnlyEnabled\}/);
+  assert.match(adapters, /if \(androidFingerOnlyEnabled && pointerType === 'pen'\) return false/);
 });
 
 test('pen input keeps every coalesced sample and batches SVG draft renders by frame', () => {

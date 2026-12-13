@@ -2994,7 +2994,7 @@ function Workspace({
   }, []);
   const {
     mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers,
-    androidFingerWritingEnabled, toggleAndroidFingerWriting,
+    androidFingerWritingEnabled, androidFingerOnlyEnabled, cycleAndroidInputMode,
   } = useInputMode(
     (factor, point) => pinchZoomRef.current(factor, point),
     activeScrollSettings,
@@ -3027,12 +3027,14 @@ function Workspace({
   const modeToggleIconUrl = modeToggleShowsHand
     ? (theme === 'dark' ? handModeDarkIconUrl : handModeLightIconUrl)
     : (theme === 'dark' ? penModeDarkIconUrl : penModeLightIconUrl);
-  const androidFingerModeStatus = androidFingerWritingEnabled
-    ? t('القلم واللمس', 'Pen + touch')
-    : t('القلم فقط', 'Pen only');
-  const androidFingerModeAction = androidFingerWritingEnabled
-    ? t('القلم والإصبع يكتبان كلٌ على حدة؛ تُحجب لمسات الإصبع أثناء تماس القلم. اضغط للقلم فقط.', 'Pen and touch can write separately; touch is suppressed while the pen is in contact. Tap for pen only.')
-    : t('القلم يكتب والإصبع للتصفح؛ اضغط للسماح بكتابة الإصبع', 'Pen writes and touch navigates; tap to allow finger writing');
+  const androidFingerModeStatus = androidFingerOnlyEnabled
+    ? t('الإصبع فقط', 'Finger only')
+    : androidFingerWritingEnabled ? t('القلم والإصبع', 'Pen + finger') : t('القلم فقط', 'Pen only');
+  const androidFingerModeAction = androidFingerOnlyEnabled
+    ? t('الإصبع يكتب والقلم لا يرسم. اضغط للتبديل إلى القلم فقط.', 'Finger writes and the stylus does not draw. Tap to switch to pen only.')
+    : androidFingerWritingEnabled
+      ? t('القلم والإصبع يكتبان كلٌ على حدة؛ تُحجب لمسات الإصبع أثناء تماس القلم. اضغط للتبديل إلى الإصبع فقط.', 'Pen and finger write separately; touch is suppressed while the pen is in contact. Tap for finger only.')
+      : t('القلم يكتب والإصبع للتصفح؛ اضغط للسماح بكتابة الإصبع.', 'Pen writes and touch navigates; tap to allow finger writing.');
   const remote = useRemote();
   const keys = useMemo(() => Object.fromEntries(ACTIONS.map((a) => [a.id, remote.label(a.id)])) as Record<ActionId, string>, [remote]);
   const hint = (a: ActionId) => (keys[a] ? ` (${keys[a]})` : '');
@@ -3775,7 +3777,10 @@ function Workspace({
     normalizeShapeToolSettings(readJSON<unknown>(SHAPE_TOOL_SETTINGS_KEY, null),
       defaultShapeToolSettings({ color: prefs.toolColors.shape, width: prefs.toolSizes.shape })),
   );
-  useEffect(() => { writeJSON(SHAPE_TOOL_SETTINGS_KEY, shapeToolSettings); }, [shapeToolSettings]);
+  useEffect(() => {
+    if (androidAutoInputRouting) return;
+    writeJSON(SHAPE_TOOL_SETTINGS_KEY, shapeToolSettings);
+  }, [androidAutoInputRouting, shapeToolSettings]);
   const updateShapeToolStyle = (shape: ShapeTool, patch: Partial<ShapeToolStyle>) => {
     setShapeToolSettings((current) => normalizeShapeToolSettings({
       ...current,
@@ -3877,8 +3882,9 @@ function Workspace({
     setQuickColors(profile.quickColors);
     setQuickColorOpacities(profile.quickColorOpacities);
   }, []);
-  const activateAndroidInputSource = useCallback((source: AndroidInputSource) => {
-    if (!androidAutoInputRouting || source === activeAndroidInputSourceRef.current) return;
+  const activateAndroidInputSource = useCallback((source: AndroidInputSource, immediate = true) => {
+    if (!androidAutoInputRouting || (androidFingerOnlyEnabled && source === 'stylus')
+      || source === activeAndroidInputSourceRef.current) return;
     const cached = androidInputProfilesRef.current;
     if (!cached || cached.surfaceId !== toolSurface || androidProfileReadySurface !== toolSurface) return;
     const currentSource = activeAndroidInputSourceRef.current;
@@ -3892,12 +3898,14 @@ function Workspace({
     profiles = replaceAndroidInputProfile(profiles, source, next);
     androidInputProfilesRef.current = { surfaceId: toolSurface, profiles };
     writeAndroidInputProfiles(window.localStorage, toolSurface, profiles);
-    flushSync(() => {
+    const apply = () => {
       activeAndroidInputSourceRef.current = source;
       setActiveAndroidInputSource(source);
       applyAndroidToolProfile(next);
-    });
-  }, [androidAutoInputRouting, androidProfileReadySurface, applyAndroidToolProfile, toolSurface]);
+    };
+    if (immediate) flushSync(apply);
+    else apply();
+  }, [androidAutoInputRouting, androidFingerOnlyEnabled, androidProfileReadySurface, applyAndroidToolProfile, toolSurface]);
   useEffect(() => {
     if (!androidAutoInputRouting || !toolStateReady || androidProfileReadySurface !== toolSurface) return;
     const cached = androidInputProfilesRef.current;
@@ -3913,6 +3921,14 @@ function Workspace({
   }, [
     activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, toolSurface, toolStateReady,
     currentAndroidToolProfile,
+  ]);
+  useEffect(() => {
+    if (!androidAutoInputRouting || androidProfileReadySurface !== toolSurface) return;
+    if (androidFingerOnlyEnabled) activateAndroidInputSource('finger', false);
+    else if (!androidFingerWritingEnabled) activateAndroidInputSource('stylus', false);
+  }, [
+    activateAndroidInputSource, androidAutoInputRouting, androidFingerOnlyEnabled, androidFingerWritingEnabled,
+    androidProfileReadySurface, toolSurface,
   ]);
   useLayoutEffect(() => {
     if (!shortcutOwner) return;
@@ -4164,7 +4180,8 @@ function Workspace({
     }
   }, [docId, toolPrefsStorageKey, viewStorageKey]);
   useEffect(() => {
-    if (!toolStateReady) return;
+    if (!toolStateReady || (androidAutoInputRouting
+      && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus'))) return;
     const temporaryTool = temporaryTactToolRef.current;
     const storedPrefs = temporaryTool
       ? { ...prefs, tool: temporaryTool.tool, shape: temporaryTool.shape }
@@ -4173,7 +4190,7 @@ function Workspace({
     // The document key stays current on the page layer so the settings screen and the desktop
     // overlay keep reading the same state they always did; the board must not touch it.
     if (layer !== 'board') writeJSON(documentSettingKey(PREFS_KEY, docId), storedPrefs);
-  }, [prefs, docId, layer, toolPrefsStorageKey, toolStateReady]);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, prefs, docId, layer, toolPrefsStorageKey, toolStateReady, toolSurface]);
   useEffect(() => {
     writeJSON(zoomLockStorageKey, zoomLocks);
   }, [zoomLockStorageKey, zoomLocks]);
@@ -4321,18 +4338,32 @@ function Workspace({
     previousFullscreen.current = isFs;
   }, [isFs, applyFitMode, layer, whiteboardDisplay.displayMode, page, zoom, fit, fitRequest, meta?.kind, docId, box.w]);
   useEffect(() => {
-    if (!toolStateReady) return;
+    if (!toolStateReady || (androidAutoInputRouting
+      && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus'))) return;
     writeJSON(documentSettingKey(PEN_PRESETS_KEY, toolSurface), penPresets);
     if (layer !== 'board') writeJSON(documentSettingKey(PEN_PRESETS_KEY, docId), penPresets);
-  }, [docId, layer, penPresets, toolSurface, toolStateReady]);
-  useEffect(() => writeJSON(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), activePenPreset), [activePenPreset, docId]);
-  useEffect(() => writeJSON(documentSettingKey(QUICK_COLORS_KEY, docId), quickColors), [docId, quickColors]);
-  useEffect(() => writeJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), quickColorOpacities), [docId, quickColorOpacities]);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, layer, penPresets, toolSurface, toolStateReady]);
   useEffect(() => {
-    if (!toolStateReady) return;
+    if (androidAutoInputRouting
+      && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus')) return;
+    writeJSON(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), activePenPreset);
+  }, [activeAndroidInputSource, activePenPreset, androidAutoInputRouting, androidProfileReadySurface, docId, toolSurface]);
+  useEffect(() => {
+    if (androidAutoInputRouting
+      && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus')) return;
+    writeJSON(documentSettingKey(QUICK_COLORS_KEY, docId), quickColors);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, quickColors, toolSurface]);
+  useEffect(() => {
+    if (androidAutoInputRouting
+      && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus')) return;
+    writeJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), quickColorOpacities);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, quickColorOpacities, toolSurface]);
+  useEffect(() => {
+    if (!toolStateReady || (androidAutoInputRouting
+      && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus'))) return;
     writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, toolSurface), drawingToolSettings);
     if (layer !== 'board') writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), drawingToolSettings);
-  }, [docId, drawingToolSettings, layer, toolSurface, toolStateReady]);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, drawingToolSettings, layer, toolSurface, toolStateReady]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
   useEffect(() => writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports), [pressureInputReports]);
   useEffect(() => writeJSON(pptxAnnotationsKey, pptxAnnotationsVisible), [pptxAnnotationsKey, pptxAnnotationsVisible]);
@@ -8970,11 +9001,11 @@ function Workspace({
                 <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
                 {layer === 'board' && <span className="text-[10px] font-semibold">{t('سبورة', 'Board')}</span>}
                 <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode}
-                  data-android-touch-mode={androidAutoInputRouting ? (androidFingerWritingEnabled ? 'pen-and-touch' : 'pen-only') : undefined}
+                  data-android-touch-mode={androidAutoInputRouting ? (androidFingerOnlyEnabled ? 'finger-only' : androidFingerWritingEnabled ? 'pen-and-finger' : 'pen-only') : undefined}
                   aria-pressed={inputModeButtonPressed}
                   aria-label={androidAutoInputRouting ? androidFingerModeAction : inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
                   onClick={(event) => {
-                    if (androidAutoInputRouting) toggleAndroidFingerWriting();
+                    if (androidAutoInputRouting) cycleAndroidInputMode();
                     else switchInputMode(inputMode === 'write' ? 'scroll' : 'write');
                     event.currentTarget.blur();
                   }}
@@ -9501,6 +9532,8 @@ function Workspace({
                     inputMode={inputMode}
                     androidAutoInputRouting={androidAutoInputRouting}
                     androidFingerWritingEnabled={androidFingerWritingEnabled}
+                    androidFingerOnlyEnabled={androidFingerOnlyEnabled}
+                    onAndroidInputSourceChange={activateAndroidInputSource}
                     eraserMode={prefs.eraserMode}
                     eraserOnlyHighlighter={prefs.eraserOnlyHighlighter}
                     eraserSensitivity={prefs.eraserSensitivity}
@@ -9692,7 +9725,7 @@ function Workspace({
             data-testid="button-pen-scroll-write-toggle"
             data-input-mode={inputMode}
             data-input-mode-button-pressed={inputModeButtonPressed ? 'true' : 'false'}
-            data-android-touch-mode={androidAutoInputRouting ? (androidFingerWritingEnabled ? 'pen-and-touch' : 'pen-only') : undefined}
+            data-android-touch-mode={androidAutoInputRouting ? (androidFingerOnlyEnabled ? 'finger-only' : androidFingerWritingEnabled ? 'pen-and-finger' : 'pen-only') : undefined}
             aria-pressed={inputModeButtonPressed}
             aria-label={androidAutoInputRouting
               ? androidFingerModeAction
@@ -9718,7 +9751,7 @@ function Workspace({
               }
               if (modeButtonTucked) { setModeButtonExpanded(true); scheduleModeButtonRetuck(); return; }
               if (modeButtonTuckSide) scheduleModeButtonRetuck();
-              if (androidAutoInputRouting) toggleAndroidFingerWriting();
+              if (androidAutoInputRouting) cycleAndroidInputMode();
               else switchInputMode(inputMode === 'write' ? 'scroll' : 'write');
             }}
             className={cn(
@@ -9833,7 +9866,7 @@ function Workspace({
             onProfileQuickSize={pickProfileQuickSize}
             onProfilePreciseWidth={pickProfilePreciseWidth}
             pressureCapability={pressureCapability}
-            pressureModeEnabled={penSettings.pressureMode === 'auto'}
+            pressureModeEnabled={penSettings.pressureMode === 'auto' && (!androidAutoInputRouting || activeAndroidInputSource === 'stylus')}
             highlightOpacity={drawingProfile.opacity}
             onHighlightOpacity={(opacity) => updateActiveDrawingProfile({ opacity })}
             selCount={sel.ids.length}
@@ -10114,11 +10147,11 @@ function Workspace({
             <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
             {layer === 'board' && <span className="font-semibold">{t('سبورة', 'Board')}</span>}
             {!hideBottomQuickInputMode && <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode}
-              data-android-touch-mode={androidAutoInputRouting ? (androidFingerWritingEnabled ? 'pen-and-touch' : 'pen-only') : undefined}
+              data-android-touch-mode={androidAutoInputRouting ? (androidFingerOnlyEnabled ? 'finger-only' : androidFingerWritingEnabled ? 'pen-and-finger' : 'pen-only') : undefined}
               aria-pressed={inputModeButtonPressed}
               aria-label={androidAutoInputRouting ? androidFingerModeAction : inputMode === 'scroll' ? t('تبديل إلى وضع الكتابة', 'Switch to write mode') : t('تبديل إلى وضع التمرير', 'Switch to scroll mode')}
               onClick={(event) => {
-                if (androidAutoInputRouting) toggleAndroidFingerWriting();
+                if (androidAutoInputRouting) cycleAndroidInputMode();
                 else switchInputMode(inputMode === 'write' ? 'scroll' : 'write');
                 event.currentTarget.blur();
               }}
@@ -10230,7 +10263,7 @@ interface SlotProps {
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
   onTeacherSelectionCancel: () => void;
   windowsDesktopInput: boolean;
-  inputMode: InputMode; androidAutoInputRouting: boolean; androidFingerWritingEnabled: boolean; presenter: boolean;
+  inputMode: InputMode; androidAutoInputRouting: boolean; androidFingerWritingEnabled: boolean; androidFingerOnlyEnabled: boolean; onAndroidInputSourceChange: (source: AndroidInputSource) => void; presenter: boolean;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean; eraserSensitivity: number; eraserPressureEnabled: boolean;
   pressureCapability: PressureCapability;
@@ -10543,6 +10576,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       moveSelectedObjectInScroll={p.inputMode === 'scroll' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
       androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
       androidFingerWritingEnabled={p.androidFingerWritingEnabled}
+      androidFingerOnlyEnabled={p.androidFingerOnlyEnabled}
+      onAndroidInputSourceChange={p.onAndroidInputSourceChange}
       windowsDesktopInput={p.windowsDesktopInput}
       onSelect={(ids) => p.onSelect(annotationKey, ids)}
       onToolChange={p.onToolChange}
