@@ -3,7 +3,7 @@ import test from 'node:test';
 import { nextRadialOpenLevel, radialNearScreenEdge } from './radial-open-level';
 import {
   matepadArcPath, matepadArcVisibleLayout, matepadPinnedArcLevel, matepadRadialCanvasSize,
-  matepadArcRadiusForVisibleCount, matepadStackedArcRadii, matepadToolArcAngleRange,
+  matepadArcRadiusForVisibleCount, matepadRadialCenterAnchorOffset, matepadStackedArcRadii, matepadToolArcAngleRange,
   matepadToolArcOffset, matepadToolArcOffsetForLayout, matepadToolArcSide, resolveMatepadStackedArcGeometry,
   normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
 } from './matepad-radial-geometry';
@@ -105,6 +105,50 @@ test('opposed Huawei arcs inset their end buttons and calculate enough radius fo
   assert.ok(layout.range.end <= range.end - edgeAngle + 1e-6);
   const stepRadians = ((layout.range.end - layout.range.start) / (layout.visibleCount - 1)) * Math.PI / 180;
   assert.ok(2 * radius * Math.sin(stepRadians / 2) >= hitDiameter - 1e-6);
+});
+
+test('Huawei radial center stays fixed across closed-to-open geometry for every dock anchor', () => {
+  const viewport = { width: 1200, height: 900 };
+  const canvasSize = 320;
+  const openRootHeight = canvasSize + 42;
+  const closedSurfaceWidth = 132;
+  const closedSurfaceHeight = 180;
+  const closedScale = 0.72;
+  const closedRootWidth = Math.max(70, closedSurfaceWidth * closedScale);
+  const closedRootHeight = closedSurfaceHeight * closedScale;
+  const closedCenterX = 22;
+  const closedCenterY = 100;
+  const closedVisualCenterX = closedSurfaceWidth * (1 - closedScale) / 2 + closedCenterX * closedScale;
+  const closedVisualCenterY = closedSurfaceHeight * (1 - closedScale) / 2 + closedCenterY * closedScale;
+
+  for (const horizontalSide of ['left', 'right', 'center'] as const) {
+    for (const verticalSide of ['top', 'bottom', 'center'] as const) {
+      const offset = matepadRadialCenterAnchorOffset({
+        canvasSize, openRootHeight, closedRootWidth, closedRootHeight,
+        closedSurfaceWidth, closedSurfaceHeight, closedScale, closedCenterX, closedCenterY,
+        horizontalSide, verticalSide,
+      });
+      const closedRootLeft = horizontalSide === 'left' ? 24
+        : horizontalSide === 'right' ? viewport.width - 24 - closedRootWidth
+          : viewport.width / 2 - closedRootWidth / 2;
+      const openRootLeft = horizontalSide === 'left' ? 24
+        : horizontalSide === 'right' ? viewport.width - 24 - canvasSize
+          : viewport.width / 2 - canvasSize / 2;
+      const closedRootTop = verticalSide === 'top' ? 24
+        : verticalSide === 'bottom' ? viewport.height - 24 - closedRootHeight
+          : viewport.height / 2 - closedRootHeight / 2;
+      const openRootTop = verticalSide === 'top' ? 24
+        : verticalSide === 'bottom' ? viewport.height - 24 - openRootHeight
+          : viewport.height / 2 - openRootHeight / 2;
+
+      assert.ok(Math.abs(
+        closedRootLeft + closedVisualCenterX - (openRootLeft + offset.x + canvasSize / 2),
+      ) < 1e-6, `${horizontalSide} horizontal anchor must preserve the center`);
+      assert.ok(Math.abs(
+        closedRootTop + closedVisualCenterY - (openRootTop + offset.y + canvasSize / 2),
+      ) < 1e-6, `${verticalSide} vertical anchor must preserve the center`);
+    }
+  }
 });
 
 test('Huawei stacked arc tracks use the first and outer radii around one center', () => {

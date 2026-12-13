@@ -157,6 +157,41 @@ export function matepadRadialCanvasSize(
   return Math.ceil(2 * (Math.max(0, outerArcRadius) + fullHitExtent + Math.max(0, customOffsetExtent)));
 }
 
+export type MatepadRadialAnchorSide = 'left' | 'right' | 'center';
+export type MatepadRadialAnchorVertical = 'top' | 'bottom' | 'center';
+
+/** Calculates the open-state translation that keeps the scaled closed center at the same screen point. */
+export function matepadRadialCenterAnchorOffset(input: {
+  canvasSize: number;
+  openRootHeight: number;
+  closedRootWidth: number;
+  closedRootHeight: number;
+  closedSurfaceWidth: number;
+  closedSurfaceHeight: number;
+  closedScale: number;
+  closedCenterX: number;
+  closedCenterY: number;
+  horizontalSide: MatepadRadialAnchorSide;
+  verticalSide: MatepadRadialAnchorVertical;
+}): MatepadArcOffset {
+  const scale = Number.isFinite(input.closedScale) ? Math.max(0, input.closedScale) : 0;
+  // The closed surface is scaled around its own center, so its contents also
+  // receive this origin offset inside the unscaled surface's bounding box.
+  const closedCenterX = input.closedSurfaceWidth * (1 - scale) / 2 + input.closedCenterX * scale;
+  const closedCenterY = input.closedSurfaceHeight * (1 - scale) / 2 + input.closedCenterY * scale;
+  const x = input.horizontalSide === 'left'
+    ? closedCenterX - input.canvasSize / 2
+    : input.horizontalSide === 'right'
+      ? input.canvasSize / 2 - input.closedRootWidth + closedCenterX
+      : closedCenterX - input.closedRootWidth / 2;
+  const y = input.verticalSide === 'top'
+    ? closedCenterY - input.canvasSize / 2
+    : input.verticalSide === 'bottom'
+      ? input.openRootHeight - input.canvasSize / 2 - input.closedRootHeight + closedCenterY
+      : (input.openRootHeight - input.canvasSize) / 2 + closedCenterY - input.closedRootHeight / 2;
+  return { x, y };
+}
+
 export interface MatepadArcOffset {
   x: number;
   y: number;

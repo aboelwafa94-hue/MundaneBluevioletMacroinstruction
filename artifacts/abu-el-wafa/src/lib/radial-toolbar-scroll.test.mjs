@@ -40,8 +40,9 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(settings, /MatepadArcItemsSettings/);
   assert.match(geometry, /const minimumToolRadius = 40/);
   assert.match(geometry, /const fixedArcRadius = toolArcRadius \+ radialGap/);
-  assert.match(component, /const closedCenterX = closedMateCenterX \* closedMateScale/);
-  assert.match(component, /const closedCenterY = closedMateCenterY \* closedMateScale/);
+  assert.match(component, /const closedMateRenderedCenterX = closedMateSurfaceOriginX \+ closedMateCenterX \* closedMateScale/);
+  assert.match(component, /const closedMateRenderedCenterY = closedMateSurfaceOriginY \+ closedMateCenterY \* closedMateScale/);
+  assert.match(component, /matepadRadialCenterAnchorOffset\(\{/);
   assert.match(component, /radialDragMetrics: mateRadialDragMetrics/);
   assert.match(component, /if \(d\.radialDragMetrics\) \{[\s\S]*?if \(next\.dock === 'float'\)/);
   assert.match(component, /matepadArcSide\?: 'left' \| 'right'/);
@@ -52,6 +53,8 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(component, /const mateArcLayout = isMate && edgeTuckExpanded && !drag\s*\?\s*'stacked' as const : p\.presentation\.matepadArcLayout/);
   assert.match(component, /const mateIconSize = p\.presentation\.iconSizes\.matepad/);
   assert.match(component, /const floatAnchorX = isMate && radialGeometryOpen && !drag \? radialAnchorX : 0/);
+  assert.match(component, /left: Math\.max\(floatMinX, Math\.min\(p\.state\.x, floatMaxX\)\)/);
+  assert.match(component, /top: Math\.max\(floatMinY, Math\.min\(p\.state\.y, floatMaxY\)\)/);
   assert.match(component, /edgeRadialExpanded\s*\?\s*\{ left: p\.state\.x, top: p\.state\.y \}/);
   assert.match(component, /isMate \? MATEPAD_TOOL_HIT_SIZE : itemSize \+ 2/);
   assert.match(component, /p\.presentation\.iconSizes\.matepad/);

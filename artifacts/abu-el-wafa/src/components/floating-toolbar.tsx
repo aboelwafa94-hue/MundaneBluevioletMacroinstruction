@@ -41,7 +41,7 @@ import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 import { nextRadialOpenLevel, radialNearScreenEdge, type RadialOpenLevel } from '@/lib/radial-open-level';
 import {
   matepadArcPathForRange, matepadArcRadiusForVisibleCount, matepadArcVisibleLayout, matepadRadialCanvasSize,
-  matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
+  matepadRadialCenterAnchorOffset, matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
   matepadPinnedArcLevel, normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
   resolveMatepadStackedArcGeometry,
   type MatepadArcLayout, type MatepadArcPinMode,
@@ -3394,23 +3394,25 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const mateFixedArcXDirection = mateFixedArcOnRight ? 1 : -1;
   const closedMateCenterX = mateFixedArcOnRight ? 22 : closedMateBaseWidth - 22;
   const closedMateCenterY = closedMateOrbitRadius + 10;
+  const closedMateSurfaceOriginX = closedMateBaseWidth * (1 - closedMateScale) / 2;
+  const closedMateSurfaceOriginY = closedMateBaseHeight * (1 - closedMateScale) / 2;
+  const closedMateRenderedCenterX = closedMateSurfaceOriginX + closedMateCenterX * closedMateScale;
+  const closedMateRenderedCenterY = closedMateSurfaceOriginY + closedMateCenterY * closedMateScale;
   const mateRadialDragMetrics: RadialDragMetrics = {
     openCenterX: radialCanvasSize / 2,
     openCenterY: radialCanvasSize / 2,
-    closedCenterXIfArcOnRight: 22 * closedMateScale,
-    closedCenterXIfArcOnLeft: (closedMateBaseWidth - 22) * closedMateScale,
-    closedCenterY: closedMateCenterY * closedMateScale,
+    closedCenterXIfArcOnRight: closedMateSurfaceOriginX + 22 * closedMateScale,
+    closedCenterXIfArcOnLeft: closedMateSurfaceOriginX + (closedMateBaseWidth - 22) * closedMateScale,
+    closedCenterY: closedMateRenderedCenterY,
   };
   const mateClosedDragMetrics: RadialDragMetrics = {
-    openCenterX: closedMateCenterX * closedMateScale,
-    openCenterY: closedMateCenterY * closedMateScale,
-    closedCenterXIfArcOnRight: 22 * closedMateScale,
-    closedCenterXIfArcOnLeft: (closedMateBaseWidth - 22) * closedMateScale,
-    closedCenterY: closedMateCenterY * closedMateScale,
+    openCenterX: closedMateRenderedCenterX,
+    openCenterY: closedMateRenderedCenterY,
+    closedCenterXIfArcOnRight: closedMateSurfaceOriginX + 22 * closedMateScale,
+    closedCenterXIfArcOnLeft: closedMateSurfaceOriginX + (closedMateBaseWidth - 22) * closedMateScale,
+    closedCenterY: closedMateRenderedCenterY,
   };
   const mateCenterAnchorTranslate = isMate && radialGeometryOpen ? (() => {
-    const closedCenterX = closedMateCenterX * closedMateScale;
-    const closedCenterY = closedMateCenterY * closedMateScale;
     const hasFixedPosition = Boolean(drag) || p.state.dock === 'float';
     const horizontalAnchor = hasFixedPosition || p.state.dock === 'left'
       || ((p.state.dock === 'top' || p.state.dock === 'bottom') && p.state.positioned)
@@ -3418,13 +3420,20 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const verticalAnchor = hasFixedPosition || p.state.dock === 'top'
       || ((p.state.dock === 'left' || p.state.dock === 'right') && p.state.positioned)
       ? 'top' : p.state.dock === 'bottom' ? 'bottom' : 'center';
-    const x = horizontalAnchor === 'left' ? closedCenterX - radialCanvasSize / 2
-      : horizontalAnchor === 'right' ? radialCanvasSize / 2 - closedMateRootWidth + closedCenterX
-        : closedCenterX - closedMateRootWidth / 2;
-    const y = verticalAnchor === 'top' ? closedCenterY - radialCanvasSize / 2
-      : verticalAnchor === 'bottom' ? radialHeight - radialCanvasSize / 2 - closedMateRootHeight + closedCenterY
-        : (radialHeight - radialCanvasSize) / 2 + closedCenterY - closedMateRootHeight / 2;
-    return `${x}px ${y}px`;
+    const offset = matepadRadialCenterAnchorOffset({
+      canvasSize: radialCanvasSize,
+      openRootHeight: radialHeight,
+      closedRootWidth: closedMateRootWidth,
+      closedRootHeight: closedMateRootHeight,
+      closedSurfaceWidth: closedMateBaseWidth,
+      closedSurfaceHeight: closedMateBaseHeight,
+      closedScale: closedMateScale,
+      closedCenterX: closedMateCenterX,
+      closedCenterY: closedMateCenterY,
+      horizontalSide: horizontalAnchor,
+      verticalSide: verticalAnchor,
+    });
+    return `${offset.x}px ${offset.y}px`;
   })() : undefined;
   const closedRadialPosition = (index: number, count: number) => {
     const angle = (count === 1 ? 0 : -68 + (136 * index) / (count - 1)) * Math.PI / 180;
