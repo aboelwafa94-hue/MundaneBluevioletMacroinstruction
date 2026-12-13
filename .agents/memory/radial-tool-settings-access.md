@@ -67,7 +67,7 @@ Compact Huawei Radial by reducing orbit radii, not by shrinking tool buttons or 
 
 **Why:** The user chose radius-only compaction and emphasized that both arcs and the center must stay visually consistent and aligned with touch.
 
-**How to apply:** Preserve button dimensions and per-arc scrolling; calculate open-drag positions in viewport coordinates and persist the selected side with the floating toolbar position. Include the closed surface's transform-origin offset when mapping its scaled center to open geometry, and use that same rendered center in drag metrics. Keep expanded geometry and its center anchor through the closing animation, then verify the visible center icon against the touch point at animation frames, not only the toolbar bounds or final position.
+**How to apply:** Preserve button dimensions and per-arc scrolling; calculate open-drag positions in viewport coordinates and persist the selected side with the floating toolbar position. Include the closed surface's transform-origin offset when mapping its scaled center to open geometry, and use that same rendered center in drag metrics. Keep both the outer toolbar and its inner radial surface expanded through the closing animation, with the center control explicitly at the canvas midpoint; verify the visible center icon against the touch point at animation frames, not only the toolbar bounds or final position.
 
 Target six simultaneously visible tools on each Huawei arc, using the compact shortcut-sized faces with tighter even spacing and no overlapping touch targets. Keep additional tools reachable by swiping; reduce the visible count only when the viewport cannot safely fit six.
 

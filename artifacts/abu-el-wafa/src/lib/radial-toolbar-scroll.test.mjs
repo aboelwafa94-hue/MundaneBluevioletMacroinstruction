@@ -79,6 +79,9 @@ test('Huawei radial keeps one stable first-arc geometry while the concentric sec
   assert.match(component, /const mateCenterAnchorTranslate = isMate && radialGeometryOpen/);
   assert.match(component, /const radialGeometryOpen = open \|\| \(isMate && mateArcsClosing\)/);
   assert.match(component, /const radialWidth = radialGeometryOpen \? radialCanvasSize/);
+  assert.match(component, /width: radialGeometryOpen \? radialWidth : isMate \? closedMateBaseWidth/);
+  assert.match(component, /height: radialGeometryOpen \? radialCanvasSize : isMate \? closedMateBaseHeight/);
+  assert.match(component, /style=\{\{ left: radialCanvasSize \/ 2 - 24, top: radialCanvasSize \/ 2 - 24 \}\}/);
   assert.match(component, /transition: drag \|\| isMate \? 'none' : `width \$\{animationMs\}ms/);
   assert.match(component, /if \(open && edgeTuckGeom && !edgeRadialExpanded\) close\(\)/);
   assert.match(component, /visibleMateToolEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'tool'\)\)/);

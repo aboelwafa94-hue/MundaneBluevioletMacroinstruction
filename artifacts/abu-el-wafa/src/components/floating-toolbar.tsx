@@ -4543,9 +4543,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
        role="toolbar" aria-label={t('شريط أدوات التعليق', 'Annotation toolbar')}
         data-toolbar-theme={p.presentation.theme} data-toolbar-size={p.presentation.size} data-radial-size={isMate || isClassic ? openSize : undefined} data-radial-spacing={isMate ? p.presentation.matepadIconSpacing : undefined} data-radial-open={open} data-radial-closing={mateArcsClosing ? 'true' : undefined} data-radial-level={isMate ? mateRadialLevel : undefined} data-radial-tool-arc-visible={mateToolArcVisible} data-matepad-arc-layout={isMate ? mateArcLayout : undefined} data-radial-animation={isMate ? p.presentation.matepadArcOpenAnimation : undefined} data-animation-speed={p.presentation.animationSpeed} dir="rtl">
     <div data-radial-surface className="relative grid place-items-center" style={{
-      width: open ? radialWidth : isMate ? closedMateBaseWidth : radialWidth,
-      height: open ? radialCanvasSize : isMate ? closedMateBaseHeight : radialHeight,
-      transform: !open && isMate ? `scale(${closedMateScale})` : undefined,
+      width: radialGeometryOpen ? radialWidth : isMate ? closedMateBaseWidth : radialWidth,
+      height: radialGeometryOpen ? radialCanvasSize : isMate ? closedMateBaseHeight : radialHeight,
+      transform: !radialGeometryOpen && isMate ? `scale(${closedMateScale})` : undefined,
       transformOrigin: 'center',
        transition: drag || isMate ? 'none' : `width ${animationMs}ms cubic-bezier(.22, 1, .36, 1), height ${animationMs}ms cubic-bezier(.22, 1, .36, 1), transform ${animationMs}ms cubic-bezier(.22, 1, .36, 1)`,
     }}>
@@ -4618,7 +4618,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
               }} onPointerUp={onGripUp} onPointerCancel={onGripUp} onKeyDown={onGripKey}
               data-radial-modern-3d={isModern3D ? 'true' : undefined}
               className="radial-center-surface radial-c-center-surface absolute z-10 grid place-items-center rounded-full border touch-none"
-              title={t('اسحب لتحريك الشريط؛ اضغط الدائرة للإغلاق', 'Drag to move; click the center to close')}>
+               title={t('اسحب لتحريك الشريط؛ اضغط الدائرة للإغلاق', 'Drag to move; click the center to close')}
+               style={{ left: radialCanvasSize / 2 - 24, top: radialCanvasSize / 2 - 24 }}>
               <button type="button" data-testid="button-radial-close"
                 aria-label={t(`إغلاق الأدوات؛ الأداة الحالية ${centerToolLabel}`, `Close tools; current tool ${centerToolLabel}`)}
                 aria-expanded={open} title={centerToolLabel} onClick={onRadialCenterClick}
