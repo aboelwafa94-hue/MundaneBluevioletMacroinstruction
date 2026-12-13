@@ -5,6 +5,12 @@ description: Split and floating readers must isolate DOM refs and wait for PDF l
 
 Use separate React refs for the persistent workspace body and conditionally mounted split pane; do not alias them. Mark view state ready only after PDF geometry and restored scroll are applied. Persist a normalized page/within-page scroll anchor as well as the absolute offset: lazy page geometry can make a pixel-only offset reopen on a different page. Do not overwrite saved state from the initial empty layout.
 
+Persist the last fullscreen choice with each document/pane view. Restore fullscreen only after that view's layout and reading anchor are ready. When restoring a fullscreen PDF, reuse its saved fit, zoom, page, and normalized in-page pan anchor instead of applying the fresh-entry defaults. Android uses soft fullscreen; web and Windows may need that layout fallback when the native fullscreen request is denied, and Windows must also synchronize the native window state.
+
+**Why:** The user asked to reopen PDFs, PowerPoint, and whiteboards in the last viewing mode and at the last position, including fullscreen.
+
+**How to apply:** Save both entry and exit transitions, allow explicit exit to overwrite the saved choice with normal mode, and avoid auto-entering fullscreen before document geometry is ready.
+
 PDF fullscreen keeps every page in a continuous vertical flow and tracks the active page while scrolling. Fill uses a proportional cover scale with two-axis panning; Fit Page and Fit Width preserve page ratios, while Stretch is explicit and separate. Restore the normal workspace view on exit and retain the fullscreen zoom/pan choice when returning in the same session.
 
 In Scroll mode, pointer dragging pans both horizontal and vertical overflow together, including when zoomed; Write mode stays dedicated to ink. Keep the free-drag page setting respected, and leave wheel/remote axis selection independent from two-axis pointer panning.

@@ -24,6 +24,20 @@ test('scroll checkpoints persist the current page anchor during long or fullscre
   assert.match(source, /persistViewNow\(true\);\s*\}, \[persistViewNow\]\);/);
 });
 
+test('fullscreen mode and the PDF pan anchor persist per document and restore after layout readiness', () => {
+  assert.match(source, /const viewStorageKey = workspaceViewStorageKey\(baseViewStorageKey, viewStateScope\)/);
+  assert.match(source, /fullscreen: isFs/);
+  assert.match(source, /const savedFullscreenAnchor = isPdfFullscreenRef\.current\s*\?\s*captureCurrentPdfAnchor\(\)/);
+  assert.match(source, /if \(was !== isFs\) persistViewNow\(true\)/);
+  assert.match(source, /persistViewRef\.current\?\.\(true, false\)/);
+  assert.match(source, /if \(fullscreenRestoreAttempted\.current \|\| !viewReady \|\| !shortcutOwner\) return/);
+  assert.match(source, /if \(initialView\.fullscreen !== true \|\| isFs\) return/);
+  assert.match(source, /fullscreenRestorePending\.current = true/);
+  assert.match(source, /fullscreenAnchor\.current = initialView\.fullscreenAnchor \?\? \{ x: 0\.5, y: 0\.5 \}/);
+  assert.match(source, /setFit\(initialLayerView\.fit\);\s*setZoom\(initialLayerView\.zoom\)/);
+  assert.match(source, /if \(!restoringSavedFullscreen\) applyFitMode\('page'\)/);
+});
+
 test('closing a file flushes the view for each open pane before removing it', () => {
   const start = source.indexOf('const closeDocument = (docId: string) => {');
   assert.ok(start > 0, 'close handler exists');

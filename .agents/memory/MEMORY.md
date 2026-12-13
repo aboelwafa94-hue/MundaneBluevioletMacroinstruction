@@ -4,7 +4,7 @@
 - [Windows Wacom pen dragging](windows-wacom-pen-drag.md) — tolerate pen-tip button-state quirks for Windows drags without relaxing touch safeguards.
 - [Android palm rejection](android-palm-rejection.md) — use native cancellation signals and real MatePad validation; never change Windows WRITE/SCROLL.
 - [Android Stylus and Finger profiles](android-input-source-profiles.md) — preserve legacy settings as Stylus, clone once for Finger per document surface, and keep Pressure/Tilt stylus-only.
-- [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs and restore document position with a normalized page anchor after lazy geometry loads.
+- [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs, restore normalized reading anchors, and resume the saved fullscreen mode after layout is ready.
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 needs newer Promise, typed-array, and Map APIs installed before both main and worker bundles run.
 - [PDF page preview budget](pdf-page-preview-budget.md) — share scroll holds, visible previews, and settled forward-page rendering across Android, web, and Windows; keep disk preview indexing Android-only.

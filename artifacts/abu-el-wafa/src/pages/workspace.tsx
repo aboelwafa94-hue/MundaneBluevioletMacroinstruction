@@ -326,7 +326,14 @@ async function imageFileDimensions(file: Blob) {
 const mainToolbarGroupById = new Map(MAIN_TOOLBAR_CATALOG.map((entry) => [entry.id, entry.group] as const));
 type Size = { w: number; h: number };
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
-interface DocumentViewState extends LayerViewState { layer: Layer; layerViews?: LayerViewMap; overlay: boolean; prefs: ToolPrefs }
+interface DocumentViewState extends LayerViewState {
+  layer: Layer;
+  layerViews?: LayerViewMap;
+  overlay: boolean;
+  prefs: ToolPrefs;
+  fullscreen?: boolean;
+  fullscreenAnchor?: PdfPageAnchor;
+}
 type ToolPrefs = ToolPreferences;
 const PREFS_KEY = 'aew:tools';
 const TB_KEY = 'aew:toolbar';
@@ -580,6 +587,7 @@ export default function WorkspaceRoute() {
       )) return;
       event.preventDefault();
       setSoftFullscreen(false);
+      syncNativeWindowFullscreen(false);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     };
     document.addEventListener('keydown', onFullscreenEscape, true);
@@ -2447,6 +2455,7 @@ function Workspace({
   toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
 }) {
   const [workspaceLocation, navigate] = useLocation();
+  const persistViewRef = useRef<((force?: boolean, fullscreenOverride?: boolean) => void) | null>(null);
   const browserWorkspaceLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const scientificInsertRequest = useMemo(
     () => scientificDiagramInsertRequest(browserWorkspaceLocation),
@@ -2457,7 +2466,9 @@ function Workspace({
   const androidAutoInputRouting = runtimeInputEnvironment.platform === 'android' && runtimeInputEnvironment.runtime === 'tauri';
   const windowsDesktopInput = runtimeInputEnvironment.platform === 'windows' && runtimeInputEnvironment.runtime === 'tauri';
   const backToLibrary = () => {
+    persistViewRef.current?.(true, false);
     setSoftFullscreen(false);
+    syncNativeWindowFullscreen(false);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     navigate('/');
   };
@@ -2546,7 +2557,9 @@ function Workspace({
   }, [performanceSettings.renderNeighbors]);
   const goSettings = useCallback((section: string) => {
     const from = window.location.pathname;
+    persistViewRef.current?.(true, false);
     setSoftFullscreen(false);
+    syncNativeWindowFullscreen(false);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     navigate(`/settings?section=${encodeURIComponent(section)}&from=${encodeURIComponent(from)}&doc=${encodeURIComponent(docId)}`);
   }, [docId, navigate]);
@@ -3374,7 +3387,11 @@ function Workspace({
   }, []);
   // documentElement is the fullscreen root so toolbar, dialogs (portals) and calculator stay visible.
   const toggleFullscreen = useCallback(() => {
-    if (getSoftFullscreen()) { setSoftFullscreen(false); return; }
+    if (getSoftFullscreen()) {
+      setSoftFullscreen(false);
+      syncNativeWindowFullscreen(false);
+      return;
+    }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
     else {
       const container = containerRef.current;
@@ -3392,6 +3409,31 @@ function Workspace({
       else document.documentElement.requestFullscreen?.().catch(() => undefined);
     }
   }, []);
+  useEffect(() => {
+    if (fullscreenRestoreAttempted.current || !viewReady || !shortcutOwner) return;
+    fullscreenRestoreAttempted.current = true;
+    if (initialView.fullscreen !== true || isFs) return;
+
+    let active = true;
+    const useSoftFullscreenFallback = () => {
+      if (!active) return;
+      fullscreenRestorePending.current = true;
+      setSoftFullscreen(true);
+      syncNativeWindowFullscreen(true);
+    };
+    if (isAndroidAppRuntime(isTauri())) {
+      useSoftFullscreenFallback();
+      return () => { active = false; };
+    }
+    const fullscreenRoot = document.documentElement;
+    if (typeof fullscreenRoot.requestFullscreen !== 'function') {
+      useSoftFullscreenFallback();
+      return () => { active = false; };
+    }
+    fullscreenRestorePending.current = true;
+    void fullscreenRoot.requestFullscreen().catch(useSoftFullscreenFallback);
+    return () => { active = false; };
+  }, [initialView.fullscreen, isFs, shortcutOwner, viewReady]);
   useEffect(() => {
     if (pane !== 'primary') return;
     const onTogglePrimaryFullscreen = () => toggleFullscreen();
@@ -3700,6 +3742,8 @@ function Workspace({
     layer: Layer; zoom: number; fit: LayerFitMode; page: number; scrollTop: number; scrollLeft: number;
     anchorPage: number; anchorOffset: number;
   } | null>(null);
+  const fullscreenRestoreAttempted = useRef(false);
+  const fullscreenRestorePending = useRef(false);
   useEffect(() => () => cancelAnimationFrame(normalRestoreFrame.current), []);
   const captureCurrentPdfAnchor = useCallback((): PdfPageAnchor => {
     const el = containerRef.current;
@@ -4041,10 +4085,11 @@ function Workspace({
     [initialLayer]: initialLayerView,
   });
   const viewDataRef = useRef<DocumentViewState>({
-    ...initialLayerView, layer, layerViews: layerViewsRef.current, overlay, prefs,
+    ...initialLayerView, layer, layerViews: layerViewsRef.current, overlay, prefs, fullscreen: isFs,
   });
   viewDataRef.current = {
     ...viewDataRef.current, page, zoom, fit, layer, layerViews: layerViewsRef.current, overlay, prefs,
+    fullscreen: isFs,
     scrollTop: viewDataRef.current.scrollTop,
     scrollLeft: viewDataRef.current.scrollLeft,
   };
@@ -4069,7 +4114,7 @@ function Workspace({
   const measuredSizes = useRef(new Map<number, Size>());
   const storedSizes = useRef<CachedPageSize[] | null>(null);
   onScrollContainerRef.current = onScrollContainer;
-  const persistViewNow = useCallback((force = false) => {
+  const persistViewNow = useCallback((force = false, fullscreenOverride = isFs) => {
     if (!viewReadyRef.current || (isPdfFullscreenRef.current && !force)) return;
     const scrollTop = containerRef.current?.scrollTop ?? viewDataRef.current.scrollTop;
     const scrollLeft = containerRef.current?.scrollLeft ?? viewDataRef.current.scrollLeft ?? 0;
@@ -4081,16 +4126,27 @@ function Workspace({
       prefs: temporaryTool
         ? { ...viewDataRef.current.prefs, tool: temporaryTool.tool, shape: temporaryTool.shape }
         : viewDataRef.current.prefs,
+      fullscreen: fullscreenOverride,
       scrollTop, scrollLeft,
       ...(anchor ?? {}),
     }, DEFAULT_LAYER_VIEW);
     const nextViews = { ...layerViewsRef.current, [viewDataRef.current.layer]: current };
-    const saved = { ...viewDataRef.current, ...current, layerViews: nextViews };
+    const savedFullscreenAnchor = isPdfFullscreenRef.current
+      ? captureCurrentPdfAnchor()
+      : viewDataRef.current.fullscreenAnchor;
+    const saved = {
+      ...viewDataRef.current,
+      ...current,
+      fullscreen: fullscreenOverride,
+      ...(savedFullscreenAnchor ? { fullscreenAnchor: savedFullscreenAnchor } : {}),
+      layerViews: nextViews,
+    };
     layerViewsRef.current = nextViews;
     viewDataRef.current = saved;
     writeJSON(viewStorageKey, saved);
     window.dispatchEvent(new Event('aew:workspace-view-persisted'));
-  }, [viewStorageKey]);
+  }, [captureCurrentPdfAnchor, isFs, viewStorageKey]);
+  persistViewRef.current = persistViewNow;
   useEffect(() => {
     const onPersistRequested = (event: Event) => {
       const detail = (event as CustomEvent<{ docId?: string; pane?: WorkspacePane }>).detail;
@@ -4099,14 +4155,13 @@ function Workspace({
     window.addEventListener('aew:workspace-persist-view', onPersistRequested);
     return () => window.removeEventListener('aew:workspace-persist-view', onPersistRequested);
   }, [docId, pane, persistViewNow]);
-  // Zoom and pan made inside fullscreen were only kept in memory: saves are skipped
-  // while fullscreen is up, so reopening the document returned to the zoom it had
-  // before entering. Commit the view once on the way out.
+  // Save the fullscreen choice at each transition; PDF fullscreen scroll checkpoints
+  // also persist the normalized page anchor and the within-page pan anchor.
   const wasFullscreenRef = useRef(isFs);
   useEffect(() => {
     const was = wasFullscreenRef.current;
     wasFullscreenRef.current = isFs;
-    if (was && !isFs) persistViewNow(true);
+    if (was !== isFs) persistViewNow(true);
   }, [isFs, persistViewNow]);
   // Closing the window (or the app going to the background) used to lose the last
   // scroll within the 280ms debounce, and everything done in fullscreen. Flush the
@@ -4215,6 +4270,8 @@ function Workspace({
   }, [isFs, shortcutOwner, setTb]);
   useLayoutEffect(() => {
     if (isFs && !previousFullscreen.current) {
+      const restoringSavedFullscreen = fullscreenRestorePending.current;
+      fullscreenRestorePending.current = false;
       cancelAnimationFrame(normalRestoreFrame.current);
       normalRestoreFrame.current = 0;
       setNormalRestoreReady(false);
@@ -4242,7 +4299,13 @@ function Workspace({
         pendingFullscreenPageJump.current = null;
         lastFullscreenLayout.current = null;
         const saved = fullscreenSessionView.current;
-        if (zoomLockedRef.current) {
+        if (restoringSavedFullscreen) {
+          fullscreenFitReferencePage.current = page;
+          fullscreenAnchor.current = initialView.fullscreenAnchor ?? { x: 0.5, y: 0.5 };
+          setFit(initialLayerView.fit);
+          setZoom(initialLayerView.zoom);
+          pendingFullscreenAnchor.current = fullscreenAnchor.current;
+        } else if (zoomLockedRef.current) {
           fullscreenFitReferencePage.current = page;
           pendingFullscreenAnchor.current = saved?.docId === docId && saved.page === page
             ? saved.anchor
@@ -4261,7 +4324,7 @@ function Workspace({
         fullscreenEntryAnchor.current = null;
         fitApplied.current = false;
       } else if (meta?.kind === 'pptx') {
-        applyFitMode('page');
+        if (!restoringSavedFullscreen) applyFitMode('page');
       } else {
         applyFitMode('width');
       }

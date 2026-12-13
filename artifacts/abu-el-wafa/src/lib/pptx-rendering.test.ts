@@ -194,7 +194,7 @@ test('rapid PPTX wheel input accumulates trackpad deltas and counts repeated whe
 
 test('PPTX fullscreen fits each complete slide and keeps scroll layout consistent with its axis', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /else if \(meta\?\.kind === 'pptx'\) \{\s*applyFitMode\('page'\);/);
+  assert.match(workspace, /else if \(meta\?\.kind === 'pptx'\) \{\s*if \(!restoringSavedFullscreen\) applyFitMode\('page'\);/);
   assert.match(workspace, /const isFullscreenPptx = isFs && layer === 'page' && meta\?\.kind === 'pptx'/);
   assert.match(workspace, /const pagePad = isFullscreenPptx \|\| fullViewportPptxSlide \? 0 : 12/);
   assert.match(workspace, /const bottomPad = isFullscreenPptx \|\| fullViewportPptxSlide \? 0 : 24/);
@@ -205,7 +205,7 @@ test('PPTX fullscreen fits each complete slide and keeps scroll layout consisten
 
 test('PPTX pages do not snap-stop between distant navigation targets', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  assert.match(workspace, /scrollSnapType: isPdfFullscreen \|\| meta\?\.kind === 'pptx' \|\| activeTurnMode === 'continuous' \? 'none'/);
+  assert.match(workspace, /scrollSnapType: miniWhiteboardResizeActive \|\| isPdfFullscreen \|\| meta\?\.kind === 'pptx' \|\| activeTurnMode === 'continuous'\s+\? 'none'/);
 });
 
 test('PPTX slide changes play imported transitions and keep renders isolated from stale requests', async () => {

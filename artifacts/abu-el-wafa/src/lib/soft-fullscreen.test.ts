@@ -30,8 +30,8 @@ test('the workspace uses the soft mode on the android app and still exits it eve
   const src = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(src, /const isFullscreen = domFullscreen \|\| softFullscreen;/);
   assert.match(src, /if \(isAndroidAppRuntime\(isTauri\(\)\)\) setSoftFullscreen\(true\);/);
-  assert.match(src, /if \(getSoftFullscreen\(\)\) \{ setSoftFullscreen\(false\); return; \}/);
-  assert.match(src, /setSoftFullscreen\(false\);\n    if \(document\.fullscreenElement\) void document\.exitFullscreen\(\)\.catch\(\(\) => undefined\);\n    navigate\('\/'\);/);
+  assert.match(src, /if \(getSoftFullscreen\(\)\) \{\s*setSoftFullscreen\(false\);\s*syncNativeWindowFullscreen\(false\);\s*return;/);
+  assert.match(src, /setSoftFullscreen\(false\);\s*syncNativeWindowFullscreen\(false\);\s*if \(document\.fullscreenElement\) void document\.exitFullscreen\(\)\.catch\(\(\) => undefined\);\s*navigate\('\/'\);/);
 });
 
 import { readFileSync as readSrc } from 'node:fs';
