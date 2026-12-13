@@ -3,7 +3,7 @@ import { freeSideRoomPx } from '@/lib/free-side-room';
 import { isUsablePageSize, lookaheadPages, mergeLookaheadTargets, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, shouldApplyMeasurement, shouldPauseLookahead, type CachedPageSize } from '@/lib/page-size-cache';
 import { nextFlingRenderActive, SCROLL_SETTLE_IDLE_MS, scrollIdleFor } from '@/lib/scroll-settle';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import { StealthClock } from '@/components/stealth-clock';
 import { ExamClock } from '@/components/exam-clock';
@@ -82,6 +82,10 @@ import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
+import {
+  readAndroidInputProfiles, replaceAndroidInputProfile, writeAndroidInputProfiles,
+  type AndroidInputProfiles, type AndroidInputSource,
+} from '@/lib/android-input-profiles';
 import { firstStoredToolState, toolSurfaceId, toolSurfaceStorageKey } from '@/lib/surface-tool-memory';
 import {
   addBrushStudioPreset, BRUSH_STUDIO_PRESETS, getBrushStudioPreset, hideBrushStudioPreset,
@@ -395,7 +399,11 @@ function readDocumentPenPresets(docId: string, surfaceId = docId): PenPreset[] {
     readJSON<Partial<PenPreset>[] | null>(documentSettingKey(PEN_PRESETS_KEY, docId), null),
     readJSON<Partial<PenPreset>[]>(PEN_PRESETS_KEY, []),
   ) ?? [];
-  return DEFAULT_PEN_PRESETS.map((fallback, index) => {
+  return normalizePenPresets(stored);
+}
+function normalizePenPresets(value: unknown, fallbackPresets = DEFAULT_PEN_PRESETS): PenPreset[] {
+  const stored = Array.isArray(value) ? value as Partial<PenPreset>[] : [];
+  return fallbackPresets.map((fallback, index) => {
     const candidate = stored[index];
     const brush = PEN_BRUSHES.includes(candidate?.brush as (typeof PEN_BRUSHES)[number])
       ? candidate!.brush as (typeof PEN_BRUSHES)[number]
@@ -410,6 +418,43 @@ function readDocumentPenPresets(docId: string, surfaceId = docId): PenPreset[] {
       : legacyWidth;
     return { brush, color, level, width };
   });
+}
+
+type AndroidToolProfile = {
+  prefs: ToolPrefs;
+  drawingToolSettings: DrawingToolSettings;
+  shapeToolSettings: ShapeToolSettings;
+  penPresets: PenPreset[];
+  activePenPreset: number;
+  quickColors: [string, string, string];
+  quickColorOpacities: QuickColorOpacities;
+};
+
+function normalizeAndroidToolProfile(value: unknown, fallback: AndroidToolProfile, source: AndroidInputSource): AndroidToolProfile {
+  const candidate = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Partial<AndroidToolProfile>
+    : {};
+  const drawingToolSettings = normalizeDrawingToolSettings(candidate.drawingToolSettings, fallback.drawingToolSettings);
+  if (source === 'finger') {
+    const defaultPressure = defaultDrawingToolSettings();
+    for (const id of Object.keys(drawingToolSettings.profiles) as DrawingProfileId[]) {
+      drawingToolSettings.profiles[id] = {
+        ...drawingToolSettings.profiles[id],
+        pressureSensitivity: defaultPressure.profiles[id].pressureSensitivity,
+      };
+    }
+  }
+  return {
+    prefs: normalizeToolPreferences(candidate.prefs, fallback.prefs),
+    drawingToolSettings,
+    shapeToolSettings: normalizeShapeToolSettings(candidate.shapeToolSettings, fallback.shapeToolSettings),
+    penPresets: normalizePenPresets(candidate.penPresets, fallback.penPresets),
+    activePenPreset: Number.isInteger(candidate.activePenPreset)
+      ? Math.max(0, Math.min(fallback.penPresets.length - 1, candidate.activePenPreset as number))
+      : fallback.activePenPreset,
+    quickColors: normalizeQuickColors(candidate.quickColors ?? fallback.quickColors),
+    quickColorOpacities: normalizeQuickColorOpacities(candidate.quickColorOpacities ?? fallback.quickColorOpacities),
+  };
 }
 function readDocumentDrawingToolSettings(
   docId: string,
@@ -3804,6 +3849,71 @@ function Workspace({
     normalizeQuickColorOpacities(readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES))));
   const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() =>
     readDocumentDrawingToolSettings(docId, prefs, penPresets, activePenPreset, toolSurface));
+  const [activeAndroidInputSource, setActiveAndroidInputSource] = useState<AndroidInputSource>('stylus');
+  const activeAndroidInputSourceRef = useRef<AndroidInputSource>('stylus');
+  activeAndroidInputSourceRef.current = activeAndroidInputSource;
+  const [androidProfileReadySurface, setAndroidProfileReadySurface] = useState('');
+  const androidInputProfilesRef = useRef<{
+    surfaceId: string;
+    profiles: AndroidInputProfiles<AndroidToolProfile>;
+  } | null>(null);
+  const currentAndroidToolProfile = useMemo<AndroidToolProfile>(() => ({
+    prefs,
+    drawingToolSettings,
+    shapeToolSettings,
+    penPresets,
+    activePenPreset,
+    quickColors,
+    quickColorOpacities,
+  }), [activePenPreset, drawingToolSettings, penPresets, prefs, quickColorOpacities, quickColors, shapeToolSettings]);
+  const currentAndroidToolProfileRef = useRef(currentAndroidToolProfile);
+  currentAndroidToolProfileRef.current = currentAndroidToolProfile;
+  const applyAndroidToolProfile = useCallback((profile: AndroidToolProfile) => {
+    setPrefs(profile.prefs);
+    setDrawingToolSettings(profile.drawingToolSettings);
+    setShapeToolSettings(profile.shapeToolSettings);
+    setPenPresets(profile.penPresets);
+    setActivePenPreset(profile.activePenPreset);
+    setQuickColors(profile.quickColors);
+    setQuickColorOpacities(profile.quickColorOpacities);
+  }, []);
+  const activateAndroidInputSource = useCallback((source: AndroidInputSource) => {
+    if (!androidAutoInputRouting || source === activeAndroidInputSourceRef.current) return;
+    const cached = androidInputProfilesRef.current;
+    if (!cached || cached.surfaceId !== toolSurface || androidProfileReadySurface !== toolSurface) return;
+    const currentSource = activeAndroidInputSourceRef.current;
+    const current = normalizeAndroidToolProfile(
+      currentAndroidToolProfileRef.current,
+      currentAndroidToolProfileRef.current,
+      currentSource,
+    );
+    let profiles = replaceAndroidInputProfile(cached.profiles, currentSource, current);
+    const next = normalizeAndroidToolProfile(profiles.profiles[source], current, source);
+    profiles = replaceAndroidInputProfile(profiles, source, next);
+    androidInputProfilesRef.current = { surfaceId: toolSurface, profiles };
+    writeAndroidInputProfiles(window.localStorage, toolSurface, profiles);
+    flushSync(() => {
+      activeAndroidInputSourceRef.current = source;
+      setActiveAndroidInputSource(source);
+      applyAndroidToolProfile(next);
+    });
+  }, [androidAutoInputRouting, androidProfileReadySurface, applyAndroidToolProfile, toolSurface]);
+  useEffect(() => {
+    if (!androidAutoInputRouting || !toolStateReady || androidProfileReadySurface !== toolSurface) return;
+    const cached = androidInputProfilesRef.current;
+    if (!cached || cached.surfaceId !== toolSurface) return;
+    const current = normalizeAndroidToolProfile(
+      currentAndroidToolProfileRef.current,
+      currentAndroidToolProfileRef.current,
+      activeAndroidInputSourceRef.current,
+    );
+    const profiles = replaceAndroidInputProfile(cached.profiles, activeAndroidInputSourceRef.current, current);
+    androidInputProfilesRef.current = { surfaceId: toolSurface, profiles };
+    writeAndroidInputProfiles(window.localStorage, toolSurface, profiles);
+  }, [
+    activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, toolSurface, toolStateReady,
+    currentAndroidToolProfile,
+  ]);
   useLayoutEffect(() => {
     if (!shortcutOwner) return;
     const nextPrefs = normalizeToolPreferences(
@@ -3818,18 +3928,51 @@ function Workspace({
     const nextPresets = readDocumentPenPresets(docId, toolSurface);
     const nextActivePreset = Math.max(0, Math.min(2,
       readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)) | 0));
-    setToolStateSurface(toolSurface);
-    setPrefs(nextPrefs);
-    setPenPresets(nextPresets);
-    setActivePenPreset(nextActivePreset);
-    setQuickColors(normalizeQuickColors(
+    const nextQuickColors = normalizeQuickColors(
       readJSON(documentSettingKey(QUICK_COLORS_KEY, docId), readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS)),
-    ));
-    setQuickColorOpacities(normalizeQuickColorOpacities(
+    );
+    const nextQuickColorOpacities = normalizeQuickColorOpacities(
       readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES)),
-    ));
-    setDrawingToolSettings(readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset, toolSurface));
-  }, [docId, initialView.prefs, shortcutOwner, toolPrefsStorageKey, toolSurface, viewStateScope]);
+    );
+    const nextDrawingToolSettings = readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset, toolSurface);
+    setToolStateSurface(toolSurface);
+    if (androidAutoInputRouting) {
+      const legacyProfile: AndroidToolProfile = {
+        prefs: nextPrefs,
+        drawingToolSettings: nextDrawingToolSettings,
+        shapeToolSettings,
+        penPresets: nextPresets,
+        activePenPreset: nextActivePreset,
+        quickColors: nextQuickColors,
+        quickColorOpacities: nextQuickColorOpacities,
+      };
+      const stored = readAndroidInputProfiles(window.localStorage, toolSurface, legacyProfile);
+      const stylus = normalizeAndroidToolProfile(stored.profiles.stylus, legacyProfile, 'stylus');
+      const finger = normalizeAndroidToolProfile(stored.profiles.finger, stylus, 'finger');
+      const profiles: AndroidInputProfiles<AndroidToolProfile> = {
+        version: stored.version,
+        profiles: { stylus, finger },
+      };
+      androidInputProfilesRef.current = { surfaceId: toolSurface, profiles };
+      activeAndroidInputSourceRef.current = 'stylus';
+      setActiveAndroidInputSource('stylus');
+      setAndroidProfileReadySurface(toolSurface);
+      applyAndroidToolProfile(stylus);
+      writeAndroidInputProfiles(window.localStorage, toolSurface, profiles);
+    } else {
+      androidInputProfilesRef.current = null;
+      setActiveAndroidInputSource('stylus');
+      setPrefs(nextPrefs);
+      setPenPresets(nextPresets);
+      setActivePenPreset(nextActivePreset);
+      setQuickColors(nextQuickColors);
+      setQuickColorOpacities(nextQuickColorOpacities);
+      setDrawingToolSettings(nextDrawingToolSettings);
+    }
+  }, [
+    androidAutoInputRouting, applyAndroidToolProfile, docId, initialView.prefs, shapeToolSettings,
+    shortcutOwner, toolPrefsStorageKey, toolSurface, viewStateScope,
+  ]);
   const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
   const pagePad = isFullscreenPptx || fullViewportPptxSlide ? 0 : 12;
   const bottomPad = isFullscreenPptx || fullViewportPptxSlide ? 0 : 24;
