@@ -52,7 +52,7 @@ test('Tauri allows opening only the official ChatGPT address', () => {
 
 test('native ChatGPT launches through the app browser while web uses a safe new tab', () => {
   const launcher = readSource('src/lib/chatgpt-launcher.ts');
-  assert.match(launcher, /if \(isTauri\(\)\)[\s\S]*openScientificBrowser\(CHATGPT_OFFICIAL_URL\)/);
+  assert.match(launcher, /if \(isTauri\(\)\)[\s\S]*openScientificBrowser\(CHATGPT_OFFICIAL_URL, \{ focusedPanel: true \}\)/);
   assert.match(launcher, /openChatGPTWebTab\(\) \? 'opened' : 'blocked'/);
   assert.doesNotMatch(launcher, /chatgpt\.com\/.*[?&](?:token|session|prompt)=/i);
 
@@ -67,7 +67,7 @@ test('ChatGPT can be selected as a Floating Bar, Radial Bar, or main-toolbar act
   const settings = readSource('src/components/toolbar-settings-dialog.tsx');
   const workspace = readSource('src/pages/workspace.tsx');
   assert.match(catalog, /id: 'chatgpt'[\s\S]*labelAr: 'ChatGPT'[\s\S]*icon: MessageSquareText/);
-  assert.match(toolbar, /'calculator', 'chatgpt', 'files'/);
+  assert.match(toolbar, /export const RADIAL_MAIN_ACTION_IDS:[\s\S]*'calculator', 'chatgpt', 'translator', 'files'/);
   assert.match(settings, /MAIN_TOOLBAR_CATALOG\.map/);
   assert.match(workspace, /case 'chatgpt': void launchChatGPT\(\)/);
 });

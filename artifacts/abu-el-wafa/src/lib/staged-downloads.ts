@@ -5,7 +5,7 @@ export type StagedDownload = { fileName: string; size: number };
 
 /** The Android-only bridge exposed by MainActivity to the app's own local pages. */
 export type AndroidSciBrowserBridge = {
-  open(url: string | null): void;
+  open(url: string | null, focusedPanel: boolean): void;
   listStaged(): string;
   readStagedChunk(fileName: string, offset: number, length: number): string;
   discardStaged(fileName: string): void;

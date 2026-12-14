@@ -30,6 +30,13 @@ export interface PdfOcrProgress {
   progress: number;
 }
 
+export interface PdfOcrRegion {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 type PdfJsPage = Awaited<ReturnType<PDFDocumentProxy['getPage']>>;
 type TesseractWord = {
   text?: string;
@@ -101,8 +108,33 @@ export function pdfOcrRenderScale(width: number, height: number): number {
   return Math.min(2.4, edgeScale, pixelScale);
 }
 
+export function normalizePdfOcrRegion(region: PdfOcrRegion): PdfOcrRegion | null {
+  const values = [region.x0, region.y0, region.x1, region.y1];
+  if (!values.every(Number.isFinite)) return null;
+  const x0 = Math.max(0, Math.min(1, Math.min(region.x0, region.x1)));
+  const y0 = Math.max(0, Math.min(1, Math.min(region.y0, region.y1)));
+  const x1 = Math.max(0, Math.min(1, Math.max(region.x0, region.x1)));
+  const y1 = Math.max(0, Math.min(1, Math.max(region.y0, region.y1)));
+  return x1 - x0 >= 0.002 && y1 - y0 >= 0.002 ? { x0, y0, x1, y1 } : null;
+}
+
+export function pdfOcrRegionRasterBounds(
+  viewportWidth: number,
+  viewportHeight: number,
+  region: PdfOcrRegion,
+): { left: number; top: number; width: number; height: number } | null {
+  const normalized = normalizePdfOcrRegion(region);
+  if (!normalized || !Number.isFinite(viewportWidth) || !Number.isFinite(viewportHeight)
+    || viewportWidth <= 0 || viewportHeight <= 0) return null;
+  const left = Math.max(0, Math.floor(normalized.x0 * viewportWidth));
+  const top = Math.max(0, Math.floor(normalized.y0 * viewportHeight));
+  const right = Math.min(Math.ceil(viewportWidth), Math.ceil(normalized.x1 * viewportWidth));
+  const bottom = Math.min(Math.ceil(viewportHeight), Math.ceil(normalized.y1 * viewportHeight));
+  return { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
+}
+
 function abortError() {
-  const error = new Error('تم إلغاء مسح الصفحة');
+  const error = new Error('تم إلغاء مسح المنطقة المحددة');
   error.name = 'AbortError';
   return error;
 }
@@ -114,10 +146,11 @@ function throwIfAborted(signal: AbortSignal) {
 async function renderPageForOcr(
   page: PdfJsPage,
   signal: AbortSignal,
+  rotation = 0,
 ): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }> {
-  const base = page.getViewport({ scale: 1 });
+  const base = page.getViewport({ scale: 1, rotation });
   const scale = pdfOcrRenderScale(base.width, base.height);
-  const viewport = page.getViewport({ scale });
+  const viewport = page.getViewport({ scale, rotation });
   const canvas = document.createElement('canvas');
   const width = Math.max(1, Math.ceil(viewport.width));
   const height = Math.max(1, Math.ceil(viewport.height));
@@ -128,6 +161,57 @@ async function renderPageForOcr(
   throwIfAborted(signal);
 
   const renderTask = page.render({ canvas, canvasContext: context, viewport });
+  const cancelRender = () => {
+    try { renderTask.cancel(); } catch { /* A completed PDF.js render needs no cancellation. */ }
+  };
+  let completed = false;
+  signal.addEventListener('abort', cancelRender, { once: true });
+  try {
+    await renderTask.promise;
+    throwIfAborted(signal);
+    completed = true;
+    return { canvas, width, height };
+  } catch (error) {
+    if (signal.aborted) throw abortError();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', cancelRender);
+    if (!completed) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
+async function renderRegionForOcr(
+  page: PdfJsPage,
+  region: PdfOcrRegion,
+  rotation: number,
+  signal: AbortSignal,
+): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }> {
+  const normalized = normalizePdfOcrRegion(region);
+  if (!normalized) throw new Error('حدد مساحة أكبر قليلًا حول النص.');
+  const base = page.getViewport({ scale: 1, rotation });
+  const regionWidth = (normalized.x1 - normalized.x0) * base.width;
+  const regionHeight = (normalized.y1 - normalized.y0) * base.height;
+  const scale = pdfOcrRenderScale(regionWidth, regionHeight);
+  const viewport = page.getViewport({ scale, rotation });
+  const bounds = pdfOcrRegionRasterBounds(viewport.width, viewport.height, normalized);
+  if (!bounds) throw new Error('تعذر تحديد مساحة الصورة للمنطقة.');
+  const { left, top, width, height } = bounds;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) throw new Error('تعذر تجهيز صورة المنطقة المحددة.');
+  throwIfAborted(signal);
+
+  const renderTask = page.render({
+    canvas,
+    canvasContext: context,
+    viewport,
+    transform: [1, 0, 0, 1, -left, -top],
+  });
   const cancelRender = () => {
     try { renderTask.cancel(); } catch { /* A completed PDF.js render needs no cancellation. */ }
   };
@@ -180,13 +264,13 @@ function extractWords(data: {
   }).slice(0, 12_000);
 }
 
-export async function recognizePdfPageLocally(
-  pdf: PDFDocumentProxy,
-  pageNumber: number,
+async function recognizeCanvasLocally(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
   signal: AbortSignal,
   onProgress?: (progress: PdfOcrProgress) => void,
 ): Promise<PdfPageOcrResult> {
-  let canvas: HTMLCanvasElement | null = null;
   let worker: TesseractWorker | null = null;
   let createWorkerPromise: Promise<TesseractWorker> | null = null;
   let workerTerminated = false;
@@ -199,11 +283,6 @@ export async function recognizePdfPageLocally(
   signal.addEventListener('abort', stopWorker, { once: true });
   try {
     throwIfAborted(signal);
-    const page = await pdf.getPage(pageNumber);
-    throwIfAborted(signal);
-    const rendered = await renderPageForOcr(page, signal);
-    canvas = rendered.canvas;
-
     onProgress?.({ status: 'loading-models', progress: 0 });
     const tesseract = await import('tesseract.js');
     throwIfAborted(signal);
@@ -232,9 +311,9 @@ export async function recognizePdfPageLocally(
     return {
       text: result.data.text?.trim() ?? '',
       confidence,
-      width: rendered.width,
-      height: rendered.height,
-      words: extractWords(result.data, rendered.width, rendered.height),
+      width,
+      height,
+      words: extractWords(result.data, width, height),
     };
   } catch (error) {
     if (signal.aborted) throw abortError();
@@ -249,6 +328,50 @@ export async function recognizePdfPageLocally(
     } else if (createWorkerPromise) {
       void createWorkerPromise.then((lateWorker) => lateWorker.terminate()).catch(() => {});
     }
+  }
+}
+
+export async function recognizePdfPageLocally(
+  pdf: PDFDocumentProxy,
+  pageNumber: number,
+  signal: AbortSignal,
+  onProgress?: (progress: PdfOcrProgress) => void,
+  rotation = 0,
+): Promise<PdfPageOcrResult> {
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    throwIfAborted(signal);
+    const page = await pdf.getPage(pageNumber);
+    throwIfAborted(signal);
+    const rendered = await renderPageForOcr(page, signal, rotation);
+    canvas = rendered.canvas;
+    return await recognizeCanvasLocally(canvas, rendered.width, rendered.height, signal, onProgress);
+  } finally {
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
+export async function recognizePdfRegionLocally(
+  pdf: PDFDocumentProxy,
+  pageNumber: number,
+  region: PdfOcrRegion,
+  rotation: number,
+  signal: AbortSignal,
+  onProgress?: (progress: PdfOcrProgress) => void,
+): Promise<PdfPageOcrResult> {
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    throwIfAborted(signal);
+    onProgress?.({ status: 'rendering-region', progress: 0 });
+    const page = await pdf.getPage(pageNumber);
+    throwIfAborted(signal);
+    const rendered = await renderRegionForOcr(page, region, rotation, signal);
+    canvas = rendered.canvas;
+    return await recognizeCanvasLocally(canvas, rendered.width, rendered.height, signal, onProgress);
+  } finally {
     if (canvas) {
       canvas.width = 0;
       canvas.height = 0;

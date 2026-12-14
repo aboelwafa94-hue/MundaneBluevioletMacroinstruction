@@ -26,7 +26,7 @@ export function openChatGPTWebTab(
  */
 export async function openChatGPT(): Promise<ChatGPTLaunchResult> {
   if (isTauri()) {
-    const result = await openScientificBrowser(CHATGPT_OFFICIAL_URL);
+    const result = await openScientificBrowser(CHATGPT_OFFICIAL_URL, { focusedPanel: true });
     return result;
   }
   return openChatGPTWebTab() ? 'opened' : 'blocked';

@@ -47,6 +47,7 @@ class SciBrowserActivity : AppCompatActivity() {
   private lateinit var progress: ProgressBar
   private lateinit var backButton: Button
   private lateinit var forwardButton: Button
+  private var focusedPanel = false
   private var chatgptPanel = false
   private var chatgptMinimized = false
   private var panelBar: LinearLayout? = null
@@ -57,8 +58,9 @@ class SciBrowserActivity : AppCompatActivity() {
   private var panelHeight = 0
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    focusedPanel = intent?.getBooleanExtra(EXTRA_FOCUSED_PANEL, false) == true
     chatgptPanel = intent?.getBooleanExtra(EXTRA_CHATGPT_PANEL, false) == true
-    if (chatgptPanel) setTheme(R.style.ChatGPTPanelTheme)
+    if (focusedPanel) setTheme(R.style.ChatGPTPanelTheme)
     super.onCreate(savedInstanceState)
     window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
@@ -101,10 +103,14 @@ class SciBrowserActivity : AppCompatActivity() {
     bar.addView(close)
     if (chatgptPanel) bar.addView(minimize)
     bar.addView(backButton)
-    bar.addView(forwardButton)
+    if (!focusedPanel) bar.addView(forwardButton)
     bar.addView(reload)
-    bar.addView(home)
-    bar.addView(urlField, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    if (!focusedPanel) {
+      bar.addView(home)
+      bar.addView(urlField, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    } else {
+      urlField.visibility = View.GONE
+    }
 
     progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; visibility = View.GONE }
     web = WebView(this)
@@ -133,8 +139,8 @@ class SciBrowserActivity : AppCompatActivity() {
       textSize = 18f
       gravity = Gravity.CENTER
       setTextColor(Color.LTGRAY)
-      contentDescription = "غيّر عرض وارتفاع نافذة ChatGPT"
-      visibility = if (chatgptPanel) View.VISIBLE else View.GONE
+      contentDescription = "غيّر عرض وارتفاع الصفحة"
+      visibility = if (focusedPanel) View.VISIBLE else View.GONE
       setOnTouchListener(panelResizeTouchListener())
     }
     content.addView(resize, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.RIGHT))
@@ -146,7 +152,7 @@ class SciBrowserActivity : AppCompatActivity() {
     panelBar = bar
     panelBubble = bubble
     resizeHandle = resize
-    if (chatgptPanel) configureChatGPTPanelWindow()
+    if (focusedPanel) configureFocusedPanelWindow()
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
@@ -158,7 +164,7 @@ class SciBrowserActivity : AppCompatActivity() {
     if (savedInstanceState != null) web.restoreState(savedInstanceState) else go(start ?: HOME_URL)
   }
 
-  private fun configureChatGPTPanelWindow() {
+  private fun configureFocusedPanelWindow() {
     val metrics = resources.displayMetrics
     val maxWidth = metrics.widthPixels.coerceAtLeast(1)
     val maxHeight = metrics.heightPixels.coerceAtLeast(1)
@@ -231,7 +237,7 @@ class SciBrowserActivity : AppCompatActivity() {
     var startWidth = 0
     var startHeight = 0
     return View.OnTouchListener { _, event ->
-      if (!chatgptPanel || chatgptMinimized) return@OnTouchListener false
+      if (!focusedPanel || chatgptMinimized) return@OnTouchListener false
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           startX = event.rawX
@@ -258,8 +264,8 @@ class SciBrowserActivity : AppCompatActivity() {
   private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
-    if (chatgptPanel && event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-      if (chatgptMinimized) finish() else minimizeChatGPTPanel()
+    if (focusedPanel && event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+      if (chatgptPanel && !chatgptMinimized) minimizeChatGPTPanel() else finish()
       return true
     }
     return super.onTouchEvent(event)
@@ -401,6 +407,7 @@ class SciBrowserActivity : AppCompatActivity() {
 
   companion object {
     const val EXTRA_URL = "url"
+    const val EXTRA_FOCUSED_PANEL = "focused-panel"
     const val EXTRA_CHATGPT_PANEL = "chatgpt-panel"
     const val HOME_URL = "https://www.google.com/"
     const val SEARCH_URL = "https://www.google.com/search?q="

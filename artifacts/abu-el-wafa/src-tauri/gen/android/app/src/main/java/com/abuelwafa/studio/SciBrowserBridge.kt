@@ -23,7 +23,7 @@ import java.io.RandomAccessFile
  */
 class SciBrowserBridge(private val context: Context, private val webView: WebView) {
   @JavascriptInterface
-  fun open(url: String?) {
+  fun open(url: String?, focusedPanel: Boolean) {
     if (!trusted()) return
     val target = url?.takeIf { it.isNotBlank() }
     if (target != null) {
@@ -32,10 +32,11 @@ class SciBrowserBridge(private val context: Context, private val webView: WebVie
       if ((scheme != "http" && scheme != "https") || SciBrowserActivity.blockedHost(uri.host)) return
     }
     val intent = Intent(context, SciBrowserActivity::class.java)
+    intent.putExtra(SciBrowserActivity.EXTRA_FOCUSED_PANEL, focusedPanel)
     if (target != null) {
       intent.putExtra(SciBrowserActivity.EXTRA_URL, target)
       val uri = Uri.parse(target)
-      if (uri.host.equals("chatgpt.com", ignoreCase = true)) {
+      if (focusedPanel && uri.host.equals("chatgpt.com", ignoreCase = true)) {
         intent.putExtra(SciBrowserActivity.EXTRA_CHATGPT_PANEL, true)
       }
     }

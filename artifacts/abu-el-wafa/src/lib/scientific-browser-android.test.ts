@@ -26,6 +26,17 @@ test('ChatGPT opens as a resizable in-app panel with outside dismissal and a res
   assert.match(theme, /name="ChatGPTPanelTheme"[\s\S]*windowIsFloating[\s\S]*windowDimEnabled/);
 });
 
+test('focused website panels hide the address field and remain closable and resizable', () => {
+  assert.match(bridge, /fun open\(url: String\?, focusedPanel: Boolean\)/);
+  assert.match(bridge, /EXTRA_FOCUSED_PANEL, focusedPanel/);
+  assert.match(activity, /if \(!focusedPanel\) \{\s*bar\.addView\(home\)/);
+  assert.match(activity, /urlField\.visibility = View\.GONE/);
+  assert.match(activity, /if \(focusedPanel\) configureFocusedPanelWindow\(\)/);
+  assert.match(activity, /val close = barButton\("✕", "رجوع للتطبيق"\) \{ finish\(\) \}/);
+  assert.match(activity, /if \(!focusedPanel \|\| chatgptMinimized\)/);
+  assert.match(activity, /else finish\(\)/);
+});
+
 test('the browser WebView has no JavaScript bridge and no file or password access', () => {
   assert.ok(!activity.includes('addJavascriptInterface'));
   assert.match(activity, /allowFileAccess = false/);

@@ -41,10 +41,6 @@ import { PageNumberInput } from '@/components/page-number-input';
 import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
 import { PdfTextSelectionLayer } from '@/components/pdf-text-selection-layer';
 import { SmartOcrTranslatorPanel, type TranslatorEntry, type TranslatorHistoryItem, type TranslatorMode } from '@/components/smart-ocr-translator-panel';
-import {
-  PDF_OCR_LANGUAGE, cachePdfPageOcr, getCachedPdfPageOcr, pdfOcrCacheKey, pdfOcrDocumentGeneration,
-  recognizePdfPageLocally, type PdfOcrWord, type PdfPageOcrResult,
-} from '@/lib/pdf-page-ocr';
 import type { FreeDictEntry } from '@/lib/dictionary-text';
 import { ZoomPill } from '@/components/zoom-pill';
 import { shouldAutoLockHorizontalPan } from '@/lib/fullscreen-horizontal-pan';
@@ -81,6 +77,7 @@ import {
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
 import { openChatGPT } from '@/lib/chatgpt-launcher';
+import { openScientificBrowser, scientificBrowserAvailable } from '@/lib/scientific-browser-launch';
 import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLibraryKey } from '@/lib/whiteboard-state';
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
@@ -3567,7 +3564,6 @@ function Workspace({
   useEffect(() => setPageRotationDraft(currentPageRotation), [currentPageRotation]);
   const [translatorOpen, setTranslatorOpen] = useState(false);
   const [translatorSelectionActive, setTranslatorSelectionActive] = useState(false);
-  const [translatorOcrSelectionActive, setTranslatorOcrSelectionActive] = useState(false);
   const [translatorSelectedText, setTranslatorSelectedText] = useState('');
   const [translatorSelectionSource, setTranslatorSelectionSource] = useState<'pdf-text' | 'ocr' | null>(null);
   const [translatorQuery, setTranslatorQuery] = useState('');
@@ -3586,12 +3582,8 @@ function Workspace({
   const [translatorBuiltinMatches, setTranslatorBuiltinMatches] = useState<TranslatorEntry[]>([]);
   const [translatorDictionaryState, setTranslatorDictionaryState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [translatorDictionaryError, setTranslatorDictionaryError] = useState<string | null>(null);
-  const [translatorOcrState, setTranslatorOcrState] = useState<'idle' | 'running' | 'ready' | 'error'>('idle');
-  const [translatorOcrError, setTranslatorOcrError] = useState<string | null>(null);
-  const [translatorOcrResult, setTranslatorOcrResult] = useState<PdfPageOcrResult | null>(null);
   const dictionaryWorkerRef = useRef<Worker | null>(null);
   const dictionaryRequestIdRef = useRef(0);
-  const ocrAbortControllerRef = useRef<AbortController | null>(null);
   const lastTranslatorHistoryRef = useRef<{ query: string; source: TranslatorHistoryItem['source'] } | null>(null);
   const [speechVoiceRevision, setSpeechVoiceRevision] = useState(0);
 
@@ -3601,28 +3593,18 @@ function Workspace({
     setTranslatorHistory(history);
   }, []);
 
-  const cancelTranslatorOcr = useCallback(() => {
-    ocrAbortControllerRef.current?.abort();
-    ocrAbortControllerRef.current = null;
-    setTranslatorOcrState((current) => current === 'running' ? 'idle' : current);
-  }, []);
-
   const openTranslator = useCallback(() => {
     if (meta?.kind !== 'pdf' || layer !== 'page') return;
+    setTranslatorSelectionActive(false);
     setTranslatorOpen(true);
   }, [layer, meta?.kind]);
 
   const closeTranslator = useCallback(() => {
     setTranslatorOpen(false);
     setTranslatorSelectionActive(false);
-    setTranslatorOcrSelectionActive(false);
     setTranslatorSelectedText('');
     setTranslatorSelectionSource(null);
-    setTranslatorOcrResult(null);
-    setTranslatorOcrState('idle');
-    setTranslatorOcrError(null);
-    cancelTranslatorOcr();
-  }, [cancelTranslatorOcr]);
+  }, []);
 
   const handleTranslatorTextSelected = useCallback((text: string, source: 'pdf-text' | 'ocr') => {
     const cleaned = text.trim();
@@ -3635,44 +3617,6 @@ function Workspace({
       setTranslatorDictionaryError(error instanceof Error ? error.message : t('تعذر حفظ سجل البحث محليًا.', 'Could not save lookup history locally.'));
     });
   }, [refreshTranslatorData, t]);
-
-  const runTranslatorOcr = useCallback(async () => {
-    if (!pdf || meta?.kind !== 'pdf' || layer !== 'page') return;
-    cancelTranslatorOcr();
-    const cacheKey = pdfOcrCacheKey(docId, page, currentPageRotation, PDF_OCR_LANGUAGE, pdfOcrDocumentGeneration(pdf));
-    const cached = getCachedPdfPageOcr(cacheKey);
-    if (cached) {
-      setTranslatorOcrResult(cached);
-      setTranslatorOcrError(null);
-      setTranslatorOcrState('ready');
-      setTranslatorSelectionActive(true);
-      setTranslatorOcrSelectionActive(true);
-      return;
-    }
-
-    const controller = new AbortController();
-    ocrAbortControllerRef.current = controller;
-    setTranslatorOcrState('running');
-    setTranslatorOcrError(null);
-    setTranslatorOcrResult(null);
-    try {
-      const result = await recognizePdfPageLocally(pdf, page, controller.signal);
-      if (controller.signal.aborted) return;
-      cachePdfPageOcr(cacheKey, result);
-      setTranslatorOcrResult(result);
-      setTranslatorOcrState('ready');
-      setTranslatorSelectionActive(true);
-      setTranslatorOcrSelectionActive(true);
-    } catch (error) {
-      if (controller.signal.aborted || (error as { name?: string })?.name === 'AbortError') return;
-      setTranslatorOcrState('error');
-      setTranslatorOcrError(error instanceof Error
-        ? error.message
-        : t('تعذر تشغيل OCR المحلي لهذه الصفحة. تحقق من توفر ملفات OCR المضمّنة.', 'Local OCR could not scan this page. Check that the bundled OCR files are available.'));
-    } finally {
-      if (ocrAbortControllerRef.current === controller) ocrAbortControllerRef.current = null;
-    }
-  }, [cancelTranslatorOcr, currentPageRotation, docId, layer, meta?.kind, page, pdf, t]);
 
   useEffect(() => {
     if (!translatorOpen || meta?.kind !== 'pdf' || layer !== 'page') return;
@@ -3768,19 +3712,10 @@ function Workspace({
   }, [refreshTranslatorData, t, translatorOpen, translatorQuery]);
 
   useEffect(() => {
-    ocrAbortControllerRef.current?.abort();
-    if (!translatorOpen || meta?.kind !== 'pdf' || layer !== 'page') return;
-    const cached = pdf
-      ? getCachedPdfPageOcr(pdfOcrCacheKey(docId, page, currentPageRotation, PDF_OCR_LANGUAGE, pdfOcrDocumentGeneration(pdf)))
-      : null;
-    setTranslatorOcrResult(cached);
-    setTranslatorOcrState(cached ? 'ready' : 'idle');
-    setTranslatorOcrError(null);
     setTranslatorSelectionActive(false);
-    setTranslatorOcrSelectionActive(false);
     setTranslatorSelectedText('');
     setTranslatorSelectionSource(null);
-  }, [currentPageRotation, docId, layer, meta?.kind, page, pdf, translatorOpen]);
+  }, [docId, layer, page]);
 
   useEffect(() => {
     if (!translatorOpen || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -3794,7 +3729,6 @@ function Workspace({
   }, [translatorOpen]);
 
   useEffect(() => () => {
-    ocrAbortControllerRef.current?.abort();
     dictionaryWorkerRef.current?.terminate();
   }, []);
   const fitPageReferencePage = useRef(initialPage);
@@ -8750,8 +8684,8 @@ function Workspace({
     utterance.rate = translatorSpeechRate;
     window.speechSynthesis.speak(utterance);
   };
-  const copyTranslatorText = async () => {
-    const text = translatorQuery.trim() || translatorSelectedText.trim();
+  const copyTranslatorText = async (value?: string) => {
+    const text = value?.trim() || translatorQuery.trim() || translatorSelectedText.trim();
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -8760,11 +8694,29 @@ function Workspace({
       window.prompt(t('انسخ النص من الحقل التالي', 'Copy the text below'), text);
     }
   };
-  const openExternalTranslator = () => {
-    const text = translatorQuery.trim() || translatorSelectedText.trim();
+  const openExternalTranslator = async (value?: string) => {
+    const text = value?.trim() || translatorQuery.trim() || translatorSelectedText.trim();
     if (!text) return;
-    window.open('https://translate.google.com/', '_blank', 'noopener,noreferrer');
-    void copyTranslatorText();
+    let popup: Window | null = null;
+    let nativeOpen: Promise<'opened' | 'unsupported' | 'failed'> | null = null;
+    if (scientificBrowserAvailable()) {
+      nativeOpen = openScientificBrowser('https://translate.google.com/', { focusedPanel: true });
+    } else {
+      popup = window.open('https://translate.google.com/', '_blank');
+      if (popup) popup.opener = null;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: t('تم نسخ النص. الصقه في Google Translate.', 'Text copied. Paste it into Google Translate.') });
+    } catch {
+      window.prompt(t('انسخ النص ثم الصقه في Google Translate', 'Copy the text, then paste it into Google Translate'), text);
+    }
+    if (nativeOpen) {
+      const result = await nativeOpen;
+      if (result !== 'opened') toast({ title: t('تعذر فتح المتصفح الداخلي.', 'Could not open the in-app browser.'), variant: 'destructive' });
+    } else if (!popup) {
+      toast({ title: t('حُظر فتح علامة تبويب جديدة. اسمح بالنوافذ المنبثقة للموقع.', 'The new tab was blocked. Allow pop-ups for this site.'), variant: 'destructive' });
+    }
   };
   const saveTranslatorEntry = (draft: { id?: string; source: string; sourceLanguage: 'ar' | 'en'; meanings: string[] }) => {
     const existing = draft.id ? translatorEntries.find((entry) => entry.id === draft.id) : undefined;
@@ -9955,9 +9907,18 @@ function Workspace({
                     sourcePageWidth={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.w : undefined}
                     sourcePageHeight={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.h : undefined}
                     pdf={pdf}
-                    translatorSelectionActive={translatorOpen && translatorSelectionActive && n === page && layer === 'page' && meta!.kind === 'pdf'}
-                    translatorOcrWords={translatorOpen && translatorOcrSelectionActive && n === page ? translatorOcrResult?.words ?? EMPTY_PDF_OCR_WORDS : EMPTY_PDF_OCR_WORDS}
-                    onTranslatorTextSelected={handleTranslatorTextSelected}
+                    translatorSelectionActive={translatorSelectionActive && n === page && layer === 'page' && meta!.kind === 'pdf'}
+                    onTranslatorUseDictionary={(text, source) => {
+                      handleTranslatorTextSelected(text, source);
+                      setTranslatorSelectionActive(false);
+                      setTranslatorOpen(true);
+                    }}
+                    onTranslatorUseGoogle={(text, source) => {
+                      handleTranslatorTextSelected(text, source);
+                      setTranslatorSelectionActive(false);
+                      void openExternalTranslator(text);
+                    }}
+                    onTranslatorStop={() => setTranslatorSelectionActive(false)}
                     pptxRenderer={pptxRenderer}
                     pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
                     pptxTransitionId={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.id : null}
@@ -10565,14 +10526,14 @@ function Workspace({
             pageNumber={page}
             selectionActive={translatorSelectionActive}
             onStartSelection={() => {
+              setTranslatorOpen(false);
               setTranslatorSelectionActive(true);
-              setTranslatorOcrSelectionActive(false);
               setTranslatorSelectedText('');
               setTranslatorSelectionSource(null);
+              setTranslatorQuery('');
             }}
             onStopSelection={() => {
               setTranslatorSelectionActive(false);
-              setTranslatorOcrSelectionActive(false);
             }}
             selectedText={translatorSelectedText}
             selectionSource={translatorSelectionSource}
@@ -10582,15 +10543,6 @@ function Workspace({
             onModeChange={(mode) => {
               setTranslatorMode(mode);
               writeJSON('aew:translator-mode', mode);
-            }}
-            ocrState={translatorOcrState}
-            ocrError={translatorOcrError}
-            ocrText={translatorOcrResult?.text ?? ''}
-            onRunOcr={() => { void runTranslatorOcr(); }}
-            onCancelOcr={() => {
-              cancelTranslatorOcr();
-              setTranslatorSelectionActive(false);
-              setTranslatorOcrSelectionActive(false);
             }}
             dictionaryState={translatorDictionaryState}
             dictionaryError={translatorDictionaryError}
@@ -10762,7 +10714,6 @@ function Workspace({
 const EMPTY: string[] = [];
 const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
 const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
-const EMPTY_PDF_OCR_WORDS: PdfOcrWord[] = [];
 
 interface SlotProps {
   docId: string; renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean;
@@ -10790,8 +10741,10 @@ interface SlotProps {
   layer: Layer; kind: DocMeta['kind']; imageNote: boolean; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
   onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
-  translatorSelectionActive: boolean; translatorOcrWords: PdfOcrWord[];
-  onTranslatorTextSelected: (text: string, source: 'pdf-text' | 'ocr') => void;
+  translatorSelectionActive: boolean;
+  onTranslatorUseDictionary: (text: string, source: 'pdf-text' | 'ocr') => void;
+  onTranslatorUseGoogle: (text: string, source: 'pdf-text' | 'ocr') => void;
+  onTranslatorStop: () => void;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj | AnnObj[]) => void;
   canPasteSelection: boolean;
@@ -11171,16 +11124,18 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         )}
       {p.kind === 'pdf' && p.layer === 'page' && p.current && p.translatorSelectionActive && p.pdf && (
         <div data-testid={`pdf-translator-selection-surface-${p.n}`}
-          className="pointer-events-none absolute left-0 top-0 z-[12]"
+          className="pointer-events-auto absolute left-0 top-0 z-[12]"
           style={{ width: p.pageW * p.zoom, height: p.pageH * p.zoom }}>
           <PdfTextSelectionLayer
             pdf={p.pdf}
             pageNumber={p.n}
             scale={p.zoom}
+            rotation={p.rotation}
             pageHeight={p.pageH * p.zoom}
             active={p.translatorSelectionActive}
-            ocrWords={p.translatorOcrWords}
-            onTextSelected={p.onTranslatorTextSelected}
+            onUseDictionary={p.onTranslatorUseDictionary}
+            onUseGoogle={p.onTranslatorUseGoogle}
+            onStop={p.onTranslatorStop}
           />
         </div>
       )}

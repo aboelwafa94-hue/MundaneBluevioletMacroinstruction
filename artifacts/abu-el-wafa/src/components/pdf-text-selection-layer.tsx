@@ -1,105 +1,83 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { PdfOcrWord } from '@/lib/pdf-page-ocr';
-import { cn } from '@/lib/utils';
+import { BookOpen, ExternalLink, LoaderCircle, X } from 'lucide-react';
+import { useSettings } from '@/lib/settings';
+import {
+  normalizePdfOcrRegion,
+  recognizePdfRegionLocally,
+  type PdfOcrProgress,
+  type PdfOcrRegion,
+} from '@/lib/pdf-page-ocr';
 
-type TextPoint = { node: Node; offset: number };
-type SelectionDrag = {
-  kind: 'pdf-text' | 'ocr';
-  pointerId: number;
-  startX: number;
-  startY: number;
-  startPoint?: TextPoint | null;
-  startWordIndex?: number;
-};
+type PixelRect = { left: number; top: number; width: number; height: number };
+type ReadySelection = PixelRect & { text: string; source: 'pdf-text' | 'ocr' };
 
 interface PdfTextSelectionLayerProps {
   pdf: PDFDocumentProxy;
   pageNumber: number;
   scale: number;
+  rotation: number;
   pageHeight: number;
   active: boolean;
-  ocrWords: PdfOcrWord[];
-  onTextSelected: (text: string, source: 'pdf-text' | 'ocr') => void;
+  onUseDictionary: (text: string, source: 'pdf-text' | 'ocr') => void;
+  onUseGoogle: (text: string, source: 'pdf-text' | 'ocr') => void;
+  onStop: () => void;
 }
 
-function pointAt(clientX: number, clientY: number): TextPoint | null {
-  const documentWithCaret = document as Document & {
-    caretRangeFromPoint?: (x: number, y: number) => Range | null;
-    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+const MIN_DRAG_PX = 8;
+const ACTIONS_WIDTH = 244;
+const ACTIONS_HEIGHT = 48;
+
+function bounded(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function pointerRect(startX: number, startY: number, endX: number, endY: number): PixelRect {
+  return {
+    left: Math.min(startX, endX),
+    top: Math.min(startY, endY),
+    width: Math.abs(endX - startX),
+    height: Math.abs(endY - startY),
   };
-  const range = documentWithCaret.caretRangeFromPoint?.(clientX, clientY);
-  if (range) return { node: range.startContainer, offset: range.startOffset };
-  const position = documentWithCaret.caretPositionFromPoint?.(clientX, clientY);
-  return position ? { node: position.offsetNode, offset: position.offset } : null;
 }
 
-function pointIsInside(root: HTMLElement, point: TextPoint | null): point is TextPoint {
-  return !!point && root.contains(point.node);
-}
-
-function pointBefore(a: TextPoint, b: TextPoint): boolean {
-  if (a.node === b.node) return a.offset <= b.offset;
-  return !!(a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING);
-}
-
-function rangeBetween(a: TextPoint, b: TextPoint): Range {
-  const range = document.createRange();
-  const first = pointBefore(a, b) ? a : b;
-  const last = first === a ? b : a;
-  range.setStart(first.node, first.offset);
-  range.setEnd(last.node, last.offset);
-  return range;
-}
-
-function wordRangeAt(point: TextPoint): Range | null {
-  if (point.node.nodeType !== Node.TEXT_NODE) return null;
-  const text = point.node.textContent ?? '';
-  if (!text) return null;
-  const Segmenter = Intl.Segmenter;
-  const segments = typeof Segmenter === 'function'
-    ? [...new Segmenter(undefined, { granularity: 'word' }).segment(text)]
-    : [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((match) => ({
-      segment: match[0],
-      index: match.index ?? 0,
-      isWordLike: true,
-    }));
-  const segment = segments.find((item) => item.isWordLike
-    && point.offset >= item.index
-    && point.offset <= item.index + item.segment.length);
-  if (!segment) return null;
-  const range = document.createRange();
-  range.setStart(point.node, segment.index);
-  range.setEnd(point.node, segment.index + segment.segment.length);
-  return range;
-}
-
-function updateDocumentSelection(range: Range | null) {
-  const selection = window.getSelection();
-  if (!selection) return;
-  selection.removeAllRanges();
-  if (range) selection.addRange(range);
-}
-
-function intersects(a: DOMRect, b: { left: number; top: number; right: number; bottom: number }) {
-  return a.right >= b.left && a.left <= b.right && a.bottom >= b.top && a.top <= b.bottom;
+function textInsideRegion(layer: HTMLElement, clientRect: DOMRect): string {
+  const spans = [...layer.querySelectorAll('span')];
+  return spans
+    .filter((span) => {
+      const rect = span.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0
+        && rect.right > clientRect.left && rect.left < clientRect.right
+        && rect.bottom > clientRect.top && rect.top < clientRect.bottom;
+    })
+    .map((span) => span.textContent ?? '')
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function PdfTextSelectionLayer({
   pdf,
   pageNumber,
   scale,
+  rotation,
   pageHeight,
   active,
-  ocrWords,
-  onTextSelected,
+  onUseDictionary,
+  onUseGoogle,
+  onStop,
 }: PdfTextSelectionLayerProps) {
+  const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef<SelectionDrag | null>(null);
-  const ocrWordElements = useRef(new Map<number, HTMLSpanElement>());
-  const [selectedOcrWordIndices, setSelectedOcrWordIndices] = useState<number[]>([]);
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number } | null>(null);
+  const ocrAbortRef = useRef<AbortController | null>(null);
+  const [dragRect, setDragRect] = useState<PixelRect | null>(null);
+  const [selection, setSelection] = useState<ReadySelection | null>(null);
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<PdfOcrProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const container = textLayerRef.current;
@@ -107,8 +85,6 @@ export function PdfTextSelectionLayer({
     let cancelled = false;
     let layer: TextLayer | null = null;
     container.replaceChildren();
-    setSelectedOcrWordIndices([]);
-
     void (async () => {
       try {
         const page = await pdf.getPage(pageNumber);
@@ -117,168 +93,177 @@ export function PdfTextSelectionLayer({
         layer = new TextLayer({
           textContentSource: content,
           container: textLayerRef.current,
-          viewport: page.getViewport({ scale }),
+          viewport: page.getViewport({ scale, rotation }),
         });
         await layer.render();
       } catch {
-        // Scanned PDFs often have no text layer; their user-requested OCR words
-        // remain selectable in the overlay below.
+        // The local OCR path handles scanned pages and PDFs without usable text.
       }
     })();
-
     return () => {
       cancelled = true;
       layer?.cancel();
-      if (rootRef.current?.contains(window.getSelection()?.anchorNode ?? null)) updateDocumentSelection(null);
       container.replaceChildren();
-      ocrWordElements.current.clear();
     };
-  }, [active, pageNumber, pdf, scale]);
+  }, [active, pageNumber, pdf, rotation, scale]);
 
   useEffect(() => {
-    setSelectedOcrWordIndices([]);
-  }, [ocrWords]);
+    if (active) return;
+    ocrAbortRef.current?.abort();
+    ocrAbortRef.current = null;
+    setDragRect(null);
+    setSelection(null);
+    setOcrRunning(false);
+    setOcrProgress(null);
+    setError(null);
+  }, [active]);
 
-  const notifyTextSelection = useCallback((text: string, source: 'pdf-text' | 'ocr') => {
-    const cleaned = text.replace(/\s+/g, ' ').trim();
-    if (cleaned) onTextSelected(cleaned, source);
-  }, [onTextSelected]);
+  useEffect(() => () => {
+    ocrAbortRef.current?.abort();
+  }, []);
 
-  const beginPdfTextSelection = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 && event.pointerType === 'mouse') return;
-    const target = event.target;
-    if (!(target instanceof Element) || !target.closest('.textLayer span')) return;
-    const point = pointAt(event.clientX, event.clientY);
-    if (!pointIsInside(event.currentTarget, point)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    dragRef.current = {
-      kind: 'pdf-text',
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startPoint: point,
-    };
-    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Selection still works without capture. */ }
-  };
-
-  const movePdfTextSelection = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.kind !== 'pdf-text' || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const currentPoint = pointAt(event.clientX, event.clientY);
-    if (!drag.startPoint || !pointIsInside(event.currentTarget, currentPoint)) return;
-    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
-    updateDocumentSelection(rangeBetween(drag.startPoint, currentPoint));
-  };
-
-  const finishPdfTextSelection = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.kind !== 'pdf-text' || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    dragRef.current = null;
-    const currentPoint = pointAt(event.clientX, event.clientY);
-    const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
-    const range = distance >= 5 && drag.startPoint && pointIsInside(event.currentTarget, currentPoint)
-      ? rangeBetween(drag.startPoint, currentPoint)
-      : pointIsInside(event.currentTarget, currentPoint)
-        ? wordRangeAt(currentPoint)
-        : null;
-    updateDocumentSelection(range);
-    if (range) notifyTextSelection(range.toString(), 'pdf-text');
-  };
-
-  const beginOcrSelection = (event: ReactPointerEvent<HTMLSpanElement>, wordIndex: number) => {
-    if (event.button !== 0 && event.pointerType === 'mouse') return;
-    event.preventDefault();
-    event.stopPropagation();
-    dragRef.current = {
-      kind: 'ocr',
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startY: event.clientY,
-      startWordIndex: wordIndex,
-    };
-    setSelectedOcrWordIndices([wordIndex]);
-    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Word taps still work without capture. */ }
-  };
-
-  const moveOcrSelection = (event: ReactPointerEvent<HTMLSpanElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.kind !== 'ocr' || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
-    const rect = {
-      left: Math.min(drag.startX, event.clientX),
-      top: Math.min(drag.startY, event.clientY),
-      right: Math.max(drag.startX, event.clientX),
-      bottom: Math.max(drag.startY, event.clientY),
-    };
-    const selected = [...ocrWordElements.current.entries()]
-      .filter(([, element]) => intersects(element.getBoundingClientRect(), rect))
-      .map(([index]) => index);
-    setSelectedOcrWordIndices(selected);
-  };
-
-  const finishOcrSelection = (event: ReactPointerEvent<HTMLSpanElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.kind !== 'ocr' || drag.pointerId !== event.pointerId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    dragRef.current = null;
-    const moved = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 5;
-    const rect = {
-      left: Math.min(drag.startX, event.clientX),
-      top: Math.min(drag.startY, event.clientY),
-      right: Math.max(drag.startX, event.clientX),
-      bottom: Math.max(drag.startY, event.clientY),
-    };
-    const draggedIndices = moved
-      ? [...ocrWordElements.current.entries()]
-        .filter(([, element]) => intersects(element.getBoundingClientRect(), rect))
-        .map(([index]) => index)
-      : [];
-    const indices = moved
-      ? draggedIndices
-      : [drag.startWordIndex ?? Number(event.currentTarget.dataset.ocrWordIndex)];
-    const selectedWords = indices
-      .map((index) => ocrWords[index])
-      .filter((word): word is PdfOcrWord => !!word)
-      .sort((a, b) => a.lineIndex - b.lineIndex || a.wordIndex - b.wordIndex);
-    setSelectedOcrWordIndices(indices);
-    const byLine = new Map<number, string[]>();
-    for (const word of selectedWords) {
-      const line = byLine.get(word.lineIndex) ?? [];
-      line.push(word.text);
-      byLine.set(word.lineIndex, line);
+  const runRegionOcr = useCallback(async (rect: PixelRect, root: HTMLDivElement) => {
+    const bounds = root.getBoundingClientRect();
+    const region: PdfOcrRegion | null = normalizePdfOcrRegion({
+      x0: rect.left / Math.max(1, bounds.width),
+      y0: rect.top / Math.max(1, bounds.height),
+      x1: (rect.left + rect.width) / Math.max(1, bounds.width),
+      y1: (rect.top + rect.height) / Math.max(1, bounds.height),
+    });
+    if (!region) {
+      setError(t('المساحة صغيرة جدًا. اسحب حول الكلمة أو السطر مرة أخرى.', 'The area is too small. Drag around the word or line again.'));
+      return;
     }
-    notifyTextSelection([...byLine.values()].map((line) => line.join(' ')).join('\n'), 'ocr');
+    ocrAbortRef.current?.abort();
+    const controller = new AbortController();
+    ocrAbortRef.current = controller;
+    setOcrRunning(true);
+    setOcrProgress({ status: 'rendering-region', progress: 0 });
+    setError(null);
+    try {
+      const result = await recognizePdfRegionLocally(pdf, pageNumber, region, rotation, controller.signal, setOcrProgress);
+      if (controller.signal.aborted) return;
+      const text = result.text.trim();
+      if (!text) {
+        setError(t('لم يعثر OCR على نص هنا. وسّع التحديد حول الكلمة أو السطر وحاول مجددًا.', 'OCR found no text in this area. Expand the selection around the word or line and retry.'));
+        return;
+      }
+      setSelection({ ...rect, text, source: 'ocr' });
+    } catch (cause) {
+      if (controller.signal.aborted || (cause as { name?: string })?.name === 'AbortError') return;
+      setError(cause instanceof Error
+        ? cause.message
+        : t('تعذر قراءة المنطقة المحددة محليًا.', 'Could not read the selected area locally.'));
+    } finally {
+      if (ocrAbortRef.current === controller) {
+        ocrAbortRef.current = null;
+        setOcrRunning(false);
+        setOcrProgress(null);
+      }
+    }
+  }, [pageNumber, pdf, rotation, t]);
+
+  const finishSelection = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragRef.current = null;
+    const root = event.currentTarget;
+    const bounds = root.getBoundingClientRect();
+    const endX = event.clientX - bounds.left;
+    const endY = event.clientY - bounds.top;
+    const moved = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= MIN_DRAG_PX;
+    const raw = moved
+      ? pointerRect(drag.startX, drag.startY, endX, endY)
+      : pointerRect(endX - 64, endY - 28, endX + 64, endY + 28);
+    const left = bounded(raw.left, 0, Math.max(0, bounds.width - 1));
+    const top = bounded(raw.top, 0, Math.max(0, bounds.height - 1));
+    const rect: PixelRect = {
+      left,
+      top,
+      width: Math.max(2, Math.min(raw.width, bounds.width - left)),
+      height: Math.max(2, Math.min(raw.height, bounds.height - top)),
+    };
+    setDragRect(null);
+    setSelection(null);
+    setError(null);
+    const clientRect = new DOMRect(bounds.left + rect.left, bounds.top + rect.top, rect.width, rect.height);
+    const text = textLayerRef.current ? textInsideRegion(textLayerRef.current, clientRect) : '';
+    if (text) {
+      setSelection({ ...rect, text, source: 'pdf-text' });
+    } else {
+      void runRegionOcr(rect, root);
+    }
+  }, [runRegionOcr]);
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 && event.pointerType === 'mouse') return;
+    if ((event.target as Element).closest('[data-selection-actions]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: bounded(event.clientX - bounds.left, 0, bounds.width),
+      startY: bounded(event.clientY - bounds.top, 0, bounds.height),
+    };
+    setSelection(null);
+    setDragRect(null);
+    setError(null);
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* The selection also works without pointer capture. */ }
   };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const endX = bounded(event.clientX - bounds.left, 0, bounds.width);
+    const endY = bounded(event.clientY - bounds.top, 0, bounds.height);
+    if (Math.hypot(endX - drag.startX, endY - drag.startY) < MIN_DRAG_PX) return;
+    setDragRect(pointerRect(drag.startX, drag.startY, endX, endY));
+  };
+
+  const selectionStyle = (rect: PixelRect) => ({
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+  });
 
   if (!active) return null;
-  const hasOcrWords = ocrWords.length > 0;
+  const rootWidth = rootRef.current?.clientWidth ?? 0;
+  const rootHeight = rootRef.current?.clientHeight ?? 0;
+  const actionRect = selection ?? dragRect;
+  const actionLeft = actionRect && rootWidth
+    ? bounded(actionRect.left, 8, Math.max(8, rootWidth - ACTIONS_WIDTH - 8))
+    : 8;
+  const actionTop = actionRect && rootHeight
+    ? (actionRect.top >= ACTIONS_HEIGHT + 12
+      ? actionRect.top - ACTIONS_HEIGHT - 8
+      : bounded(actionRect.top + actionRect.height + 8, 8, Math.max(8, rootHeight - ACTIONS_HEIGHT - 8)))
+    : 8;
 
   return (
     <div
       ref={rootRef}
       data-testid={`pdf-text-selection-layer-${pageNumber}`}
       data-pdf-text-selection
-      aria-label="PDF text selection"
-      className="absolute inset-0 z-[12] pointer-events-none"
-      onPointerDown={beginPdfTextSelection}
-      onPointerMove={movePdfTextSelection}
-      onPointerUp={finishPdfTextSelection}
-      onPointerCancel={() => { dragRef.current = null; }}
-      onLostPointerCapture={() => { dragRef.current = null; }}
+      aria-label={t('تحديد منطقة من ملف PDF', 'Select an area of the PDF')}
+      className="absolute inset-0 z-[12] pointer-events-auto select-none"
+      style={{ touchAction: 'none' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={finishSelection}
+      onPointerCancel={() => { dragRef.current = null; setDragRect(null); }}
+      onLostPointerCapture={() => { dragRef.current = null; setDragRect(null); }}
     >
       <div
         ref={textLayerRef}
-        className={cn('pdf-translation-text-layer textLayer absolute inset-0', hasOcrWords && 'invisible')}
+        className="pdf-translation-text-layer textLayer absolute inset-0 pointer-events-none"
         style={{
-          pointerEvents: 'none',
           ['--scale-factor' as string]: scale,
           ['--total-scale-factor' as string]: scale,
           ['--user-unit' as string]: 1,
@@ -286,40 +271,94 @@ export function PdfTextSelectionLayer({
           ['--scale-round-y' as string]: '1px',
         }}
       />
-      {hasOcrWords && ocrWords.map((word, index) => (
-        <span
-          key={`${word.lineIndex}-${word.wordIndex}-${index}`}
-          ref={(element) => {
-            if (element) ocrWordElements.current.set(index, element);
-            else ocrWordElements.current.delete(index);
-          }}
-          data-testid={`pdf-ocr-word-${pageNumber}-${index}`}
-          data-pdf-ocr-selection
-          data-ocr-word-index={index}
-          dir="auto"
-          aria-label={word.text}
-          onPointerDown={(event) => beginOcrSelection(event, index)}
-          onPointerMove={moveOcrSelection}
-          onPointerUp={finishOcrSelection}
-          onPointerCancel={() => { dragRef.current = null; }}
-          onLostPointerCapture={() => { dragRef.current = null; }}
-          className={cn(
-            'pdf-translation-ocr-word absolute select-none overflow-hidden text-transparent',
-            selectedOcrWordIndices.includes(index) && 'is-selected',
-          )}
-          style={{
-            left: `${word.x0 * 100}%`,
-            top: `${word.y0 * 100}%`,
-            width: `${Math.max(0.4, (word.x1 - word.x0) * 100)}%`,
-            height: `${Math.max(0.45, (word.y1 - word.y0) * 100)}%`,
-            fontSize: `${Math.max(8, Math.min(64, (word.y1 - word.y0) * pageHeight * 0.9))}px`,
-            lineHeight: 1,
-            pointerEvents: 'auto',
-          }}
+      <div
+        data-selection-actions
+        className="absolute left-2 top-2 z-20 flex items-center gap-2 rounded-lg border border-border bg-background/95 px-2 py-1 text-xs text-foreground shadow-lg"
+      >
+        <span>{t('اسحب حول النص المطلوب', 'Drag around the text')}</span>
+        <button
+          type="button"
+          data-testid="button-stop-pdf-region-selection"
+          className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-secondary"
+          onClick={(event) => { event.stopPropagation(); onStop(); }}
+          aria-label={t('إنهاء التحديد', 'Stop selecting')}
+        ><X className="size-4" /></button>
+      </div>
+      {(dragRect || selection) && (
+        <div
+          data-testid="pdf-selection-region"
+          className={`pointer-events-none absolute rounded-sm border-2 shadow-[0_0_0_9999px_rgba(8,15,28,0.08)] ${
+            selection ? 'border-teal-500 bg-teal-400/10' : 'border-amber-500 bg-amber-300/10'
+          }`}
+          style={selectionStyle(selection ?? dragRect!)}
+        />
+      )}
+      {ocrRunning && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="status-region-ocr-running"
+          className="absolute z-10 flex max-w-[min(20rem,90%)] items-center gap-2 rounded-lg border border-primary/35 bg-background/95 px-3 py-2 text-xs text-foreground shadow-lg"
+          style={{ left: actionLeft, top: actionTop }}
         >
-          {word.text}
-        </span>
-      ))}
+          <LoaderCircle className="size-4 shrink-0 animate-spin text-primary" />
+          {ocrProgress?.status === 'loading-models'
+            ? t('تحميل OCR محليًا…', 'Loading local OCR…')
+            : t('قراءة المنطقة المحددة…', 'Reading the selected area…')}
+          <button
+            type="button"
+            className="ms-1 rounded p-1 text-muted-foreground hover:bg-secondary"
+            onClick={() => { ocrAbortRef.current?.abort(); }}
+            aria-label={t('إلغاء OCR', 'Cancel OCR')}
+          ><X className="size-3.5" /></button>
+        </div>
+      )}
+      {selection && !ocrRunning && (
+        <div
+          data-selection-actions
+          data-testid="pdf-selection-actions"
+          dir="rtl"
+          className="absolute z-20 flex w-[244px] items-center gap-1 rounded-xl border border-border bg-background/95 p-1 shadow-xl backdrop-blur"
+          style={{ left: actionLeft, top: actionTop }}
+        >
+          <button
+            type="button"
+            data-testid="button-selection-dictionary"
+            className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-primary px-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
+            onClick={(event) => { event.stopPropagation(); onUseDictionary(selection.text, selection.source); }}
+          ><BookOpen className="size-4 shrink-0" />{t('القاموس', 'Dictionary')}</button>
+          <button
+            type="button"
+            data-testid="button-selection-google"
+            className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-card px-2 text-xs font-semibold text-foreground hover:bg-secondary"
+            onClick={(event) => { event.stopPropagation(); onUseGoogle(selection.text, selection.source); }}
+          ><ExternalLink className="size-4 shrink-0" />{t('Google', 'Google')}</button>
+          <button
+            type="button"
+            data-testid="button-selection-cancel"
+            className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary"
+            onClick={(event) => { event.stopPropagation(); onStop(); }}
+            aria-label={t('إلغاء التحديد', 'Cancel selection')}
+          ><X className="size-4" /></button>
+        </div>
+      )}
+      {error && (
+        <div
+          role="alert"
+          data-testid="status-region-ocr-error"
+          className="absolute z-20 flex max-w-[min(24rem,95%)] items-center gap-2 rounded-lg border border-destructive/40 bg-background/95 px-3 py-2 text-xs text-foreground shadow-lg"
+          style={{ left: actionLeft, top: actionTop }}
+        >
+          <span className="min-w-0 flex-1">{error}</span>
+          <button
+            type="button"
+            className="grid size-8 shrink-0 place-items-center rounded text-muted-foreground hover:bg-secondary"
+            onClick={(event) => { event.stopPropagation(); onStop(); }}
+            aria-label={t('إنهاء التحديد', 'Stop selecting')}
+          ><X className="size-4" /></button>
+        </div>
+      )}
+      <span className="sr-only" data-selection-page-height={pageHeight}>{t('اسحب حول كلمة أو سطر أو فقرة.', 'Drag around a word, line, or paragraph.')}</span>
     </div>
   );
 }

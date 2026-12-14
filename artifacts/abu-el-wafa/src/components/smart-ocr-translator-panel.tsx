@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   BookOpen, Check, Clipboard, ExternalLink, Heart, History,
-  Languages, LoaderCircle, Mic2, Plus, ScanLine, Search, Trash2, X,
+  Languages, Mic2, Plus, Search, Trash2, X,
 } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
 import type { LocalDictionaryEntry as TranslatorEntry, TranslatorHistoryItem } from '@/lib/db';
@@ -25,11 +25,6 @@ export interface SmartOcrTranslatorPanelProps {
   onQueryChange(value: string): void;
   mode: TranslatorMode;
   onModeChange(value: TranslatorMode): void;
-  ocrState: 'idle' | 'running' | 'ready' | 'error';
-  ocrError: string | null;
-  ocrText: string;
-  onRunOcr(): void;
-  onCancelOcr(): void;
   dictionaryState: 'idle' | 'loading' | 'ready' | 'error';
   dictionaryError: string | null;
   matches: TranslatorEntry[];
@@ -201,7 +196,7 @@ export function SmartOcrTranslatorPanel(props: SmartOcrTranslatorPanelProps) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 id="translator-source-heading" className="text-sm font-semibold">{t('نص الصفحة', 'Page text')}</h3>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{t('حدد نصًا في ملف PDF أو امسح الصفحة عند الحاجة.', 'Select PDF text or scan the page when needed.')}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{t('حدد الكلمة أو السطر أو الفقرة المطلوبة؛ تتم قراءة الجزء المحدد فقط.', 'Select a word, line, or paragraph; only that area is read.')}</p>
                 </div>
                 {props.selectionSource && (
                   <span className="rounded-full border border-border px-2.5 py-1 text-[11px] text-muted-foreground">
@@ -213,34 +208,9 @@ export function SmartOcrTranslatorPanel(props: SmartOcrTranslatorPanelProps) {
                 {props.selectionActive ? (
                   <button type="button" data-testid="button-stop-selection" className={controlClass} onClick={props.onStopSelection}><X className="size-4" />{t('إنهاء التحديد', 'Stop selecting')}</button>
                 ) : (
-                  <button type="button" data-testid="button-start-selection" className={controlClass} onClick={props.onStartSelection}><Plus className="size-4" />{t('تحديد نص من PDF', 'Select PDF text')}</button>
-                )}
-                {props.ocrState === 'running' ? (
-                  <button type="button" data-testid="button-cancel-ocr" className={controlClass} onClick={props.onCancelOcr}><X className="size-4" />{t('إلغاء المسح', 'Cancel scan')}</button>
-                ) : (
-                  <button type="button" data-testid="button-run-ocr" className={controlClass} onClick={props.onRunOcr} disabled={props.ocrState === 'ready'}><ScanLine className="size-4" />{props.ocrState === 'ready' ? t('اكتمل مسح الصفحة', 'Page scan complete') : t('مسح الصفحة بـ OCR', 'Scan page with OCR')}</button>
+                  <button type="button" data-testid="button-start-selection" className={controlClass} onClick={props.onStartSelection}><Plus className="size-4" />{t('تحديد منطقة من PDF', 'Select an area in PDF')}</button>
                 )}
               </div>
-              {props.ocrState === 'running' && (
-                <div className="mt-3 rounded-lg border border-primary/25 bg-primary/5 p-3" role="status" aria-live="polite" data-testid="status-ocr-running">
-                  <div className="flex items-center gap-2 text-sm font-medium"><LoaderCircle className="size-4 animate-spin text-primary" />{t('جارٍ التعرّف على نص الصفحة…', 'Recognizing text on this page…')}</div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full w-2/5 animate-pulse rounded-full bg-primary" /></div>
-                  <p className="mt-2 text-xs text-muted-foreground">{t('يمكنك إيقاف المسح في أي وقت.', 'You can stop the scan at any time.')}</p>
-                </div>
-              )}
-              {props.ocrState === 'ready' && <p data-testid="status-ocr-ready" className="mt-3 text-xs text-muted-foreground" role="status">{t('انتهى المسح. راجع النص المستخرج قبل استخدامه.', 'Scan finished. Review the extracted text before using it.')}</p>}
-              {props.ocrState === 'ready' && props.ocrText && (
-                <div data-testid="translator-ocr-transcript" className="mt-3 rounded-lg border border-border/80 bg-background/60 p-3">
-                  <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t('النص الكامل المستخرج', 'Full OCR transcript')}</p>
-                  <p dir="auto" className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed">{props.ocrText}</p>
-                </div>
-              )}
-              {props.ocrState === 'error' && (
-                <div data-testid="status-ocr-error" role="alert" className="mt-3 flex items-start justify-between gap-3 rounded-lg border border-destructive/35 bg-destructive/5 p-3 text-sm">
-                  <p className="min-w-0 text-foreground">{props.ocrError || t('تعذر مسح الصفحة. يمكنك المحاولة مجددًا أو تحديد النص يدويًا.', 'The page could not be scanned. Retry or select text manually.')}</p>
-                  <button type="button" data-testid="button-retry-ocr" className={`${subtleButtonClass} shrink-0`} onClick={props.onRunOcr}>{t('إعادة المحاولة', 'Retry')}</button>
-                </div>
-              )}
               {props.selectedText.trim() ? (
                 <div className="mt-3 rounded-lg border border-border/80 bg-background/60 p-3">
                   <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t('النص المحدد', 'Selected text')}</p>
@@ -248,7 +218,7 @@ export function SmartOcrTranslatorPanel(props: SmartOcrTranslatorPanelProps) {
                 </div>
               ) : (
                 <div className="mt-3 rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
-                  {t('لم يتم تحديد نص بعد. ابدأ التحديد من PDF أو استخدم OCR لصفحة ممسوحة ضوئيًا.', 'No text selected yet. Select text from the PDF or use OCR for a scanned page.')}
+                  {t('لم يتم تحديد نص بعد. اسحب حول الجزء المطلوب من الصفحة؛ إذا لم يكن له نص رقمي فسيُستخدم OCR عليه فقط.', 'No text selected yet. Drag around the desired area; if it has no digital text, OCR will read only that area.')}
                 </div>
               )}
             </section>

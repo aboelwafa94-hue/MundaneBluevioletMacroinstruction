@@ -17,7 +17,8 @@ import {
 } from '@/lib/scientific-browser';
 
 type TabEventPayload = { id: string; url: string; title?: string | null; loading?: boolean | null };
-type SnapshotPayload = { tabs: TabEventPayload[]; active: string | null };
+type SnapshotPayload = { tabs: TabEventPayload[]; active: string | null; focusedPanel?: boolean };
+type PresentationEvent = { focusedPanel: boolean };
 type DownloadRequest = { url: string; fileName: string; tab: string };
 type Notice = { kind: 'info' | 'error'; text: string };
 
@@ -30,6 +31,7 @@ const REJECT_TEXT: Record<string, string> = {
 /** Local toolbar of the Scientific Browser window. The web pages themselves are separate native webviews below it. */
 export function ScientificBrowserToolbar() {
   const [tabs, setTabs] = useState<BrowserTabsState>(emptyBrowserTabsState);
+  const [focusedPanel, setFocusedPanel] = useState(false);
   const [address, setAddress] = useState('');
   const [editing, setEditing] = useState(false);
   const [request, setRequest] = useState<DownloadRequest | null>(null);
@@ -54,6 +56,7 @@ export function ScientificBrowserToolbar() {
     void (async () => {
       try {
       await add('sci-browser-tab-opened', (p: TabEventPayload) => setTabs((s) => registerBrowserTab(s, p.id, p.url)));
+      await add('sci-browser-presentation', (p: PresentationEvent) => setFocusedPanel(p.focusedPanel === true));
       await add('sci-browser-tab-updated', (p: TabEventPayload) =>
         setTabs((s) => patchBrowserTab(s, p.id, {
           ...(p.url ? { url: p.url } : {}),
@@ -72,6 +75,7 @@ export function ScientificBrowserToolbar() {
       try {
         const snapshot = await invoke<SnapshotPayload>('browser_snapshot');
         if (disposed) return;
+        setFocusedPanel(snapshot.focusedPanel === true);
         setTabs((s) => {
           let next = s;
           for (const tab of snapshot.tabs) next = registerBrowserTab(next, tab.id, tab.url, false);
@@ -132,6 +136,9 @@ export function ScientificBrowserToolbar() {
   // icon still reads as a button instead of fading into the bar.
   const buttonClass = 'grid h-8 w-8 place-items-center rounded-md border border-border bg-card text-foreground hover:bg-muted disabled:border-border/60 disabled:bg-card disabled:text-muted-foreground/45';
   const navIcon = 'h-5 w-5';
+  const focusedTitle = active?.url.includes('translate.google.com')
+    ? 'Google Translate'
+    : active?.url.includes('chatgpt.com') ? 'ChatGPT' : 'المتصفح';
 
   return (
     <div dir="rtl" className="flex h-[100dvh] select-none flex-col gap-1 overflow-hidden bg-background px-2 py-1 text-foreground">
@@ -139,12 +146,12 @@ export function ScientificBrowserToolbar() {
         <button type="button" data-testid="button-browser-back" className={buttonClass} title="رجوع" aria-label="رجوع" disabled={!active} onClick={() => act('back')}><ArrowRight className={navIcon} strokeWidth={2.6} /></button>
         <button type="button" data-testid="button-browser-forward" className={buttonClass} title="تقدم" aria-label="تقدم" disabled={!active} onClick={() => act('forward')}><ArrowLeft className={navIcon} strokeWidth={2.6} /></button>
         <button type="button" data-testid="button-browser-reload" className={buttonClass} title="تحديث" aria-label="تحديث" disabled={!active} onClick={() => act('reload')}><RotateCw className={`${navIcon} ${active?.loading ? 'animate-spin' : ''}`} strokeWidth={2.4} /></button>
-        <button type="button" data-testid="button-browser-home" className={buttonClass} title="الصفحة الرئيسية" aria-label="الصفحة الرئيسية" disabled={!active} onClick={() => act('home')}><Home className={navIcon} strokeWidth={2.4} /></button>
+        {!focusedPanel && <button type="button" data-testid="button-browser-home" className={buttonClass} title="الصفحة الرئيسية" aria-label="الصفحة الرئيسية" disabled={!active} onClick={() => act('home')}><Home className={navIcon} strokeWidth={2.4} /></button>}
         <button type="button" data-testid="button-browser-minimize" className={buttonClass}
-          title="تصغير المتصفح" aria-label="تصغير المتصفح" onClick={() => void run('browser_minimize')}>
+          title={focusedTitle === 'ChatGPT' ? 'تصغير إلى فقاعة' : 'تصغير المتصفح'} aria-label={focusedTitle === 'ChatGPT' ? 'تصغير إلى فقاعة' : 'تصغير المتصفح'} onClick={() => void run('browser_minimize')}>
           <Minimize2 className={navIcon} />
         </button>
-        <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={submit}>
+        {!focusedPanel && <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={submit}>
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -161,10 +168,16 @@ export function ScientificBrowserToolbar() {
             />
           </div>
           <button type="submit" className="h-8 rounded-md bg-primary px-3 text-sm text-primary-foreground">اذهب</button>
-        </form>
+        </form>}
+        {focusedPanel && <span data-testid="text-browser-focused-title" className="min-w-0 flex-1 truncate px-2 text-sm font-medium">{focusedTitle}</span>}
+        <button type="button" data-testid="button-browser-close" className={buttonClass}
+          title="إغلاق الصفحة والعودة للتطبيق" aria-label="إغلاق الصفحة والعودة للتطبيق"
+          onClick={() => void run('browser_close')}>
+          <X className={navIcon} />
+        </button>
       </div>
 
-      <div className="flex items-center gap-1 overflow-x-auto">
+      {!focusedPanel && <div className="flex items-center gap-1 overflow-x-auto">
         {tabs.tabs.map((tab) => (
           <div key={tab.id} className={`flex h-7 max-w-[11rem] shrink-0 items-center gap-1 rounded-md border px-2 text-xs ${tab.id === tabs.activeId ? 'border-primary bg-card' : 'border-border bg-muted/40'}`}>
             <button type="button" className="min-w-0 flex-1 truncate text-right" onClick={() => selectTab(tab.id)} title={tab.url}>{browserTabTitle(tab)}</button>
@@ -176,7 +189,7 @@ export function ScientificBrowserToolbar() {
         {SCIENTIFIC_BROWSER_QUICK_SITES.map((site) => (
           <button key={site.id} type="button" className="h-7 shrink-0 rounded-md border border-border px-2 text-xs hover:bg-muted" onClick={() => (active ? void run('browser_tab_navigate', { id: active.id, url: site.url }) : void run('browser_tab_open', { url: site.url }))}>{site.label}</button>
         ))}
-      </div>
+      </div>}
 
       {request ? (
         <div role="alertdialog" className="flex items-center gap-2 rounded-md border border-primary bg-card px-2 py-1 text-xs">

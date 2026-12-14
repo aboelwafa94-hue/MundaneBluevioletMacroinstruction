@@ -44,6 +44,7 @@ mod platform {
     next_seq: u32,
     pending_download: Option<PendingDownload>,
     approved_download: Option<String>,
+    focused_panel: bool,
     chatgpt_mode: bool,
     chatgpt_minimized: bool,
   }
@@ -83,6 +84,12 @@ mod platform {
   struct DownloadRejectedEvent {
     file_name: String,
     reason: String,
+  }
+
+  #[derive(Clone, Serialize)]
+  #[serde(rename_all = "camelCase")]
+  struct PresentationEvent {
+    focused_panel: bool,
   }
 
   /// Returns the runtime lock. `State` is only a temporary handle, so the
@@ -154,7 +161,9 @@ mod platform {
   fn layout(app: &AppHandle) {
     let Some(window) = app.get_window(WINDOW_LABEL) else { return };
     let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else { return };
-    let bar = ((TOOLBAR_LOGICAL_HEIGHT * scale).round() as u32).min(size.height);
+    let focused_panel = state(app).focused_panel;
+    let toolbar_height = if focused_panel { 48.0 } else { TOOLBAR_LOGICAL_HEIGHT };
+    let bar = ((toolbar_height * scale).round() as u32).min(size.height);
     if let Some(ui) = app.get_webview(UI_LABEL) {
       let _ = ui.set_position(PhysicalPosition::new(0, 0));
       let _ = ui.set_size(PhysicalSize::new(size.width, bar));
@@ -298,23 +307,31 @@ mod platform {
     }
   }
 
-  pub async fn browser_open(app: AppHandle, url: Option<String>) -> Result<(), String> {
+  pub async fn browser_open(app: AppHandle, url: Option<String>, focused_panel: Option<bool>) -> Result<(), String> {
     let first_url = parse_allowed(url.as_deref().unwrap_or(HOME_URL))?;
-    let chatgpt_mode = first_url.host_str().is_some_and(|host| host == "chatgpt.com" || host.ends_with(".chatgpt.com"));
+    let focused_panel = focused_panel.unwrap_or(false);
+    let chatgpt_mode = focused_panel && first_url.host_str().is_some_and(|host| host == "chatgpt.com" || host.ends_with(".chatgpt.com"));
     if let Some(window) = app.get_window(WINDOW_LABEL) {
-      let active_is_chatgpt = {
+      let active_matches_host = {
         let guard = state(&app);
         guard.active.as_ref()
           .and_then(|label| app.get_webview(label))
           .and_then(|webview| webview.url().ok())
-          .is_some_and(|url| url.host_str().is_some_and(|host| host == "chatgpt.com" || host.ends_with(".chatgpt.com")))
+          .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+          .zip(first_url.host_str().map(str::to_ascii_lowercase))
+          .is_some_and(|(active_host, requested_host)| active_host == requested_host)
       };
       {
         let mut guard = state(&app);
+        guard.focused_panel = focused_panel;
         guard.chatgpt_mode = chatgpt_mode;
         guard.chatgpt_minimized = false;
       }
-      if chatgpt_mode && !active_is_chatgpt {
+      emit_ui(&app, "sci-browser-presentation", PresentationEvent { focused_panel });
+      if chatgpt_mode {
+        let _ = app.emit_to(EventTarget::webview("main"), "chatgpt-panel-closed", ());
+      }
+      if focused_panel && !active_matches_host {
         let id = create_tab(&app, first_url.clone())?;
         emit_ui(&app, "sci-browser-tab-opened", TabEvent { id, url: first_url.to_string(), title: None, loading: Some(true) });
         layout(&app);
@@ -322,16 +339,18 @@ mod platform {
       let _ = window.unminimize();
       let _ = window.show();
       let _ = window.set_focus();
+      layout(&app);
       return Ok(());
     }
     {
       let mut guard = state(&app);
+      guard.focused_panel = focused_panel;
       guard.chatgpt_mode = chatgpt_mode;
       guard.chatgpt_minimized = false;
     }
     let window = WindowBuilder::new(&app, WINDOW_LABEL)
-      .title(if chatgpt_mode { "ChatGPT · Abu El Wafa Studio" } else { "المتصفح العلمي · Abu El Wafa Studio" })
-      .inner_size(if chatgpt_mode { 940.0 } else { 1180.0 }, if chatgpt_mode { 760.0 } else { 780.0 })
+      .title(if focused_panel { "صفحة داخلية · Abu El Wafa Studio" } else { "المتصفح العلمي · Abu El Wafa Studio" })
+      .inner_size(if focused_panel { 940.0 } else { 1180.0 }, if focused_panel { 760.0 } else { 780.0 })
       .min_inner_size(420.0, 480.0)
       .resizable(true)
       .center()
@@ -555,13 +574,14 @@ mod platform {
   pub struct BrowserSnapshot {
     tabs: Vec<TabEvent>,
     active: Option<String>,
+    focused_panel: bool,
   }
 
   /// The toolbar asks for this once it has loaded, because tab events fired before its listeners existed are lost.
   pub async fn browser_snapshot(app: AppHandle) -> Result<BrowserSnapshot, String> {
-    let (tabs, active) = {
+    let (tabs, active, focused_panel) = {
       let guard = state(&app);
-      (guard.tabs.clone(), guard.active.clone())
+      (guard.tabs.clone(), guard.active.clone(), guard.focused_panel)
     };
     let tabs = tabs
       .into_iter()
@@ -570,7 +590,7 @@ mod platform {
         TabEvent { id, url, title: None, loading: None }
       })
       .collect();
-    Ok(BrowserSnapshot { tabs, active })
+    Ok(BrowserSnapshot { tabs, active, focused_panel })
   }
 
   #[cfg(test)]
@@ -611,7 +631,7 @@ mod platform {
 mod platform {
   use tauri::AppHandle;
   const NO: &str = "unsupported-platform";
-  pub async fn browser_open(_app: AppHandle, _url: Option<String>) -> Result<(), String> { Err(NO.into()) }
+  pub async fn browser_open(_app: AppHandle, _url: Option<String>, _focused_panel: Option<bool>) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_close(_app: AppHandle) -> Result<(), String> { Ok(()) }
   pub async fn browser_minimize(_app: AppHandle) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_tab_open(_app: AppHandle, _url: Option<String>) -> Result<String, String> { Err(NO.into()) }
@@ -646,7 +666,7 @@ pub fn runtime() -> platform::BrowserRuntime {
 }
 
 #[tauri::command]
-pub async fn browser_open(app: AppHandle, url: Option<String>) -> Result<(), String> { platform::browser_open(app, url).await }
+pub async fn browser_open(app: AppHandle, url: Option<String>, focused_panel: Option<bool>) -> Result<(), String> { platform::browser_open(app, url, focused_panel).await }
 #[tauri::command]
 pub async fn browser_close(app: AppHandle) -> Result<(), String> { platform::browser_close(app).await }
 #[tauri::command]

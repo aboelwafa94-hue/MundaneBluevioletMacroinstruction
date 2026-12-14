@@ -6,7 +6,9 @@ import {
   cachePdfPageOcr,
   clearPdfPageOcrCache,
   getCachedPdfPageOcr,
+  normalizePdfOcrRegion,
   pdfOcrCacheKey,
+  pdfOcrRegionRasterBounds,
   pdfOcrRenderScale,
   type PdfPageOcrResult,
 } from './pdf-page-ocr';
@@ -27,6 +29,27 @@ test('bounds OCR raster size and caps enlargement for small pages', () => {
   }
   assert.equal(pdfOcrRenderScale(100, 200), 2.4);
   assert.equal(pdfOcrRenderScale(0, 100), 1);
+});
+
+test('normalizes a user-selected OCR region and rejects empty selections', () => {
+  assert.deepEqual(
+    normalizePdfOcrRegion({ x0: 0.8, y0: -0.2, x1: 0.2, y1: 0.6 }),
+    { x0: 0.2, y0: 0, x1: 0.8, y1: 0.6 },
+  );
+  assert.equal(normalizePdfOcrRegion({ x0: 0.5, y0: 0.2, x1: 0.5, y1: 0.8 }), null);
+  assert.equal(normalizePdfOcrRegion({ x0: Number.NaN, y0: 0, x1: 1, y1: 1 }), null);
+});
+
+test('converts a normalized selection to a clipped raster crop', () => {
+  assert.deepEqual(
+    pdfOcrRegionRasterBounds(1000, 500, { x0: 0.25, y0: 0.2, x1: 0.75, y1: 0.6 }),
+    { left: 250, top: 100, width: 500, height: 200 },
+  );
+  assert.deepEqual(
+    pdfOcrRegionRasterBounds(1000, 500, { x0: -0.1, y0: 0.8, x1: 0.2, y1: 1.2 }),
+    { left: 0, top: 400, width: 200, height: 100 },
+  );
+  assert.equal(pdfOcrRegionRasterBounds(0, 500, { x0: 0, y0: 0, x1: 1, y1: 1 }), null);
 });
 
 test('keeps a three-page LRU OCR cache keyed by document, page, rotation and language', () => {
