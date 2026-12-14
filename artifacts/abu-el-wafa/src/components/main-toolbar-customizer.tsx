@@ -9,6 +9,7 @@ import {
   ImagePlus,
   Keyboard,
   Languages,
+  MessageSquareText,
   MoveVertical,
   PanelRight,
   PenLine,
@@ -40,6 +41,7 @@ export type MainToolbarItem =
   | 'zoom-controls'
   | 'whiteboard'
   | 'calculator'
+  | 'chatgpt'
   | 'translator'
   | 'presenter'
   | 'files'
@@ -139,6 +141,17 @@ export const MAIN_TOOLBAR_CATALOG: MainToolbarCatalogEntry[] = [
     descriptionAr: 'افتح الآلة الحاسبة أثناء الشرح.',
     descriptionEn: 'Open the calculator while teaching.',
     icon: Calculator,
+  },
+  {
+    id: 'chatgpt',
+    labelAr: 'ChatGPT',
+    labelEn: 'ChatGPT',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'افتح ChatGPT داخل التطبيق على Android وWindows.',
+    descriptionEn: 'Open ChatGPT inside the app on Android and Windows.',
+    icon: MessageSquareText,
   },
   {
     id: 'translator',

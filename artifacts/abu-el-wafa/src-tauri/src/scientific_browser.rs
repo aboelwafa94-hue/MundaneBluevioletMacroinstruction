@@ -44,6 +44,8 @@ mod platform {
     next_seq: u32,
     pending_download: Option<PendingDownload>,
     approved_download: Option<String>,
+    chatgpt_mode: bool,
+    chatgpt_minimized: bool,
   }
 
   #[derive(Clone)]
@@ -298,14 +300,40 @@ mod platform {
 
   pub async fn browser_open(app: AppHandle, url: Option<String>) -> Result<(), String> {
     let first_url = parse_allowed(url.as_deref().unwrap_or(HOME_URL))?;
+    let chatgpt_mode = first_url.host_str().is_some_and(|host| host == "chatgpt.com" || host.ends_with(".chatgpt.com"));
     if let Some(window) = app.get_window(WINDOW_LABEL) {
+      let active_is_chatgpt = {
+        let guard = state(&app);
+        guard.active.as_ref()
+          .and_then(|label| app.get_webview(label))
+          .and_then(|webview| webview.url().ok())
+          .is_some_and(|url| url.host_str().is_some_and(|host| host == "chatgpt.com" || host.ends_with(".chatgpt.com")))
+      };
+      {
+        let mut guard = state(&app);
+        guard.chatgpt_mode = chatgpt_mode;
+        guard.chatgpt_minimized = false;
+      }
+      if chatgpt_mode && !active_is_chatgpt {
+        let id = create_tab(&app, first_url.clone())?;
+        emit_ui(&app, "sci-browser-tab-opened", TabEvent { id, url: first_url.to_string(), title: None, loading: Some(true) });
+        layout(&app);
+      }
       let _ = window.unminimize();
+      let _ = window.show();
       let _ = window.set_focus();
       return Ok(());
     }
+    {
+      let mut guard = state(&app);
+      guard.chatgpt_mode = chatgpt_mode;
+      guard.chatgpt_minimized = false;
+    }
     let window = WindowBuilder::new(&app, WINDOW_LABEL)
-      .title("المتصفح العلمي · Abu El Wafa Studio")
-      .inner_size(1180.0, 780.0)
+      .title(if chatgpt_mode { "ChatGPT · Abu El Wafa Studio" } else { "المتصفح العلمي · Abu El Wafa Studio" })
+      .inner_size(if chatgpt_mode { 940.0 } else { 1180.0 }, if chatgpt_mode { 760.0 } else { 780.0 })
+      .min_inner_size(420.0, 480.0)
+      .resizable(true)
       .center()
       .build()
       .map_err(|e| e.to_string())?;
@@ -318,8 +346,29 @@ mod platform {
       )
       .map_err(|e| e.to_string())?;
     let resize_app = app.clone();
+    let blur_app = app.clone();
     window.on_window_event(move |event| match event {
       WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => spawn_layout(&resize_app),
+      WindowEvent::Focused(false) => {
+        let minimize_chatgpt = {
+          let mut guard = state(&blur_app);
+          if guard.chatgpt_mode && !guard.chatgpt_minimized {
+            guard.chatgpt_minimized = true;
+            true
+          } else {
+            false
+          }
+        };
+        if minimize_chatgpt {
+          let app = blur_app.clone();
+          std::thread::spawn(move || {
+            if let Some(window) = app.get_window(WINDOW_LABEL) {
+              let _ = window.hide();
+            }
+            let _ = app.emit_to(EventTarget::webview("main"), "chatgpt-panel-minimized", ());
+          });
+        }
+      }
       WindowEvent::Destroyed => {
         let mut guard = state(&resize_app);
         *guard = RuntimeState::default();
@@ -335,11 +384,16 @@ mod platform {
   /// Closes the browser window and every tab. Safe to call when it is not open. Staged downloads stay so
   /// the library can still offer to import them; they are removed on app exit (`close_all`).
   fn close_window(app: &AppHandle) {
+    let chatgpt_mode = state(app).chatgpt_mode;
     if let Some(window) = app.get_window(WINDOW_LABEL) {
       let _ = window.destroy();
     }
     let mut guard = state(app);
     *guard = RuntimeState::default();
+    drop(guard);
+    if chatgpt_mode {
+      let _ = app.emit_to(EventTarget::webview("main"), "chatgpt-panel-closed", ());
+    }
   }
 
   /// App exit: close the browser and delete anything still staged.
@@ -352,6 +406,18 @@ mod platform {
 
   pub async fn browser_close(app: AppHandle) -> Result<(), String> {
     close_window(&app);
+    Ok(())
+  }
+
+  pub async fn browser_minimize(app: AppHandle) -> Result<(), String> {
+    let window = app.get_window(WINDOW_LABEL).ok_or("browser-not-open")?;
+    if state(&app).chatgpt_mode {
+      state(&app).chatgpt_minimized = true;
+      window.hide().map_err(|e| e.to_string())?;
+      let _ = app.emit_to(EventTarget::webview("main"), "chatgpt-panel-minimized", ());
+    } else {
+      window.minimize().map_err(|e| e.to_string())?;
+    }
     Ok(())
   }
 
@@ -547,6 +613,7 @@ mod platform {
   const NO: &str = "unsupported-platform";
   pub async fn browser_open(_app: AppHandle, _url: Option<String>) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_close(_app: AppHandle) -> Result<(), String> { Ok(()) }
+  pub async fn browser_minimize(_app: AppHandle) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_tab_open(_app: AppHandle, _url: Option<String>) -> Result<String, String> { Err(NO.into()) }
   pub async fn browser_tab_activate(_app: AppHandle, _id: String) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_tab_close(_app: AppHandle, _id: String) -> Result<(), String> { Err(NO.into()) }

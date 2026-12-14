@@ -3,4 +3,12 @@
     <style name="Theme.abu_el_wafa_studio" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- Customize your theme here. -->
     </style>
+    <style name="ChatGPTPanelTheme" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowDimEnabled">true</item>
+        <item name="android:windowDimAmount">0.24</item>
+        <item name="android:windowElevation">18dp</item>
+    </style>
 </resources>

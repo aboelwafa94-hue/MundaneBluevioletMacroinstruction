@@ -50,10 +50,24 @@ test('Tauri allows opening only the official ChatGPT address', () => {
   assert.match(tauriSource, /\.plugin\(tauri_plugin_opener::init\(\)\)/);
 });
 
-test('library opens the official site externally without adding an account or embedded login', () => {
+test('native ChatGPT launches through the app browser while web uses a safe new tab', () => {
+  const launcher = readSource('src/lib/chatgpt-launcher.ts');
+  assert.match(launcher, /if \(isTauri\(\)\)[\s\S]*openScientificBrowser\(CHATGPT_OFFICIAL_URL\)/);
+  assert.match(launcher, /openChatGPTWebTab\(\) \? 'opened' : 'blocked'/);
+  assert.doesNotMatch(launcher, /chatgpt\.com\/.*[?&](?:token|session|prompt)=/i);
+
   const librarySource = readSource('src/pages/library.tsx');
-  assert.match(librarySource, /openChatGPTWebTab/);
-  assert.match(librarySource, /@tauri-apps\/plugin-opener/);
+  assert.match(librarySource, /openChatGPT\(\)/);
   assert.match(librarySource, /ChatGPT — الموقع الرسمي/);
-  assert.doesNotMatch(librarySource, /chatgpt\.com\/.*[?&](?:token|session|prompt)=/i);
+});
+
+test('ChatGPT can be selected as a Floating Bar, Radial Bar, or main-toolbar action', () => {
+  const catalog = readSource('src/components/main-toolbar-customizer.tsx');
+  const toolbar = readSource('src/components/floating-toolbar.tsx');
+  const settings = readSource('src/components/toolbar-settings-dialog.tsx');
+  const workspace = readSource('src/pages/workspace.tsx');
+  assert.match(catalog, /id: 'chatgpt'[\s\S]*labelAr: 'ChatGPT'[\s\S]*icon: MessageSquareText/);
+  assert.match(toolbar, /'calculator', 'chatgpt', 'files'/);
+  assert.match(settings, /MAIN_TOOLBAR_CATALOG\.map/);
+  assert.match(workspace, /case 'chatgpt': void launchChatGPT\(\)/);
 });

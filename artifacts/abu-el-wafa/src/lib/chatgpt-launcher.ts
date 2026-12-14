@@ -1,4 +1,8 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { openScientificBrowser } from '@/lib/scientific-browser-launch';
+
 export const CHATGPT_OFFICIAL_URL = 'https://chatgpt.com/';
+export type ChatGPTLaunchResult = 'opened' | 'blocked' | 'unsupported' | 'failed';
 
 type BrowserPopup = Pick<Window, 'opener'>;
 type OpenNewTab = (url: string, target: string) => BrowserPopup | null;
@@ -14,4 +18,16 @@ export function openChatGPTWebTab(
   if (!popup) return false;
   popup.opener = null;
   return true;
+}
+
+/**
+ * Native builds use the app's isolated browser surface. The browser version
+ * falls back to a separate tab because remote sites can reject iframe embedding.
+ */
+export async function openChatGPT(): Promise<ChatGPTLaunchResult> {
+  if (isTauri()) {
+    const result = await openScientificBrowser(CHATGPT_OFFICIAL_URL);
+    return result;
+  }
+  return openChatGPTWebTab() ? 'opened' : 'blocked';
 }

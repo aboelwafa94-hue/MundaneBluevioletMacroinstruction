@@ -42,7 +42,7 @@ import { cn } from '@/lib/utils';
 import {
   drainIncomingPdfUris, incomingPdfFilename, subscribeToIncomingPdfUris,
 } from '@/lib/external-pdf-open';
-import { CHATGPT_OFFICIAL_URL, openChatGPTWebTab } from '@/lib/chatgpt-launcher';
+import { CHATGPT_OFFICIAL_URL, openChatGPT } from '@/lib/chatgpt-launcher';
 
 type Kind = 'all' | 'pdf' | 'pptx' | 'note' | 'folders';
 type Scope = 'library' | 'favorites' | 'recent' | 'workspaces';
@@ -234,12 +234,9 @@ export default function Library() {
   };
   const openOfficialChatGPT = async () => {
     try {
-      if (isTauri()) {
-        const { openUrl } = await import('@tauri-apps/plugin-opener');
-        await openUrl(CHATGPT_OFFICIAL_URL);
-      } else if (!openChatGPTWebTab()) {
-        throw new Error('The browser blocked the new tab');
-      }
+      const result = await openChatGPT();
+      if (result === 'opened') return;
+      throw new Error(result);
     } catch {
       toast({
         title: t('تعذر فتح الموقع الرسمي', 'Could not open the official website'),

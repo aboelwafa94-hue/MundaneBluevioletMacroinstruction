@@ -2,13 +2,16 @@ package com.abuelwafa.studio
 
 import android.app.AlertDialog
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -19,8 +22,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -42,8 +47,18 @@ class SciBrowserActivity : AppCompatActivity() {
   private lateinit var progress: ProgressBar
   private lateinit var backButton: Button
   private lateinit var forwardButton: Button
+  private var chatgptPanel = false
+  private var chatgptMinimized = false
+  private var panelBar: LinearLayout? = null
+  private var panelBubble: TextView? = null
+  private var resizeHandle: TextView? = null
+  private var panelRoot: LinearLayout? = null
+  private var panelWidth = 0
+  private var panelHeight = 0
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    chatgptPanel = intent?.getBooleanExtra(EXTRA_CHATGPT_PANEL, false) == true
+    if (chatgptPanel) setTheme(R.style.ChatGPTPanelTheme)
     super.onCreate(savedInstanceState)
     window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
@@ -65,6 +80,9 @@ class SciBrowserActivity : AppCompatActivity() {
     val reload = barButton("↻", "تحديث") { web.reload() }
     val home = barButton("⌂", "الرئيسية") { web.loadUrl(HOME_URL) }
     val close = barButton("✕", "رجوع للتطبيق") { finish() }
+    val minimize = barButton("—", "تصغير إلى فقاعة ChatGPT") { minimizeChatGPTPanel() }.apply {
+      minimumWidth = dp(48)
+    }
     urlField = EditText(this).apply {
       setSingleLine()
       inputType = InputType.TYPE_TEXT_VARIATION_URI
@@ -81,6 +99,7 @@ class SciBrowserActivity : AppCompatActivity() {
       }
     }
     bar.addView(close)
+    if (chatgptPanel) bar.addView(minimize)
     bar.addView(backButton)
     bar.addView(forwardButton)
     bar.addView(reload)
@@ -92,10 +111,42 @@ class SciBrowserActivity : AppCompatActivity() {
     configure(web)
 
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val content = FrameLayout(this)
+    content.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    val bubble = TextView(this).apply {
+      text = "GPT"
+      textSize = 13f
+      setTextColor(Color.WHITE)
+      gravity = Gravity.CENTER
+      visibility = View.GONE
+      contentDescription = "استعادة ChatGPT"
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.rgb(23, 111, 122))
+        setStroke(dp(2), Color.rgb(241, 197, 107))
+      }
+      setOnClickListener { restoreChatGPTPanel() }
+    }
+    content.addView(bubble, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
+    val resize = TextView(this).apply {
+      text = "◢"
+      textSize = 18f
+      gravity = Gravity.CENTER
+      setTextColor(Color.LTGRAY)
+      contentDescription = "غيّر عرض وارتفاع نافذة ChatGPT"
+      visibility = if (chatgptPanel) View.VISIBLE else View.GONE
+      setOnTouchListener(panelResizeTouchListener())
+    }
+    content.addView(resize, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.RIGHT))
     root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 8))
-    root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     setContentView(root)
+    panelRoot = root
+    panelBar = bar
+    panelBubble = bubble
+    resizeHandle = resize
+    if (chatgptPanel) configureChatGPTPanelWindow()
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
@@ -105,6 +156,113 @@ class SciBrowserActivity : AppCompatActivity() {
 
     val start = intent?.getStringExtra(EXTRA_URL)
     if (savedInstanceState != null) web.restoreState(savedInstanceState) else go(start ?: HOME_URL)
+  }
+
+  private fun configureChatGPTPanelWindow() {
+    val metrics = resources.displayMetrics
+    val maxWidth = metrics.widthPixels.coerceAtLeast(1)
+    val maxHeight = metrics.heightPixels.coerceAtLeast(1)
+    panelWidth = (metrics.widthPixels * 0.9f).toInt().coerceIn(minOf(dp(320), maxWidth), maxWidth)
+    panelHeight = (metrics.heightPixels * 0.82f).toInt().coerceIn(minOf(dp(380), maxHeight), maxHeight)
+    panelRoot?.background = GradientDrawable().apply {
+      setColor(Color.rgb(17, 24, 39))
+      cornerRadius = dp(18).toFloat()
+      setStroke(dp(1), Color.rgb(63, 82, 98))
+    }
+    panelRoot?.clipToOutline = true
+    window.setBackgroundDrawableResource(android.R.color.transparent)
+    setFinishOnTouchOutside(true)
+    window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
+    window.setDimAmount(0.24f)
+    window.setGravity(Gravity.CENTER)
+    window.setLayout(panelWidth, panelHeight)
+  }
+
+  private fun minimizeChatGPTPanel() {
+    if (!chatgptPanel || chatgptMinimized) return
+    chatgptMinimized = true
+    panelBar?.visibility = View.GONE
+    progress.visibility = View.GONE
+    web.visibility = View.GONE
+    resizeHandle?.visibility = View.GONE
+    panelRoot?.background = GradientDrawable().apply {
+      shape = GradientDrawable.OVAL
+      setColor(Color.rgb(17, 24, 39))
+      setStroke(dp(2), Color.rgb(23, 111, 122))
+    }
+    panelBubble?.visibility = View.VISIBLE
+    window.setDimAmount(0f)
+    val params = window.attributes
+    params.width = dp(68)
+    params.height = dp(68)
+    params.gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
+    params.x = dp(10)
+    params.y = 0
+    window.attributes = params
+  }
+
+  private fun restoreChatGPTPanel() {
+    if (!chatgptPanel || !chatgptMinimized) return
+    chatgptMinimized = false
+    panelBar?.visibility = View.VISIBLE
+    progress.visibility = if (progress.progress in 1..99) View.VISIBLE else View.GONE
+    web.visibility = View.VISIBLE
+    resizeHandle?.visibility = View.VISIBLE
+    panelRoot?.background = GradientDrawable().apply {
+      setColor(Color.rgb(17, 24, 39))
+      cornerRadius = dp(18).toFloat()
+      setStroke(dp(1), Color.rgb(63, 82, 98))
+    }
+    panelBubble?.visibility = View.GONE
+    window.setDimAmount(0.24f)
+    window.setGravity(Gravity.CENTER)
+    val params = window.attributes
+    params.width = panelWidth
+    params.height = panelHeight
+    params.gravity = Gravity.CENTER
+    params.x = 0
+    params.y = 0
+    window.attributes = params
+  }
+
+  private fun panelResizeTouchListener(): View.OnTouchListener {
+    var startX = 0f
+    var startY = 0f
+    var startWidth = 0
+    var startHeight = 0
+    return View.OnTouchListener { _, event ->
+      if (!chatgptPanel || chatgptMinimized) return@OnTouchListener false
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          startX = event.rawX
+          startY = event.rawY
+          startWidth = panelWidth
+          startHeight = panelHeight
+          true
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val metrics = resources.displayMetrics
+          val maxWidth = (metrics.widthPixels * 0.97f).toInt()
+          val maxHeight = (metrics.heightPixels * 0.94f).toInt()
+          panelWidth = (startWidth + (event.rawX - startX).toInt()).coerceIn(minOf(dp(320), maxWidth), maxWidth)
+          panelHeight = (startHeight + (event.rawY - startY).toInt()).coerceIn(minOf(dp(380), maxHeight), maxHeight)
+          window.setLayout(panelWidth, panelHeight)
+          true
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+        else -> false
+      }
+    }
+  }
+
+  private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (chatgptPanel && event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+      if (chatgptMinimized) finish() else minimizeChatGPTPanel()
+      return true
+    }
+    return super.onTouchEvent(event)
   }
 
   override fun onSaveInstanceState(outState: Bundle) {
@@ -243,6 +401,7 @@ class SciBrowserActivity : AppCompatActivity() {
 
   companion object {
     const val EXTRA_URL = "url"
+    const val EXTRA_CHATGPT_PANEL = "chatgpt-panel"
     const val HOME_URL = "https://www.google.com/"
     const val SEARCH_URL = "https://www.google.com/search?q="
     const val MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024

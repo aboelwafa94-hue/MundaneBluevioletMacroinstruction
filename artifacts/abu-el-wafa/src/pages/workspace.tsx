@@ -5,11 +5,12 @@ import { nextFlingRenderActive, SCROLL_SETTLE_IDLE_MS, scrollIdleFor } from '@/l
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
+import { listen } from '@tauri-apps/api/event';
 import { StealthClock } from '@/components/stealth-clock';
 import { ExamClock } from '@/components/exam-clock';
 import { WorkspaceLibraryPicker } from '@/pages/library';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, Languages,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, MessageSquareText, Sticker, Languages,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { getPdfLiveCanvasBytes, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
@@ -79,6 +80,7 @@ import {
 } from '@/lib/pptx-rendering';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
+import { openChatGPT } from '@/lib/chatgpt-launcher';
 import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLibraryKey } from '@/lib/whiteboard-state';
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
@@ -2465,6 +2467,7 @@ function Workspace({
   toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
 }) {
   const [workspaceLocation, navigate] = useLocation();
+  const [chatGPTMinimized, setChatGPTMinimized] = useState(false);
   const persistViewRef = useRef<((force?: boolean, fullscreenOverride?: boolean) => void) | null>(null);
   const browserWorkspaceLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const scientificInsertRequest = useMemo(
@@ -2475,6 +2478,23 @@ function Workspace({
   const runtimeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
   const androidAutoInputRouting = runtimeInputEnvironment.platform === 'android' && runtimeInputEnvironment.runtime === 'tauri';
   const windowsDesktopInput = runtimeInputEnvironment.platform === 'windows' && runtimeInputEnvironment.runtime === 'tauri';
+  useEffect(() => {
+    if (!isTauri() || !shortcutOwner) return;
+    let active = true;
+    const unlisten: Array<() => void> = [];
+    void listen('chatgpt-panel-minimized', () => setChatGPTMinimized(true)).then((stop) => {
+      if (active) unlisten.push(stop);
+      else stop();
+    }).catch(() => undefined);
+    void listen('chatgpt-panel-closed', () => setChatGPTMinimized(false)).then((stop) => {
+      if (active) unlisten.push(stop);
+      else stop();
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten.forEach((stop) => stop());
+    };
+  }, [shortcutOwner]);
   const backToLibrary = () => {
     persistViewRef.current?.(true, false);
     setSoftFullscreen(false);
@@ -8802,10 +8822,25 @@ function Workspace({
     .slice(0, directActionLimit);
   const directActionSet = new Set(directActionItems);
   const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
+  const launchChatGPT = async () => {
+    const result = await openChatGPT();
+    if (result === 'opened') {
+      setChatGPTMinimized(false);
+      return;
+    }
+    toast({
+      title: t('تعذر فتح ChatGPT', 'Could not open ChatGPT'),
+      description: result === 'blocked'
+        ? t('اسمح بفتح تبويب جديد لزيارة الموقع الرسمي.', 'Allow a new tab to visit the official website.')
+        : t('المتصفح الداخلي غير متاح على هذا الجهاز.', 'The in-app browser is unavailable on this device.'),
+      variant: 'destructive',
+    });
+  };
   const invokeMainToolbarAction = (item: MainToolbarItem) => {
     switch (item) {
       case 'library': back(); break;
       case 'scientific-library': void onOpenScientificLibrary(); break;
+      case 'chatgpt': void launchChatGPT(); break;
       case 'inspiration': void chooseAdvice(); break;
       case 'insert-image':
         if (meta && !imageInsertBusy) imageImportInputRef.current?.click();
@@ -8833,6 +8868,7 @@ function Workspace({
     'zoom-controls': t('التكبير وملاءمة العرض', 'Zoom and fit'),
     whiteboard: layer === 'board' ? t('العودة إلى الصفحة', 'Back to page') : t('السبورة البيضاء', 'Whiteboard'),
     calculator: t('الآلة الحاسبة', 'Calculator'),
+    chatgpt: 'ChatGPT',
     translator: t('مترجم PDF الذكي', 'Smart PDF translator'),
     presenter: t('مؤشر العرض', 'Presenter pointer'),
     files: t('ملفات المكتبة', 'Library files'),
@@ -8852,6 +8888,7 @@ function Workspace({
     'zoom-controls': <StretchHorizontal className="size-4" />,
     whiteboard: <Presentation className="size-4" />,
     calculator: <CalcIcon className="size-4" />,
+    chatgpt: <MessageSquareText className="size-4" />,
     translator: <Languages className="size-4" />,
     presenter: <Crosshair className="size-4" />,
     files: <PanelRight className="size-4" />,
@@ -8871,6 +8908,7 @@ function Workspace({
     'zoom-controls': 'workspace-zoom-controls',
     whiteboard: 'button-toggle-whiteboard',
     calculator: 'button-open-calculator',
+    chatgpt: 'button-open-chatgpt',
     translator: 'button-open-smart-translator',
     presenter: 'button-header-presenter',
     files: 'button-header-toggle-files',
@@ -10710,6 +10748,12 @@ function Workspace({
             )}
           </div>
         )}
+        {chatGPTMinimized && <button type="button" data-testid="chatgpt-floating-bubble"
+          aria-label="استعادة ChatGPT" title="استعادة ChatGPT"
+          onClick={() => { void launchChatGPT(); }}
+          className="fixed right-3 top-1/2 z-[160] grid size-14 -translate-y-1/2 place-items-center rounded-full border border-[hsl(var(--petrol)/0.7)] bg-[hsl(221_46%_7%/0.94)] text-[hsl(var(--petrol))] shadow-xl backdrop-blur">
+          <MessageSquareText className="size-6" />
+        </button>}
       </div>
     </div>
   );

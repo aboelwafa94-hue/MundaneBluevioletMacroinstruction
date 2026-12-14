@@ -32,7 +32,13 @@ class SciBrowserBridge(private val context: Context, private val webView: WebVie
       if ((scheme != "http" && scheme != "https") || SciBrowserActivity.blockedHost(uri.host)) return
     }
     val intent = Intent(context, SciBrowserActivity::class.java)
-    if (target != null) intent.putExtra(SciBrowserActivity.EXTRA_URL, target)
+    if (target != null) {
+      intent.putExtra(SciBrowserActivity.EXTRA_URL, target)
+      val uri = Uri.parse(target)
+      if (uri.host.equals("chatgpt.com", ignoreCase = true)) {
+        intent.putExtra(SciBrowserActivity.EXTRA_CHATGPT_PANEL, true)
+      }
+    }
     context.startActivity(intent)
   }
 

@@ -99,7 +99,7 @@ export const MATEPAD_ARC_CONTROL_CATALOG = [
 const MATEPAD_ARC_CONTROL_IDS = MATEPAD_ARC_CONTROL_CATALOG.map(({ id }) => id) as MatepadArcControlItem[];
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
 export const RADIAL_MAIN_ACTION_IDS: RadialMainAction[] = [
-  'library', 'scientific-library', 'whiteboard', 'calculator', 'files', 'fullscreen',
+  'library', 'scientific-library', 'whiteboard', 'calculator', 'chatgpt', 'files', 'fullscreen',
   'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings', 'insert-image',
 ];
 export const RADIAL_UTILITY_ACTION_IDS: RadialUtilityAction[] = [

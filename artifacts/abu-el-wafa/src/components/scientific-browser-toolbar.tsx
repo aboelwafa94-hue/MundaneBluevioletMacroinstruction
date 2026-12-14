@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { ArrowLeft, ArrowRight, Home, Plus, RotateCw, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Home, Minimize2, Plus, RotateCw, Search, X } from 'lucide-react';
 import {
   SCIENTIFIC_BROWSER_HOME_URL,
   SCIENTIFIC_BROWSER_MAX_TABS,
@@ -140,6 +140,10 @@ export function ScientificBrowserToolbar() {
         <button type="button" data-testid="button-browser-forward" className={buttonClass} title="تقدم" aria-label="تقدم" disabled={!active} onClick={() => act('forward')}><ArrowLeft className={navIcon} strokeWidth={2.6} /></button>
         <button type="button" data-testid="button-browser-reload" className={buttonClass} title="تحديث" aria-label="تحديث" disabled={!active} onClick={() => act('reload')}><RotateCw className={`${navIcon} ${active?.loading ? 'animate-spin' : ''}`} strokeWidth={2.4} /></button>
         <button type="button" data-testid="button-browser-home" className={buttonClass} title="الصفحة الرئيسية" aria-label="الصفحة الرئيسية" disabled={!active} onClick={() => act('home')}><Home className={navIcon} strokeWidth={2.4} /></button>
+        <button type="button" data-testid="button-browser-minimize" className={buttonClass}
+          title="تصغير المتصفح" aria-label="تصغير المتصفح" onClick={() => void run('browser_minimize')}>
+          <Minimize2 className={navIcon} />
+        </button>
         <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={submit}>
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

@@ -8,9 +8,22 @@ const activity = read('java/com/abuelwafa/studio/SciBrowserActivity.kt');
 const bridge = read('java/com/abuelwafa/studio/SciBrowserBridge.kt');
 const main = read('java/com/abuelwafa/studio/MainActivity.kt');
 const manifest = read('AndroidManifest.xml');
+const theme = read('res/values/themes.xml');
 
 test('the Android browser is its own non-exported activity', () => {
   assert.match(manifest, /android:name="\.SciBrowserActivity"\s+android:exported="false"/);
+});
+
+test('ChatGPT opens as a resizable in-app panel with outside dismissal and a restore bubble', () => {
+  assert.match(bridge, /uri\.host\.equals\("chatgpt\.com", ignoreCase = true\)/);
+  assert.match(bridge, /EXTRA_CHATGPT_PANEL, true/);
+  assert.match(activity, /setTheme\(R\.style\.ChatGPTPanelTheme\)/);
+  assert.match(activity, /setFinishOnTouchOutside\(true\)/);
+  assert.match(activity, /MotionEvent\.ACTION_OUTSIDE/);
+  assert.match(activity, /panelResizeTouchListener/);
+  assert.match(activity, /minimizeChatGPTPanel/);
+  assert.match(activity, /restoreChatGPTPanel/);
+  assert.match(theme, /name="ChatGPTPanelTheme"[\s\S]*windowIsFloating[\s\S]*windowDimEnabled/);
 });
 
 test('the browser WebView has no JavaScript bridge and no file or password access', () => {
