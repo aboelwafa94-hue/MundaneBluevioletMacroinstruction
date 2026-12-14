@@ -10,7 +10,7 @@ import { StealthClock } from '@/components/stealth-clock';
 import { ExamClock } from '@/components/exam-clock';
 import { WorkspaceLibraryPicker } from '@/pages/library';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, Languages,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, ScanText,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { getPdfLiveCanvasBytes, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
@@ -694,15 +694,16 @@ export default function WorkspaceRoute() {
   const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() => {
     const items = normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS));
     const revision = readJSON<number>(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 0);
-    if (revision < 3) {
+    if (revision < 4) {
       const migrated: MainToolbarItem[] = [
         ...items,
         ...(revision < 1 && !items.includes('inspiration') ? ['inspiration' as MainToolbarItem] : []),
         ...(revision < 2 && !items.includes('insert-image') ? ['insert-image' as MainToolbarItem] : []),
         ...(!items.includes('translator') ? ['translator' as MainToolbarItem] : []),
+        ...(!items.includes('ocr-selection') ? ['ocr-selection' as MainToolbarItem] : []),
       ];
       writeJSON(MAIN_TOOLBAR_KEY, migrated);
-      writeJSON(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 3);
+      writeJSON(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 4);
       return migrated;
     }
     return items;
@@ -3571,6 +3572,7 @@ function Workspace({
   useEffect(() => setPageRotationDraft(currentPageRotation), [currentPageRotation]);
   const [translatorOpen, setTranslatorOpen] = useState(false);
   const [translatorSelectionActive, setTranslatorSelectionActive] = useState(false);
+  const [translatorForceOcr, setTranslatorForceOcr] = useState(false);
   const [translatorSelectedText, setTranslatorSelectedText] = useState('');
   const [translatorSelectionSource, setTranslatorSelectionSource] = useState<'pdf-text' | 'ocr' | null>(null);
   const [translatorQuery, setTranslatorQuery] = useState('');
@@ -3603,12 +3605,27 @@ function Workspace({
   const openTranslator = useCallback(() => {
     if (meta?.kind !== 'pdf' || layer !== 'page') return;
     setTranslatorSelectionActive(false);
+    setTranslatorForceOcr(false);
+    setTranslatorSelectedText('');
+    setTranslatorSelectionSource(null);
+    setTranslatorQuery('');
     setTranslatorOpen(true);
+  }, [layer, meta?.kind]);
+
+  const startOcrSelection = useCallback(() => {
+    if (meta?.kind !== 'pdf' || layer !== 'page') return;
+    setTranslatorOpen(false);
+    setTranslatorSelectionActive(true);
+    setTranslatorForceOcr(true);
+    setTranslatorSelectedText('');
+    setTranslatorSelectionSource(null);
+    setTranslatorQuery('');
   }, [layer, meta?.kind]);
 
   const closeTranslator = useCallback(() => {
     setTranslatorOpen(false);
     setTranslatorSelectionActive(false);
+    setTranslatorForceOcr(false);
     setTranslatorSelectedText('');
     setTranslatorSelectionSource(null);
   }, []);
@@ -8775,7 +8792,7 @@ function Workspace({
   };
   const visibleMainToolbarItems = mainToolbarItems.filter((item) =>
     item !== 'fullscreen'
-      && (item !== 'translator' || (meta?.kind === 'pdf' && layer === 'page'))
+      && (!['translator', 'ocr-selection'].includes(item) || (meta?.kind === 'pdf' && layer === 'page'))
       && !floatingBarContainsMainAction(item)
       && !(floatingViewControlsEnabled && ['page-nav', 'zoom-controls', 'fullscreen'].includes(item)),
   );
@@ -8788,7 +8805,7 @@ function Workspace({
   );
   const directActionLimit = toolbarViewportWidth < 760 ? 0 : toolbarViewportWidth < 940 ? 1 : toolbarViewportWidth < 1160 ? 2 : toolbarViewportWidth < 1380 ? 3 : 5;
   const directActionItems = toolbarActionIds
-     .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen', 'scientific-library', 'inspiration', 'insert-image', 'translator'].includes(item))
+     .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen', 'scientific-library', 'inspiration', 'insert-image', 'translator', 'ocr-selection'].includes(item))
     .slice(0, directActionLimit);
   const directActionSet = new Set(directActionItems);
   const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
@@ -8830,6 +8847,7 @@ function Workspace({
       case 'whiteboard': switchLayer(layer === 'page' ? 'board' : 'page'); break;
       case 'calculator': calc.toggle(); break;
       case 'translator': openTranslator(); break;
+      case 'ocr-selection': startOcrSelection(); break;
       case 'presenter': togglePresenter(); break;
       case 'files': setFilesOpen((current) => !current); break;
       case 'fullscreen': toggleFullscreen(); break;
@@ -8851,7 +8869,8 @@ function Workspace({
     whiteboard: layer === 'board' ? t('العودة إلى الصفحة', 'Back to page') : t('السبورة البيضاء', 'Whiteboard'),
     calculator: t('الآلة الحاسبة', 'Calculator'),
     chatgpt: t('مساعدو الذكاء الاصطناعي', 'AI assistants'),
-    translator: t('مترجم PDF الذكي', 'Smart PDF translator'),
+    translator: t('القاموس المحلي', 'Local dictionary'),
+    'ocr-selection': t('قراءة منطقة بـ OCR', 'Read area with OCR'),
     presenter: t('مؤشر العرض', 'Presenter pointer'),
     files: t('ملفات المكتبة', 'Library files'),
     fullscreen: t('ملء الشاشة', 'Fullscreen'),
@@ -8871,7 +8890,8 @@ function Workspace({
     whiteboard: <Presentation className="size-4" />,
     calculator: <CalcIcon className="size-4" />,
     chatgpt: <Sparkles className="size-4" />,
-    translator: <Languages className="size-4" />,
+    translator: <BookOpen className="size-4" />,
+    'ocr-selection': <ScanText className="size-4" />,
     presenter: <Crosshair className="size-4" />,
     files: <PanelRight className="size-4" />,
     fullscreen: <Maximize2 className="size-4" />,
@@ -8891,7 +8911,8 @@ function Workspace({
     whiteboard: 'button-toggle-whiteboard',
     calculator: 'button-open-calculator',
     chatgpt: 'button-open-ai-assistants',
-    translator: 'button-open-smart-translator',
+    translator: 'button-open-local-dictionary',
+    'ocr-selection': 'button-start-ocr-selection',
     presenter: 'button-header-presenter',
     files: 'button-header-toggle-files',
     fullscreen: 'button-header-fullscreen',
@@ -9096,7 +9117,8 @@ function Workspace({
               </IconBtn>
             </div>);
             if (item === 'calculator') return ordered(<IconBtn testId="button-open-calculator" label={mainToolbarLabels[item] + hint('calculator')} active={calc.open} onClick={() => invokeMainToolbarAction(item)}><CalcIcon className="size-4" /></IconBtn>);
-            if (item === 'translator') return ordered(<IconBtn testId="button-open-smart-translator" label={mainToolbarLabels[item]} active={translatorOpen} onClick={() => invokeMainToolbarAction(item)}><Languages className="size-4" /></IconBtn>);
+            if (item === 'translator') return ordered(<IconBtn testId="button-open-local-dictionary" label={mainToolbarLabels[item]} active={translatorOpen} onClick={() => invokeMainToolbarAction(item)}><BookOpen className="size-4" /></IconBtn>);
+            if (item === 'ocr-selection') return ordered(<IconBtn testId="button-start-ocr-selection" label={mainToolbarLabels[item]} active={translatorSelectionActive && translatorForceOcr} onClick={() => invokeMainToolbarAction(item)}><ScanText className="size-4" /></IconBtn>);
             if (item === 'presenter') return ordered(<IconBtn testId="button-header-presenter" label={mainToolbarLabels[item] + hint('toggleLaser')} active={presenterOn} onClick={() => invokeMainToolbarAction(item)}><Crosshair className="size-4" /></IconBtn>);
             if (item === 'files') return ordered(<IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => invokeMainToolbarAction(item)}><PanelRight className="size-4" /></IconBtn>);
             if (item === 'fullscreen') return ordered(<IconBtn testId="button-header-fullscreen"
@@ -9944,17 +9966,23 @@ function Workspace({
                     sourcePageHeight={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.h : undefined}
                     pdf={pdf}
                     translatorSelectionActive={translatorSelectionActive && n === page && layer === 'page' && meta!.kind === 'pdf'}
+                    translatorForceOcr={translatorForceOcr}
                     onTranslatorUseDictionary={(text, source) => {
                       handleTranslatorTextSelected(text, source);
                       setTranslatorSelectionActive(false);
+                      setTranslatorForceOcr(false);
                       setTranslatorOpen(true);
                     }}
                     onTranslatorUseGoogle={(text, source) => {
                       handleTranslatorTextSelected(text, source);
                       setTranslatorSelectionActive(false);
+                      setTranslatorForceOcr(false);
                       void openExternalTranslator(text);
                     }}
-                    onTranslatorStop={() => setTranslatorSelectionActive(false)}
+                    onTranslatorStop={() => {
+                      setTranslatorSelectionActive(false);
+                      setTranslatorForceOcr(false);
+                    }}
                     pptxRenderer={pptxRenderer}
                     pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
                     pptxTransitionId={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.id : null}
@@ -10564,12 +10592,14 @@ function Workspace({
             onStartSelection={() => {
               setTranslatorOpen(false);
               setTranslatorSelectionActive(true);
+              setTranslatorForceOcr(false);
               setTranslatorSelectedText('');
               setTranslatorSelectionSource(null);
               setTranslatorQuery('');
             }}
             onStopSelection={() => {
               setTranslatorSelectionActive(false);
+              setTranslatorForceOcr(false);
             }}
             selectedText={translatorSelectedText}
             selectionSource={translatorSelectionSource}
@@ -10778,6 +10808,7 @@ interface SlotProps {
   onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   translatorSelectionActive: boolean;
+  translatorForceOcr: boolean;
   onTranslatorUseDictionary: (text: string, source: 'pdf-text' | 'ocr') => void;
   onTranslatorUseGoogle: (text: string, source: 'pdf-text' | 'ocr') => void;
   onTranslatorStop: () => void;
@@ -11169,6 +11200,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             rotation={p.rotation}
             pageHeight={p.pageH * p.zoom}
             active={p.translatorSelectionActive}
+            forceOcr={p.translatorForceOcr}
             onUseDictionary={p.onTranslatorUseDictionary}
             onUseGoogle={p.onTranslatorUseGoogle}
             onStop={p.onTranslatorStop}

@@ -108,6 +108,13 @@ export function pdfOcrRenderScale(width: number, height: number): number {
   return Math.min(2.4, edgeScale, pixelScale);
 }
 
+export function pdfOcrRegionRenderScale(width: number, height: number): number {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return 1;
+  const edgeScale = PDF_OCR_MAX_EDGE / Math.max(width, height);
+  const pixelScale = Math.sqrt(PDF_OCR_MAX_PIXELS / width / height);
+  return Math.min(4, edgeScale, pixelScale);
+}
+
 export function normalizePdfOcrRegion(region: PdfOcrRegion): PdfOcrRegion | null {
   const values = [region.x0, region.y0, region.x1, region.y1];
   if (!values.every(Number.isFinite)) return null;
@@ -116,6 +123,21 @@ export function normalizePdfOcrRegion(region: PdfOcrRegion): PdfOcrRegion | null
   const x1 = Math.max(0, Math.min(1, Math.max(region.x0, region.x1)));
   const y1 = Math.max(0, Math.min(1, Math.max(region.y0, region.y1)));
   return x1 - x0 >= 0.002 && y1 - y0 >= 0.002 ? { x0, y0, x1, y1 } : null;
+}
+
+export function expandPdfOcrRegion(region: PdfOcrRegion): PdfOcrRegion | null {
+  const normalized = normalizePdfOcrRegion(region);
+  if (!normalized) return null;
+  const width = normalized.x1 - normalized.x0;
+  const height = normalized.y1 - normalized.y0;
+  const paddingX = Math.min(0.02, Math.max(0.002, width * 0.16));
+  const paddingY = Math.min(0.02, Math.max(0.003, height * 0.28));
+  return normalizePdfOcrRegion({
+    x0: normalized.x0 - paddingX,
+    y0: normalized.y0 - paddingY,
+    x1: normalized.x1 + paddingX,
+    y1: normalized.y1 + paddingY,
+  });
 }
 
 export function pdfOcrRegionRasterBounds(
@@ -189,12 +211,12 @@ async function renderRegionForOcr(
   rotation: number,
   signal: AbortSignal,
 ): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }> {
-  const normalized = normalizePdfOcrRegion(region);
+  const normalized = expandPdfOcrRegion(region);
   if (!normalized) throw new Error('حدد مساحة أكبر قليلًا حول النص.');
   const base = page.getViewport({ scale: 1, rotation });
   const regionWidth = (normalized.x1 - normalized.x0) * base.width;
   const regionHeight = (normalized.y1 - normalized.y0) * base.height;
-  const scale = pdfOcrRenderScale(regionWidth, regionHeight);
+  const scale = pdfOcrRegionRenderScale(regionWidth, regionHeight);
   const viewport = page.getViewport({ scale, rotation });
   const bounds = pdfOcrRegionRasterBounds(viewport.width, viewport.height, normalized);
   if (!bounds) throw new Error('تعذر تحديد مساحة الصورة للمنطقة.');
@@ -234,6 +256,44 @@ async function renderRegionForOcr(
   }
 }
 
+function enhanceRegionContrast(canvas: HTMLCanvasElement) {
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return;
+  try {
+    const image = context.getImageData(0, 0, canvas.width, canvas.height);
+    const histogram = new Uint32Array(256);
+    const pixels = image.data;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const luminance = Math.round(pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114);
+      histogram[luminance]++;
+    }
+    const targetCount = image.width * image.height;
+    const percentile = (fraction: number) => {
+      const target = Math.floor(targetCount * fraction);
+      let count = 0;
+      for (let value = 0; value < histogram.length; value++) {
+        count += histogram[value];
+        if (count >= target) return value;
+      }
+      return 255;
+    };
+    const low = percentile(0.02);
+    const high = percentile(0.98);
+    if (high - low < 32) return;
+    const multiplier = 255 / (high - low);
+    for (let index = 0; index < pixels.length; index += 4) {
+      const luminance = pixels[index] * 0.299 + pixels[index + 1] * 0.587 + pixels[index + 2] * 0.114;
+      const value = Math.max(0, Math.min(255, Math.round((luminance - low) * multiplier)));
+      pixels[index] = value;
+      pixels[index + 1] = value;
+      pixels[index + 2] = value;
+    }
+    context.putImageData(image, 0, 0);
+  } catch {
+    // Keep the original crop if the WebView cannot provide image data.
+  }
+}
+
 function extractWords(data: {
   words?: TesseractWord[];
   lines?: Array<{ words?: TesseractWord[] }>;
@@ -270,6 +330,7 @@ async function recognizeCanvasLocally(
   height: number,
   signal: AbortSignal,
   onProgress?: (progress: PdfOcrProgress) => void,
+  segmentation: 'auto' | 'block' | 'line' = 'auto',
 ): Promise<PdfPageOcrResult> {
   let worker: TesseractWorker | null = null;
   let createWorkerPromise: Promise<TesseractWorker> | null = null;
@@ -300,12 +361,24 @@ async function recognizeCanvasLocally(
     });
     worker = await createWorkerPromise;
     throwIfAborted(signal);
+    const selectedPageSegmentation = segmentation === 'line'
+      ? tesseract.PSM.SINGLE_LINE
+      : segmentation === 'block' ? tesseract.PSM.SINGLE_BLOCK : tesseract.PSM.AUTO;
     await worker.setParameters({
-      tessedit_pageseg_mode: String(tesseract.PSM.AUTO),
+      tessedit_pageseg_mode: String(selectedPageSegmentation),
       preserve_interword_spaces: '1',
       user_defined_dpi: '300',
     });
-    const result = await worker.recognize(canvas);
+    let result = await worker.recognize(canvas);
+    const firstConfidence = Number.isFinite(result.data.confidence) ? Number(result.data.confidence) : 0;
+    if (segmentation !== 'auto' && (!result.data.text?.trim() || firstConfidence < 38)) {
+      await worker.setParameters({ tessedit_pageseg_mode: String(tesseract.PSM.AUTO) });
+      const fallback = await worker.recognize(canvas);
+      const fallbackConfidence = Number.isFinite(fallback.data.confidence) ? Number(fallback.data.confidence) : 0;
+      if ((fallback.data.text?.trim() && !result.data.text?.trim()) || fallbackConfidence > firstConfidence) {
+        result = fallback;
+      }
+    }
     throwIfAborted(signal);
     const confidence = Number.isFinite(result.data.confidence) ? Number(result.data.confidence) : null;
     return {
@@ -370,7 +443,9 @@ export async function recognizePdfRegionLocally(
     throwIfAborted(signal);
     const rendered = await renderRegionForOcr(page, region, rotation, signal);
     canvas = rendered.canvas;
-    return await recognizeCanvasLocally(canvas, rendered.width, rendered.height, signal, onProgress);
+    enhanceRegionContrast(canvas);
+    const segmentation = rendered.width >= rendered.height * 1.5 ? 'line' : 'block';
+    return await recognizeCanvasLocally(canvas, rendered.width, rendered.height, signal, onProgress, segmentation);
   } finally {
     if (canvas) {
       canvas.width = 0;

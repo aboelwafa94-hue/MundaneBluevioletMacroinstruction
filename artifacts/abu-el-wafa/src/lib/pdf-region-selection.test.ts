@@ -11,6 +11,7 @@ test('PDF selection uses a drawn region and falls back to OCR on that region onl
   const panel = readSource('src/components/smart-ocr-translator-panel.tsx');
 
   assert.match(selection, /textInsideRegion\(textLayerRef\.current, clientRect\)/);
+  assert.match(selection, /!forceOcr && textLayerRef\.current/);
   assert.match(selection, /recognizePdfRegionLocally\(pdf, pageNumber, region, rotation/);
   assert.match(selection, /data-testid="button-selection-dictionary"/);
   assert.match(selection, /data-testid="button-selection-google"/);
@@ -22,7 +23,10 @@ test('PDF selection uses a drawn region and falls back to OCR on that region onl
 test('selection hides the translator sheet and restores it only for dictionary lookup', () => {
   const workspace = readSource('src/pages/workspace.tsx');
   assert.match(workspace, /onStartSelection=\{\(\) => \{\s*setTranslatorOpen\(false\);\s*setTranslatorSelectionActive\(true\)/);
-  assert.match(workspace, /onTranslatorUseDictionary=\{\(text, source\) => \{\s*handleTranslatorTextSelected\(text, source\);\s*setTranslatorSelectionActive\(false\);\s*setTranslatorOpen\(true\)/);
+  assert.match(workspace, /onTranslatorUseDictionary=\{\(text, source\) => \{\s*handleTranslatorTextSelected\(text, source\);\s*setTranslatorSelectionActive\(false\);\s*setTranslatorForceOcr\(false\);\s*setTranslatorOpen\(true\)/);
+  assert.match(workspace, /case 'ocr-selection': startOcrSelection\(\); break/);
+  assert.match(workspace, /const startOcrSelection = useCallback\(\(\) => \{\s*if \(meta\?\.kind !== 'pdf' \|\| layer !== 'page'\) return;\s*setTranslatorOpen\(false\);\s*setTranslatorSelectionActive\(true\);\s*setTranslatorForceOcr\(true\)/);
+  assert.match(workspace, /translatorForceOcr=\{translatorForceOcr\}/);
 });
 
 test('the selected translation site opens through the URL-hidden app browser on native platforms', () => {

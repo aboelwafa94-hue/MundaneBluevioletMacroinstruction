@@ -20,6 +20,7 @@ interface PdfTextSelectionLayerProps {
   rotation: number;
   pageHeight: number;
   active: boolean;
+  forceOcr: boolean;
   onUseDictionary: (text: string, source: 'pdf-text' | 'ocr') => void;
   onUseGoogle: (text: string, source: 'pdf-text' | 'ocr') => void;
   onStop: () => void;
@@ -64,6 +65,7 @@ export function PdfTextSelectionLayer({
   rotation,
   pageHeight,
   active,
+  forceOcr,
   onUseDictionary,
   onUseGoogle,
   onStop,
@@ -81,7 +83,7 @@ export function PdfTextSelectionLayer({
 
   useEffect(() => {
     const container = textLayerRef.current;
-    if (!active || !container) return;
+    if (!active || forceOcr || !container) return;
     let cancelled = false;
     let layer: TextLayer | null = null;
     container.replaceChildren();
@@ -105,7 +107,7 @@ export function PdfTextSelectionLayer({
       layer?.cancel();
       container.replaceChildren();
     };
-  }, [active, pageNumber, pdf, rotation, scale]);
+  }, [active, forceOcr, pageNumber, pdf, rotation, scale]);
 
   useEffect(() => {
     if (active) return;
@@ -189,13 +191,15 @@ export function PdfTextSelectionLayer({
     setSelection(null);
     setError(null);
     const clientRect = new DOMRect(bounds.left + rect.left, bounds.top + rect.top, rect.width, rect.height);
-    const text = textLayerRef.current ? textInsideRegion(textLayerRef.current, clientRect) : '';
+    const text = !forceOcr && textLayerRef.current
+      ? textInsideRegion(textLayerRef.current, clientRect)
+      : '';
     if (text) {
       setSelection({ ...rect, text, source: 'pdf-text' });
     } else {
       void runRegionOcr(rect, root);
     }
-  }, [runRegionOcr]);
+  }, [forceOcr, runRegionOcr]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;

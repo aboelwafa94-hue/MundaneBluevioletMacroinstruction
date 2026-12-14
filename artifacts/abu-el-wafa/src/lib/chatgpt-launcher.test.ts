@@ -67,7 +67,7 @@ test('the unified assistant chooser can be selected from each toolbar', () => {
   const settings = readSource('src/components/toolbar-settings-dialog.tsx');
   const workspace = readSource('src/pages/workspace.tsx');
   assert.match(catalog, /id: 'chatgpt'[\s\S]*labelAr: 'مساعدو الذكاء الاصطناعي'[\s\S]*icon: Sparkles/);
-  assert.match(toolbar, /export const RADIAL_MAIN_ACTION_IDS:[\s\S]*'calculator', 'chatgpt', 'translator', 'files'/);
+  assert.match(toolbar, /export const RADIAL_MAIN_ACTION_IDS:[\s\S]*'calculator', 'chatgpt', 'translator', 'ocr-selection', 'files'/);
   assert.match(settings, /MAIN_TOOLBAR_CATALOG\.map/);
   assert.match(workspace, /case 'chatgpt': launchAssistantShortcut\(\)/);
   assert.match(workspace, /<AiAssistantPicker/);

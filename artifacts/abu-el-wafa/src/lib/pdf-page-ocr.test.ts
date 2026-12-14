@@ -5,10 +5,12 @@ import {
   PDF_OCR_MAX_PIXELS,
   cachePdfPageOcr,
   clearPdfPageOcrCache,
+  expandPdfOcrRegion,
   getCachedPdfPageOcr,
   normalizePdfOcrRegion,
   pdfOcrCacheKey,
   pdfOcrRegionRasterBounds,
+  pdfOcrRegionRenderScale,
   pdfOcrRenderScale,
   type PdfPageOcrResult,
 } from './pdf-page-ocr';
@@ -29,6 +31,23 @@ test('bounds OCR raster size and caps enlargement for small pages', () => {
   }
   assert.equal(pdfOcrRenderScale(100, 200), 2.4);
   assert.equal(pdfOcrRenderScale(0, 100), 1);
+});
+
+test('adds small context margins and enlarges OCR crops within the raster budget', () => {
+  assert.deepEqual(
+    expandPdfOcrRegion({ x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.6 }),
+    { x0: 0.38, y0: 0.38, x1: 0.62, y1: 0.62 },
+  );
+  assert.deepEqual(
+    expandPdfOcrRegion({ x0: 0, y0: 0, x1: 0.01, y1: 0.02 }),
+    { x0: 0, y0: 0, x1: 0.012, y1: 0.0256 },
+  );
+  assert.equal(pdfOcrRegionRenderScale(100, 50), 4);
+  for (const [width, height] of [[20_000, 10_000], [1_000, 2_000], [1_000_000, 20_000]]) {
+    const scale = pdfOcrRegionRenderScale(width, height);
+    assert.ok(Math.max(Math.ceil(width * scale), Math.ceil(height * scale)) <= PDF_OCR_MAX_EDGE + 1);
+    assert.ok(width * height * scale * scale <= PDF_OCR_MAX_PIXELS + 20_000);
+  }
 });
 
 test('normalizes a user-selected OCR region and rejects empty selections', () => {

@@ -8,13 +8,13 @@ import {
   FileText,
   ImagePlus,
   Keyboard,
-  Languages,
   MoveVertical,
   PanelRight,
   PenLine,
   Plus,
   Presentation,
   RotateCcw,
+  ScanText,
   Settings2,
   SlidersHorizontal,
   Sparkles,
@@ -42,6 +42,7 @@ export type MainToolbarItem =
   | 'calculator'
   | 'chatgpt'
   | 'translator'
+  | 'ocr-selection'
   | 'presenter'
   | 'files'
   | 'fullscreen'
@@ -74,6 +75,7 @@ export const DEFAULT_MAIN_TOOLBAR_ITEMS: MainToolbarItem[] = [
   'whiteboard',
   'calculator',
   'translator',
+  'ocr-selection',
   'insert-image',
   'inspiration',
   'presenter',
@@ -154,14 +156,25 @@ export const MAIN_TOOLBAR_CATALOG: MainToolbarCatalogEntry[] = [
   },
   {
     id: 'translator',
-    labelAr: 'OCR والترجمة',
-    labelEn: 'OCR & translation',
+    labelAr: 'القاموس المحلي',
+    labelEn: 'Local dictionary',
     group: 'teaching',
     groupLabelAr: 'أدوات الشرح',
     groupLabelEn: 'Teaching tools',
-    descriptionAr: 'حدد نص PDF أو امسح الصفحة بـ OCR ثم استخدم القاموس أو الترجمة الخارجية.',
-    descriptionEn: 'Select PDF text or scan it with OCR, then use the dictionary or external translation.',
-    icon: Languages,
+    descriptionAr: 'افتح البحث المحلي في FreeDict ومفرداتك المحفوظة.',
+    descriptionEn: 'Open local FreeDict search and your saved vocabulary.',
+    icon: BookOpen,
+  },
+  {
+    id: 'ocr-selection',
+    labelAr: 'قراءة منطقة بـ OCR',
+    labelEn: 'Read area with OCR',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'ابدأ تحديد منطقة من صفحة PDF واقرأها بصريًا بـ OCR.',
+    descriptionEn: 'Start selecting an area of the PDF page for visual OCR.',
+    icon: ScanText,
   },
   {
     id: 'presenter',

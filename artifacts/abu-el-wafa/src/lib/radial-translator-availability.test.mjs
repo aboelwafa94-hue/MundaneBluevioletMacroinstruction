@@ -6,10 +6,11 @@ const toolbarSource = readFileSync(new URL('../components/floating-toolbar.tsx',
 const catalogSource = readFileSync(new URL('../components/main-toolbar-customizer.tsx', import.meta.url), 'utf8');
 const settingsSource = readFileSync(new URL('../components/matepad-arc-items-settings.tsx', import.meta.url), 'utf8');
 
-test('OCR and translation are selectable in the Huawei radial arc catalog', () => {
-  assert.match(toolbarSource, /RADIAL_MAIN_ACTION_IDS:[\s\S]*?'translator'/);
+test('local dictionary and direct OCR are selectable in radial and toolbar settings', () => {
+  assert.match(toolbarSource, /RADIAL_MAIN_ACTION_IDS:[\s\S]*?'translator', 'ocr-selection'/);
   assert.match(settingsSource, /const catalog = \[\.\.\.RADIAL_TOOL_CATALOG/);
-  assert.match(catalogSource, /labelAr: 'OCR والترجمة'/);
+  assert.match(catalogSource, /labelAr: 'القاموس المحلي'/);
+  assert.match(catalogSource, /id: 'ocr-selection'/);
   assert.match(settingsSource, /matepad-\$\{arc\}-arc-item-\$\{item\.id\}/);
 });
 
