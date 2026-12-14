@@ -15,6 +15,7 @@
     "test:pdf-import": "node --test src/lib/pdf-fingerprint-regression.test.mjs src/lib/color-safety.test.mjs",
     "test:pdf-worker-bundle": "node scripts/verify-pdf-worker-bundle.mjs",
     "test:smart-ocr-translator": "tsx --test src/lib/dictionary-text.test.ts src/lib/pdf-page-ocr.test.ts src/lib/db-dictionary.test.ts src/lib/db-open-version.test.ts src/lib/pointer-pan.test.ts src/lib/pdf-page-navigation.test.ts src/lib/pdf-display-geometry.test.ts src/lib/db-connection-lifecycle.test.ts",
+    "test:chatgpt-launcher": "tsx --test src/lib/chatgpt-launcher.test.ts",
     "test:security": "tsx --test src/lib/backup-encryption.test.ts src/lib/audit-log.test.ts src/lib/trash.test.ts src/lib/reader-controls-visibility.test.ts src/lib/desktop-overlay-floating-toolbar.test.ts src/lib/pen-dot-floor.test.ts",
     "test:local-sync-pairing": "tsx --test src/lib/local-sync-pairing.test.ts src/lib/local-sync-browser-bridge.test.ts && node --test src/lib/local-sync-network-permission.test.mjs",
     "test:shape-tool-settings": "tsx --test src/lib/shape-tool-settings.test.ts",
@@ -108,6 +109,7 @@
   "dependencies": {
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-fs": "^2.7.1",
+    "@tauri-apps/plugin-opener": "2.7.3",
     "@tesseract.js-data/ara": "1.0.0",
     "@tesseract.js-data/eng": "1.0.0",
     "@zxing/browser": "^0.2.1",

@@ -6,7 +6,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, Info, LayoutGrid, Library as LibraryIcon, Loader2, Menu, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
-  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers, Zap,
+  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers, Zap, MessageSquareText,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -36,11 +36,13 @@ import {
 } from '@/lib/library-display';
 import { L, readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { useToast } from '@/hooks/use-toast';
+import { ToastAction } from '@/components/ui/toast';
 import { useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
 import { cn } from '@/lib/utils';
 import {
   drainIncomingPdfUris, incomingPdfFilename, subscribeToIncomingPdfUris,
 } from '@/lib/external-pdf-open';
+import { CHATGPT_OFFICIAL_URL, openChatGPTWebTab } from '@/lib/chatgpt-launcher';
 
 type Kind = 'all' | 'pdf' | 'pptx' | 'note' | 'folders';
 type Scope = 'library' | 'favorites' | 'recent' | 'workspaces';
@@ -218,6 +220,41 @@ export default function Library() {
     setOpenFolderPreviewId(null);
     writeJSON(LIBRARY_NAVIGATION_KEY, { kind, scope, folderId, query });
     navigate(`/document/${encodeURIComponent(docId)}`);
+  };
+  const copyChatGPTAddress = async () => {
+    try {
+      await navigator.clipboard.writeText(CHATGPT_OFFICIAL_URL);
+      toast({ title: t('تم نسخ عنوان الموقع الرسمي', 'Official website address copied') });
+    } catch {
+      toast({
+        title: t('انسخ عنوان الموقع يدويًا', 'Copy the website address manually'),
+        description: CHATGPT_OFFICIAL_URL,
+      });
+    }
+  };
+  const openOfficialChatGPT = async () => {
+    try {
+      if (isTauri()) {
+        const { openUrl } = await import('@tauri-apps/plugin-opener');
+        await openUrl(CHATGPT_OFFICIAL_URL);
+      } else if (!openChatGPTWebTab()) {
+        throw new Error('The browser blocked the new tab');
+      }
+    } catch {
+      toast({
+        title: t('تعذر فتح الموقع الرسمي', 'Could not open the official website'),
+        description: t(
+          `افتح متصفح الجهاز وانتقل إلى ${CHATGPT_OFFICIAL_URL}`,
+          `Open your browser and go to ${CHATGPT_OFFICIAL_URL}`,
+        ),
+        variant: 'destructive',
+        action: (
+          <ToastAction altText={t('نسخ عنوان الموقع', 'Copy website address')} onClick={() => { void copyChatGPTAddress(); }}>
+            {t('نسخ العنوان', 'Copy address')}
+          </ToastAction>
+        ),
+      });
+    }
   };
 
   const libraryIndex = useMemo(() => buildLibraryIndex(docs, folders), [docs, folders]);
@@ -604,6 +641,7 @@ export default function Library() {
         </div>
         <nav aria-label={t('التطبيقات والأدوات', 'Apps and tools')} className="px-3 space-y-0.5">
           <SidebarAction testId="button-open-scientific-library" icon={LibraryIcon} ar="المكتبة العلمية" en="Scientific library" collapsed={sidebarCollapsed} onClick={() => navigate('/scientific-library')} />
+          <SidebarAction testId="button-open-chatgpt-official" icon={MessageSquareText} ar="ChatGPT — الموقع الرسمي" en="ChatGPT official website" collapsed={sidebarCollapsed} onClick={() => { void openOfficialChatGPT(); }} />
           <SidebarAction testId="button-open-local-sync" icon={ArrowDownUp} ar="مزامنة الملفات" en="Local file sync" collapsed={sidebarCollapsed} onClick={() => navigate('/local-sync')} />
           <SidebarAction testId="button-open-circuit-simulator" icon={Zap} ar="مختبر الدوائر" en="Circuit lab" collapsed={sidebarCollapsed} onClick={() => navigate('/circuit-simulator?from=%2F')} />
           <SidebarAction testId="button-open-astronomy-simulator" icon={Sparkles} ar="مختبر الفلك" en="Astronomy lab" collapsed={sidebarCollapsed} onClick={() => navigate('/astronomy-simulator?from=%2F')} />
@@ -675,6 +713,7 @@ export default function Library() {
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel>{t('التطبيقات والأدوات', 'Apps and tools')}</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => navigate('/scientific-library')}><LibraryIcon className="size-4" /><L ar="المكتبة العلمية" en="Scientific library" inline /></DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-open-chatgpt-mobile" onSelect={() => { void openOfficialChatGPT(); }}><MessageSquareText className="size-4" /><L ar="ChatGPT — الموقع الرسمي" en="ChatGPT official website" inline /></DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => navigate('/local-sync')}><ArrowDownUp className="size-4" /><L ar="مزامنة الملفات" en="Local file sync" inline /></DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => navigate('/circuit-simulator?from=%2F')}><Zap className="size-4" /><L ar="مختبر الدوائر" en="Circuit lab" inline /></DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => navigate('/astronomy-simulator?from=%2F')}><Sparkles className="size-4" /><L ar="مختبر الفلك" en="Astronomy lab" inline /></DropdownMenuItem>

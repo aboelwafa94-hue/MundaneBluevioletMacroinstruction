@@ -819,7 +819,8 @@ fn app_close_flushed() {}
 pub fn run() {
   let builder = tauri::Builder::default()
     .plugin(tauri_plugin_dialog::init())
-    .plugin(tauri_plugin_fs::init());
+    .plugin(tauri_plugin_fs::init())
+    .plugin(tauri_plugin_opener::init());
 
   #[cfg(target_os = "android")]
   let builder = builder
