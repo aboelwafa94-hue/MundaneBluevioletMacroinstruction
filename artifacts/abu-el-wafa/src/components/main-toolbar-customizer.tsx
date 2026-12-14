@@ -155,13 +155,13 @@ export const MAIN_TOOLBAR_CATALOG: MainToolbarCatalogEntry[] = [
   },
   {
     id: 'translator',
-    labelAr: 'المترجم الذكي',
-    labelEn: 'Smart translator',
+    labelAr: 'OCR والترجمة',
+    labelEn: 'OCR & translation',
     group: 'teaching',
     groupLabelAr: 'أدوات الشرح',
     groupLabelEn: 'Teaching tools',
-    descriptionAr: 'حدد نص PDF أو امسح صفحة محليًا وابحث في القاموس.',
-    descriptionEn: 'Select PDF text or scan a page locally and look it up.',
+    descriptionAr: 'حدد نص PDF أو امسح الصفحة بـ OCR ثم استخدم القاموس أو الترجمة الخارجية.',
+    descriptionEn: 'Select PDF text or scan it with OCR, then use the dictionary or external translation.',
     icon: Languages,
   },
   {

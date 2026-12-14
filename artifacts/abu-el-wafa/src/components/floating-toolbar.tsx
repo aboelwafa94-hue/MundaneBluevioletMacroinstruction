@@ -99,7 +99,7 @@ export const MATEPAD_ARC_CONTROL_CATALOG = [
 const MATEPAD_ARC_CONTROL_IDS = MATEPAD_ARC_CONTROL_CATALOG.map(({ id }) => id) as MatepadArcControlItem[];
 const TOOLBAR_ITEMS: ToolbarItem[] = ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'];
 export const RADIAL_MAIN_ACTION_IDS: RadialMainAction[] = [
-  'library', 'scientific-library', 'whiteboard', 'calculator', 'chatgpt', 'files', 'fullscreen',
+  'library', 'scientific-library', 'whiteboard', 'calculator', 'chatgpt', 'translator', 'files', 'fullscreen',
   'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings', 'insert-image',
 ];
 export const RADIAL_UTILITY_ACTION_IDS: RadialUtilityAction[] = [
@@ -277,7 +277,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     value?.matepadToolArcItems,
     migratedRadialTools,
   );
-  const matepadFixedArcItems = normalizeMatepadArcItems(
+  const normalizedMatepadFixedArcItems = normalizeMatepadArcItems(
     value?.matepadFixedArcItems,
     [
       ...MATEPAD_ARC_CONTROL_IDS,
@@ -285,6 +285,9 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
       ...SHAPES.map((shape) => `shape-${shape}` as MatepadArcShapeItem),
     ],
   );
+  const matepadFixedArcItems = Array.isArray(value?.matepadFixedArcItems)
+    ? insertAfterItem(normalizedMatepadFixedArcItems, 'translator', 'calculator')
+    : normalizedMatepadFixedArcItems;
   const normalizeArcScrollOffset = (offset: unknown) => Number.isFinite(offset)
     ? Math.max(0, Math.min(10000, Math.round(Number(offset) * 100) / 100))
     : 0;
