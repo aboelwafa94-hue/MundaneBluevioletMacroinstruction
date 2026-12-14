@@ -21,6 +21,21 @@ test('locked zoom blocks direct changes, pinch/buttons, fit changes, and linked-
   assert.match(workspace, /if \(!isPdfFullscreen \|\| !zoomPickMode \|\| zoomLockedRef\.current\) return;/);
 });
 
+test('split panes keep independent zoom unless optional sync is enabled for the active pane', () => {
+  const reportStart = workspace.indexOf('const reportPaneZoom = useCallback');
+  const reportEnd = workspace.indexOf('}, [layout.activePane, layout.mode', reportStart);
+  assert.notEqual(reportStart, -1);
+  assert.notEqual(reportEnd, -1);
+  const reporter = workspace.slice(reportStart, reportEnd);
+  assert.match(reporter, /!layout\.syncZoom/);
+  assert.match(reporter, /sourcePane !== layout\.activePane/);
+  assert.match(reporter, /requestPaneZoomSync\(targetPane, zoom\)/);
+
+  assert.match(workspace, /splitPaneShare=\{layout\.mode === 'split' \|\| layout\.mode === 'compare'[\s\S]{0,150}pane === 'primary' \? layout\.ratio : 1 - layout\.ratio/);
+  assert.match(workspace, /zoomSyncEnabled=\{layout\.syncZoom\}/);
+  assert.match(workspace, /onZoomChange=\{reportPaneZoom\}/);
+});
+
 test('main and floating zoom controls expose the lock and disable zoom changes while locked', () => {
   assert.match(workspace, /testId="button-zoom-lock"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"[\s\S]*?disabled=\{zoomLocked\}/);

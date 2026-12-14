@@ -9,6 +9,8 @@ import {
   scrollPageAnchorToViewportPoint,
   scrollToPageAnchor,
 } from './pdf-display-geometry';
+import { capturePageFlowAnchor, pageFlowScrollPosition } from './page-flow-anchor';
+import { fitWidthReferenceWidth } from './fit-width-reference.mjs';
 import { normalizeLayerView } from './whiteboard-state';
 
 describe('PDF display geometry', () => {
@@ -186,6 +188,62 @@ describe('PDF display geometry', () => {
     });
     for (let index = 0; index < layout.tops.length - 1; index += 1) {
       assert.equal(layout.tops[index + 1] - layout.tops[index] - layout.hs[index], 2);
+    }
+  });
+
+  it('refits a selected mixed-size PDF page after divider resize without moving the reading anchor', () => {
+    const pages = [
+      { w: 595, h: 842 },
+      { w: 1200, h: 700 },
+      { w: 420, h: 1400 },
+      { w: 800, h: 1100 },
+    ];
+    const referencePage = 2;
+    const parentWidth = 1280;
+    const selectedPageWidth = pages[referencePage].w;
+    const maxPageWidth = Math.max(...pages.map(({ w }) => w));
+    const fitAtRatio = (ratio: number) => {
+      const viewportWidth = Math.round(parentWidth * ratio - ratio * 6);
+      const fitBasis = fitWidthReferenceWidth({
+        layer: 'page',
+        spread: false,
+        horizontal: false,
+        maxPtW: maxPageWidth,
+        referencePageWidth: selectedPageWidth,
+      });
+      const zoom = Math.max(0.25, Math.min(4, (viewportWidth - 24) / fitBasis));
+      const layout = computePdfContinuousPageLayout({
+        pages,
+        referencePage,
+        viewportWidth,
+        viewportHeight: 680,
+        mode: 'manual',
+        manualScale: zoom,
+        gap: 2,
+      });
+      return { viewportWidth, zoom, layout, flow: { ...layout, horizontal: false } };
+    };
+
+    const beforeResize = fitAtRatio(0.38);
+    const oldPageTop = beforeResize.layout.tops[referencePage];
+    const oldPageHeight = beforeResize.layout.hs[referencePage];
+    const oldScrollTop = oldPageTop + oldPageHeight * 0.43;
+    const readingAnchor = capturePageFlowAnchor(beforeResize.flow, oldScrollTop);
+    assert.equal(readingAnchor.anchorPage, referencePage + 1);
+    assert.ok(Math.abs(readingAnchor.anchorOffset - 0.43) < 1e-8);
+
+    const afterResize = fitAtRatio(0.66);
+    const restoredScrollTop = pageFlowScrollPosition(afterResize.flow, readingAnchor);
+    const restoredAnchor = capturePageFlowAnchor(afterResize.flow, restoredScrollTop);
+
+    assert.equal(afterResize.layout.ws[referencePage], afterResize.viewportWidth - 24);
+    assert.ok(afterResize.layout.ws[referencePage] <= afterResize.viewportWidth);
+    assert.equal(restoredAnchor.anchorPage, readingAnchor.anchorPage);
+    assert.ok(Math.abs(restoredAnchor.anchorOffset - readingAnchor.anchorOffset) < 1e-8);
+    for (let index = 0; index < pages.length; index += 1) {
+      assert.ok(Math.abs(
+        afterResize.layout.ws[index] / afterResize.layout.hs[index] - pages[index].w / pages[index].h,
+      ) < 0.01);
     }
   });
 
