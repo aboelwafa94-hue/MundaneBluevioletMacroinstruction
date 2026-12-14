@@ -36,7 +36,9 @@ test('detects Android and Windows from runtime independently from device profile
   assert.equal(normalizeInputDeviceProfile('android'), 'auto');
   const androidProfiles = inputDeviceProfilesForRuntime({ platform: 'android', runtime: 'tauri' }).map(({ value }) => value);
   assert.deepEqual(androidProfiles, ['auto', 'huawei-m-pencil', 'mouse-touch', 'other']);
-  assert.equal(inputDeviceProfilesForRuntime({ platform: 'windows', runtime: 'tauri' }).some(({ value }) => value === 'tact'), true);
+  const windowsProfiles = inputDeviceProfilesForRuntime({ platform: 'windows', runtime: 'tauri' }).map(({ value }) => value);
+  assert.equal(windowsProfiles.includes('wacom'), true);
+  assert.equal(windowsProfiles.includes('tact'), true);
 });
 
 test('reports only pointer capabilities actually present in a pen event', () => {
@@ -94,6 +96,13 @@ test('Android pen-only and pen-plus-touch modes are independent from mouse and W
   assert.equal(resolvePointerInteractionMode('scroll', 'touch', false, false), 'scroll');
   assert.equal(resolvePointerInteractionMode('scroll', 'pen', true, true), 'write');
   assert.equal(resolvePointerInteractionMode('scroll', 'mouse', true, true), 'scroll');
+});
+
+test('Windows WRITE and SCROLL pointer modes ignore Android finger preferences', () => {
+  for (const pointerType of ['pen', 'touch', 'mouse']) {
+    assert.equal(resolvePointerInteractionMode('write', pointerType, false, true, true), 'write');
+    assert.equal(resolvePointerInteractionMode('scroll', pointerType, false, true, true), 'scroll');
+  }
 });
 
 test('Finger Only enables touch writing without allowing stylus ink', () => {
@@ -330,6 +339,35 @@ test('Windows touchscreen shortcuts have separate storage and are disabled by de
   assert.equal(values.has(ANDROID_INPUT_PREFERENCES_KEY), false);
   assert.deepEqual(readWindowsScreenTouchGestures(storage), selected);
   assert.deepEqual(DEFAULT_WINDOWS_SCREEN_TOUCH_GESTURES, defaults);
+});
+
+test('Android preferences survive reload without overwriting Windows preference keys', () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  };
+  const windows = normalizeWindowsScreenTouchGestures({
+    twoFingerTap: { enabled: true, action: 'undo' },
+    tapIntervalMs: 420,
+  });
+  writeWindowsScreenTouchGestures(storage, windows);
+  const windowsStoredValue = values.get(WINDOWS_SCREEN_TOUCH_GESTURES_KEY);
+
+  const android = normalizeAndroidInputPreferences({
+    fingerWritingEnabled: true,
+    fingerOnlyEnabled: true,
+    penDoubleTap: { enabled: true, action: 'redo', windowMs: 280 },
+  });
+  writeAndroidInputPreferences(storage, android);
+
+  assert.deepEqual(readAndroidInputPreferences(storage), android);
+  assert.deepEqual(readWindowsScreenTouchGestures(storage), windows);
+  assert.equal(values.get(WINDOWS_SCREEN_TOUCH_GESTURES_KEY), windowsStoredValue);
+  assert.deepEqual(
+    [...values.keys()].sort(),
+    [ANDROID_INPUT_PREFERENCES_KEY, WINDOWS_SCREEN_TOUCH_GESTURES_KEY].sort(),
+  );
 });
 
 test('Android screen tap recognition accepts one to three stationary fingers and rejects movement', () => {

@@ -21,9 +21,22 @@ test('Android pen settings use platform-neutral names and descriptions', () => {
   assert.match(toolbar, /p\.androidRuntime[\s\S]*?لم يُرصد ضغط متغير بعد؛ نوع الإدخال/);
 });
 
-test('TACT-only controls stay out of Android settings; the long-press card is shown on Android', () => {
-  assert.match(settings, /<TactInputShortcutsSettings onSettingsChange/);
-  assert.doesNotMatch(settings, /!isAndroidTauri && <TactInputShortcutsSettings/);
+test('Android settings show finger and pen-tip controls without Windows TACT shortcuts', () => {
+  const fingerCard = settings.indexOf('<SettingCard id="android-finger-writing"');
+  const fingerGate = settings.lastIndexOf('{isAndroidTauri && (', fingerCard);
+  assert.notEqual(fingerCard, -1);
+  assert.notEqual(fingerGate, -1);
+  assert.ok(fingerGate < fingerCard);
+  assert.match(settings, /testId="toggle-android-finger-writing"/);
+
+  const penTipCard = settings.indexOf('<SettingCard id="android-pen-shortcut"');
+  const penTipGate = settings.lastIndexOf('{isAndroidTauri && (', penTipCard);
+  assert.notEqual(penTipCard, -1);
+  assert.notEqual(penTipGate, -1);
+  assert.ok(penTipGate < penTipCard);
+  assert.match(settings, /testId="toggle-android-pen-double-tap"/);
+
+  assert.match(settings, /\{!isAndroidTauri && <TactInputShortcutsSettings onSettingsChange=\{markSaved\} \/>}/);
   const optimizedPreset = settings.indexOf('data-testid="button-tact-optimized"');
   assert.notEqual(optimizedPreset, -1);
   assert.match(settings.slice(Math.max(0, optimizedPreset - 180), optimizedPreset), /!isAndroidTauri/);
