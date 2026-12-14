@@ -1,0 +1,22 @@
+FreeDict Arabic-English Dictionary 0.6.3
+
+This application includes the Arabic-to-English FreeDict dictionary data.
+The official package lists 52,996 headwords. The compressed runtime index and
+dictionary data total 940,641 bytes; the original source archive is included
+beside these files for offline access.
+
+Copyright (C) 1999-2017 by the contributors named in the included source
+archive. The data is licensed under the GNU General Public License, version 2
+or any later version. The complete COPYING file is included in this directory.
+
+Official runtime package:
+https://download.freedict.org/dictionaries/ara-eng/0.6.3/freedict-ara-eng-0.6.3.stardict.tar.xz
+
+Official source archive:
+https://download.freedict.org/dictionaries/ara-eng/0.6.3/freedict-ara-eng-0.6.3.src.tar.xz
+
+Bundled source archive:
+freedict-ara-eng-0.6.3-source.tar.xz
+
+The local search supports Arabic headwords and reverse lookup through the
+English meanings. It does not claim that every English phrase has a translation.

@@ -9,7 +9,7 @@ import { StealthClock } from '@/components/stealth-clock';
 import { ExamClock } from '@/components/exam-clock';
 import { WorkspaceLibraryPicker } from '@/pages/library';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, Languages,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { getPdfLiveCanvasBytes, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
@@ -38,6 +38,13 @@ import { WorkspaceEdgeZones } from '@/components/workspace-edge-zones';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
 import { PageNumberInput } from '@/components/page-number-input';
 import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
+import { PdfTextSelectionLayer } from '@/components/pdf-text-selection-layer';
+import { SmartOcrTranslatorPanel, type TranslatorEntry, type TranslatorHistoryItem, type TranslatorMode } from '@/components/smart-ocr-translator-panel';
+import {
+  PDF_OCR_LANGUAGE, cachePdfPageOcr, getCachedPdfPageOcr, pdfOcrCacheKey, pdfOcrDocumentGeneration,
+  recognizePdfPageLocally, type PdfOcrWord, type PdfPageOcrResult,
+} from '@/lib/pdf-page-ocr';
+import type { FreeDictEntry } from '@/lib/dictionary-text';
 import { ZoomPill } from '@/components/zoom-pill';
 import { shouldAutoLockHorizontalPan } from '@/lib/fullscreen-horizontal-pan';
 import { STUDENT_MODE_ARROW_VISIBLE_MS, STUDENT_MODE_KEY, studentModeArrowState, studentModeExitOpacity } from '@/lib/student-mode';
@@ -56,7 +63,7 @@ import { useCalculator } from '@/components/calculator';
 import { useFloatingBubble } from '@/components/floating-bubble-stack';
 import {
   annKey, clearPdfAnnotations, clearPresentationAnnotations, deleteBlob, getAnnotations, getBlob, getDoc, hasPdfAnnotationRecovery, hasPresentationAnnotationRecovery, listAnnotationPageNumbers, putBlob, restorePdfAnnotations, uid,
-  listDocs, listFolders, onLibraryChange, restorePresentationAnnotations, saveAnnotationBatch, updateDoc, type DocMeta, type Folder, type Layer,
+  addTranslatorHistory, deleteDictionaryEntry, listDictionaryEntries, listTranslatorHistory, listDocs, listFolders, onLibraryChange, putDictionaryEntry, restorePresentationAnnotations, saveAnnotationBatch, searchLocalDictionaryEntries, updateDoc, type DocMeta, type Folder, type Layer, type LocalDictionaryEntry,
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
@@ -682,14 +689,15 @@ export default function WorkspaceRoute() {
   const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() => {
     const items = normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS));
     const revision = readJSON<number>(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 0);
-    if (revision < 2) {
+    if (revision < 3) {
       const migrated: MainToolbarItem[] = [
         ...items,
         ...(revision < 1 && !items.includes('inspiration') ? ['inspiration' as MainToolbarItem] : []),
-        ...(!items.includes('insert-image') ? ['insert-image' as MainToolbarItem] : []),
+        ...(revision < 2 && !items.includes('insert-image') ? ['insert-image' as MainToolbarItem] : []),
+        ...(!items.includes('translator') ? ['translator' as MainToolbarItem] : []),
       ];
       writeJSON(MAIN_TOOLBAR_KEY, migrated);
-      writeJSON(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 2);
+      writeJSON(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 3);
       return migrated;
     }
     return items;
@@ -3537,6 +3545,238 @@ function Workspace({
   const currentPageRotation = pageRotationForPage(pageSettings, page);
   const [pageRotationDraft, setPageRotationDraft] = useState(currentPageRotation);
   useEffect(() => setPageRotationDraft(currentPageRotation), [currentPageRotation]);
+  const [translatorOpen, setTranslatorOpen] = useState(false);
+  const [translatorSelectionActive, setTranslatorSelectionActive] = useState(false);
+  const [translatorOcrSelectionActive, setTranslatorOcrSelectionActive] = useState(false);
+  const [translatorSelectedText, setTranslatorSelectedText] = useState('');
+  const [translatorSelectionSource, setTranslatorSelectionSource] = useState<'pdf-text' | 'ocr' | null>(null);
+  const [translatorQuery, setTranslatorQuery] = useState('');
+  const [translatorMode, setTranslatorMode] = useState<TranslatorMode>(() =>
+    readJSON<unknown>('aew:translator-mode', 'offline') === 'external' ? 'external' : 'offline',
+  );
+  const [translatorSpeechRate, setTranslatorSpeechRate] = useState(() => {
+    const stored = readJSON<unknown>('aew:translator-speech-rate', 1);
+    return typeof stored === 'number' && Number.isFinite(stored)
+      ? Math.max(0.75, Math.min(1.5, Math.round(stored * 4) / 4))
+      : 1;
+  });
+  const [translatorEntries, setTranslatorEntries] = useState<TranslatorEntry[]>([]);
+  const [translatorHistory, setTranslatorHistory] = useState<TranslatorHistoryItem[]>([]);
+  const [translatorLocalMatches, setTranslatorLocalMatches] = useState<TranslatorEntry[]>([]);
+  const [translatorBuiltinMatches, setTranslatorBuiltinMatches] = useState<TranslatorEntry[]>([]);
+  const [translatorDictionaryState, setTranslatorDictionaryState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [translatorDictionaryError, setTranslatorDictionaryError] = useState<string | null>(null);
+  const [translatorOcrState, setTranslatorOcrState] = useState<'idle' | 'running' | 'ready' | 'error'>('idle');
+  const [translatorOcrError, setTranslatorOcrError] = useState<string | null>(null);
+  const [translatorOcrResult, setTranslatorOcrResult] = useState<PdfPageOcrResult | null>(null);
+  const dictionaryWorkerRef = useRef<Worker | null>(null);
+  const dictionaryRequestIdRef = useRef(0);
+  const ocrAbortControllerRef = useRef<AbortController | null>(null);
+  const lastTranslatorHistoryRef = useRef<{ query: string; source: TranslatorHistoryItem['source'] } | null>(null);
+  const [speechVoiceRevision, setSpeechVoiceRevision] = useState(0);
+
+  const refreshTranslatorData = useCallback(async () => {
+    const [entries, history] = await Promise.all([listDictionaryEntries(), listTranslatorHistory()]);
+    setTranslatorEntries(entries);
+    setTranslatorHistory(history);
+  }, []);
+
+  const cancelTranslatorOcr = useCallback(() => {
+    ocrAbortControllerRef.current?.abort();
+    ocrAbortControllerRef.current = null;
+    setTranslatorOcrState((current) => current === 'running' ? 'idle' : current);
+  }, []);
+
+  const openTranslator = useCallback(() => {
+    if (meta?.kind !== 'pdf' || layer !== 'page') return;
+    setTranslatorOpen(true);
+  }, [layer, meta?.kind]);
+
+  const closeTranslator = useCallback(() => {
+    setTranslatorOpen(false);
+    setTranslatorSelectionActive(false);
+    setTranslatorOcrSelectionActive(false);
+    setTranslatorSelectedText('');
+    setTranslatorSelectionSource(null);
+    setTranslatorOcrResult(null);
+    setTranslatorOcrState('idle');
+    setTranslatorOcrError(null);
+    cancelTranslatorOcr();
+  }, [cancelTranslatorOcr]);
+
+  const handleTranslatorTextSelected = useCallback((text: string, source: 'pdf-text' | 'ocr') => {
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    setTranslatorSelectedText(cleaned);
+    setTranslatorSelectionSource(source);
+    lastTranslatorHistoryRef.current = { query: cleaned, source };
+    setTranslatorQuery(cleaned);
+    void addTranslatorHistory(cleaned, source).then(refreshTranslatorData).catch((error: unknown) => {
+      setTranslatorDictionaryError(error instanceof Error ? error.message : t('تعذر حفظ سجل البحث محليًا.', 'Could not save lookup history locally.'));
+    });
+  }, [refreshTranslatorData, t]);
+
+  const runTranslatorOcr = useCallback(async () => {
+    if (!pdf || meta?.kind !== 'pdf' || layer !== 'page') return;
+    cancelTranslatorOcr();
+    const cacheKey = pdfOcrCacheKey(docId, page, currentPageRotation, PDF_OCR_LANGUAGE, pdfOcrDocumentGeneration(pdf));
+    const cached = getCachedPdfPageOcr(cacheKey);
+    if (cached) {
+      setTranslatorOcrResult(cached);
+      setTranslatorOcrError(null);
+      setTranslatorOcrState('ready');
+      setTranslatorSelectionActive(true);
+      setTranslatorOcrSelectionActive(true);
+      return;
+    }
+
+    const controller = new AbortController();
+    ocrAbortControllerRef.current = controller;
+    setTranslatorOcrState('running');
+    setTranslatorOcrError(null);
+    setTranslatorOcrResult(null);
+    try {
+      const result = await recognizePdfPageLocally(pdf, page, controller.signal);
+      if (controller.signal.aborted) return;
+      cachePdfPageOcr(cacheKey, result);
+      setTranslatorOcrResult(result);
+      setTranslatorOcrState('ready');
+      setTranslatorSelectionActive(true);
+      setTranslatorOcrSelectionActive(true);
+    } catch (error) {
+      if (controller.signal.aborted || (error as { name?: string })?.name === 'AbortError') return;
+      setTranslatorOcrState('error');
+      setTranslatorOcrError(error instanceof Error
+        ? error.message
+        : t('تعذر تشغيل OCR المحلي لهذه الصفحة. تحقق من توفر ملفات OCR المضمّنة.', 'Local OCR could not scan this page. Check that the bundled OCR files are available.'));
+    } finally {
+      if (ocrAbortControllerRef.current === controller) ocrAbortControllerRef.current = null;
+    }
+  }, [cancelTranslatorOcr, currentPageRotation, docId, layer, meta?.kind, page, pdf, t]);
+
+  useEffect(() => {
+    if (!translatorOpen || meta?.kind !== 'pdf' || layer !== 'page') return;
+    let cancelled = false;
+    void refreshTranslatorData().catch((error: unknown) => {
+      if (cancelled) return;
+      setTranslatorDictionaryState('error');
+      setTranslatorDictionaryError(error instanceof Error
+        ? error.message
+        : t('تعذر فتح قاموسك المحلي.', 'Could not open your local dictionary.'));
+    });
+    return () => { cancelled = true; };
+  }, [docId, layer, meta?.kind, refreshTranslatorData, t, translatorOpen]);
+
+  useEffect(() => {
+    if (!translatorOpen || meta?.kind !== 'pdf' || layer !== 'page') {
+      const worker = dictionaryWorkerRef.current;
+      dictionaryWorkerRef.current = null;
+      worker?.terminate();
+      setTranslatorBuiltinMatches([]);
+      setTranslatorDictionaryState('idle');
+      return;
+    }
+    const query = translatorQuery.trim();
+    if (!query) {
+      setTranslatorBuiltinMatches([]);
+      setTranslatorLocalMatches([]);
+      setTranslatorDictionaryState('idle');
+      setTranslatorDictionaryError(null);
+      return;
+    }
+    const requestId = ++dictionaryRequestIdRef.current;
+    setTranslatorDictionaryState('loading');
+    setTranslatorDictionaryError(null);
+    let worker = dictionaryWorkerRef.current;
+    if (!worker) {
+      worker = new Worker(new URL('../workers/freedict-search.worker.ts', import.meta.url), { type: 'module' });
+      dictionaryWorkerRef.current = worker;
+    }
+    const activeWorker = worker;
+    activeWorker.onmessage = (event: MessageEvent<{
+      requestId: number;
+      type: 'results' | 'error';
+      entries?: FreeDictEntry[];
+      message?: string;
+    }>) => {
+      if (event.data.requestId !== dictionaryRequestIdRef.current) return;
+      if (event.data.type === 'error') {
+        setTranslatorBuiltinMatches([]);
+        setTranslatorDictionaryState('error');
+        setTranslatorDictionaryError(event.data.message ?? t('تعذر البحث في القاموس المحلي.', 'Could not search the offline dictionary.'));
+      } else {
+        setTranslatorBuiltinMatches((event.data.entries ?? []) as TranslatorEntry[]);
+        setTranslatorDictionaryState('ready');
+        setTranslatorDictionaryError(null);
+      }
+    };
+    activeWorker.onerror = () => {
+      if (requestId !== dictionaryRequestIdRef.current) return;
+      setTranslatorDictionaryState('error');
+      setTranslatorDictionaryError(t('توقف عامل القاموس المحلي. أعد فتح اللوحة للمحاولة.', 'The offline dictionary worker stopped. Reopen the panel to retry.'));
+      activeWorker.terminate();
+      if (dictionaryWorkerRef.current === activeWorker) dictionaryWorkerRef.current = null;
+    };
+    activeWorker.postMessage({ requestId, query });
+    void searchLocalDictionaryEntries(query).then((entries) => {
+      if (requestId === dictionaryRequestIdRef.current) setTranslatorLocalMatches(entries);
+    }).catch((error: unknown) => {
+      if (requestId !== dictionaryRequestIdRef.current) return;
+      setTranslatorDictionaryState('error');
+      setTranslatorDictionaryError(error instanceof Error ? error.message : t('تعذر البحث في قاموسك الشخصي.', 'Could not search your personal dictionary.'));
+    });
+    return () => {
+      if (dictionaryRequestIdRef.current === requestId) dictionaryRequestIdRef.current++;
+    };
+  }, [layer, meta?.kind, t, translatorOpen, translatorQuery]);
+
+  useEffect(() => {
+    const query = translatorQuery.trim();
+    if (!translatorOpen || !query) return;
+    const known = lastTranslatorHistoryRef.current;
+    if (known?.query === query) {
+      lastTranslatorHistoryRef.current = null;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      lastTranslatorHistoryRef.current = { query, source: 'manual' };
+      void addTranslatorHistory(query, 'manual').then(refreshTranslatorData).catch((error: unknown) => {
+        setTranslatorDictionaryError(error instanceof Error ? error.message : t('تعذر حفظ سجل البحث محليًا.', 'Could not save lookup history locally.'));
+      });
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [refreshTranslatorData, t, translatorOpen, translatorQuery]);
+
+  useEffect(() => {
+    ocrAbortControllerRef.current?.abort();
+    if (!translatorOpen || meta?.kind !== 'pdf' || layer !== 'page') return;
+    const cached = pdf
+      ? getCachedPdfPageOcr(pdfOcrCacheKey(docId, page, currentPageRotation, PDF_OCR_LANGUAGE, pdfOcrDocumentGeneration(pdf)))
+      : null;
+    setTranslatorOcrResult(cached);
+    setTranslatorOcrState(cached ? 'ready' : 'idle');
+    setTranslatorOcrError(null);
+    setTranslatorSelectionActive(false);
+    setTranslatorOcrSelectionActive(false);
+    setTranslatorSelectedText('');
+    setTranslatorSelectionSource(null);
+  }, [currentPageRotation, docId, layer, meta?.kind, page, pdf, translatorOpen]);
+
+  useEffect(() => {
+    if (!translatorOpen || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const updateVoices = () => setSpeechVoiceRevision((revision) => revision + 1);
+    window.speechSynthesis.addEventListener('voiceschanged', updateVoices);
+    updateVoices();
+    return () => {
+      window.speechSynthesis.removeEventListener('voiceschanged', updateVoices);
+      window.speechSynthesis.cancel();
+    };
+  }, [translatorOpen]);
+
+  useEffect(() => () => {
+    ocrAbortControllerRef.current?.abort();
+    dictionaryWorkerRef.current?.terminate();
+  }, []);
   const fitPageReferencePage = useRef(initialPage);
   const fitWidthReferencePage = useRef(initialPage);
   const navigationPageRef = useRef(initialPage);
@@ -8463,8 +8703,89 @@ function Workspace({
     floatingBarExpandedForToolbar && toolbarPresentation.barTools.includes(item);
   const floatingViewControlsEnabled = tb.style === 'compact' && !tb.hidden && !tb.collapsed
     && toolbarPresentation.barTools.includes('viewControls');
+  const translatorMatches = useMemo(() => {
+    const unique = new Map<string, TranslatorEntry>();
+    for (const entry of [...translatorBuiltinMatches, ...translatorLocalMatches]) {
+      if (!unique.has(entry.id)) unique.set(entry.id, entry);
+    }
+    return [...unique.values()];
+  }, [translatorBuiltinMatches, translatorLocalMatches]);
+  const translatorSpeechText = translatorQuery.trim() || translatorSelectedText.trim();
+  const translatorVoice = useMemo(() => {
+    void speechVoiceRevision;
+    if (!translatorOpen || !translatorSpeechText || typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    const languagePrefix = /[\u0600-\u06ff]/u.test(translatorSpeechText) ? 'ar' : 'en';
+    return window.speechSynthesis.getVoices()
+      .filter((voice) => voice.localService === true)
+      .find((voice) => voice.lang.toLowerCase().startsWith(languagePrefix)) ?? null;
+  }, [speechVoiceRevision, translatorOpen, translatorSpeechText]);
+  const translatorSpeechVoiceLabel = translatorVoice ? `${translatorVoice.name} (${translatorVoice.lang})` : null;
+  const speakTranslatorText = (text: string) => {
+    const cleaned = text.trim();
+    if (!cleaned || !translatorVoice || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.voice = translatorVoice;
+    utterance.lang = translatorVoice.lang;
+    utterance.rate = translatorSpeechRate;
+    window.speechSynthesis.speak(utterance);
+  };
+  const copyTranslatorText = async () => {
+    const text = translatorQuery.trim() || translatorSelectedText.trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: t('تم نسخ النص.', 'Text copied.') });
+    } catch {
+      window.prompt(t('انسخ النص من الحقل التالي', 'Copy the text below'), text);
+    }
+  };
+  const openExternalTranslator = () => {
+    const text = translatorQuery.trim() || translatorSelectedText.trim();
+    if (!text) return;
+    window.open('https://translate.google.com/', '_blank', 'noopener,noreferrer');
+    void copyTranslatorText();
+  };
+  const saveTranslatorEntry = (draft: { id?: string; source: string; sourceLanguage: 'ar' | 'en'; meanings: string[] }) => {
+    const existing = draft.id ? translatorEntries.find((entry) => entry.id === draft.id) : undefined;
+    const entry: LocalDictionaryEntry = {
+      id: draft.id ?? uid(),
+      source: draft.source,
+      sourceLanguage: draft.sourceLanguage,
+      meanings: draft.meanings,
+      favorite: existing?.favorite ?? false,
+      updatedAt: Date.now(),
+    };
+    void putDictionaryEntry(entry).then(refreshTranslatorData).catch((error: unknown) => {
+      setTranslatorDictionaryState('error');
+      setTranslatorDictionaryError(error instanceof Error ? error.message : t('تعذر حفظ المدخل في قاموسك المحلي.', 'Could not save the entry in your local dictionary.'));
+    });
+  };
+  const toggleTranslatorFavorite = (id: string) => {
+    const existing = translatorEntries.find((entry) => entry.id === id);
+    if (!existing) return;
+    void putDictionaryEntry({ ...existing, favorite: !existing.favorite, updatedAt: Date.now() })
+      .then(refreshTranslatorData)
+      .catch((error: unknown) => {
+        setTranslatorDictionaryState('error');
+        setTranslatorDictionaryError(error instanceof Error ? error.message : t('تعذر تحديث المفضلة.', 'Could not update favorites.'));
+      });
+  };
+  const removeTranslatorEntry = (id: string) => {
+    void deleteDictionaryEntry(id).then(refreshTranslatorData).catch((error: unknown) => {
+      setTranslatorDictionaryState('error');
+      setTranslatorDictionaryError(error instanceof Error ? error.message : t('تعذر حذف المدخل.', 'Could not delete the entry.'));
+    });
+  };
+  const useTranslatorHistory = (item: TranslatorHistoryItem) => {
+    lastTranslatorHistoryRef.current = { query: item.query, source: item.source };
+    setTranslatorSelectedText('');
+    setTranslatorSelectionSource(null);
+    setTranslatorQuery(item.query);
+  };
   const visibleMainToolbarItems = mainToolbarItems.filter((item) =>
     item !== 'fullscreen'
+      && (item !== 'translator' || (meta?.kind === 'pdf' && layer === 'page'))
       && !floatingBarContainsMainAction(item)
       && !(floatingViewControlsEnabled && ['page-nav', 'zoom-controls', 'fullscreen'].includes(item)),
   );
@@ -8477,7 +8798,7 @@ function Workspace({
   );
   const directActionLimit = toolbarViewportWidth < 760 ? 0 : toolbarViewportWidth < 940 ? 1 : toolbarViewportWidth < 1160 ? 2 : toolbarViewportWidth < 1380 ? 3 : 5;
   const directActionItems = toolbarActionIds
-     .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen', 'scientific-library', 'inspiration', 'insert-image'].includes(item))
+     .filter((item) => ['whiteboard', 'calculator', 'presenter', 'files', 'fullscreen', 'scientific-library', 'inspiration', 'insert-image', 'translator'].includes(item))
     .slice(0, directActionLimit);
   const directActionSet = new Set(directActionItems);
   const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
@@ -8491,6 +8812,7 @@ function Workspace({
         break;
       case 'whiteboard': switchLayer(layer === 'page' ? 'board' : 'page'); break;
       case 'calculator': calc.toggle(); break;
+      case 'translator': openTranslator(); break;
       case 'presenter': togglePresenter(); break;
       case 'files': setFilesOpen((current) => !current); break;
       case 'fullscreen': toggleFullscreen(); break;
@@ -8511,6 +8833,7 @@ function Workspace({
     'zoom-controls': t('التكبير وملاءمة العرض', 'Zoom and fit'),
     whiteboard: layer === 'board' ? t('العودة إلى الصفحة', 'Back to page') : t('السبورة البيضاء', 'Whiteboard'),
     calculator: t('الآلة الحاسبة', 'Calculator'),
+    translator: t('مترجم PDF الذكي', 'Smart PDF translator'),
     presenter: t('مؤشر العرض', 'Presenter pointer'),
     files: t('ملفات المكتبة', 'Library files'),
     fullscreen: t('ملء الشاشة', 'Fullscreen'),
@@ -8529,6 +8852,7 @@ function Workspace({
     'zoom-controls': <StretchHorizontal className="size-4" />,
     whiteboard: <Presentation className="size-4" />,
     calculator: <CalcIcon className="size-4" />,
+    translator: <Languages className="size-4" />,
     presenter: <Crosshair className="size-4" />,
     files: <PanelRight className="size-4" />,
     fullscreen: <Maximize2 className="size-4" />,
@@ -8547,6 +8871,7 @@ function Workspace({
     'zoom-controls': 'workspace-zoom-controls',
     whiteboard: 'button-toggle-whiteboard',
     calculator: 'button-open-calculator',
+    translator: 'button-open-smart-translator',
     presenter: 'button-header-presenter',
     files: 'button-header-toggle-files',
     fullscreen: 'button-header-fullscreen',
@@ -8751,6 +9076,7 @@ function Workspace({
               </IconBtn>
             </div>);
             if (item === 'calculator') return ordered(<IconBtn testId="button-open-calculator" label={mainToolbarLabels[item] + hint('calculator')} active={calc.open} onClick={() => invokeMainToolbarAction(item)}><CalcIcon className="size-4" /></IconBtn>);
+            if (item === 'translator') return ordered(<IconBtn testId="button-open-smart-translator" label={mainToolbarLabels[item]} active={translatorOpen} onClick={() => invokeMainToolbarAction(item)}><Languages className="size-4" /></IconBtn>);
             if (item === 'presenter') return ordered(<IconBtn testId="button-header-presenter" label={mainToolbarLabels[item] + hint('toggleLaser')} active={presenterOn} onClick={() => invokeMainToolbarAction(item)}><Crosshair className="size-4" /></IconBtn>);
             if (item === 'files') return ordered(<IconBtn testId="button-header-toggle-files" label={t('إظهار / إخفاء ملفات المكتبة', 'Show / hide file sidebar') + hint('toggleFiles')} active={filesOpen} expanded={filesOpen} onClick={() => invokeMainToolbarAction(item)}><PanelRight className="size-4" /></IconBtn>);
             if (item === 'fullscreen') return ordered(<IconBtn testId="button-header-fullscreen"
@@ -9426,6 +9752,7 @@ function Workspace({
           />
         )}
         <div ref={containerRef} dir="ltr" onPointerDownCapture={(event) => {
+          if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
           if (consumePdfZoomPickPointer({
             isFullscreenPdf: isPdfFullscreen,
             mode: zoomPickMode,
@@ -9442,21 +9769,25 @@ function Workspace({
           }
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           onPointerMoveCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) {
               pointerHandlers.onPointerMoveCapture(event);
             }
           }}
           onPointerUpCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             finishPptxTouchSwipe(event);
             if (isMiniWhiteboardDirectManipulationTarget(event.target)) return;
             if (presenterOn) stopPress(event);
             else if (!yieldToTeacherSelection) pointerHandlers.onPointerUpCapture(event);
           }}
           onPointerCancelCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           onLostPointerCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
@@ -9586,6 +9917,9 @@ function Workspace({
                     sourcePageWidth={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.w : undefined}
                     sourcePageHeight={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.h : undefined}
                     pdf={pdf}
+                    translatorSelectionActive={translatorOpen && translatorSelectionActive && n === page && layer === 'page' && meta!.kind === 'pdf'}
+                    translatorOcrWords={translatorOpen && translatorOcrSelectionActive && n === page ? translatorOcrResult?.words ?? EMPTY_PDF_OCR_WORDS : EMPTY_PDF_OCR_WORDS}
+                    onTranslatorTextSelected={handleTranslatorTextSelected}
                     pptxRenderer={pptxRenderer}
                     pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
                     pptxTransitionId={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.id : null}
@@ -10186,6 +10520,61 @@ function Workspace({
           progress={pdfAnnotationExportProgress}
           onExport={(pages) => { void exportPdfAnnotations(pages); }}
         />
+        {shortcutOwner && meta?.kind === 'pdf' && layer === 'page' && (
+          <SmartOcrTranslatorPanel
+            open={translatorOpen}
+            onClose={closeTranslator}
+            pageNumber={page}
+            selectionActive={translatorSelectionActive}
+            onStartSelection={() => {
+              setTranslatorSelectionActive(true);
+              setTranslatorOcrSelectionActive(false);
+              setTranslatorSelectedText('');
+              setTranslatorSelectionSource(null);
+            }}
+            onStopSelection={() => {
+              setTranslatorSelectionActive(false);
+              setTranslatorOcrSelectionActive(false);
+            }}
+            selectedText={translatorSelectedText}
+            selectionSource={translatorSelectionSource}
+            query={translatorQuery}
+            onQueryChange={setTranslatorQuery}
+            mode={translatorMode}
+            onModeChange={(mode) => {
+              setTranslatorMode(mode);
+              writeJSON('aew:translator-mode', mode);
+            }}
+            ocrState={translatorOcrState}
+            ocrError={translatorOcrError}
+            ocrText={translatorOcrResult?.text ?? ''}
+            onRunOcr={() => { void runTranslatorOcr(); }}
+            onCancelOcr={() => {
+              cancelTranslatorOcr();
+              setTranslatorSelectionActive(false);
+              setTranslatorOcrSelectionActive(false);
+            }}
+            dictionaryState={translatorDictionaryState}
+            dictionaryError={translatorDictionaryError}
+            matches={translatorMatches}
+            entries={translatorEntries}
+            history={translatorHistory}
+            onSaveEntry={saveTranslatorEntry}
+            onToggleFavorite={toggleTranslatorFavorite}
+            onDeleteEntry={removeTranslatorEntry}
+            onUseHistory={useTranslatorHistory}
+            onCopy={() => { void copyTranslatorText(); }}
+            onExternalTranslate={openExternalTranslator}
+            onSpeak={speakTranslatorText}
+            localVoiceLabel={translatorSpeechVoiceLabel}
+            speechRate={translatorSpeechRate}
+            onSpeechRateChange={(rate) => {
+              const normalized = Math.max(0.75, Math.min(1.5, Math.round(rate * 4) / 4));
+              setTranslatorSpeechRate(normalized);
+              writeJSON('aew:translator-speech-rate', normalized);
+            }}
+          />
+        )}
         <ConfirmDialog
           open={annotationClearPrompt === 'page'}
           onOpenChange={(open) => { if (!open) setAnnotationClearPrompt(null); }}
@@ -10329,6 +10718,7 @@ function Workspace({
 const EMPTY: string[] = [];
 const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
 const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
+const EMPTY_PDF_OCR_WORDS: PdfOcrWord[] = [];
 
 interface SlotProps {
   docId: string; renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean;
@@ -10356,6 +10746,8 @@ interface SlotProps {
   layer: Layer; kind: DocMeta['kind']; imageNote: boolean; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
   onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
+  translatorSelectionActive: boolean; translatorOcrWords: PdfOcrWord[];
+  onTranslatorTextSelected: (text: string, source: 'pdf-text' | 'ocr') => void;
   objects: AnnObj[] | undefined; overlayObjs: AnnObj[] | undefined;
   geometryTools: GeometryToolState | null; onGeometryChange: (state: GeometryToolState | null) => void; onGeometryCommit: (object: AnnObj | AnnObj[]) => void;
   canPasteSelection: boolean;
@@ -10646,9 +11038,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       highlightOpacity={p.highlightOpacity}
       textSize={p.textSize}
       selected={p.selectedKey === annotationKey ? p.selected : []}
-      interactive={p.inputMode === 'write' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
-      moveSelectedObjectInScroll={p.inputMode === 'scroll' && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
-      androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !(p.geometryTools?.tool && p.geometryTools.visible)}
+       interactive={p.inputMode === 'write' && !p.presenter && !p.translatorSelectionActive && !(p.geometryTools?.tool && p.geometryTools.visible)}
+       moveSelectedObjectInScroll={p.inputMode === 'scroll' && !p.presenter && !p.translatorSelectionActive && !(p.geometryTools?.tool && p.geometryTools.visible)}
+       androidAutoInputRouting={p.androidAutoInputRouting && !p.presenter && !p.translatorSelectionActive && !(p.geometryTools?.tool && p.geometryTools.visible)}
       androidFingerWritingEnabled={p.androidFingerWritingEnabled}
       androidFingerOnlyEnabled={p.androidFingerOnlyEnabled}
       onAndroidInputSourceChange={p.onAndroidInputSourceChange}
@@ -10733,6 +11125,21 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             )}
           </>
         )}
+      {p.kind === 'pdf' && p.layer === 'page' && p.current && p.translatorSelectionActive && p.pdf && (
+        <div data-testid={`pdf-translator-selection-surface-${p.n}`}
+          className="pointer-events-none absolute left-0 top-0 z-[12]"
+          style={{ width: p.pageW * p.zoom, height: p.pageH * p.zoom }}>
+          <PdfTextSelectionLayer
+            pdf={p.pdf}
+            pageNumber={p.n}
+            scale={p.zoom}
+            pageHeight={p.pageH * p.zoom}
+            active={p.translatorSelectionActive}
+            ocrWords={p.translatorOcrWords}
+            onTextSelected={p.onTranslatorTextSelected}
+          />
+        </div>
+      )}
       {showPptxAnnotations && p.live && p.objects ? (
         hasMiniExtensions ? (
           <div className="pointer-events-none absolute inset-x-0 top-0 z-[4]" style={{ height: miniFlow.height * p.zoom }}>

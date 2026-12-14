@@ -42,13 +42,15 @@ function seedVersionTwoDatabase(): Promise<void> {
   });
 }
 
-test('rollback opens a newer local database without downgrading or losing library data', async () => {
+test('rollback adds translator stores without downgrading or losing library data', async () => {
   await seedVersionTwoDatabase();
   const db = await openDb();
 
   try {
-    assert.equal(db.version, 2);
+    assert.equal(db.version, 3);
     assert.equal(db.objectStoreNames.contains('future-version-store'), true);
+    assert.equal(db.objectStoreNames.contains('dictionaryEntries'), true);
+    assert.equal(db.objectStoreNames.contains('dictionaryHistory'), true);
     assert.equal((await listDocs()).find((doc) => doc.id === 'saved-pdf')?.lastPage, 2);
     assert.equal((await listFolders()).find((folder) => folder.id === 'saved-folder')?.name, 'Biology');
     const blob = await getBlob('saved-pdf');

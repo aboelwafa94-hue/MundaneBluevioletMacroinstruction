@@ -8,6 +8,7 @@ import {
   FileText,
   ImagePlus,
   Keyboard,
+  Languages,
   MoveVertical,
   PanelRight,
   PenLine,
@@ -39,6 +40,7 @@ export type MainToolbarItem =
   | 'zoom-controls'
   | 'whiteboard'
   | 'calculator'
+  | 'translator'
   | 'presenter'
   | 'files'
   | 'fullscreen'
@@ -70,6 +72,7 @@ export const DEFAULT_MAIN_TOOLBAR_ITEMS: MainToolbarItem[] = [
   'zoom-controls',
   'whiteboard',
   'calculator',
+  'translator',
   'insert-image',
   'inspiration',
   'presenter',
@@ -136,6 +139,17 @@ export const MAIN_TOOLBAR_CATALOG: MainToolbarCatalogEntry[] = [
     descriptionAr: 'افتح الآلة الحاسبة أثناء الشرح.',
     descriptionEn: 'Open the calculator while teaching.',
     icon: Calculator,
+  },
+  {
+    id: 'translator',
+    labelAr: 'المترجم الذكي',
+    labelEn: 'Smart translator',
+    group: 'teaching',
+    groupLabelAr: 'أدوات الشرح',
+    groupLabelEn: 'Teaching tools',
+    descriptionAr: 'حدد نص PDF أو امسح صفحة محليًا وابحث في القاموس.',
+    descriptionEn: 'Select PDF text or scan a page locally and look it up.',
+    icon: Languages,
   },
   {
     id: 'presenter',

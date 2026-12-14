@@ -3837,3 +3837,54 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
   border-color: hsl(var(--gold));
   box-shadow: 0 0 0 2px hsl(var(--gold) / .95);
 }
+
+/* The translator activates one page's selectable PDF.js text layer on demand. */
+.pdf-translation-text-layer.textLayer {
+  color-scheme: only light;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  transform-origin: 0 0;
+  forced-color-adjust: none;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdf-translation-text-layer.textLayer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  transform-origin: 0 0;
+  cursor: text;
+  user-select: text;
+  pointer-events: auto;
+}
+.pdf-translation-text-layer.textLayer > :not(.markedContent),
+.pdf-translation-text-layer.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.pdf-translation-text-layer.textLayer .markedContent { display: contents; }
+.pdf-translation-text-layer.textLayer ::selection {
+  background: hsl(213 93% 55% / .24);
+}
+.pdf-translation-ocr-word {
+  color: transparent;
+  border-radius: 2px;
+  cursor: text;
+  touch-action: none;
+  background: transparent;
+}
+.pdf-translation-ocr-word.is-selected {
+  background: hsl(213 93% 55% / .24);
+  outline: 1px solid hsl(213 93% 55% / .62);
+}

@@ -1,0 +1,257 @@
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+
+export const PDF_OCR_LANGUAGE = 'eng+ara';
+export const PDF_OCR_MAX_EDGE = 2048;
+export const PDF_OCR_MAX_PIXELS = 3_000_000;
+const PDF_OCR_CACHE_LIMIT = 3;
+const OCR_ASSET_BASE = `${(import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'}ocr/`;
+
+export interface PdfOcrWord {
+  text: string;
+  confidence: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  lineIndex: number;
+  wordIndex: number;
+}
+
+export interface PdfPageOcrResult {
+  text: string;
+  confidence: number | null;
+  width: number;
+  height: number;
+  words: PdfOcrWord[];
+}
+
+export interface PdfOcrProgress {
+  status: string;
+  progress: number;
+}
+
+type PdfJsPage = Awaited<ReturnType<PDFDocumentProxy['getPage']>>;
+type TesseractWord = {
+  text?: string;
+  confidence?: number;
+  bbox?: { x0?: number; y0?: number; x1?: number; y1?: number };
+};
+type TesseractWorker = {
+  setParameters(parameters: Record<string, string>): Promise<unknown>;
+  recognize(image: HTMLCanvasElement): Promise<{
+    data: {
+      text?: string;
+      confidence?: number;
+      words?: TesseractWord[];
+      lines?: Array<{ words?: TesseractWord[] }>;
+    };
+  }>;
+  terminate(): Promise<unknown>;
+};
+
+const pageOcrCache = new Map<string, PdfPageOcrResult>();
+const pdfObjectGenerations = new WeakMap<object, number>();
+let nextPdfObjectGeneration = 1;
+
+export function pdfOcrDocumentGeneration(pdf: object): number {
+  let generation = pdfObjectGenerations.get(pdf);
+  if (!generation) {
+    generation = nextPdfObjectGeneration++;
+    pdfObjectGenerations.set(pdf, generation);
+  }
+  return generation;
+}
+
+export function pdfOcrCacheKey(
+  docId: string,
+  pageNumber: number,
+  rotation: number,
+  language = PDF_OCR_LANGUAGE,
+  generation = 0,
+) {
+  return `${docId}\u0000${generation}\u0000${pageNumber}\u0000${rotation}\u0000${language}`;
+}
+
+export function getCachedPdfPageOcr(key: string): PdfPageOcrResult | null {
+  const result = pageOcrCache.get(key);
+  if (!result) return null;
+  pageOcrCache.delete(key);
+  pageOcrCache.set(key, result);
+  return result;
+}
+
+export function cachePdfPageOcr(key: string, result: PdfPageOcrResult) {
+  pageOcrCache.delete(key);
+  pageOcrCache.set(key, result);
+  while (pageOcrCache.size > PDF_OCR_CACHE_LIMIT) {
+    const oldest = pageOcrCache.keys().next().value as string | undefined;
+    if (!oldest) break;
+    pageOcrCache.delete(oldest);
+  }
+}
+
+export function clearPdfPageOcrCache() {
+  pageOcrCache.clear();
+}
+
+export function pdfOcrRenderScale(width: number, height: number): number {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return 1;
+  const edgeScale = PDF_OCR_MAX_EDGE / Math.max(width, height);
+  const pixelScale = Math.sqrt(PDF_OCR_MAX_PIXELS / width / height);
+  return Math.min(2.4, edgeScale, pixelScale);
+}
+
+function abortError() {
+  const error = new Error('تم إلغاء مسح الصفحة');
+  error.name = 'AbortError';
+  return error;
+}
+
+function throwIfAborted(signal: AbortSignal) {
+  if (signal.aborted) throw abortError();
+}
+
+async function renderPageForOcr(
+  page: PdfJsPage,
+  signal: AbortSignal,
+): Promise<{ canvas: HTMLCanvasElement; width: number; height: number }> {
+  const base = page.getViewport({ scale: 1 });
+  const scale = pdfOcrRenderScale(base.width, base.height);
+  const viewport = page.getViewport({ scale });
+  const canvas = document.createElement('canvas');
+  const width = Math.max(1, Math.ceil(viewport.width));
+  const height = Math.max(1, Math.ceil(viewport.height));
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) throw new Error('تعذر تجهيز مساحة الصورة لمسح الصفحة');
+  throwIfAborted(signal);
+
+  const renderTask = page.render({ canvas, canvasContext: context, viewport });
+  const cancelRender = () => {
+    try { renderTask.cancel(); } catch { /* A completed PDF.js render needs no cancellation. */ }
+  };
+  let completed = false;
+  signal.addEventListener('abort', cancelRender, { once: true });
+  try {
+    await renderTask.promise;
+    throwIfAborted(signal);
+    completed = true;
+    return { canvas, width, height };
+  } catch (error) {
+    if (signal.aborted) throw abortError();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', cancelRender);
+    if (!completed) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
+function extractWords(data: {
+  words?: TesseractWord[];
+  lines?: Array<{ words?: TesseractWord[] }>;
+}, width: number, height: number): PdfOcrWord[] {
+  const ordered = data.lines?.length
+    ? data.lines.flatMap((line, lineIndex) => (line.words ?? []).map((word, wordIndex) => ({ word, lineIndex, wordIndex })))
+    : (data.words ?? []).map((word, index) => ({ word, lineIndex: 0, wordIndex: index }));
+  return ordered.flatMap(({ word, lineIndex, wordIndex }) => {
+    const text = word.text?.trim() ?? '';
+    const box = word.bbox;
+    if (!text || !box || !Number.isFinite(box.x0) || !Number.isFinite(box.y0)
+      || !Number.isFinite(box.x1) || !Number.isFinite(box.y1)) return [];
+    const x0 = Math.max(0, Math.min(1, (box.x0 as number) / width));
+    const y0 = Math.max(0, Math.min(1, (box.y0 as number) / height));
+    const x1 = Math.max(x0, Math.min(1, (box.x1 as number) / width));
+    const y1 = Math.max(y0, Math.min(1, (box.y1 as number) / height));
+    if (x1 <= x0 || y1 <= y0) return [];
+    return [{
+      text,
+      confidence: Number.isFinite(word.confidence) ? Number(word.confidence) : 0,
+      x0,
+      y0,
+      x1,
+      y1,
+      lineIndex,
+      wordIndex,
+    }];
+  }).slice(0, 12_000);
+}
+
+export async function recognizePdfPageLocally(
+  pdf: PDFDocumentProxy,
+  pageNumber: number,
+  signal: AbortSignal,
+  onProgress?: (progress: PdfOcrProgress) => void,
+): Promise<PdfPageOcrResult> {
+  let canvas: HTMLCanvasElement | null = null;
+  let worker: TesseractWorker | null = null;
+  let createWorkerPromise: Promise<TesseractWorker> | null = null;
+  let workerTerminated = false;
+  const stopWorker = () => {
+    if (worker && !workerTerminated) {
+      workerTerminated = true;
+      void worker.terminate().catch(() => {});
+    }
+  };
+  signal.addEventListener('abort', stopWorker, { once: true });
+  try {
+    throwIfAborted(signal);
+    const page = await pdf.getPage(pageNumber);
+    throwIfAborted(signal);
+    const rendered = await renderPageForOcr(page, signal);
+    canvas = rendered.canvas;
+
+    onProgress?.({ status: 'loading-models', progress: 0 });
+    const tesseract = await import('tesseract.js');
+    throwIfAborted(signal);
+    createWorkerPromise = tesseract.createWorker(PDF_OCR_LANGUAGE, tesseract.OEM.LSTM_ONLY, {
+      workerPath: `${OCR_ASSET_BASE}worker.min.js`,
+      corePath: `${OCR_ASSET_BASE}core/`,
+      langPath: `${OCR_ASSET_BASE}lang/4.0.0_best_int`,
+      cachePath: 'aew-pdf-translator-v1',
+      cacheMethod: 'write',
+      gzip: true,
+      workerBlobURL: false,
+      logger: (message: { status?: string; progress?: number }) => {
+        onProgress?.({ status: message.status ?? 'recognizing', progress: Math.max(0, Math.min(1, message.progress ?? 0)) });
+      },
+    });
+    worker = await createWorkerPromise;
+    throwIfAborted(signal);
+    await worker.setParameters({
+      tessedit_pageseg_mode: String(tesseract.PSM.AUTO),
+      preserve_interword_spaces: '1',
+      user_defined_dpi: '300',
+    });
+    const result = await worker.recognize(canvas);
+    throwIfAborted(signal);
+    const confidence = Number.isFinite(result.data.confidence) ? Number(result.data.confidence) : null;
+    return {
+      text: result.data.text?.trim() ?? '',
+      confidence,
+      width: rendered.width,
+      height: rendered.height,
+      words: extractWords(result.data, rendered.width, rendered.height),
+    };
+  } catch (error) {
+    if (signal.aborted) throw abortError();
+    throw error;
+  } finally {
+    signal.removeEventListener('abort', stopWorker);
+    if (worker) {
+      if (!workerTerminated) {
+        workerTerminated = true;
+        await worker.terminate().catch(() => {});
+      }
+    } else if (createWorkerPromise) {
+      void createWorkerPromise.then((lateWorker) => lateWorker.terminate()).catch(() => {});
+    }
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}

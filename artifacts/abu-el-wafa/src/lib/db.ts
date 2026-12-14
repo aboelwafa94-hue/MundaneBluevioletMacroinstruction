@@ -8,6 +8,7 @@ import { logAuditEvent } from './audit-log';
 import { clearTrash, getTrashEntry, removeTrashEntry, saveDeletedDocument } from './trash';
 import { decryptBackupText, encryptBackupText, isEncryptedBackupEnvelope } from './backup-crypto';
 import { invalidatePdfCaches } from './pdf-cache-events';
+import { normalizeDictionaryTerm } from './dictionary-text';
 
 export type DocKind = 'pdf' | 'note' | 'pptx';
 export type PaperStyle = 'plain' | 'lined' | 'grid';
@@ -46,6 +47,27 @@ export interface Folder {
 
 export type Layer = 'page' | 'board';
 
+export interface LocalDictionaryEntry {
+  id: string;
+  source: string;
+  sourceLanguage: 'ar' | 'en';
+  meanings: string[];
+  favorite: boolean;
+  updatedAt: number;
+}
+
+export interface TranslatorHistoryItem {
+  id: string;
+  query: string;
+  createdAt: number;
+  source: 'pdf-text' | 'ocr' | 'manual';
+}
+
+interface StoredLocalDictionaryEntry extends LocalDictionaryEntry {
+  sourceNormalized: string;
+  meaningsNormalized: string[];
+}
+
 const DB_NAME = 'abu-el-wafa-studio';
 const THEME_WALLPAPER_KEY = 'aew:theme-wallpaper:';
 const STARTUP_PORTRAIT_KEY = 'aew:startup-splash:portrait';
@@ -81,55 +103,97 @@ class ClosedConnectionError extends Error {
 
 export function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) {
-    dbPromise = new Promise((resolve, reject) => {
-      if (typeof indexedDB === 'undefined') {
-        reject(new Error('IndexedDB غير متاح في هذا المتصفح'));
-        return;
-      }
-      // Do not pin an app build to an older IndexedDB version. Rollbacks can
-      // leave a newer local database in place; opening without a version uses
-      // that existing schema instead of throwing VersionError or risking data.
-      const req = indexedDB.open(DB_NAME);
-      let settled = false;
-      const fail = (error: Error) => {
-        if (settled) return;
-        settled = true;
-        dbPromise = null;
-        reject(error);
-      };
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' });
-        if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
-        if (!db.objectStoreNames.contains('annotations')) db.createObjectStore('annotations');
-      };
-      req.onsuccess = () => {
-        const db = req.result;
-        if (settled) {
-          db.close();
-          return;
-        }
-        settled = true;
-        cachedDb = db;
-        // A schema upgrade requested by another window or tab closes this
-        // connection. Forgetting it lets the next request reopen instead of
-        // reusing a closed handle, which fails every transaction with
-        // "The database connection is closing" until the app restarts.
-        db.onversionchange = () => {
-          db.close();
-          dropConnection(db);
-        };
-        // The browser can also close the connection on its own (storage
-        // pressure, a renderer restart, the origin's data being cleared).
-        db.onclose = () => dropConnection(db);
-        resolve(db);
-      };
-      req.onerror = () => fail(req.error ?? new Error('تعذر فتح قاعدة البيانات المحلية'));
-      req.onblocked = () => fail(new Error('قاعدة البيانات مفتوحة في نافذة أخرى'));
+    let pending: Promise<IDBDatabase>;
+    pending = openLatestDatabaseWithRequiredStores().catch((error: unknown) => {
+      if (dbPromise === pending) dbPromise = null;
+      throw error;
     });
+    dbPromise = pending;
   }
   return dbPromise;
+}
+
+const REQUIRED_STORES = ['docs', 'folders', 'blobs', 'annotations', 'dictionaryEntries', 'dictionaryHistory'] as const;
+
+function ensureDatabaseStores(db: IDBDatabase, transaction: IDBTransaction) {
+  if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' });
+  if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' });
+  if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+  if (!db.objectStoreNames.contains('annotations')) db.createObjectStore('annotations');
+  const entries = db.objectStoreNames.contains('dictionaryEntries')
+    ? transaction.objectStore('dictionaryEntries')
+    : db.createObjectStore('dictionaryEntries', { keyPath: 'id' });
+  if (!entries.indexNames.contains('sourceNormalized')) entries.createIndex('sourceNormalized', 'sourceNormalized');
+  if (!entries.indexNames.contains('meaningsNormalized')) entries.createIndex('meaningsNormalized', 'meaningsNormalized', { multiEntry: true });
+  if (!entries.indexNames.contains('favorite')) entries.createIndex('favorite', 'favorite');
+  if (!entries.indexNames.contains('updatedAt')) entries.createIndex('updatedAt', 'updatedAt');
+  const history = db.objectStoreNames.contains('dictionaryHistory')
+    ? transaction.objectStore('dictionaryHistory')
+    : db.createObjectStore('dictionaryHistory', { keyPath: 'id' });
+  if (!history.indexNames.contains('createdAt')) history.createIndex('createdAt', 'createdAt');
+}
+
+function attachDatabaseLifecycle(db: IDBDatabase): IDBDatabase {
+  cachedDb = db;
+  db.onversionchange = () => {
+    db.close();
+    dropConnection(db);
+  };
+  db.onclose = () => dropConnection(db);
+  return db;
+}
+
+function requestDatabase(version?: number): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = version === undefined ? indexedDB.open(DB_NAME) : indexedDB.open(DB_NAME, version);
+    let settled = false;
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    request.onupgradeneeded = () => ensureDatabaseStores(request.result, request.transaction!);
+    request.onsuccess = () => {
+      const db = request.result;
+      if (settled) {
+        db.close();
+        return;
+      }
+      settled = true;
+      resolve(db);
+    };
+    request.onerror = () => fail(request.error ?? new Error('تعذر فتح قاعدة البيانات المحلية'));
+    request.onblocked = () => fail(new Error('قاعدة البيانات مفتوحة في نافذة أخرى'));
+  });
+}
+
+async function openLatestDatabaseWithRequiredStores(retry = 0): Promise<IDBDatabase> {
+  if (typeof indexedDB === 'undefined') throw new Error('IndexedDB غير متاح في هذا المتصفح');
+  const current = await requestDatabase();
+  const missingStore = REQUIRED_STORES.some((name) => !current.objectStoreNames.contains(name));
+  let missingIndex = false;
+  if (!missingStore) {
+    const entries = current.transaction('dictionaryEntries', 'readonly').objectStore('dictionaryEntries');
+    const history = current.transaction('dictionaryHistory', 'readonly').objectStore('dictionaryHistory');
+    missingIndex = ['sourceNormalized', 'meaningsNormalized', 'favorite', 'updatedAt']
+      .some((name) => !entries.indexNames.contains(name))
+      || !history.indexNames.contains('createdAt');
+  }
+  if (!missingStore && !missingIndex) return attachDatabaseLifecycle(current);
+
+  // Preserve the rollback-safe no-version open. If a new store is needed,
+  // upgrade from the database's actual version rather than assuming a fixed
+  // version that could be older than a database left by a newer app build.
+  const nextVersion = current.version + 1;
+  current.close();
+  try {
+    return attachDatabaseLifecycle(await requestDatabase(nextVersion));
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'VersionError' && retry < 3) {
+      return openLatestDatabaseWithRequiredStores(retry + 1);
+    }
+    throw error;
+  }
 }
 
 function req<T>(r: IDBRequest<T>): Promise<T> {
@@ -207,6 +271,117 @@ export const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+function unpackStoredDictionaryEntry(value: StoredLocalDictionaryEntry): LocalDictionaryEntry {
+  return {
+    id: value.id,
+    source: value.source,
+    sourceLanguage: value.sourceLanguage,
+    meanings: Array.isArray(value.meanings) ? value.meanings : [],
+    favorite: value.favorite === true,
+    updatedAt: Number.isFinite(value.updatedAt) ? value.updatedAt : 0,
+  };
+}
+
+export async function listDictionaryEntries(): Promise<LocalDictionaryEntry[]> {
+  const stored = await run(['dictionaryEntries'], 'readonly', (tx) =>
+    req(tx.objectStore('dictionaryEntries').getAll() as IDBRequest<StoredLocalDictionaryEntry[]>),
+  );
+  return stored.map(unpackStoredDictionaryEntry)
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.source.localeCompare(b.source));
+}
+
+export async function searchLocalDictionaryEntries(query: string): Promise<LocalDictionaryEntry[]> {
+  const normalizedQuery = normalizeDictionaryTerm(query);
+  if (!normalizedQuery) return [];
+  return run(['dictionaryEntries'], 'readonly', async (tx) => {
+    const store = tx.objectStore('dictionaryEntries');
+    const allRequest = req(store.getAll() as IDBRequest<StoredLocalDictionaryEntry[]>);
+    const exactSourceRequest = req(
+      store.index('sourceNormalized').getAll(normalizedQuery) as IDBRequest<StoredLocalDictionaryEntry[]>,
+    );
+    const exactMeaningRequest = req(
+      store.index('meaningsNormalized').getAll(normalizedQuery) as IDBRequest<StoredLocalDictionaryEntry[]>,
+    );
+    const [all, exactSource, exactMeaning] = await Promise.all([allRequest, exactSourceRequest, exactMeaningRequest]);
+    const indexedIds = new Set([...exactSource, ...exactMeaning].map((entry) => entry.id));
+    const matches = new Map<string, LocalDictionaryEntry>();
+    for (const raw of all) {
+      const entry = unpackStoredDictionaryEntry(raw);
+      const sourceMatch = normalizeDictionaryTerm(entry.source).includes(normalizedQuery);
+      const meaningMatch = entry.meanings.some((meaning) => normalizeDictionaryTerm(meaning).includes(normalizedQuery));
+      if (sourceMatch) {
+        matches.set(entry.id, entry);
+      } else if (meaningMatch) {
+        const target = entry.meanings.find((meaning) => normalizeDictionaryTerm(meaning).includes(normalizedQuery))!;
+        const reverse: LocalDictionaryEntry = {
+          ...entry,
+          source: target,
+          sourceLanguage: /[\u0600-\u06ff]/u.test(target) ? 'ar' : 'en',
+          meanings: [entry.source],
+        };
+        matches.set(entry.id, reverse);
+      }
+      // Exact-index hits remain included even if older rows lack a normalized
+      // index value from a prior schema.
+      if (!matches.has(entry.id) && indexedIds.has(entry.id)) matches.set(entry.id, entry);
+    }
+    return [...matches.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+  });
+}
+
+export async function putDictionaryEntry(entry: LocalDictionaryEntry): Promise<void> {
+  const source = entry.source.trim();
+  const meanings = entry.meanings.map((meaning) => meaning.trim()).filter(Boolean);
+  if (!source || meanings.length === 0 || (entry.sourceLanguage !== 'ar' && entry.sourceLanguage !== 'en')) {
+    throw new Error('أدخل كلمة أو عبارة ومعنى واحدًا على الأقل');
+  }
+  const normalized: StoredLocalDictionaryEntry = {
+    ...entry,
+    source,
+    meanings,
+    favorite: entry.favorite === true,
+    updatedAt: Number.isFinite(entry.updatedAt) && entry.updatedAt > 0 ? entry.updatedAt : Date.now(),
+    sourceNormalized: normalizeDictionaryTerm(source),
+    meaningsNormalized: meanings.map(normalizeDictionaryTerm).filter(Boolean),
+  };
+  await run(['dictionaryEntries'], 'readwrite', (tx) =>
+    req(tx.objectStore('dictionaryEntries').put(normalized)),
+  );
+}
+
+export async function deleteDictionaryEntry(id: string): Promise<void> {
+  await run(['dictionaryEntries'], 'readwrite', (tx) => req(tx.objectStore('dictionaryEntries').delete(id)));
+}
+
+export async function listTranslatorHistory(): Promise<TranslatorHistoryItem[]> {
+  const history = await run(['dictionaryHistory'], 'readonly', (tx) =>
+    req(tx.objectStore('dictionaryHistory').getAll() as IDBRequest<TranslatorHistoryItem[]>),
+  );
+  return history.sort((a, b) => b.createdAt - a.createdAt).slice(0, 100);
+}
+
+export async function addTranslatorHistory(query: string, source: TranslatorHistoryItem['source']): Promise<void> {
+  const cleaned = query.trim();
+  const normalized = normalizeDictionaryTerm(cleaned);
+  if (!cleaned || !normalized) return;
+  const item: TranslatorHistoryItem = {
+    id: `lookup:${source}:${encodeURIComponent(normalized)}`,
+    query: cleaned,
+    createdAt: Date.now(),
+    source,
+  };
+  await run(['dictionaryHistory'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('dictionaryHistory');
+    const existing = await req(store.getAll() as IDBRequest<TranslatorHistoryItem[]>);
+    await req(store.put(item));
+    const stale = [...existing, item]
+      .filter((entry) => entry.id !== item.id)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(99);
+    for (const oldItem of stale) await req(store.delete(oldItem.id));
+  });
+}
 
 /* ---------- docs ---------- */
 export async function listDocs(): Promise<DocMeta[]> {
@@ -773,6 +948,9 @@ export interface LocalBackup {
   folders: Folder[];
   annotations: Array<{ key: IDBValidKey; value: unknown }>;
   blobs: Array<{ key: IDBValidKey; type: string; data: string }>;
+  /** Optional so backups created before the local dictionary remain restorable. */
+  dictionaryEntries?: LocalDictionaryEntry[];
+  dictionaryHistory?: TranslatorHistoryItem[];
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -794,7 +972,7 @@ function blobToBase64(blob: Blob): Promise<string> {
  * default output stays the unchanged plain `abu-el-wafa-local-backup` v1 format.
  */
 export async function exportLocalBackup(options?: { passphrase?: string }): Promise<Blob> {
-  const snapshot = await run(['docs', 'folders', 'blobs', 'annotations'], 'readonly', async (tx) => {
+  const snapshot = await run(['docs', 'folders', 'blobs', 'annotations', 'dictionaryEntries', 'dictionaryHistory'], 'readonly', async (tx) => {
     const docs = await req(tx.objectStore('docs').getAll() as IDBRequest<DocMeta[]>);
     const folders = await req(tx.objectStore('folders').getAll() as IDBRequest<Folder[]>);
     const blobStore = tx.objectStore('blobs');
@@ -803,11 +981,19 @@ export async function exportLocalBackup(options?: { passphrase?: string }): Prom
     const annStore = tx.objectStore('annotations');
     const annKeys = await req(annStore.getAllKeys());
     const annValues = await req(annStore.getAll());
+    const dictionaryEntries = await req(
+      tx.objectStore('dictionaryEntries').getAll() as IDBRequest<StoredLocalDictionaryEntry[]>,
+    );
+    const dictionaryHistory = await req(
+      tx.objectStore('dictionaryHistory').getAll() as IDBRequest<TranslatorHistoryItem[]>,
+    );
     return {
       docs,
       folders,
       blobs: blobKeys.map((key, index) => ({ key, value: blobValues[index] })),
       annotations: annKeys.map((key, index) => ({ key, value: annValues[index] })),
+      dictionaryEntries: dictionaryEntries.map(unpackStoredDictionaryEntry),
+      dictionaryHistory,
     };
   });
   const blobs: LocalBackup['blobs'] = [];
@@ -832,6 +1018,8 @@ export async function exportLocalBackup(options?: { passphrase?: string }): Prom
     folders: snapshot.folders,
     annotations: snapshot.annotations,
     blobs,
+    dictionaryEntries: snapshot.dictionaryEntries,
+    dictionaryHistory: snapshot.dictionaryHistory,
   };
   const plainText = JSON.stringify(backup);
   if (options?.passphrase) {
@@ -863,7 +1051,9 @@ function isLocalBackup(value: unknown): value is LocalBackup {
     && Array.isArray(backup.docs)
     && Array.isArray(backup.folders)
     && Array.isArray(backup.annotations)
-    && Array.isArray(backup.blobs);
+    && Array.isArray(backup.blobs)
+    && (backup.dictionaryEntries === undefined || Array.isArray(backup.dictionaryEntries))
+    && (backup.dictionaryHistory === undefined || Array.isArray(backup.dictionaryHistory));
 }
 
 function isBase64Data(value: string) {
@@ -927,6 +1117,28 @@ function validateLocalBackup(value: unknown): asserts value is LocalBackup {
     }
     if (preferenceKeys.has(pair[0])) throw new Error('تحتوي النسخة الاحتياطية على تفضيل مكرر');
     preferenceKeys.add(pair[0]);
+  }
+
+  const dictionaryEntryIds = new Set<string>();
+  for (const entry of value.dictionaryEntries ?? []) {
+    if (!entry || typeof entry.id !== 'string' || !entry.id || typeof entry.source !== 'string'
+      || !entry.source.trim() || (entry.sourceLanguage !== 'ar' && entry.sourceLanguage !== 'en')
+      || !Array.isArray(entry.meanings) || entry.meanings.some((meaning) => typeof meaning !== 'string')
+      || typeof entry.favorite !== 'boolean' || !Number.isFinite(entry.updatedAt)) {
+      throw new Error('مدخل قاموس غير صالح في النسخة الاحتياطية');
+    }
+    if (dictionaryEntryIds.has(entry.id)) throw new Error('تحتوي النسخة الاحتياطية على مدخل قاموس مكرر');
+    dictionaryEntryIds.add(entry.id);
+  }
+  const historyIds = new Set<string>();
+  for (const item of value.dictionaryHistory ?? []) {
+    if (!item || typeof item.id !== 'string' || !item.id || typeof item.query !== 'string'
+      || !item.query.trim() || !Number.isFinite(item.createdAt)
+      || !['pdf-text', 'ocr', 'manual'].includes(item.source)) {
+      throw new Error('سجل بحث غير صالح في النسخة الاحتياطية');
+    }
+    if (historyIds.has(item.id)) throw new Error('تحتوي النسخة الاحتياطية على سجل بحث مكرر');
+    historyIds.add(item.id);
   }
 
   const blobKeys = new Set<string>();
@@ -1019,7 +1231,7 @@ async function applyLocalBackup(file: File, options?: { passphrase?: string }): 
   const previousPreferences = readLocalPreferences();
   try {
     replaceLocalPreferences(backup.preferences);
-    await run(['docs', 'folders', 'blobs', 'annotations'], 'readwrite', async (tx) => {
+    await run(['docs', 'folders', 'blobs', 'annotations', 'dictionaryEntries', 'dictionaryHistory'], 'readwrite', async (tx) => {
       for (const name of ['docs', 'folders', 'blobs', 'annotations']) await req(tx.objectStore(name).clear());
       const docs = tx.objectStore('docs');
       for (const item of documents) await req(docs.put(item));
@@ -1029,6 +1241,28 @@ async function applyLocalBackup(file: File, options?: { passphrase?: string }): 
       for (const item of blobs) await req(blobStore.put(item.value, item.key));
       const annotationStore = tx.objectStore('annotations');
       for (const item of backup.annotations) await req(annotationStore.put(item.value, item.key));
+      // Pre-dictionary v1 backups stay valid and do not silently erase newer
+      // personal vocabulary when restored.
+      if (backup.dictionaryEntries) {
+        const dictionaryStore = tx.objectStore('dictionaryEntries');
+        await req(dictionaryStore.clear());
+        for (const entry of backup.dictionaryEntries) {
+          const meanings = entry.meanings.map((meaning) => meaning.trim()).filter(Boolean);
+          const stored: StoredLocalDictionaryEntry = {
+            ...entry,
+            source: entry.source.trim(),
+            meanings,
+            sourceNormalized: normalizeDictionaryTerm(entry.source),
+            meaningsNormalized: meanings.map(normalizeDictionaryTerm).filter(Boolean),
+          };
+          await req(dictionaryStore.put(stored));
+        }
+      }
+      if (backup.dictionaryHistory) {
+        const historyStore = tx.objectStore('dictionaryHistory');
+        await req(historyStore.clear());
+        for (const item of backup.dictionaryHistory.slice(-100)) await req(historyStore.put(item));
+      }
     });
   } catch (error) {
     try { replaceLocalPreferences(previousPreferences); } catch { /* Existing preferences were captured before restore. */ }
