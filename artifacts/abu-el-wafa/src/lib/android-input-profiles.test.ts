@@ -127,6 +127,42 @@ test('profile keys are scoped to each document or surface', () => {
   );
 });
 
+test('switching documents and reopening restores both independent source profiles', () => {
+  const storage = new MemoryStorage();
+  const docAStylus = stylusDefaults();
+  let docA = readAndroidInputProfiles(storage, 'pdf-a', docAStylus);
+  const docAFinger = structuredClone(docA.profiles.finger);
+  docAFinger.selectedTool = 'pencil';
+  docAFinger.tools.pencil = { color: '#cc2200', width: 4, opacity: 55 };
+  docA = replaceAndroidInputProfile(docA, 'finger', docAFinger);
+  assert.equal(writeAndroidInputProfiles(storage, 'pdf-a', docA), true);
+
+  const docBStylus = {
+    selectedTool: 'highlight',
+    tools: { highlight: { color: '#ffe600', width: 10, opacity: 40 } },
+    presets: [{ brush: 'marker', widths: [8, 12, 16] }],
+  };
+  let docB = readAndroidInputProfiles(storage, 'pdf-b', docBStylus);
+  const docBStylusEdited = {
+    ...docB.profiles.stylus,
+    tools: { highlight: { color: '#00aa77', width: 14, opacity: 65 } },
+  };
+  docB = replaceAndroidInputProfile(docB, 'stylus', docBStylusEdited);
+  const docBFinger = structuredClone(docB.profiles.finger);
+  docBFinger.selectedTool = 'pen';
+  docBFinger.tools.pen = { color: '#663399', width: 3, opacity: 90 };
+  docB = replaceAndroidInputProfile(docB, 'finger', docBFinger);
+  assert.equal(writeAndroidInputProfiles(storage, 'pdf-b', docB), true);
+
+  const reopenedB = readAndroidInputProfiles(storage, 'pdf-b', docBStylus);
+  const reopenedA = readAndroidInputProfiles(storage, 'pdf-a', docAStylus);
+
+  assert.deepEqual(reopenedA.profiles.stylus, docAStylus);
+  assert.deepEqual(reopenedA.profiles.finger, docAFinger);
+  assert.deepEqual(reopenedB.profiles.stylus, docBStylusEdited);
+  assert.deepEqual(reopenedB.profiles.finger, docBFinger);
+});
+
 test('unreadable profile data falls back safely without mutating the legacy settings', () => {
   const storage = new MemoryStorage();
   storage.setItem(androidInputProfilesStorageKey('document-a'), '{broken');

@@ -35,6 +35,28 @@ test('Android shape settings hydrate from the current surface without reloading 
   assert.doesNotMatch(dependencies, /\bshapeToolSettings\b/);
 });
 
+test('Android profile writes cannot cross into a surface before its state is loaded', async () => {
+  const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
+  const saveStart = workspace.indexOf('useEffect(() => {\n    if (!androidAutoInputRouting || !toolStateReady || androidProfileReadySurface !== toolSurface) return;');
+  const saveEnd = workspace.indexOf('\n  }, [', saveStart);
+  const saveEffect = saveStart >= 0 && saveEnd > saveStart ? workspace.slice(saveStart, saveEnd) : '';
+  const hydrateStart = workspace.indexOf('useLayoutEffect(() => {\n    if (!shortcutOwner) return;\n    const nextPrefs');
+  const hydrateEnd = workspace.indexOf('const highlightBehindInk', hydrateStart);
+  const hydrateEffect = hydrateStart >= 0 && hydrateEnd > hydrateStart
+    ? workspace.slice(hydrateStart, hydrateEnd)
+    : '';
+
+  assert.ok(saveEffect, 'expected the active profile persistence effect');
+  assert.match(saveEffect, /!toolStateReady \|\| androidProfileReadySurface !== toolSurface/);
+  assert.match(saveEffect, /cached\.surfaceId !== toolSurface/);
+  assert.match(saveEffect, /replaceAndroidInputProfile\(cached\.profiles,\s*activeAndroidInputSourceRef\.current,\s*current\)/);
+  assert.match(saveEffect, /writeAndroidInputProfiles\(window\.localStorage,\s*toolSurface,\s*profiles\)/);
+  assert.ok(hydrateEffect, 'expected active surface hydration');
+  assert.match(hydrateEffect, /setToolStateSurface\(toolSurface\)/);
+  assert.match(hydrateEffect, /readAndroidInputProfiles\(window\.localStorage,\s*toolSurface,\s*legacyProfile\)/);
+  assert.match(hydrateEffect, /androidInputProfilesRef\.current = \{ surfaceId: toolSurface, profiles \}/);
+});
+
 test('Finger profiles do not inherit stylus-only pressure settings', async () => {
   const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
   assert.match(workspace, /if \(source === 'finger'\) prefs\.eraserPressureEnabled = false/);
