@@ -60,6 +60,48 @@ test('saved source profiles restore independently without changing the Stylus va
   assert.notEqual(restored.profiles.stylus, restored.profiles.finger);
 });
 
+test('per-source profiles preserve all selected-tool, brush, shape, quick-color, and opacity settings', () => {
+  const storage = new MemoryStorage();
+  const legacy = {
+    prefs: {
+      tool: 'pen', brush: 'fountain', brushPresetId: 'custom-fountain', ink: '#123456', hl: '#ffe600',
+      level: 2, shape: 'rect', eraserMode: 'area', shapeOpacity: 64,
+    },
+    drawingToolSettings: {
+      profiles: {
+        fountain: { color: '#123456', width: 2.4, opacity: 82, pressureSensitivity: 150 },
+        highlight: { color: '#ffe600', width: 12, opacity: 40, straightHighlight: true },
+      },
+      palettes: { ink: ['#123456', '#222222'], highlight: ['#ffe600'] },
+    },
+    shapeToolSettings: {
+      defaultStyle: { color: '#123456', width: 2.2, strokeOpacity: 0.8, fillOpacity: 0.2 },
+      tools: { rect: { color: '#00aa77', width: 4.5, filled: true, fillOpacity: 0.7 } },
+    },
+    penPresets: [{ brush: 'fountain', color: '#123456', level: 2, width: 2.4 }],
+    activePenPreset: 0,
+    quickColors: ['#dc2626', '#111827', '#2563eb'],
+    quickColorOpacities: [null, 45, 90],
+  };
+  const initial = readAndroidInputProfiles(storage, 'document-a', legacy);
+  const finger = structuredClone(initial.profiles.finger);
+  finger.prefs = { ...finger.prefs, tool: 'pencil', brush: 'pencil', ink: '#cc2200', shapeOpacity: 100 };
+  finger.drawingToolSettings.profiles.fountain.color = '#cc2200';
+  finger.drawingToolSettings.profiles.fountain.width = 5;
+  finger.shapeToolSettings.tools.rect = { ...finger.shapeToolSettings.tools.rect, color: '#0066cc' };
+  finger.penPresets[0]!.color = '#0066cc';
+  finger.activePenPreset = 0;
+  finger.quickColors[0] = '#008866';
+  finger.quickColorOpacities[1] = 70;
+
+  const updated = replaceAndroidInputProfile(initial, 'finger', finger);
+  assert.equal(writeAndroidInputProfiles(storage, 'document-a', updated), true);
+  const restored = readAndroidInputProfiles(storage, 'document-a', legacy);
+
+  assert.deepEqual(restored.profiles.stylus, legacy);
+  assert.deepEqual(restored.profiles.finger, finger);
+});
+
 test('profile keys are scoped to each document or surface', () => {
   const storage = new MemoryStorage();
   const documentProfiles = readAndroidInputProfiles(storage, 'document-a', stylusDefaults());

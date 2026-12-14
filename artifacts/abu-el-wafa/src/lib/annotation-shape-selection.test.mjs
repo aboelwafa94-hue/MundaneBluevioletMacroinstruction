@@ -58,7 +58,7 @@ test('temporary post-recognition selection resumes the original ink tool on empt
     source.indexOf("} else if (pointerTool === 'select')"),
     source.indexOf("} else if (pointerTool === 'text')"),
   );
-  assert.match(source, /const returnStyle: TemporarySelectionReturnStyle = \{[\s\S]*?type: stroke\.type,[\s\S]*?pressureSensitivity: drawingProfile\.pressureSensitivity/);
+  assert.match(source, /const returnStyle: TemporarySelectionReturnStyle = \{[\s\S]*?type: stroke\.type,[\s\S]*?pressureSensitivity: profile\.pressureSensitivity/);
   assert.match(source, /onTemporarySelectionReturnStyleChange\?\.\(returnStyle\)/);
   assert.match(selection, /const resumeStyle = temporarySelectionReturnStyle \?\? temporarySelectionReturnStyleRef\.current/);
   assert.match(selection, /const resumeTool = inkToolForTemporarySelection\(resumeStyle\)/);

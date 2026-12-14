@@ -601,6 +601,7 @@ interface Gesture {
   kind: string; sx: number; sy: number; moved: boolean; lx?: number; ly?: number; lt?: number; fx?: number; fy?: number;
   additive?: boolean;
   pressureMin?: number; pressureMax?: number; pressureFactor?: number; pointerType?: string;
+  drawingProfileSnapshot?: DrawingToolProfile;
   tiltObserved?: boolean;
   resize?: { handle: string; start: AnnObj; box: Box };
   rotation?: { start: EditableGeometry; center: { x: number; y: number }; pointerAngle: number };
@@ -714,12 +715,19 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const svg = svgRef.current;
     if (!svg || !androidAutoInputRouting || !onAndroidInputSourceChange) return;
     const onPointerDown = (event: PointerEvent) => {
+      if (!canUseAnnotationPointerForPlatform(
+        event.pointerType,
+        androidAutoInputRouting,
+        androidFingerWritingEnabled,
+        interactive,
+        androidFingerOnlyEnabled,
+      )) return;
       const source = androidInputSourceForPointer(event.pointerType, event.isPrimary, androidFingerWritingEnabled);
       if (source) inputSourceChangeRef.current?.(source);
     };
     svg.addEventListener('pointerdown', onPointerDown);
     return () => svg.removeEventListener('pointerdown', onPointerDown);
-  }, [androidAutoInputRouting, androidFingerWritingEnabled, onAndroidInputSourceChange]);
+  }, [androidAutoInputRouting, androidFingerOnlyEnabled, androidFingerWritingEnabled, interactive, onAndroidInputSourceChange]);
   const [draft, setDraft] = useState<AnnObj | null>(null);
   const [angleConstruction, setAngleConstructionState] = useState<AngleConstruction | null>(null);
   const angleConstructionRef = useRef<AngleConstruction | null>(null);
@@ -897,7 +905,12 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
       ...(shape.type === 'arrow' && shape.doubleHead ? { doubleHead: true } : {}),
     };
   };
-  const commitRecognizedShape = (stroke: StrokeObj, shape: RecognizedShape, pressureWidthFactor = 1) => {
+  const commitRecognizedShape = (
+    stroke: StrokeObj,
+    shape: RecognizedShape,
+    pressureWidthFactor = 1,
+    profile: DrawingToolProfile = drawingProfile,
+  ) => {
     const converted = makeRecognizedAnnotation(stroke, shape, pressureWidthFactor);
     commitObjects([...objectsRef.current, converted]);
     onSelect([converted.id]);
@@ -909,7 +922,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
       brushPresetId: stroke.brushPresetId,
       opacity: stroke.opacity,
       roundness: stroke.roundness,
-      pressureSensitivity: drawingProfile.pressureSensitivity,
+      pressureSensitivity: profile.pressureSensitivity,
     };
     temporarySelectionReturnStyleRef.current = returnStyle;
     onTemporarySelectionReturnStyleChange?.(returnStyle);
@@ -1347,6 +1360,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     gesture.current = {
       kind: pointerTool, sx: p.x, sy: p.y, moved: false, lx: e.clientX, ly: e.clientY, lt: e.timeStamp, fx: p.x, fy: p.y,
       pointerType: e.pointerType,
+      ...(androidAutoInputRouting ? { drawingProfileSnapshot: drawingProfile } : {}),
       tiltObserved: inputSample.tiltObserved,
       ...(Number.isFinite(pressure)
         ? { pressureMin: pressure, pressureMax: pressure, ...(e.pointerType === 'pen' && pressure > 0 && penSettings.pressureMode === 'auto' ? { pressureFactor: penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity) } : {}) }
@@ -1632,6 +1646,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     if (!pointerInteractive || activePointer.current?.id !== e.pointerId) return;
     const g = gesture.current;
     if (!g) return;
+    const strokeProfile = g.drawingProfileSnapshot ?? drawingProfile;
     e.preventDefault();
     const events = (e.nativeEvent.getCoalescedEvents?.() ?? []) as PointerEvent[];
     const list = orderAndDedupePointerSamples(events, e.nativeEvent);
@@ -1685,7 +1700,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
           };
           if (startsNewSegment) breaks.push(pts.length / 2);
           const factor = ev.pointerType === 'pen' && penSettings.pressureMode === 'auto'
-            ? penFactor(ev, 1, drawingProfile.pressureSensitivity) : (g.pressureFactor ?? 1);
+            ? penFactor(ev, 1, strokeProfile.pressureSensitivity) : (g.pressureFactor ?? 1);
           if (penSettings.gapRepair && !startsNewSegment && gapPx > 8) {
             const steps = Math.min(4, Math.max(1, Math.ceil(gapPx / 8)));
             for (let step = 1; step < steps; step++) {
@@ -1860,6 +1875,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     const g = gesture.current;
     gesture.current = null;
     if (!g) return;
+    const strokeProfile = g.drawingProfileSnapshot ?? drawingProfile;
     if (g.kind === 'curve') {
       const d = draftRef.current;
       draftRef.current = null;
@@ -1874,7 +1890,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
       }
       if (g.pointerType === 'pen') onPressureCapability(hasVariablePressure(g) ? 'available' : 'undetected');
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
-        const completed = finalizeDrawingStroke(d, g, scale, penSettings, drawingProfile);
+        const completed = finalizeDrawingStroke(d, g, scale, penSettings, strokeProfile);
         const anchors = fitStrokeToCurve(completed.points, g.curveMode ?? 'freehand');
         if (anchors.length >= 2) {
           const pressureFactor = smartShapePressureWidth(1, completed.widths, hasVariablePressure(g));
@@ -1905,9 +1921,9 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         onPressureCapability(hasVariablePressure(g) ? 'available' : 'undetected');
       }
       if (d && (d.type === 'pen' || d.type === 'highlight')) {
-        const completed = finalizeDrawingStroke(d, g, scale, penSettings, drawingProfile);
+        const completed = finalizeDrawingStroke(d, g, scale, penSettings, strokeProfile);
         if (heldShapePreview?.stroke.id === completed.id) {
-          commitRecognizedShape(heldShapePreview.stroke, heldShapePreview.shape, heldShapePreview.pressureWidthFactor);
+          commitRecognizedShape(heldShapePreview.stroke, heldShapePreview.shape, heldShapePreview.pressureWidthFactor, strokeProfile);
         } else commitObjects([...objectsRef.current, completed]);
       }
     } else if (g.kind === 'angle-first') {
@@ -2080,7 +2096,10 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
           onPressureCapability(hasVariablePressure(currentGesture) ? 'available' : 'undetected');
         }
         if (currentDraft.type === 'pen' || currentDraft.type === 'highlight') {
-          commitObjects([...objectsRef.current, finalizeDrawingStroke(currentDraft, currentGesture, scale, penSettings, drawingProfile)]);
+          commitObjects([...objectsRef.current, finalizeDrawingStroke(
+            currentDraft, currentGesture, scale, penSettings,
+            currentGesture.drawingProfileSnapshot ?? drawingProfile,
+          )]);
         } else if (currentDraft.type === 'polyline' && currentDraft.arrowHead && currentDraft.points.length >= 6) {
           commitObjects([...objectsRef.current, currentDraft]);
         } else if ('x2' in currentDraft && Math.hypot(currentDraft.x2 - currentDraft.x1, currentDraft.y2 - currentDraft.y1) > 2 / scale) {
@@ -2133,7 +2152,9 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
         reportPressure(hasVariablePressure(currentGesture) ? 'available' : 'undetected');
       }
       if (d.type === 'pen' || d.type === 'highlight') {
-        commitFn([...objs, finalizeDrawingStroke(d, currentGesture, sc, settings, profile)]);
+        commitFn([...objs, finalizeDrawingStroke(
+          d, currentGesture, sc, settings, currentGesture.drawingProfileSnapshot ?? profile,
+        )]);
       }
       else if (d.type === 'polyline' && d.arrowHead && d.points.length >= 6) commitFn([...objs, d]);
       else if ('x2' in d && Math.hypot(d.x2 - d.x1, d.y2 - d.y1) > 2 / sc) commitFn([...objs, d]);

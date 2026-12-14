@@ -441,6 +441,8 @@ function normalizeAndroidToolProfile(value: unknown, fallback: AndroidToolProfil
   const candidate = value && typeof value === 'object' && !Array.isArray(value)
     ? value as Partial<AndroidToolProfile>
     : {};
+  const prefs = normalizeToolPreferences(candidate.prefs, fallback.prefs);
+  if (source === 'finger') prefs.eraserPressureEnabled = false;
   const drawingToolSettings = normalizeDrawingToolSettings(candidate.drawingToolSettings, fallback.drawingToolSettings);
   if (source === 'finger') {
     const defaultPressure = defaultDrawingToolSettings();
@@ -452,7 +454,7 @@ function normalizeAndroidToolProfile(value: unknown, fallback: AndroidToolProfil
     }
   }
   return {
-    prefs: normalizeToolPreferences(candidate.prefs, fallback.prefs),
+    prefs,
     drawingToolSettings,
     shapeToolSettings: normalizeShapeToolSettings(candidate.shapeToolSettings, fallback.shapeToolSettings),
     penPresets: normalizePenPresets(candidate.penPresets, fallback.penPresets),
@@ -3997,10 +3999,18 @@ function Workspace({
     const nextDrawingToolSettings = readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset, toolSurface);
     setToolStateSurface(toolSurface);
     if (androidAutoInputRouting) {
+      const nextShapeToolSettings = normalizeShapeToolSettings(
+        firstStoredToolState(
+          readJSON<ShapeToolSettings | null>(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, toolSurface), null),
+          readJSON<ShapeToolSettings | null>(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, docId), null),
+          readJSON<ShapeToolSettings | null>(SHAPE_TOOL_SETTINGS_KEY, null),
+        ),
+        defaultShapeToolSettings({ color: nextPrefs.toolColors.shape, width: nextPrefs.toolSizes.shape }),
+      );
       const legacyProfile: AndroidToolProfile = {
         prefs: nextPrefs,
         drawingToolSettings: nextDrawingToolSettings,
-        shapeToolSettings,
+        shapeToolSettings: nextShapeToolSettings,
         penPresets: nextPresets,
         activePenPreset: nextActivePreset,
         quickColors: nextQuickColors,
@@ -4030,7 +4040,7 @@ function Workspace({
       setDrawingToolSettings(nextDrawingToolSettings);
     }
   }, [
-    androidAutoInputRouting, applyAndroidToolProfile, docId, initialView.prefs, shapeToolSettings,
+    androidAutoInputRouting, applyAndroidToolProfile, docId, initialView.prefs,
     shortcutOwner, toolPrefsStorageKey, toolSurface, viewStateScope,
   ]);
   const highlightBehindInk = drawingToolSettings.profiles.highlight.highlightBehindInk;
@@ -9976,7 +9986,8 @@ function Workspace({
             eraserSensitivity={prefs.eraserSensitivity}
             onEraserSensitivity={(value) => setPrefs((current) => ({ ...current, eraserSensitivity: value }))}
             eraserPressureEnabled={prefs.eraserPressureEnabled}
-            eraserPressureAvailable={pressureCapability === 'available'}
+            eraserPressureAvailable={pressureCapability === 'available'
+              && (!androidAutoInputRouting || activeAndroidInputSource === 'stylus')}
             onEraserPressureEnabled={(enabled) => setPrefs((current) => ({
               ...current, eraserPressureEnabled: pressureCapability === 'available' && enabled,
             }))}

@@ -19,6 +19,29 @@ test('quick colors and drawing profiles load from and save to local storage', as
   assert.match(workspace, /replaceAndroidInputProfile\(cached\.profiles,\s*activeAndroidInputSourceRef\.current,\s*current\)[\s\S]*writeAndroidInputProfiles\(window\.localStorage,\s*toolSurface,\s*profiles\)/);
 });
 
+test('Android shape settings hydrate from the current surface without reloading on every edit', async () => {
+  const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
+  const start = workspace.indexOf('useLayoutEffect(() => {\n    if (!shortcutOwner) return;\n    const nextPrefs');
+  const end = workspace.indexOf('const highlightBehindInk', start);
+  const hydration = start >= 0 && end > start ? workspace.slice(start, end) : '';
+  const dependencies = hydration.slice(hydration.lastIndexOf('}, ['));
+
+  assert.ok(hydration, 'expected the active tool-surface hydration effect');
+  assert.match(hydration, /const nextShapeToolSettings = normalizeShapeToolSettings/);
+  assert.match(hydration, /documentSettingKey\(SHAPE_TOOL_SETTINGS_KEY,\s*toolSurface\)/);
+  assert.match(hydration, /documentSettingKey\(SHAPE_TOOL_SETTINGS_KEY,\s*docId\)/);
+  assert.match(hydration, /readJSON<ShapeToolSettings \| null>\(SHAPE_TOOL_SETTINGS_KEY,\s*null\)/);
+  assert.match(hydration, /shapeToolSettings:\s*nextShapeToolSettings/);
+  assert.doesNotMatch(dependencies, /\bshapeToolSettings\b/);
+});
+
+test('Finger profiles do not inherit stylus-only pressure settings', async () => {
+  const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
+  assert.match(workspace, /if \(source === 'finger'\) prefs\.eraserPressureEnabled = false/);
+  assert.match(workspace, /eraserPressureAvailable=\{pressureCapability === 'available'[\s\S]*activeAndroidInputSource === 'stylus'\)\}/);
+  assert.match(workspace, /pressureModeEnabled=\{penSettings\.pressureMode === 'auto' && \(!androidAutoInputRouting \|\| activeAndroidInputSource === 'stylus'\)\}/);
+});
+
 test('editing a quick color slot saves that slot and applies it to the active tool', async () => {
   const toolbar = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
   const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');

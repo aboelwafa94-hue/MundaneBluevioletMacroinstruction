@@ -59,6 +59,20 @@ test('Android touch setting persists locally and keeps the active-pen touch guar
   assert.match(adapters, /if \(androidFingerOnlyEnabled && pointerType === 'pen'\) return false/);
 });
 
+test('Android source changes only for accepted drawing pointers and keeps the profile fixed for a stroke', () => {
+  assert.match(annotation, /if \(!canUseAnnotationPointerForPlatform\([\s\S]*?interactive,[\s\S]*?androidFingerOnlyEnabled,[\s\S]*?\)\) return;[\s\S]*?androidInputSourceForPointer/);
+  assert.match(annotation, /drawingProfileSnapshot: drawingProfile/);
+  assert.match(annotation, /const strokeProfile = g\.drawingProfileSnapshot \?\? drawingProfile/);
+  assert.match(annotation, /penFactor\(ev, 1, strokeProfile\.pressureSensitivity\)/);
+  assert.match(annotation, /finalizeDrawingStroke\(d, g, scale, penSettings, strokeProfile\)/);
+});
+
+test('two-finger Android gestures cancel the active finger draft before pinch handling', () => {
+  assert.match(inputMode, /if \(pointerMode === 'write'\) pointersToCancel\.add\(firstId\)/);
+  assert.match(inputMode, /contact\.target\.dispatchEvent\(new PointerEvent\('pointercancel'/);
+  assert.match(annotation, /const cancelPointer = \(e: React\.PointerEvent<SVGSVGElement>\) => \{[\s\S]*?draftRef\.current = null;[\s\S]*?setDraft\(null\)/);
+});
+
 test('pen input keeps every coalesced sample and batches SVG draft renders by frame', () => {
   assert.match(annotation, /getCoalescedEvents\?\.\(\)/);
   assert.match(annotation, /const scheduleDraftRender = \(next: AnnObj \| null\)/);
