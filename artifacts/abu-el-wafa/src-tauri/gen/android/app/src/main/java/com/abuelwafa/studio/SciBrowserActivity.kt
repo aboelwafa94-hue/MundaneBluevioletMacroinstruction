@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -37,19 +38,20 @@ import kotlin.concurrent.thread
 /**
  * Scientific Browser for Android: its own Activity, separate from the Tauri activity and the PDF reader.
  * Plain WebView with no JavaScript bridge, so a visited site cannot reach app files, databases or commands.
- * Nothing is remembered: cookies, storage, cache and history are wiped when the screen closes.
+ * The general browser is ephemeral; its separate process wipes cookies, storage and cache on close.
+ * AssistantBrowserActivity uses a different process/profile and preserves its website sessions.
  * Downloads: only direct .glb/.gltf files, only after the user taps "download", https only, max 100 MB,
  * saved to a private staging folder. Importing into the library is a second, separate approval in the app.
  */
-class SciBrowserActivity : AppCompatActivity() {
+open class SciBrowserActivity : AppCompatActivity() {
   private lateinit var web: WebView
   private lateinit var urlField: EditText
   private lateinit var progress: ProgressBar
   private lateinit var backButton: Button
   private lateinit var forwardButton: Button
   private var focusedPanel = false
-  private var chatgptPanel = false
-  private var chatgptMinimized = false
+  private var assistantPanel = false
+  private var assistantMinimized = false
   private var panelBar: LinearLayout? = null
   private var panelBubble: TextView? = null
   private var resizeHandle: TextView? = null
@@ -57,9 +59,31 @@ class SciBrowserActivity : AppCompatActivity() {
   private var panelWidth = 0
   private var panelHeight = 0
 
+  private fun configureWebViewProfile() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+    val suffix = if (this is AssistantBrowserActivity) "assistant-sites" else "scientific-browser"
+    synchronized(SciBrowserActivity::class.java) {
+      if (configuredDataDirectorySuffix == suffix) return
+      WebView.setDataDirectorySuffix(suffix)
+      configuredDataDirectorySuffix = suffix
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    if (this is AssistantBrowserActivity && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+      super.onCreate(savedInstanceState)
+      Toast.makeText(this, "حفظ جلسات المواقع يحتاج Android 9 أو أحدث.", Toast.LENGTH_LONG).show()
+      finish()
+      return
+    }
+    configureWebViewProfile()
+    if (intent?.getBooleanExtra(EXTRA_CLEAR_ASSISTANT_DATA, false) == true) {
+      super.onCreate(savedInstanceState)
+      clearAssistantWebsiteDataAndFinish()
+      return
+    }
     focusedPanel = intent?.getBooleanExtra(EXTRA_FOCUSED_PANEL, false) == true
-    chatgptPanel = intent?.getBooleanExtra(EXTRA_CHATGPT_PANEL, false) == true
+    assistantPanel = intent?.getBooleanExtra(EXTRA_ASSISTANT_PANEL, false) == true
     if (focusedPanel) setTheme(R.style.ChatGPTPanelTheme)
     super.onCreate(savedInstanceState)
     window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -82,7 +106,7 @@ class SciBrowserActivity : AppCompatActivity() {
     val reload = barButton("↻", "تحديث") { web.reload() }
     val home = barButton("⌂", "الرئيسية") { web.loadUrl(HOME_URL) }
     val close = barButton("✕", "رجوع للتطبيق") { finish() }
-    val minimize = barButton("—", "تصغير إلى فقاعة ChatGPT") { minimizeChatGPTPanel() }.apply {
+    val minimize = barButton("—", "تصغير إلى فقاعة المساعد") { minimizeAssistantPanel() }.apply {
       minimumWidth = dp(48)
     }
     urlField = EditText(this).apply {
@@ -101,7 +125,7 @@ class SciBrowserActivity : AppCompatActivity() {
       }
     }
     bar.addView(close)
-    if (chatgptPanel) bar.addView(minimize)
+    if (assistantPanel) bar.addView(minimize)
     bar.addView(backButton)
     if (!focusedPanel) bar.addView(forwardButton)
     bar.addView(reload)
@@ -120,18 +144,18 @@ class SciBrowserActivity : AppCompatActivity() {
     val content = FrameLayout(this)
     content.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     val bubble = TextView(this).apply {
-      text = "GPT"
+      text = "AI"
       textSize = 13f
       setTextColor(Color.WHITE)
       gravity = Gravity.CENTER
       visibility = View.GONE
-      contentDescription = "استعادة ChatGPT"
+      contentDescription = "استعادة المساعد"
       background = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(Color.rgb(23, 111, 122))
         setStroke(dp(2), Color.rgb(241, 197, 107))
       }
-      setOnClickListener { restoreChatGPTPanel() }
+      setOnClickListener { restoreAssistantPanel() }
     }
     content.addView(bubble, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
     val resize = TextView(this).apply {
@@ -184,9 +208,9 @@ class SciBrowserActivity : AppCompatActivity() {
     window.setLayout(panelWidth, panelHeight)
   }
 
-  private fun minimizeChatGPTPanel() {
-    if (!chatgptPanel || chatgptMinimized) return
-    chatgptMinimized = true
+  private fun minimizeAssistantPanel() {
+    if (!assistantPanel || assistantMinimized) return
+    assistantMinimized = true
     panelBar?.visibility = View.GONE
     progress.visibility = View.GONE
     web.visibility = View.GONE
@@ -207,9 +231,9 @@ class SciBrowserActivity : AppCompatActivity() {
     window.attributes = params
   }
 
-  private fun restoreChatGPTPanel() {
-    if (!chatgptPanel || !chatgptMinimized) return
-    chatgptMinimized = false
+  private fun restoreAssistantPanel() {
+    if (!assistantPanel || !assistantMinimized) return
+    assistantMinimized = false
     panelBar?.visibility = View.VISIBLE
     progress.visibility = if (progress.progress in 1..99) View.VISIBLE else View.GONE
     web.visibility = View.VISIBLE
@@ -237,7 +261,7 @@ class SciBrowserActivity : AppCompatActivity() {
     var startWidth = 0
     var startHeight = 0
     return View.OnTouchListener { _, event ->
-      if (!focusedPanel || chatgptMinimized) return@OnTouchListener false
+      if (!focusedPanel || assistantMinimized) return@OnTouchListener false
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           startX = event.rawX
@@ -265,7 +289,7 @@ class SciBrowserActivity : AppCompatActivity() {
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (focusedPanel && event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-      if (chatgptPanel && !chatgptMinimized) minimizeChatGPTPanel() else finish()
+      if (assistantPanel && !assistantMinimized) minimizeAssistantPanel() else finish()
       return true
     }
     return super.onTouchEvent(event)
@@ -273,7 +297,28 @@ class SciBrowserActivity : AppCompatActivity() {
 
   override fun onSaveInstanceState(outState: Bundle) {
     super.onSaveInstanceState(outState)
-    web.saveState(outState)
+    if (::web.isInitialized) web.saveState(outState)
+  }
+
+  override fun onNewIntent(intent: android.content.Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (intent.getBooleanExtra(EXTRA_CLEAR_ASSISTANT_DATA, false)) {
+      clearAssistantWebsiteDataAndFinish()
+      return
+    }
+    intent.getStringExtra(EXTRA_URL)?.let { go(it) }
+  }
+
+  private fun clearAssistantWebsiteDataAndFinish() {
+    CookieManager.getInstance().removeAllCookies {
+      runOnUiThread {
+        WebStorage.getInstance().deleteAllData()
+        CookieManager.getInstance().flush()
+        Toast.makeText(this, "تم مسح بيانات مواقع المساعدين.", Toast.LENGTH_LONG).show()
+        finish()
+      }
+    }
   }
 
   private fun configure(view: WebView) {
@@ -330,6 +375,7 @@ class SciBrowserActivity : AppCompatActivity() {
 
   private fun allowed(uri: Uri): Boolean {
     val scheme = uri.scheme?.lowercase()
+    if (this is AssistantBrowserActivity && scheme != "https") return false
     if (scheme != "http" && scheme != "https") return false
     return !blockedHost(uri.host)
   }
@@ -394,24 +440,32 @@ class SciBrowserActivity : AppCompatActivity() {
   }
 
   override fun onDestroy() {
-    CookieManager.getInstance().removeAllCookies(null)
-    CookieManager.getInstance().flush()
-    WebStorage.getInstance().deleteAllData()
-    web.clearHistory()
-    web.clearCache(true)
-    @Suppress("DEPRECATION") web.clearFormData()
-    (web.parent as? ViewGroup)?.removeView(web)
-    web.destroy()
+    if (::web.isInitialized) {
+      web.clearHistory()
+      @Suppress("DEPRECATION") web.clearFormData()
+      if (this !is AssistantBrowserActivity) {
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        WebStorage.getInstance().deleteAllData()
+        web.clearCache(true)
+      } else {
+        CookieManager.getInstance().flush()
+      }
+      (web.parent as? ViewGroup)?.removeView(web)
+      web.destroy()
+    }
     super.onDestroy()
   }
 
   companion object {
     const val EXTRA_URL = "url"
     const val EXTRA_FOCUSED_PANEL = "focused-panel"
-    const val EXTRA_CHATGPT_PANEL = "chatgpt-panel"
+    const val EXTRA_ASSISTANT_PANEL = "assistant-panel"
+    const val EXTRA_CLEAR_ASSISTANT_DATA = "clear-assistant-site-data"
     const val HOME_URL = "https://www.google.com/"
     const val SEARCH_URL = "https://www.google.com/search?q="
     const val MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024
+    @Volatile private var configuredDataDirectorySuffix: String? = null
 
     fun sanitize(name: String): String {
       val cleaned = name.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').take(80)
@@ -420,7 +474,9 @@ class SciBrowserActivity : AppCompatActivity() {
 
     fun blockedHost(host: String?): Boolean {
       val h = host?.lowercase()?.trim('[', ']') ?: return true
-      if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") || !h.contains('.') && !h.contains(':')) return true
+      if (h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")
+        || h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".home.arpa")
+        || !h.contains('.') && !h.contains(':')) return true
       if (h == "::1" || h.startsWith("fe80:") || h.startsWith("fc") && h.contains(':') || h.startsWith("fd") && h.contains(':')) return true
       val parts = h.split('.')
       if (parts.size == 4 && parts.all { it.toIntOrNull() != null }) {

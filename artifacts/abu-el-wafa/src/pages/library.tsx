@@ -6,7 +6,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import {
   ArrowDownUp, ArrowLeft, BookOpen, Calculator as CalcIcon, ChevronRight, Clock, FileText, Folder as FolderIcon, FolderInput, FolderPlus,
   HardDrive, Info, LayoutGrid, Library as LibraryIcon, Loader2, Menu, MoreHorizontal, PenLine, Pencil, Search, Settings, Sparkles,
-  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers, Zap, MessageSquareText,
+  Star, Trash2, Upload, X, FolderOpen, AlertTriangle, RotateCcw, Presentation, Plus, Image as ImageIcon, ScanText, Layers, Zap,
 } from 'lucide-react';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { ConfirmDialog, NameDialog, NewNoteDialog } from '@/components/dialogs';
 import { WorkspaceSnapshotsView } from '@/components/workspace-snapshots-view';
+import { AiAssistantPicker } from '@/components/ai-assistant-picker';
 import { useCalculator } from '@/components/calculator';
 import { BrandMark } from '@/components/brand';
 import {
@@ -42,7 +43,8 @@ import { cn } from '@/lib/utils';
 import {
   drainIncomingPdfUris, incomingPdfFilename, subscribeToIncomingPdfUris,
 } from '@/lib/external-pdf-open';
-import { CHATGPT_OFFICIAL_URL, openChatGPT } from '@/lib/chatgpt-launcher';
+import { openAiAssistantSite } from '@/lib/ai-assistant-launcher';
+import { enabledAiAssistantSites, readAiAssistantSettings, type AiAssistantSite } from '@/lib/ai-assistant-sites';
 
 type Kind = 'all' | 'pdf' | 'pptx' | 'note' | 'folders';
 type Scope = 'library' | 'favorites' | 'recent' | 'workspaces';
@@ -139,6 +141,7 @@ export default function Library() {
   const snapshotSession = useWorkspaceSnapshotSession();
   const { toast } = useToast();
   const calc = useCalculator();
+  const [assistantPickerOpen, setAssistantPickerOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readJSON('aew:library-sidebar-collapsed', false));
   useEffect(() => writeJSON('aew:library-sidebar-collapsed', sidebarCollapsed), [sidebarCollapsed]);
 
@@ -221,37 +224,36 @@ export default function Library() {
     writeJSON(LIBRARY_NAVIGATION_KEY, { kind, scope, folderId, query });
     navigate(`/document/${encodeURIComponent(docId)}`);
   };
-  const copyChatGPTAddress = async () => {
+  const copyAssistantAddress = async (url: string) => {
     try {
-      await navigator.clipboard.writeText(CHATGPT_OFFICIAL_URL);
-      toast({ title: t('تم نسخ عنوان الموقع الرسمي', 'Official website address copied') });
+      await navigator.clipboard.writeText(url);
+      toast({ title: t('تم نسخ عنوان الموقع', 'Website address copied') });
     } catch {
       toast({
         title: t('انسخ عنوان الموقع يدويًا', 'Copy the website address manually'),
-        description: CHATGPT_OFFICIAL_URL,
+        description: url,
       });
     }
   };
-  const openOfficialChatGPT = async () => {
-    try {
-      const result = await openChatGPT();
-      if (result === 'opened') return;
-      throw new Error(result);
-    } catch {
+  const openAssistantSite = async (site: AiAssistantSite) => {
+    const result = await openAiAssistantSite(site);
+    if (result === 'opened') return;
       toast({
-        title: t('تعذر فتح الموقع الرسمي', 'Could not open the official website'),
-        description: t(
-          `افتح متصفح الجهاز وانتقل إلى ${CHATGPT_OFFICIAL_URL}`,
-          `Open your browser and go to ${CHATGPT_OFFICIAL_URL}`,
-        ),
+        title: t('تعذر فتح موقع المساعد', 'Could not open the assistant website'),
+        description: t('افتح الموقع يدويًا من المتصفح.', 'Open the website manually in your browser.'),
         variant: 'destructive',
         action: (
-          <ToastAction altText={t('نسخ عنوان الموقع', 'Copy website address')} onClick={() => { void copyChatGPTAddress(); }}>
+          <ToastAction altText={t('نسخ عنوان الموقع', 'Copy website address')} onClick={() => { void copyAssistantAddress(site.url); }}>
             {t('نسخ العنوان', 'Copy address')}
           </ToastAction>
         ),
       });
-    }
+  };
+  const openAssistantHub = () => {
+    const sites = enabledAiAssistantSites(readAiAssistantSettings());
+    if (sites.length > 1) setAssistantPickerOpen(true);
+    else if (sites[0]) void openAssistantSite(sites[0]);
+    else navigate('/settings?section=ai-assistants&from=%2F');
   };
 
   const libraryIndex = useMemo(() => buildLibraryIndex(docs, folders), [docs, folders]);
@@ -594,6 +596,12 @@ export default function Library() {
       <input ref={pdfRef} data-testid="input-pdf-only" type="file" accept="application/pdf,.pdf" multiple className="hidden" onChange={(e) => { importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
       <input ref={pptxRef} data-testid="input-pptx-only" type="file" accept="application/vnd.openxmlformats-officedocument.presentationml.presentation,.pptx" multiple className="hidden" onChange={(e) => { importFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
       <input ref={imageRef} data-testid="input-image-only" type="file" accept="image/*" multiple className="hidden" onChange={(e) => { void importImages(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+      <AiAssistantPicker
+        open={assistantPickerOpen}
+        onOpenChange={setAssistantPickerOpen}
+        onSelect={(site) => { void openAssistantSite(site); }}
+        onManage={() => navigate('/settings?section=ai-assistants&from=%2F')}
+      />
 
       {/* Sidebar */}
       <aside
@@ -638,7 +646,7 @@ export default function Library() {
         </div>
         <nav aria-label={t('التطبيقات والأدوات', 'Apps and tools')} className="px-3 space-y-0.5">
           <SidebarAction testId="button-open-scientific-library" icon={LibraryIcon} ar="المكتبة العلمية" en="Scientific library" collapsed={sidebarCollapsed} onClick={() => navigate('/scientific-library')} />
-          <SidebarAction testId="button-open-chatgpt-official" icon={MessageSquareText} ar="ChatGPT — الموقع الرسمي" en="ChatGPT official website" collapsed={sidebarCollapsed} onClick={() => { void openOfficialChatGPT(); }} />
+          <SidebarAction testId="button-open-ai-assistants" icon={Sparkles} ar="مساعدو الذكاء الاصطناعي" en="AI assistants" collapsed={sidebarCollapsed} onClick={openAssistantHub} />
           <SidebarAction testId="button-open-local-sync" icon={ArrowDownUp} ar="مزامنة الملفات" en="Local file sync" collapsed={sidebarCollapsed} onClick={() => navigate('/local-sync')} />
           <SidebarAction testId="button-open-circuit-simulator" icon={Zap} ar="مختبر الدوائر" en="Circuit lab" collapsed={sidebarCollapsed} onClick={() => navigate('/circuit-simulator?from=%2F')} />
           <SidebarAction testId="button-open-astronomy-simulator" icon={Sparkles} ar="مختبر الفلك" en="Astronomy lab" collapsed={sidebarCollapsed} onClick={() => navigate('/astronomy-simulator?from=%2F')} />
@@ -710,7 +718,7 @@ export default function Library() {
               <DropdownMenuContent align="end">
                 <DropdownMenuLabel>{t('التطبيقات والأدوات', 'Apps and tools')}</DropdownMenuLabel>
                 <DropdownMenuItem onSelect={() => navigate('/scientific-library')}><LibraryIcon className="size-4" /><L ar="المكتبة العلمية" en="Scientific library" inline /></DropdownMenuItem>
-                <DropdownMenuItem data-testid="button-open-chatgpt-mobile" onSelect={() => { void openOfficialChatGPT(); }}><MessageSquareText className="size-4" /><L ar="ChatGPT — الموقع الرسمي" en="ChatGPT official website" inline /></DropdownMenuItem>
+                <DropdownMenuItem data-testid="button-open-ai-assistants-mobile" onSelect={openAssistantHub}><Sparkles className="size-4" /><L ar="مساعدو الذكاء الاصطناعي" en="AI assistants" inline /></DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => navigate('/local-sync')}><ArrowDownUp className="size-4" /><L ar="مزامنة الملفات" en="Local file sync" inline /></DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => navigate('/circuit-simulator?from=%2F')}><Zap className="size-4" /><L ar="مختبر الدوائر" en="Circuit lab" inline /></DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => navigate('/astronomy-simulator?from=%2F')}><Sparkles className="size-4" /><L ar="مختبر الفلك" en="Astronomy lab" inline /></DropdownMenuItem>

@@ -17,8 +17,8 @@ import {
 } from '@/lib/scientific-browser';
 
 type TabEventPayload = { id: string; url: string; title?: string | null; loading?: boolean | null };
-type SnapshotPayload = { tabs: TabEventPayload[]; active: string | null; focusedPanel?: boolean };
-type PresentationEvent = { focusedPanel: boolean };
+type SnapshotPayload = { tabs: TabEventPayload[]; active: string | null; focusedPanel?: boolean; assistantPanel?: boolean };
+type PresentationEvent = { focusedPanel: boolean; assistantPanel?: boolean };
 type DownloadRequest = { url: string; fileName: string; tab: string };
 type Notice = { kind: 'info' | 'error'; text: string };
 
@@ -32,6 +32,7 @@ const REJECT_TEXT: Record<string, string> = {
 export function ScientificBrowserToolbar() {
   const [tabs, setTabs] = useState<BrowserTabsState>(emptyBrowserTabsState);
   const [focusedPanel, setFocusedPanel] = useState(false);
+  const [assistantPanel, setAssistantPanel] = useState(false);
   const [address, setAddress] = useState('');
   const [editing, setEditing] = useState(false);
   const [request, setRequest] = useState<DownloadRequest | null>(null);
@@ -56,7 +57,10 @@ export function ScientificBrowserToolbar() {
     void (async () => {
       try {
       await add('sci-browser-tab-opened', (p: TabEventPayload) => setTabs((s) => registerBrowserTab(s, p.id, p.url)));
-      await add('sci-browser-presentation', (p: PresentationEvent) => setFocusedPanel(p.focusedPanel === true));
+      await add('sci-browser-presentation', (p: PresentationEvent) => {
+        setFocusedPanel(p.focusedPanel === true);
+        setAssistantPanel(p.assistantPanel === true);
+      });
       await add('sci-browser-tab-updated', (p: TabEventPayload) =>
         setTabs((s) => patchBrowserTab(s, p.id, {
           ...(p.url ? { url: p.url } : {}),
@@ -76,6 +80,7 @@ export function ScientificBrowserToolbar() {
         const snapshot = await invoke<SnapshotPayload>('browser_snapshot');
         if (disposed) return;
         setFocusedPanel(snapshot.focusedPanel === true);
+        setAssistantPanel(snapshot.assistantPanel === true);
         setTabs((s) => {
           let next = s;
           for (const tab of snapshot.tabs) next = registerBrowserTab(next, tab.id, tab.url, false);
@@ -136,7 +141,7 @@ export function ScientificBrowserToolbar() {
   // icon still reads as a button instead of fading into the bar.
   const buttonClass = 'grid h-8 w-8 place-items-center rounded-md border border-border bg-card text-foreground hover:bg-muted disabled:border-border/60 disabled:bg-card disabled:text-muted-foreground/45';
   const navIcon = 'h-5 w-5';
-  const focusedTitle = active?.url.includes('translate.google.com')
+  const focusedTitle = assistantPanel ? 'مساعد الذكاء الاصطناعي' : active?.url.includes('translate.google.com')
     ? 'Google Translate'
     : active?.url.includes('chatgpt.com') ? 'ChatGPT' : 'المتصفح';
 
@@ -148,7 +153,7 @@ export function ScientificBrowserToolbar() {
         <button type="button" data-testid="button-browser-reload" className={buttonClass} title="تحديث" aria-label="تحديث" disabled={!active} onClick={() => act('reload')}><RotateCw className={`${navIcon} ${active?.loading ? 'animate-spin' : ''}`} strokeWidth={2.4} /></button>
         {!focusedPanel && <button type="button" data-testid="button-browser-home" className={buttonClass} title="الصفحة الرئيسية" aria-label="الصفحة الرئيسية" disabled={!active} onClick={() => act('home')}><Home className={navIcon} strokeWidth={2.4} /></button>}
         <button type="button" data-testid="button-browser-minimize" className={buttonClass}
-          title={focusedTitle === 'ChatGPT' ? 'تصغير إلى فقاعة' : 'تصغير المتصفح'} aria-label={focusedTitle === 'ChatGPT' ? 'تصغير إلى فقاعة' : 'تصغير المتصفح'} onClick={() => void run('browser_minimize')}>
+          title={assistantPanel ? 'تصغير إلى فقاعة المساعد' : 'تصغير المتصفح'} aria-label={assistantPanel ? 'تصغير إلى فقاعة المساعد' : 'تصغير المتصفح'} onClick={() => void run('browser_minimize')}>
           <Minimize2 className={navIcon} />
         </button>
         {!focusedPanel && <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={submit}>

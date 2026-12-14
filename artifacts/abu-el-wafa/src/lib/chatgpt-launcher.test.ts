@@ -52,22 +52,23 @@ test('Tauri allows opening only the official ChatGPT address', () => {
 
 test('native ChatGPT launches through the app browser while web uses a safe new tab', () => {
   const launcher = readSource('src/lib/chatgpt-launcher.ts');
-  assert.match(launcher, /if \(isTauri\(\)\)[\s\S]*openScientificBrowser\(CHATGPT_OFFICIAL_URL, \{ focusedPanel: true \}\)/);
+  assert.match(launcher, /if \(isTauri\(\)\)[\s\S]*openScientificBrowser\(CHATGPT_OFFICIAL_URL, \{\s*focusedPanel: true,\s*persistentSiteData: true,\s*\}\)/);
   assert.match(launcher, /openChatGPTWebTab\(\) \? 'opened' : 'blocked'/);
   assert.doesNotMatch(launcher, /chatgpt\.com\/.*[?&](?:token|session|prompt)=/i);
 
   const librarySource = readSource('src/pages/library.tsx');
-  assert.match(librarySource, /openChatGPT\(\)/);
-  assert.match(librarySource, /ChatGPT — الموقع الرسمي/);
+  assert.match(librarySource, /<AiAssistantPicker/);
+  assert.match(librarySource, /button-open-ai-assistants/);
 });
 
-test('ChatGPT can be selected as a Floating Bar, Radial Bar, or main-toolbar action', () => {
+test('the unified assistant chooser can be selected from each toolbar', () => {
   const catalog = readSource('src/components/main-toolbar-customizer.tsx');
   const toolbar = readSource('src/components/floating-toolbar.tsx');
   const settings = readSource('src/components/toolbar-settings-dialog.tsx');
   const workspace = readSource('src/pages/workspace.tsx');
-  assert.match(catalog, /id: 'chatgpt'[\s\S]*labelAr: 'ChatGPT'[\s\S]*icon: MessageSquareText/);
+  assert.match(catalog, /id: 'chatgpt'[\s\S]*labelAr: 'مساعدو الذكاء الاصطناعي'[\s\S]*icon: Sparkles/);
   assert.match(toolbar, /export const RADIAL_MAIN_ACTION_IDS:[\s\S]*'calculator', 'chatgpt', 'translator', 'files'/);
   assert.match(settings, /MAIN_TOOLBAR_CATALOG\.map/);
-  assert.match(workspace, /case 'chatgpt': void launchChatGPT\(\)/);
+  assert.match(workspace, /case 'chatgpt': launchAssistantShortcut\(\)/);
+  assert.match(workspace, /<AiAssistantPicker/);
 });

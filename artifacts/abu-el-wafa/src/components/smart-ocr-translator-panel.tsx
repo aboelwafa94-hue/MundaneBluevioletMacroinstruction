@@ -251,7 +251,7 @@ export function SmartOcrTranslatorPanel(props: SmartOcrTranslatorPanelProps) {
               {props.dictionaryState === 'error' && props.dictionaryError && <p data-testid="status-dictionary-error" className="mt-2 text-xs text-destructive" role="alert">{props.dictionaryError}</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" data-testid="button-copy-translation" className={controlClass} onClick={props.onCopy} disabled={!props.query.trim() && !props.selectedText.trim()}><Clipboard className="size-4" />{t('نسخ', 'Copy')}</button>
-                <button type="button" data-testid="button-external-translate" className={`${controlClass} border-accent/45`} onClick={props.onExternalTranslate} disabled={!props.query.trim() && !props.selectedText.trim()}><ExternalLink className="size-4" />{t('نسخ النص وفتح Google Translate', 'Copy text and open Google Translate')}</button>
+                <button type="button" data-testid="button-external-translate" className={`${controlClass} border-accent/45`} onClick={props.onExternalTranslate} disabled={!props.query.trim() && !props.selectedText.trim()}><ExternalLink className="size-4" />{t('نسخ النص وفتح موقع الترجمة', 'Copy text and open translation website')}</button>
                 <button type="button" data-testid="button-speak-translation" className={controlClass} onClick={() => props.onSpeak(props.query.trim() || props.selectedText)} disabled={!props.localVoiceLabel || !(props.query.trim() || props.selectedText.trim())} title={props.localVoiceLabel ? t(`صوت محلي: ${props.localVoiceLabel}`, `Local voice: ${props.localVoiceLabel}`) : t('لا يوجد صوت محلي متاح', 'No local voice available')}>
                   <Mic2 className="size-4" />{t('استماع', 'Listen')}
                 </button>
@@ -271,7 +271,7 @@ export function SmartOcrTranslatorPanel(props: SmartOcrTranslatorPanelProps) {
                   className="col-span-2 h-5 w-full accent-primary disabled:opacity-45" />
               </div>
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                {t('لن تُرسل الكلمات إلى Google إلا عند الضغط على الزر؛ انسخ النص والصقه هناك يدويًا.', 'Text is only handed off after you press the button; paste it into Google Translate yourself.')}
+                {t('لا يُرسل النص تلقائيًا إلى الموقع؛ يُنسخ عند اختيار الترجمة لتلصقه يدويًا.', 'Text is not sent automatically; it is copied only when you choose translation so you can paste it yourself.')}
               </p>
               {(props.query.trim() || props.selectedText.trim()) && (
                 <button type="button" data-testid="button-add-dictionary-entry" onClick={beginAdd} className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md border border-primary/35 bg-primary/5 px-3 text-sm font-medium text-foreground hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

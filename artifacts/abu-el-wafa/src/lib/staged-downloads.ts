@@ -6,6 +6,9 @@ export type StagedDownload = { fileName: string; size: number };
 /** The Android-only bridge exposed by MainActivity to the app's own local pages. */
 export type AndroidSciBrowserBridge = {
   open(url: string | null, focusedPanel: boolean): void;
+  openAssistant(url: string | null, focusedPanel: boolean): boolean;
+  clearAssistantWebsiteData(): boolean;
+  assistantWebsiteStorageSupported(): boolean;
   listStaged(): string;
   readStagedChunk(fileName: string, offset: number, length: number): string;
   discardStaged(fileName: string): void;
@@ -22,6 +25,16 @@ export function androidBridge(): AndroidSciBrowserBridge | null {
 export function scientificBrowserPlatform(): 'windows' | 'android' | 'none' {
   if (isWindowsDesktopRuntime()) return 'windows';
   return androidBridge() ? 'android' : 'none';
+}
+
+export function assistantWebsiteStorageSupported(): boolean {
+  const platform = scientificBrowserPlatform();
+  if (platform === 'windows') return true;
+  if (platform === 'android') {
+    const bridge = androidBridge();
+    return typeof bridge?.assistantWebsiteStorageSupported === 'function' && bridge.assistantWebsiteStorageSupported() === true;
+  }
+  return false;
 }
 
 export function decodeBase64(text: string): Uint8Array {

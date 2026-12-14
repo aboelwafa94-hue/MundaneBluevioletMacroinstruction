@@ -6,7 +6,8 @@
 //!   IPC call they make (tauri 2.12.5 `webview/mod.rs`: `(plugin_command || has_app_acl_manifest || !is_local)`).
 //! - Navigation is limited to public http/https hosts. `*.localhost` is refused because Tauri treats
 //!   `tauri.localhost` and `<protocol>.localhost` as the app's own privileged origin.
-//! - Tabs use an incognito profile: no cookies, passwords or site data are kept after the browser closes.
+//! - Scientific tabs use an incognito profile. AI assistant tabs use a separate persistent WebView2 data
+//!   directory, isolated from the app webview, and can be cleared by the user.
 //! - Downloads are refused unless the user approves that exact URL in the toolbar, and only .glb/.gltf files
 //!   are accepted into a private staging folder. The page never gets a file path.
 //! - All commands are `async` and window creation happens off the main thread: Tauri documents a deadlock
@@ -40,13 +41,14 @@ mod platform {
   #[derive(Default)]
   struct RuntimeState {
     tabs: Vec<String>,
+    assistant_tabs: Vec<String>,
     active: Option<String>,
     next_seq: u32,
     pending_download: Option<PendingDownload>,
     approved_download: Option<String>,
     focused_panel: bool,
-    chatgpt_mode: bool,
-    chatgpt_minimized: bool,
+    assistant_mode: bool,
+    assistant_minimized: bool,
   }
 
   #[derive(Clone)]
@@ -90,6 +92,7 @@ mod platform {
   #[serde(rename_all = "camelCase")]
   struct PresentationEvent {
     focused_panel: bool,
+    assistant_panel: bool,
   }
 
   /// Returns the runtime lock. `State` is only a temporary handle, so the
@@ -111,7 +114,8 @@ mod platform {
   /// Mirrors `isBlockedBrowserHost` in src/lib/scientific-browser.ts. Keep the two in step.
   pub fn is_blocked_host(host: &str) -> bool {
     let host = host.trim_matches(|c| c == '[' || c == ']').trim_end_matches('.').to_ascii_lowercase();
-    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") {
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal")
+      || host.ends_with(".lan") || host.ends_with(".home") || host.ends_with(".home.arpa") {
       return true;
     }
     if host.contains(':') {
@@ -121,7 +125,11 @@ mod platform {
     if parts.len() == 4 && parts.iter().all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit())) {
       let a: u32 = parts[0].parse().unwrap_or(0);
       let b: u32 = parts[1].parse().unwrap_or(0);
-      return a == 0 || a == 10 || a == 127 || (a == 169 && b == 254) || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168);
+      return a == 0 || a == 10 || a == 127
+        || (a == 100 && (64..=127).contains(&b))
+        || (a == 169 && b == 254)
+        || (a == 172 && (16..=31).contains(&b))
+        || (a == 192 && b == 168);
     }
     false
   }
@@ -144,6 +152,12 @@ mod platform {
 
   fn download_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("browser-downloads");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+  }
+
+  fn assistant_site_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("assistant-site-data");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
   }
@@ -189,8 +203,13 @@ mod platform {
     std::thread::spawn(move || layout(&app));
   }
 
-  fn create_tab(app: &AppHandle, url: Url) -> Result<String, String> {
+  fn create_tab(app: &AppHandle, url: Url, persistent_site_data: bool) -> Result<String, String> {
     let window = app.get_window(WINDOW_LABEL).ok_or("browser-not-open")?;
+    let assistant_data_directory = if persistent_site_data {
+      Some(assistant_site_data_dir(app)?)
+    } else {
+      None
+    };
     let label = {
       let mut guard = state(app);
       if guard.tabs.len() >= MAX_TABS {
@@ -199,6 +218,9 @@ mod platform {
       guard.next_seq += 1;
       let label = format!("{TAB_PREFIX}{}", guard.next_seq);
       guard.tabs.push(label.clone());
+      if persistent_site_data {
+        guard.assistant_tabs.push(label.clone());
+      }
       guard.active = Some(label.clone());
       label
     };
@@ -208,17 +230,22 @@ mod platform {
     let load_app = app.clone();
     let download_app = app.clone();
 
-    let builder = WebviewBuilder::new(&label, WebviewUrl::External(url.clone()))
-      .incognito(true)
+    let builder = WebviewBuilder::new(&label, WebviewUrl::External(url.clone()));
+    let builder = if let Some(data_directory) = assistant_data_directory {
+      builder.data_directory(data_directory)
+    } else {
+      builder.incognito(true)
+    };
+    let builder = builder
       .devtools(false)
       .disable_drag_drop_handler()
-      .on_navigation(|target| is_allowed_url(target))
+      .on_navigation(move |target| is_allowed_url(target) && (!persistent_site_data || target.scheme() == "https"))
       .on_new_window(move |target, _features| {
         // Pop-ups and target=_blank links become a new tab (created off the event thread).
-        if is_allowed_url(&target) {
+        if is_allowed_url(&target) && (!persistent_site_data || target.scheme() == "https") {
           let app = popup_app.clone();
           std::thread::spawn(move || {
-            if let Ok(id) = create_tab(&app, target.clone()) {
+            if let Ok(id) = create_tab(&app, target.clone(), persistent_site_data) {
               emit_ui(&app, "sci-browser-tab-opened", TabEvent { id, url: target.to_string(), title: None, loading: Some(true) });
               layout(&app);
             }
@@ -249,6 +276,7 @@ mod platform {
     if let Err(error) = created {
       let mut guard = state(app);
       guard.tabs.retain(|t| t != &label);
+      guard.assistant_tabs.retain(|t| t != &label);
       if guard.active.as_deref() == Some(label.as_str()) {
         guard.active = guard.tabs.last().cloned();
       }
@@ -307,32 +335,44 @@ mod platform {
     }
   }
 
-  pub async fn browser_open(app: AppHandle, url: Option<String>, focused_panel: Option<bool>) -> Result<(), String> {
+  pub async fn browser_open(
+    app: AppHandle,
+    url: Option<String>,
+    focused_panel: Option<bool>,
+    persistent_site_data: Option<bool>,
+  ) -> Result<(), String> {
     let first_url = parse_allowed(url.as_deref().unwrap_or(HOME_URL))?;
     let focused_panel = focused_panel.unwrap_or(false);
-    let chatgpt_mode = focused_panel && first_url.host_str().is_some_and(|host| host == "chatgpt.com" || host.ends_with(".chatgpt.com"));
+    let persistent_site_data = persistent_site_data.unwrap_or(false);
+    if persistent_site_data && first_url.scheme() != "https" {
+      return Err("blocked-url".into());
+    }
+    let assistant_mode = focused_panel && persistent_site_data;
     if let Some(window) = app.get_window(WINDOW_LABEL) {
       let active_matches_host = {
         let guard = state(&app);
-        guard.active.as_ref()
-          .and_then(|label| app.get_webview(label))
-          .and_then(|webview| webview.url().ok())
-          .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-          .zip(first_url.host_str().map(str::to_ascii_lowercase))
-          .is_some_and(|(active_host, requested_host)| active_host == requested_host)
+        guard.active.as_ref().is_some_and(|label| {
+          let profile_matches = guard.assistant_tabs.contains(label) == persistent_site_data;
+          profile_matches
+            && app.get_webview(label)
+              .and_then(|webview| webview.url().ok())
+              .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+              .zip(first_url.host_str().map(str::to_ascii_lowercase))
+              .is_some_and(|(active_host, requested_host)| active_host == requested_host)
+        })
       };
       {
         let mut guard = state(&app);
         guard.focused_panel = focused_panel;
-        guard.chatgpt_mode = chatgpt_mode;
-        guard.chatgpt_minimized = false;
+        guard.assistant_mode = assistant_mode;
+        guard.assistant_minimized = false;
       }
-      emit_ui(&app, "sci-browser-presentation", PresentationEvent { focused_panel });
-      if chatgpt_mode {
-        let _ = app.emit_to(EventTarget::webview("main"), "chatgpt-panel-closed", ());
+      emit_ui(&app, "sci-browser-presentation", PresentationEvent { focused_panel, assistant_panel: assistant_mode });
+      if assistant_mode {
+        let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-closed", ());
       }
       if focused_panel && !active_matches_host {
-        let id = create_tab(&app, first_url.clone())?;
+        let id = create_tab(&app, first_url.clone(), persistent_site_data)?;
         emit_ui(&app, "sci-browser-tab-opened", TabEvent { id, url: first_url.to_string(), title: None, loading: Some(true) });
         layout(&app);
       }
@@ -345,8 +385,8 @@ mod platform {
     {
       let mut guard = state(&app);
       guard.focused_panel = focused_panel;
-      guard.chatgpt_mode = chatgpt_mode;
-      guard.chatgpt_minimized = false;
+      guard.assistant_mode = assistant_mode;
+      guard.assistant_minimized = false;
     }
     let window = WindowBuilder::new(&app, WINDOW_LABEL)
       .title(if focused_panel { "صفحة داخلية · Abu El Wafa Studio" } else { "المتصفح العلمي · Abu El Wafa Studio" })
@@ -369,22 +409,22 @@ mod platform {
     window.on_window_event(move |event| match event {
       WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => spawn_layout(&resize_app),
       WindowEvent::Focused(false) => {
-        let minimize_chatgpt = {
+        let minimize_assistant = {
           let mut guard = state(&blur_app);
-          if guard.chatgpt_mode && !guard.chatgpt_minimized {
-            guard.chatgpt_minimized = true;
+          if guard.assistant_mode && !guard.assistant_minimized {
+            guard.assistant_minimized = true;
             true
           } else {
             false
           }
         };
-        if minimize_chatgpt {
+        if minimize_assistant {
           let app = blur_app.clone();
           std::thread::spawn(move || {
             if let Some(window) = app.get_window(WINDOW_LABEL) {
               let _ = window.hide();
             }
-            let _ = app.emit_to(EventTarget::webview("main"), "chatgpt-panel-minimized", ());
+            let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-minimized", ());
           });
         }
       }
@@ -394,7 +434,7 @@ mod platform {
       }
       _ => {}
     });
-    let id = create_tab(&app, first_url.clone())?;
+    let id = create_tab(&app, first_url.clone(), persistent_site_data)?;
     emit_ui(&app, "sci-browser-tab-opened", TabEvent { id, url: first_url.to_string(), title: None, loading: Some(true) });
     layout(&app);
     Ok(())
@@ -403,15 +443,15 @@ mod platform {
   /// Closes the browser window and every tab. Safe to call when it is not open. Staged downloads stay so
   /// the library can still offer to import them; they are removed on app exit (`close_all`).
   fn close_window(app: &AppHandle) {
-    let chatgpt_mode = state(app).chatgpt_mode;
+    let assistant_mode = state(app).assistant_mode;
     if let Some(window) = app.get_window(WINDOW_LABEL) {
       let _ = window.destroy();
     }
     let mut guard = state(app);
     *guard = RuntimeState::default();
     drop(guard);
-    if chatgpt_mode {
-      let _ = app.emit_to(EventTarget::webview("main"), "chatgpt-panel-closed", ());
+    if assistant_mode {
+      let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-closed", ());
     }
   }
 
@@ -428,12 +468,52 @@ mod platform {
     Ok(())
   }
 
+  pub async fn browser_clear_assistant_website_data(app: AppHandle) -> Result<(), String> {
+    let persistent_tab = {
+      let guard = state(&app);
+      guard.assistant_tabs.first().cloned()
+    };
+    if let Some(tab) = persistent_tab.and_then(|label| app.get_webview(&label)) {
+      tab.clear_all_browsing_data().map_err(|e| e.to_string())?;
+      close_window(&app);
+      return Ok(());
+    }
+
+    let dir = assistant_site_data_dir(&app)?;
+    let window = WindowBuilder::new(&app, "assistant-data-cleaner")
+      .title("مسح بيانات المواقع")
+      .inner_size(2.0, 2.0)
+      .visible(false)
+      .decorations(false)
+      .build()
+      .map_err(|e| e.to_string())?;
+    let webview = match window.add_child(
+        WebviewBuilder::new(
+          "assistant-data-cleaner-view",
+          WebviewUrl::App("assistant-profile-cleaner.html".into()),
+        )
+        .data_directory(dir)
+        .devtools(false),
+        PhysicalPosition::new(0, 0),
+        PhysicalSize::new(2, 2),
+      ) {
+      Ok(webview) => webview,
+      Err(error) => {
+        let _ = window.destroy();
+        return Err(error.to_string());
+      }
+    };
+    let result = webview.clear_all_browsing_data().map_err(|e| e.to_string());
+    let _ = window.destroy();
+    result
+  }
+
   pub async fn browser_minimize(app: AppHandle) -> Result<(), String> {
     let window = app.get_window(WINDOW_LABEL).ok_or("browser-not-open")?;
-    if state(&app).chatgpt_mode {
-      state(&app).chatgpt_minimized = true;
+    if state(&app).assistant_mode {
+      state(&app).assistant_minimized = true;
       window.hide().map_err(|e| e.to_string())?;
-      let _ = app.emit_to(EventTarget::webview("main"), "chatgpt-panel-minimized", ());
+      let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-minimized", ());
     } else {
       window.minimize().map_err(|e| e.to_string())?;
     }
@@ -442,7 +522,7 @@ mod platform {
 
   pub async fn browser_tab_open(app: AppHandle, url: Option<String>) -> Result<String, String> {
     let url = parse_allowed(url.as_deref().unwrap_or(HOME_URL))?;
-    let id = create_tab(&app, url.clone())?;
+    let id = create_tab(&app, url.clone(), false)?;
     emit_ui(&app, "sci-browser-tab-opened", TabEvent { id: id.clone(), url: url.to_string(), title: None, loading: Some(true) });
     layout(&app);
     Ok(id)
@@ -471,6 +551,7 @@ mod platform {
       let mut guard = state(&app);
       let Some(index) = guard.tabs.iter().position(|t| t == &id) else { return Err("unknown-tab".into()) };
       guard.tabs.remove(index);
+      guard.assistant_tabs.retain(|tab| tab != &id);
       if guard.active.as_deref() == Some(id.as_str()) {
         guard.active = guard.tabs.get(index.min(guard.tabs.len().saturating_sub(1))).cloned();
       }
@@ -575,13 +656,14 @@ mod platform {
     tabs: Vec<TabEvent>,
     active: Option<String>,
     focused_panel: bool,
+    assistant_panel: bool,
   }
 
   /// The toolbar asks for this once it has loaded, because tab events fired before its listeners existed are lost.
   pub async fn browser_snapshot(app: AppHandle) -> Result<BrowserSnapshot, String> {
-    let (tabs, active, focused_panel) = {
+    let (tabs, active, focused_panel, assistant_panel) = {
       let guard = state(&app);
-      (guard.tabs.clone(), guard.active.clone(), guard.focused_panel)
+      (guard.tabs.clone(), guard.active.clone(), guard.focused_panel, guard.assistant_mode)
     };
     let tabs = tabs
       .into_iter()
@@ -590,7 +672,7 @@ mod platform {
         TabEvent { id, url, title: None, loading: None }
       })
       .collect();
-    Ok(BrowserSnapshot { tabs, active, focused_panel })
+    Ok(BrowserSnapshot { tabs, active, focused_panel, assistant_panel })
   }
 
   #[cfg(test)]
@@ -599,7 +681,7 @@ mod platform {
 
     #[test]
     fn blocks_the_apps_own_origins_and_private_hosts() {
-      for bad in ["http://tauri.localhost/", "https://ipc.localhost/", "http://x.localhost/", "http://localhost:22088/", "http://127.0.0.1/", "http://[::1]/", "http://192.168.0.4/", "http://10.1.1.1/", "http://172.16.0.1/", "http://169.254.0.1/", "http://nas.local/", "file:///C:/a.pdf", "tauri://localhost/", "javascript:alert(1)", "https://u:p@example.com/"] {
+      for bad in ["http://tauri.localhost/", "https://ipc.localhost/", "http://x.localhost/", "http://localhost:22088/", "http://127.0.0.1/", "http://[::1]/", "http://192.168.0.4/", "http://10.1.1.1/", "http://172.16.0.1/", "http://169.254.0.1/", "http://100.64.0.1/", "http://nas.local/", "http://nas.lan/", "http://printer.home.arpa/", "file:///C:/a.pdf", "tauri://localhost/", "javascript:alert(1)", "https://u:p@example.com/"] {
         assert!(!Url::parse(bad).map(|u| is_allowed_url(&u)).unwrap_or(false), "{bad}");
       }
       for good in ["https://sketchfab.com/", "https://3d.nih.gov/", "http://172.32.0.1/", "https://www.google.com/search?q=cell"] {
@@ -631,7 +713,7 @@ mod platform {
 mod platform {
   use tauri::AppHandle;
   const NO: &str = "unsupported-platform";
-  pub async fn browser_open(_app: AppHandle, _url: Option<String>, _focused_panel: Option<bool>) -> Result<(), String> { Err(NO.into()) }
+  pub async fn browser_open(_app: AppHandle, _url: Option<String>, _focused_panel: Option<bool>, _persistent_site_data: Option<bool>) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_close(_app: AppHandle) -> Result<(), String> { Ok(()) }
   pub async fn browser_minimize(_app: AppHandle) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_tab_open(_app: AppHandle, _url: Option<String>) -> Result<String, String> { Err(NO.into()) }
@@ -649,6 +731,7 @@ mod platform {
   pub struct StagedDownload {}
   pub async fn browser_list_downloads(_app: AppHandle) -> Result<Vec<StagedDownload>, String> { Ok(Vec::new()) }
   pub async fn browser_snapshot(_app: AppHandle) -> Result<BrowserSnapshot, String> { Err(NO.into()) }
+  pub async fn browser_clear_assistant_website_data(_app: AppHandle) -> Result<(), String> { Err(NO.into()) }
 }
 
 use tauri::AppHandle;
@@ -666,9 +749,11 @@ pub fn runtime() -> platform::BrowserRuntime {
 }
 
 #[tauri::command]
-pub async fn browser_open(app: AppHandle, url: Option<String>, focused_panel: Option<bool>) -> Result<(), String> { platform::browser_open(app, url, focused_panel).await }
+pub async fn browser_open(app: AppHandle, url: Option<String>, focused_panel: Option<bool>, persistent_site_data: Option<bool>) -> Result<(), String> { platform::browser_open(app, url, focused_panel, persistent_site_data).await }
 #[tauri::command]
 pub async fn browser_close(app: AppHandle) -> Result<(), String> { platform::browser_close(app).await }
+#[tauri::command]
+pub async fn browser_clear_assistant_website_data(app: AppHandle) -> Result<(), String> { platform::browser_clear_assistant_website_data(app).await }
 #[tauri::command]
 pub async fn browser_tab_open(app: AppHandle, url: Option<String>) -> Result<String, String> { platform::browser_tab_open(app, url).await }
 #[tauri::command]

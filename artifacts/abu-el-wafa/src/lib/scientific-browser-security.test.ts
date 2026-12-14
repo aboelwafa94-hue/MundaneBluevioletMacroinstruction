@@ -46,15 +46,19 @@ test('rust side keeps the isolation rules and the browser is closed with the app
   const rust = read('src-tauri/src/scientific_browser.rs');
   assert.match(rust, /\.incognito\(true\)/);
   assert.match(rust, /\.devtools\(false\)/);
-  assert.match(rust, /\.on_navigation\(\|target\| is_allowed_url\(target\)\)/);
+  assert.match(rust, /\.on_navigation\(move \|target\| is_allowed_url\(target\) && \(!persistent_site_data \|\| target\.scheme\(\) == "https"\)\)/);
   assert.match(rust, /NewWindowResponse::Deny/);
   assert.match(rust, /WebviewUrl::External/);
+  assert.match(rust, /join\("assistant-site-data"\)/);
+  assert.match(rust, /\.data_directory\(data_directory\)/);
+  assert.match(rust, /clear_all_browsing_data\(\)/);
+  assert.match(rust, /persistent_site_data && first_url\.scheme\(\) != "https"/);
   assert.equal(/WebviewUrl::App/.test(rust.split('fn create_tab')[1]?.split('fn handle_download')[0] ?? ''), false, 'tabs never load app pages');
   assert.equal(/tab\.eval\([^)]*format!/.test(rust), false, 'no script is built from page or user text');
   const lib = read('src-tauri/src/lib.rs');
   const exit = lib.slice(lib.indexOf('fn exit_whole_app'), lib.indexOf('fn app_close_flushed'));
   assert.match(exit, /scientific_browser::close_all\(app\)/);
-  for (const command of ['browser_open', 'browser_close', 'browser_minimize', 'browser_tab_open', 'browser_tab_activate', 'browser_tab_close', 'browser_tab_navigate', 'browser_tab_action', 'browser_download_approve', 'browser_download_decline', 'browser_read_download', 'browser_discard_download', 'browser_snapshot', 'browser_list_downloads']) {
+  for (const command of ['browser_open', 'browser_close', 'browser_clear_assistant_website_data', 'browser_minimize', 'browser_tab_open', 'browser_tab_activate', 'browser_tab_close', 'browser_tab_navigate', 'browser_tab_action', 'browser_download_approve', 'browser_download_decline', 'browser_read_download', 'browser_discard_download', 'browser_snapshot', 'browser_list_downloads']) {
     assert.ok(lib.includes(`scientific_browser::${command},`), `${command} is registered`);
   }
 });
@@ -62,8 +66,8 @@ test('rust side keeps the isolation rules and the browser is closed with the app
 test('the blocked-host rules in Rust and TypeScript list the same cases', () => {
   const rust = read('src-tauri/src/scientific_browser.rs');
   const ts = read('src/lib/scientific-browser.ts');
-  for (const token of ['"localhost"', '".localhost"', '".local"', '".internal"']) assert.ok(rust.includes(token), token);
-  for (const token of ["'localhost'", "'.localhost'", "'.local'", "'.internal'"]) assert.ok(ts.includes(token), token);
+  for (const token of ['"localhost"', '".localhost"', '".local"', '".internal"', '".lan"', '".home"', '".home.arpa"', 'a == 100']) assert.ok(rust.includes(token), token);
+  for (const token of ["'localhost'", "'.localhost'", "'.local'", "'.internal'", "'.lan'", "'.home'", "'.home.arpa'", 'a === 100']) assert.ok(ts.includes(token), token);
 });
 
 test('the existing PDF window code is untouched by the browser work', () => {

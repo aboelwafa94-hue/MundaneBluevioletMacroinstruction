@@ -21,12 +21,15 @@ export function openChatGPTWebTab(
 }
 
 /**
- * Native builds use the app's isolated browser surface. The browser version
- * falls back to a separate tab because remote sites can reject iframe embedding.
+ * Native builds use the persistent, isolated assistant-site profile. The browser
+ * version falls back to a separate tab because remote sites can reject embedding.
  */
 export async function openChatGPT(): Promise<ChatGPTLaunchResult> {
   if (isTauri()) {
-    const result = await openScientificBrowser(CHATGPT_OFFICIAL_URL, { focusedPanel: true });
+    const result = await openScientificBrowser(CHATGPT_OFFICIAL_URL, {
+      focusedPanel: true,
+      persistentSiteData: true,
+    });
     return result;
   }
   return openChatGPTWebTab() ? 'opened' : 'blocked';

@@ -48,8 +48,19 @@
         <activity
             android:name=".SciBrowserActivity"
             android:exported="false"
+            android:process=":scientificBrowser"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:label="المتصفح العلمي"
+            android:theme="@style/Theme.abu_el_wafa_studio" />
+
+        <!-- Persistent assistant site data has its own process and WebView data-directory suffix. -->
+        <activity
+            android:name=".AssistantBrowserActivity"
+            android:exported="false"
+            android:process=":assistantBrowser"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:label="مساعدو الذكاء الاصطناعي"
             android:theme="@style/Theme.abu_el_wafa_studio" />
 
         <provider

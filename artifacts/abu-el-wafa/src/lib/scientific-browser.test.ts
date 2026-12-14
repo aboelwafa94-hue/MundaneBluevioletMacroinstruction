@@ -28,7 +28,7 @@ test('address bar refuses every non-web scheme', () => {
     assert.equal(resolveBrowserInput(bad).ok, false, bad);
   }
   // Tauri treats these hosts as the app's own privileged origin, so they must never load as a remote page.
-  for (const bad of ['http://tauri.localhost/', 'https://tauri.localhost/x', 'http://ipc.localhost/', 'http://anything.localhost/', 'http://localhost:22088/', 'http://127.0.0.1:8080/', 'http://[::1]/', 'http://192.168.1.5/', 'http://10.0.0.2/', 'http://172.20.1.1/', 'http://169.254.1.1/', 'http://nas.local/']) {
+  for (const bad of ['http://tauri.localhost/', 'https://tauri.localhost/x', 'http://ipc.localhost/', 'http://anything.localhost/', 'http://localhost:22088/', 'http://127.0.0.1:8080/', 'http://[::1]/', 'http://192.168.1.5/', 'http://10.0.0.2/', 'http://172.20.1.1/', 'http://169.254.1.1/', 'http://nas.local/', 'http://nas.lan/', 'http://printer.home.arpa/', 'http://100.64.0.1/']) {
     assert.equal(isAllowedBrowserUrl(bad), false, bad);
     assert.equal(resolveBrowserInput(bad).ok, false, bad);
   }

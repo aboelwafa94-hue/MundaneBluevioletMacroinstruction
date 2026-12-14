@@ -10,7 +10,7 @@ import { StealthClock } from '@/components/stealth-clock';
 import { ExamClock } from '@/components/exam-clock';
 import { WorkspaceLibraryPicker } from '@/pages/library';
 import {
-  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, MessageSquareText, Sticker, Languages,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, Languages,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
 import { getPdfLiveCanvasBytes, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
@@ -51,6 +51,7 @@ import { WhiteboardPageManager } from '@/components/whiteboard-page-manager';
 import { MiniWhiteboardControls, type MiniWhiteboardPresetDraft } from '@/components/mini-whiteboard-controls';
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
+import { AiAssistantPicker } from '@/components/ai-assistant-picker';
 import { GeometryToolDrawToggle, GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
 import { canLockGeometryTool, geometryLockChange } from '@/lib/geometry-tools.mjs';
 import { ExamQuestionDialog, TeacherToolsMenu, type ExamQuestionDraft, type TeacherAction } from '@/components/teacher-tools';
@@ -76,8 +77,13 @@ import {
 } from '@/lib/pptx-rendering';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
-import { openChatGPT } from '@/lib/chatgpt-launcher';
+import { openAiAssistantSite } from '@/lib/ai-assistant-launcher';
+import { enabledAiAssistantSites, readAiAssistantSettings, type AiAssistantSite } from '@/lib/ai-assistant-sites';
 import { openScientificBrowser, scientificBrowserAvailable } from '@/lib/scientific-browser-launch';
+import {
+  DEFAULT_TRANSLATION_SITE_URL, TRANSLATION_SITE_URL_ERROR_TEXT, TRANSLATION_SITE_URL_KEY,
+  validateTranslationSiteUrl,
+} from '@/lib/translation-site';
 import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLibraryKey } from '@/lib/whiteboard-state';
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
@@ -2464,7 +2470,8 @@ function Workspace({
   toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
 }) {
   const [workspaceLocation, navigate] = useLocation();
-  const [chatGPTMinimized, setChatGPTMinimized] = useState(false);
+  const [assistantMinimized, setAssistantMinimized] = useState(false);
+  const [assistantPickerOpen, setAssistantPickerOpen] = useState(false);
   const persistViewRef = useRef<((force?: boolean, fullscreenOverride?: boolean) => void) | null>(null);
   const browserWorkspaceLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const scientificInsertRequest = useMemo(
@@ -2479,11 +2486,11 @@ function Workspace({
     if (!isTauri() || !shortcutOwner) return;
     let active = true;
     const unlisten: Array<() => void> = [];
-    void listen('chatgpt-panel-minimized', () => setChatGPTMinimized(true)).then((stop) => {
+    void listen('assistant-panel-minimized', () => setAssistantMinimized(true)).then((stop) => {
       if (active) unlisten.push(stop);
       else stop();
     }).catch(() => undefined);
-    void listen('chatgpt-panel-closed', () => setChatGPTMinimized(false)).then((stop) => {
+    void listen('assistant-panel-closed', () => setAssistantMinimized(false)).then((stop) => {
       if (active) unlisten.push(stop);
       else stop();
     }).catch(() => undefined);
@@ -8697,19 +8704,30 @@ function Workspace({
   const openExternalTranslator = async (value?: string) => {
     const text = value?.trim() || translatorQuery.trim() || translatorSelectedText.trim();
     if (!text) return;
+    const configuredUrl = readJSON<unknown>(TRANSLATION_SITE_URL_KEY, DEFAULT_TRANSLATION_SITE_URL);
+    const validatedUrl = validateTranslationSiteUrl(configuredUrl);
+    if (!validatedUrl.ok) {
+      toast({
+        title: t('تعذر فتح موقع الترجمة', 'Could not open translation website'),
+        description: t(...TRANSLATION_SITE_URL_ERROR_TEXT[validatedUrl.error]),
+        variant: 'destructive',
+      });
+      return;
+    }
+    const destinationUrl = validatedUrl.url;
     let popup: Window | null = null;
     let nativeOpen: Promise<'opened' | 'unsupported' | 'failed'> | null = null;
     if (scientificBrowserAvailable()) {
-      nativeOpen = openScientificBrowser('https://translate.google.com/', { focusedPanel: true });
+      nativeOpen = openScientificBrowser(destinationUrl, { focusedPanel: true });
     } else {
-      popup = window.open('https://translate.google.com/', '_blank');
+      popup = window.open(destinationUrl, '_blank');
       if (popup) popup.opener = null;
     }
     try {
       await navigator.clipboard.writeText(text);
-      toast({ title: t('تم نسخ النص. الصقه في Google Translate.', 'Text copied. Paste it into Google Translate.') });
+      toast({ title: t('تم نسخ النص. الصقه في موقع الترجمة.', 'Text copied. Paste it into the translation website.') });
     } catch {
-      window.prompt(t('انسخ النص ثم الصقه في Google Translate', 'Copy the text, then paste it into Google Translate'), text);
+      window.prompt(t('انسخ النص ثم الصقه في موقع الترجمة', 'Copy the text, then paste it into the translation website'), text);
     }
     if (nativeOpen) {
       const result = await nativeOpen;
@@ -8774,25 +8792,37 @@ function Workspace({
     .slice(0, directActionLimit);
   const directActionSet = new Set(directActionItems);
   const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
-  const launchChatGPT = async () => {
-    const result = await openChatGPT();
+  const launchAssistantSite = async (site: AiAssistantSite) => {
+    const result = await openAiAssistantSite(site);
     if (result === 'opened') {
-      setChatGPTMinimized(false);
+      setAssistantMinimized(false);
       return;
     }
     toast({
-      title: t('تعذر فتح ChatGPT', 'Could not open ChatGPT'),
+      title: t('تعذر فتح الموقع', 'Could not open the website'),
       description: result === 'blocked'
-        ? t('اسمح بفتح تبويب جديد لزيارة الموقع الرسمي.', 'Allow a new tab to visit the official website.')
+        ? t('تأكد أن الرابط HTTPS عام، واسمح بفتح علامة تبويب جديدة على الويب.', 'Use a public HTTPS address and allow a new browser tab on the web.')
         : t('المتصفح الداخلي غير متاح على هذا الجهاز.', 'The in-app browser is unavailable on this device.'),
       variant: 'destructive',
     });
+  };
+  const launchAssistantShortcut = () => {
+    const sites = enabledAiAssistantSites(readAiAssistantSettings());
+    if (sites.length === 0) {
+      goSettings('ai-assistants');
+      return;
+    }
+    if (sites.length === 1) {
+      void launchAssistantSite(sites[0]);
+      return;
+    }
+    setAssistantPickerOpen(true);
   };
   const invokeMainToolbarAction = (item: MainToolbarItem) => {
     switch (item) {
       case 'library': back(); break;
       case 'scientific-library': void onOpenScientificLibrary(); break;
-      case 'chatgpt': void launchChatGPT(); break;
+      case 'chatgpt': launchAssistantShortcut(); break;
       case 'inspiration': void chooseAdvice(); break;
       case 'insert-image':
         if (meta && !imageInsertBusy) imageImportInputRef.current?.click();
@@ -8820,7 +8850,7 @@ function Workspace({
     'zoom-controls': t('التكبير وملاءمة العرض', 'Zoom and fit'),
     whiteboard: layer === 'board' ? t('العودة إلى الصفحة', 'Back to page') : t('السبورة البيضاء', 'Whiteboard'),
     calculator: t('الآلة الحاسبة', 'Calculator'),
-    chatgpt: 'ChatGPT',
+    chatgpt: t('مساعدو الذكاء الاصطناعي', 'AI assistants'),
     translator: t('مترجم PDF الذكي', 'Smart PDF translator'),
     presenter: t('مؤشر العرض', 'Presenter pointer'),
     files: t('ملفات المكتبة', 'Library files'),
@@ -8840,7 +8870,7 @@ function Workspace({
     'zoom-controls': <StretchHorizontal className="size-4" />,
     whiteboard: <Presentation className="size-4" />,
     calculator: <CalcIcon className="size-4" />,
-    chatgpt: <MessageSquareText className="size-4" />,
+    chatgpt: <Sparkles className="size-4" />,
     translator: <Languages className="size-4" />,
     presenter: <Crosshair className="size-4" />,
     files: <PanelRight className="size-4" />,
@@ -8860,7 +8890,7 @@ function Workspace({
     'zoom-controls': 'workspace-zoom-controls',
     whiteboard: 'button-toggle-whiteboard',
     calculator: 'button-open-calculator',
-    chatgpt: 'button-open-chatgpt',
+    chatgpt: 'button-open-ai-assistants',
     translator: 'button-open-smart-translator',
     presenter: 'button-header-presenter',
     files: 'button-header-toggle-files',
@@ -9161,6 +9191,12 @@ function Workspace({
         t={t}
       />
       {closedDialogLayer}
+      <AiAssistantPicker
+        open={assistantPickerOpen}
+        onOpenChange={setAssistantPickerOpen}
+        onSelect={(site) => { void launchAssistantSite(site); }}
+        onManage={() => goSettings('ai-assistants')}
+      />
 
       {renderError && !isFs && (
         <div className="shrink-0 flex items-center gap-2 px-4 py-2 text-sm bg-[hsl(5_45%_16%)] text-[hsl(5_70%_80%)]">
@@ -10700,11 +10736,11 @@ function Workspace({
             )}
           </div>
         )}
-        {chatGPTMinimized && <button type="button" data-testid="chatgpt-floating-bubble"
-          aria-label="استعادة ChatGPT" title="استعادة ChatGPT"
-          onClick={() => { void launchChatGPT(); }}
+        {assistantMinimized && <button type="button" data-testid="assistant-floating-bubble"
+          aria-label="استعادة المساعد" title="استعادة المساعد"
+          onClick={launchAssistantShortcut}
           className="fixed right-3 top-1/2 z-[160] grid size-14 -translate-y-1/2 place-items-center rounded-full border border-[hsl(var(--petrol)/0.7)] bg-[hsl(221_46%_7%/0.94)] text-[hsl(var(--petrol))] shadow-xl backdrop-blur">
-          <MessageSquareText className="size-6" />
+          <Sparkles className="size-6" />
         </button>}
       </div>
     </div>

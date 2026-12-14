@@ -332,7 +332,7 @@ export function PdfTextSelectionLayer({
             data-testid="button-selection-google"
             className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-border bg-card px-2 text-xs font-semibold text-foreground hover:bg-secondary"
             onClick={(event) => { event.stopPropagation(); onUseGoogle(selection.text, selection.source); }}
-          ><ExternalLink className="size-4 shrink-0" />{t('Google', 'Google')}</button>
+          ><ExternalLink className="size-4 shrink-0" />{t('ترجمة', 'Translate')}</button>
           <button
             type="button"
             data-testid="button-selection-cancel"

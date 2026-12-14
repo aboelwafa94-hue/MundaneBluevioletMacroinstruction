@@ -3,9 +3,9 @@ import { EdgeZoneMiniPreview, EdgeZonePreview } from '@/components/edge-zone-pre
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
-  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Clock, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma, Sticker,
+  Activity, BookOpen, Calculator as CalculatorIcon, Check, ChevronDown, ClipboardCopy, Clock, Database, FileText, Gauge, HardDrive, Share2, Presentation, Sigma, Sticker, Sparkles,
   Keyboard, LayoutGrid, Monitor, MousePointer2, Palette, PenLine, RotateCcw, Settings2,
-  ShieldCheck, SlidersHorizontal, Upload, WandSparkles,
+  ShieldCheck, SlidersHorizontal, Upload, WandSparkles, Languages,
 } from 'lucide-react';
 import { SettingsCenterShell, type SettingsNavigationSection, type SettingsSearchResult } from '@/components/settings-center-shell';
 import { scientificDocumentIdFromLocation, scientificLibraryHref } from '@/lib/scientific-library-navigation';
@@ -24,6 +24,7 @@ import { ThemePaletteGallery } from '@/components/theme-palette-gallery';
 import { WhiteboardSettingsEditor } from '@/components/whiteboard-settings-editor';
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { MatepadArcAnimationPicker } from '@/components/matepad-arc-animation-picker';
+import { AiAssistantSettingsPanel } from '@/components/ai-assistant-settings-panel';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
 import { useToast } from '@/hooks/use-toast';
@@ -139,6 +140,13 @@ import {
   type ThemePaletteColors, type ThemePaletteRecord,
 } from '@/lib/theme-palette-catalog';
 import { cn } from '@/lib/utils';
+import {
+  DEFAULT_TRANSLATION_SITE_URL, TRANSLATION_SITE_URL_ERROR_TEXT, TRANSLATION_SITE_URL_KEY,
+  validateTranslationSiteUrl, type TranslationSiteUrlError,
+} from '@/lib/translation-site';
+import {
+  DEFAULT_AI_ASSISTANT_SITES, writeAiAssistantSettings,
+} from '@/lib/ai-assistant-sites';
 
 const TOOLBAR_KEY = 'aew:toolbar';
 const TOOLBAR_PRESENTATION_KEY = 'aew:toolbar-presentation';
@@ -204,6 +212,8 @@ const navGroups: SettingsNavigationSection[] = [
     id: 'reading', title: 'القراءة والشرح', icon: PenLine,
     items: [
       { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
+      { id: 'ocr-translation', label: 'OCR والترجمة', description: 'إعداد رابط موقع الترجمة الخارجي', icon: Languages },
+      { id: 'ai-assistants', label: 'مساعدو الذكاء الاصطناعي', description: 'اختيار المواقع وحفظ تسجيل الدخول على Android وWindows', icon: Sparkles },
       { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
       { id: 'scientific-library', label: 'المكتبة العلمية', description: 'الرسوم والصور العلمية وإدراجها في السبورة', icon: Sigma },
       { id: 'radial', label: 'الشريط والأدوات', description: 'التخطيط والراديال وFloating Bar وSmart Dock', icon: SlidersHorizontal },
@@ -246,6 +256,8 @@ const navEnglish: Record<string, [string, string]> = {
   library: ['المكتبة والملفات', 'Library & files'],
   advice: ['إدارة النصائح', 'Advice library'],
   pdf: ['عارض PDF', 'PDF viewer'],
+  'ocr-translation': ['OCR والترجمة', 'OCR & translation'],
+  'ai-assistants': ['مساعدو الذكاء الاصطناعي', 'AI assistants'],
   annotation: ['أدوات التعليق', 'Annotation tools'],
   'scientific-library': ['المكتبة العلمية', 'Scientific library'],
   radial: ['الشريط والأدوات', 'Toolbar & tools'],
@@ -267,6 +279,8 @@ const navDescriptionEnglish: Record<string, [string, string]> = {
   advice: ['النصائح والصور والعرض أثناء الشرح', 'Advice, images, and classroom display'],
   clock: ['الساعة الهادئة أثناء ملء الشاشة', 'Stealth clock in fullscreen'],
   pdf: ['التكبير والتمرير وعرض الصفحات', 'Zoom, scrolling, and page display'],
+  'ocr-translation': ['رابط موقع الترجمة الخارجي', 'External translation website'],
+  'ai-assistants': ['اختيار المواقع وحفظ جلساتها محليًا', 'Choose sites and keep their sessions locally'],
   annotation: ['أقلام وألوان وسماكة وأشكال', 'Pens, colors, thickness, and shapes'],
   'scientific-library': ['الرسوم والصور العلمية وإدراجها في السبورة', 'Browse scientific diagrams and add them to the whiteboard'],
   radial: ['التخطيط والحجم والشفافية وترتيب الراديال', 'Layout, size, opacity, and radial order'],
@@ -348,6 +362,9 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'reset-all': ['إعادة ضبط الإعدادات', 'Reset settings', 'إرجاع إعدادات التطبيق دون حذف الملفات أو التعليقات.', 'Reset app preferences without deleting files or annotations.'],
   'about-app': ['معلومات التطبيق', 'App information', 'الإصدار الحالي وبيئة التشغيل.', 'Current version and runtime environment.'],
   'about-storage': ['التخزين المحلي', 'Local storage', 'حالة التخزين واستخدام المساحة على هذا الجهاز.', 'Storage status and space used on this device.'],
+  'translator-site-url': ['رابط موقع الترجمة', 'Translation website URL', 'اختر موقعًا خارجيًا لفتحه عند طلب الترجمة.', 'Choose the external website to open when you request translation.'],
+  'ai-assistant-sites': ['اختصارات المساعدين', 'Assistant shortcuts', 'تفعيل ChatGPT وGemini وClaude ومواقعك، واختيار الموقع الأساسي.', 'Enable ChatGPT, Gemini, Claude, and custom sites, then choose the default.'],
+  'assistant-site-data': ['جلسات مواقع المساعدين', 'Assistant website sessions', 'الاحتفاظ بتسجيل الدخول محليًا على Android وWindows أو مسح بيانات المواقع.', 'Keep sign-in locally on Android and Windows or clear website data.'],
 };
 
 const searchIndex: SettingsSearchResult[] = [
@@ -374,6 +391,9 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'zoom', categoryId: 'pdf', title: 'تكبير المستند', description: 'تعديل مستوى التكبير للمستند الحالي.' },
   { id: 'continuous', categoryId: 'pdf', title: 'اتجاه وطريقة تمرير PDF الافتراضيان', description: 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.' },
   { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
+  { id: 'translator-site-url', categoryId: 'ocr-translation', title: 'رابط موقع الترجمة', description: 'احفظ رابطًا آمنًا أو استعد Google Translate.' },
+  { id: 'ai-assistant-sites', categoryId: 'ai-assistants', title: 'اختصارات المساعدين', description: 'تفعيل المواقع واختيار المساعد الأساسي.' },
+  { id: 'assistant-site-data', categoryId: 'ai-assistants', title: 'جلسات مواقع المساعدين', description: 'الاحتفاظ بتسجيل الدخول أو مسح بيانات المواقع.' },
   { id: 'pen-presets', categoryId: 'annotation', title: 'إعدادات الأقلام المسبقة', description: 'اختيار لون وسماكة ونوع لكل قلم.' },
   { id: 'tool-defaults', categoryId: 'annotation', title: 'إعدادات الأدوات للمستند', description: 'لون التظليل والممحاة والأشكال للمستند الحالي.' },
   { id: 'smart-shape-recognition', categoryId: 'annotation', title: 'التعرّف الذكي على الأشكال', description: 'حوّل الرسم عندما يتوقف القلم مع بقائه ملامسًا للشاشة.' },
@@ -781,6 +801,11 @@ export default function SettingsCenterPage() {
     else if (focusTarget === 'toolbar-layout' || focusTarget === 'toolbar-opacity' || focusTarget === 'toolbar-icon-style') setToolbarTab('layout');
   }, [focusTarget, activeSection]);
   const [saveAt, setSaveAt] = useState<number | null>(null);
+  const [translationSiteUrl, setTranslationSiteUrl] = useState(() => {
+    const saved = readJSON<unknown>(TRANSLATION_SITE_URL_KEY, DEFAULT_TRANSLATION_SITE_URL);
+    return typeof saved === 'string' ? saved : DEFAULT_TRANSLATION_SITE_URL;
+  });
+  const [translationSiteUrlError, setTranslationSiteUrlError] = useState<TranslationSiteUrlError | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
   const [confirmRestore, setConfirmRestore] = useState(false);
@@ -1018,6 +1043,25 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(EDGE_ZONE_SETTINGS_KEY, edgeZone); }, [edgeZone]);
 
   const markSaved = () => setSaveAt(Date.now());
+  const restoreTranslationSiteUrl = () => {
+    writeJSON(TRANSLATION_SITE_URL_KEY, DEFAULT_TRANSLATION_SITE_URL);
+    setTranslationSiteUrl(DEFAULT_TRANSLATION_SITE_URL);
+    setTranslationSiteUrlError(null);
+    markSaved();
+    toast({ title: t('تم استعادة Google Translate', 'Google Translate restored') });
+  };
+  const saveTranslationSiteUrl = () => {
+    const result = validateTranslationSiteUrl(translationSiteUrl);
+    if (!result.ok) {
+      setTranslationSiteUrlError(result.error);
+      return;
+    }
+    writeJSON(TRANSLATION_SITE_URL_KEY, result.url);
+    setTranslationSiteUrl(result.url);
+    setTranslationSiteUrlError(null);
+    markSaved();
+    toast({ title: t('تم حفظ رابط موقع الترجمة محليًا', 'Translation website URL saved locally') });
+  };
   const [circuitShortcutShown, setCircuitShortcutShown] = useState(() => {
     try { return localStorage.getItem('aew:workspace-circuit-lab-shortcut-enabled') === '1'; } catch { return false; }
   });
@@ -1443,6 +1487,14 @@ export default function SettingsCenterPage() {
         updateScroll(DEFAULT_SCROLL_SETTINGS);
         if (viewState) updateView({ zoom: 1, fit: 'width' });
         break;
+      case 'ocr-translation':
+        writeJSON(TRANSLATION_SITE_URL_KEY, DEFAULT_TRANSLATION_SITE_URL);
+        setTranslationSiteUrl(DEFAULT_TRANSLATION_SITE_URL);
+        setTranslationSiteUrlError(null);
+        break;
+      case 'ai-assistants':
+        writeAiAssistantSettings({ sites: DEFAULT_AI_ASSISTANT_SITES, defaultSiteId: 'chatgpt' });
+        break;
       case 'annotation':
         setPenPresets(DEFAULT_PRESETS);
         setActivePenPreset(0);
@@ -1755,6 +1807,7 @@ export default function SettingsCenterPage() {
     library: 'إعدادات المكتبة لا تغيّر ملفاتك؛ أنشئ المجلدات واستورد PDF من شاشة المكتبة.',
     advice: 'إدارة النصائح والصور محليًا، واختيار ظهورها وحركتها أثناء الشرح.',
     pdf: docId ? 'إعدادات العرض التالية تخص المستند المفتوح حاليًا فقط؛ رقم الصفحة وموضع التمرير يبقيان محفوظين.' : 'إعدادات موضع الصفحة والتكبير محفوظة لكل PDF على حدة. افتح مستندًا لتعديل عرضه هنا.',
+    'ocr-translation': 'اختر محليًا الموقع الذي يفتحه زر الترجمة؛ لا يُرسل النص إليه تلقائيًا.',
     annotation: docId ? 'إعدادات الأداة لهذه الوثيقة منفصلة عن التعليقات المحفوظة عليها.' : 'الإعدادات العامة للأقلام تحفظ على الجهاز، بينما ألوان وأدوات كل مستند تبقى مرتبطة به.',
     radial: 'اختر تخطيطًا دائريًا أو أفقيًا. إعدادات Smart Dock وترتيبه مستقلة ولا تتغير عند التبديل.',
     'system-control-bar': 'إعدادات مستقلة لشريط Windows العائم؛ الأزرار والموضع محفوظان محليًا ولا يغيران Floating Bar أو Smart Dock.',
@@ -2301,6 +2354,55 @@ export default function SettingsCenterPage() {
           </SettingCard>
         </div>
       );
+      case 'ocr-translation': return (
+        <div className="space-y-3">
+          <SettingCard
+            id="translator-site-url"
+            title={t('رابط موقع الترجمة الخارجي', 'External translation website')}
+            description={t('يبدأ الإعداد بـ Google Translate. يمكنك استبداله بموقع HTTPS عام؛ يُحفظ الرابط على هذا الجهاز فقط.', 'Google Translate is the default. You can replace it with a public HTTPS website; the URL is stored only on this device.')}
+          >
+            <div className="space-y-3">
+              <label className="grid gap-1.5 text-sm">
+                <span>{t('رابط الموقع', 'Website URL')}</span>
+                <input
+                  data-testid="input-translator-site-url"
+                  type="url"
+                  inputMode="url"
+                  autoComplete="url"
+                  dir="ltr"
+                  aria-invalid={Boolean(translationSiteUrlError)}
+                  value={translationSiteUrl}
+                  onChange={(event) => {
+                    setTranslationSiteUrl(event.target.value);
+                    setTranslationSiteUrlError(null);
+                  }}
+                  placeholder={DEFAULT_TRANSLATION_SITE_URL}
+                  className="min-h-10 w-full rounded-lg border border-input bg-background px-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </label>
+              {translationSiteUrlError && (
+                <p data-testid="text-translator-site-url-error" role="alert" className="text-xs text-destructive">
+                  {t(...TRANSLATION_SITE_URL_ERROR_TEXT[translationSiteUrlError])}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" data-testid="button-save-translator-site-url" onClick={saveTranslationSiteUrl}
+                  className="min-h-10 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90">
+                  {t('حفظ الرابط', 'Save URL')}
+                </button>
+                <button type="button" data-testid="button-reset-translator-site-url" onClick={restoreTranslationSiteUrl}
+                  className="min-h-10 rounded-lg border border-border px-4 text-sm text-foreground hover:bg-secondary">
+                  {t('استعادة Google Translate', 'Restore Google Translate')}
+                </button>
+              </div>
+              <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
+                {t('يُرفض HTTP وعناوين الجهاز أو الشبكة المحلية. عند اختيار الترجمة يُنسخ النص فقط، ثم تفتحه بنفسك وتلصقه. يفتح الموقع داخل المتصفح الداخلي على Android وWindows، وفي علامة تبويب جديدة على الويب.', 'HTTP and device or local-network addresses are rejected. Choosing translation copies the text only; open the site and paste it yourself. It uses the in-app browser on Android and Windows, and a new tab on the web.')}
+              </p>
+            </div>
+          </SettingCard>
+        </div>
+      );
+      case 'ai-assistants': return <AiAssistantSettingsPanel />;
       case 'annotation': return (
         <div className="space-y-3">
           <SettingCard id="smart-shape-recognition" title="إيماءات تحويل الرسم" description="يرسم المستخدم بحرية بالقلم أو الماوس، ثم يحوّل التطبيق الخط والأسهم والأشكال الواضحة عند التوقف لحظة قصيرة. يعمل في PDF والسبورة.">

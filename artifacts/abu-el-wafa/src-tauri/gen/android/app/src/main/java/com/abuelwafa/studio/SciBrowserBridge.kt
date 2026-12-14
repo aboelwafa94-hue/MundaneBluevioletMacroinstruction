@@ -7,8 +7,10 @@ import android.util.Base64
 import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
+import android.os.Build
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.widget.Toast
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.json.JSONArray
@@ -19,7 +21,7 @@ import java.io.RandomAccessFile
 /**
  * The only bridge between the app screen and the Scientific Browser. It is attached to the app's own
  * WebView (local pages only) and is never attached to the browser's WebView.
- * It can: open the browser, list/read/discard files in the private staging folder. Nothing else.
+ * It can: open approved websites, clear the isolated assistant-site profile, and list/read/discard staged files.
  */
 class SciBrowserBridge(private val context: Context, private val webView: WebView) {
   @JavascriptInterface
@@ -35,12 +37,50 @@ class SciBrowserBridge(private val context: Context, private val webView: WebVie
     intent.putExtra(SciBrowserActivity.EXTRA_FOCUSED_PANEL, focusedPanel)
     if (target != null) {
       intent.putExtra(SciBrowserActivity.EXTRA_URL, target)
-      val uri = Uri.parse(target)
-      if (focusedPanel && uri.host.equals("chatgpt.com", ignoreCase = true)) {
-        intent.putExtra(SciBrowserActivity.EXTRA_CHATGPT_PANEL, true)
-      }
     }
     context.startActivity(intent)
+  }
+
+  @JavascriptInterface
+  fun openAssistant(url: String?, focusedPanel: Boolean): Boolean {
+    if (!trusted()) return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+      Toast.makeText(context, "حفظ جلسات المواقع يحتاج Android 9 أو أحدث.", Toast.LENGTH_LONG).show()
+      return false
+    }
+    val target = url?.takeIf { it.isNotBlank() } ?: return false
+    val uri = Uri.parse(target)
+    if (uri.scheme?.lowercase() != "https" || uri.userInfo != null || uri.host?.contains(':') != false
+      || uri.host?.contains('.') != true || SciBrowserActivity.blockedHost(uri.host)) return false
+    val intent = Intent(context, AssistantBrowserActivity::class.java).apply {
+      putExtra(SciBrowserActivity.EXTRA_URL, target)
+      putExtra(SciBrowserActivity.EXTRA_FOCUSED_PANEL, focusedPanel)
+      putExtra(SciBrowserActivity.EXTRA_ASSISTANT_PANEL, true)
+    }
+    return try {
+      context.startActivity(intent)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  @JavascriptInterface
+  fun assistantWebsiteStorageSupported(): Boolean = trusted() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+
+  @JavascriptInterface
+  fun clearAssistantWebsiteData(): Boolean {
+    if (!trusted()) return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+    val intent = Intent(context, AssistantBrowserActivity::class.java).apply {
+      putExtra(SciBrowserActivity.EXTRA_CLEAR_ASSISTANT_DATA, true)
+    }
+    return try {
+      context.startActivity(intent)
+      true
+    } catch (_: Exception) {
+      false
+    }
   }
 
   @JavascriptInterface
@@ -74,7 +114,7 @@ class SciBrowserBridge(private val context: Context, private val webView: WebVie
 
   /**
    * addJavascriptInterface is visible to every frame, so each call checks that the page currently shown in the app
-   * WebView is the app's own origin. If the app WebView ever showed a remote page, all four methods do nothing.
+   * WebView is the app's own origin. If the app WebView ever showed a remote page, browser and staging operations do nothing.
    */
   private fun trusted(): Boolean {
     var host: String? = null

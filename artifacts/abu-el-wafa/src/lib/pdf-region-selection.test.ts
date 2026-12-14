@@ -25,14 +25,15 @@ test('selection hides the translator sheet and restores it only for dictionary l
   assert.match(workspace, /onTranslatorUseDictionary=\{\(text, source\) => \{\s*handleTranslatorTextSelected\(text, source\);\s*setTranslatorSelectionActive\(false\);\s*setTranslatorOpen\(true\)/);
 });
 
-test('Google Translate opens through the URL-hidden app browser on native platforms', () => {
+test('the selected translation site opens through the URL-hidden app browser on native platforms', () => {
   const workspace = readSource('src/pages/workspace.tsx');
   const launcher = readSource('src/lib/scientific-browser-launch.ts');
   const toolbar = readSource('src/components/scientific-browser-toolbar.tsx');
   const android = readSource('src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/SciBrowserActivity.kt');
 
-  assert.match(workspace, /openScientificBrowser\('https:\/\/translate\.google\.com\/', \{ focusedPanel: true \}\)/);
-  assert.match(launcher, /invoke\('browser_open', \{ url: url \?\? null, focusedPanel: options\.focusedPanel === true \}\)/);
+  assert.match(workspace, /openScientificBrowser\(destinationUrl, \{ focusedPanel: true \}\)/);
+  assert.match(workspace, /window\.open\(destinationUrl, '_blank'\)/);
+  assert.match(launcher, /invoke\('browser_open', \{\s*url: url \?\? null,\s*focusedPanel: options\.focusedPanel === true,\s*persistentSiteData: options\.persistentSiteData === true,/);
   assert.match(toolbar, /\{!focusedPanel && <form/);
   assert.match(toolbar, /\{!focusedPanel && <div className="flex items-center gap-1 overflow-x-auto">/);
   assert.match(android, /if \(!focusedPanel\) \{\s*bar\.addView\(home\)/);
