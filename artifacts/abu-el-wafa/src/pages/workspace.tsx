@@ -5307,6 +5307,9 @@ function Workspace({
     }
     return heights;
   }, [layer, meta?.kind, miniWhiteboardExtensions, sizes, zoom]);
+  const hasExpandedMiniWhiteboard = layer === 'page'
+    && meta?.kind === 'pdf'
+    && miniWhiteboardExtensions.some((extension) => !extension.collapsed);
   const layout = useMemo<Layout | null>(() => {
     if (!layoutSizes) return null;
     const pages = layer === 'board'
@@ -5886,7 +5889,7 @@ function Workspace({
     const el = containerRef.current;
     const Lo = layoutRef.current;
     const fixedResizeViewport = miniWhiteboardResizeViewportRef.current;
-    if (el && fixedResizeViewport) {
+    if (el && fixedResizeViewport && miniWhiteboardResizeActive) {
       el.scrollTop = fixedResizeViewport.top;
       el.scrollLeft = fixedResizeViewport.left;
       viewDataRef.current = {
@@ -5895,6 +5898,17 @@ function Workspace({
         scrollLeft: fixedResizeViewport.left,
       };
       return;
+    }
+    if (el && fixedResizeViewport && !miniWhiteboardResizeActive) {
+      const liveAnchor = Lo ? viewAnchor(Lo, el.scrollTop, el.scrollLeft) : null;
+      if (liveAnchor) anchor.current = { i: liveAnchor.anchorPage - 1, off: liveAnchor.anchorOffset };
+      viewDataRef.current = {
+        ...viewDataRef.current,
+        scrollTop: el.scrollTop,
+        scrollLeft: el.scrollLeft,
+        ...(liveAnchor ?? {}),
+      };
+      miniWhiteboardResizeViewportRef.current = null;
     }
     let fastScroll: boolean | undefined;
     if (el && Lo) {
@@ -5943,7 +5957,7 @@ function Workspace({
         };
       }
     });
-  }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
+  }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
 
   // Sampling does not update UI during motion. Android runs a fixed 30-second
@@ -6757,8 +6771,22 @@ function Workspace({
       ? { ...current, value: { version: 1, extensions: update(current.value.extensions) } }
       : current);
   }, [docId]);
+  const captureMiniWhiteboardFlowAnchor = useCallback(() => {
+    if (miniWhiteboardResizeActive || layer !== 'page' || meta?.kind !== 'pdf' || !viewReadyRef.current) return;
+    const el = containerRef.current;
+    const currentLayout = layoutRef.current;
+    if (!el || !currentLayout) return;
+    // The insertion changes the page's height but not the content above it.
+    // Preserve the viewport's pixel offset instead of reusing a page fraction.
+    pendingGeometryAnchor.current = capturePageFlowGeometryAnchor(
+      currentLayout,
+      el.scrollTop,
+      el.scrollLeft,
+    );
+  }, [layer, meta?.kind, miniWhiteboardResizeActive]);
   const createMiniWhiteboard = useCallback((pageNumber: number, anchorRatio: number, height: number) => {
     if (meta?.kind !== 'pdf' || !miniWhiteboardState.hydrated || miniWhiteboardState.docId !== docId) return;
+    captureMiniWhiteboardFlowAnchor();
     const pageHeight = sizes?.[pageNumber - 1]?.h ?? meta.pageHeight ?? 1;
     const extension = createMiniWhiteboardExtension({
       page: pageNumber,
@@ -6770,7 +6798,7 @@ function Workspace({
     });
     updateMiniWhiteboardState((items) => [...items, extension]);
     setMiniWhiteboardPlacementActive(false);
-  }, [docId, meta, miniWhiteboardExtensions, miniWhiteboardPreset, miniWhiteboardState, sizes, updateMiniWhiteboardState]);
+  }, [captureMiniWhiteboardFlowAnchor, docId, meta, miniWhiteboardExtensions, miniWhiteboardPreset, miniWhiteboardState, sizes, updateMiniWhiteboardState]);
   const resizeMiniWhiteboard = useCallback((id: string, height: number) => {
     updateMiniWhiteboardState((items) => items.map((item) => item.id === id
       ? resizeMiniWhiteboardExtension(item, height)
@@ -6802,27 +6830,30 @@ function Workspace({
     }
   }, []);
   const toggleMiniWhiteboardCollapse = useCallback((id: string) => {
+    captureMiniWhiteboardFlowAnchor();
     updateMiniWhiteboardState((items) => items.map((item) => item.id === id
       ? { ...item, collapsed: !item.collapsed }
       : item));
-  }, [updateMiniWhiteboardState]);
+  }, [captureMiniWhiteboardFlowAnchor, updateMiniWhiteboardState]);
   const deleteMiniWhiteboard = useCallback((id: string) => {
     const extension = miniWhiteboardExtensions.find((item) => item.id === id);
     if (!extension) return;
+    captureMiniWhiteboardFlowAnchor();
     const key = miniWhiteboardInkStorageKey(docId, id);
     const ink = cache.current.get(key) ?? [];
     setDeletedMiniWhiteboard({ docId, extension, ink });
     if (sel.key === key) setSel({ key: '', ids: [] });
     updateMiniWhiteboardState((items) => items.filter((item) => item.id !== id));
     if (ink.length) commit(key, []);
-  }, [commit, docId, miniWhiteboardExtensions, sel.key, setSel, updateMiniWhiteboardState]);
+  }, [captureMiniWhiteboardFlowAnchor, commit, docId, miniWhiteboardExtensions, sel.key, setSel, updateMiniWhiteboardState]);
   const undoDeleteMiniWhiteboard = useCallback(() => {
     const deleted = deletedMiniWhiteboard;
     if (!deleted || deleted.docId !== docId) return;
+    captureMiniWhiteboardFlowAnchor();
     updateMiniWhiteboardState((items) => [...items, deleted.extension]);
     if (deleted.ink.length) commit(miniWhiteboardInkStorageKey(docId, deleted.extension.id), deleted.ink);
     setDeletedMiniWhiteboard(null);
-  }, [commit, deletedMiniWhiteboard, docId, updateMiniWhiteboardState]);
+  }, [captureMiniWhiteboardFlowAnchor, commit, deletedMiniWhiteboard, docId, updateMiniWhiteboardState]);
   const clearMiniWhiteboardInk = useCallback((id: string) => {
     commit(miniWhiteboardInkStorageKey(docId, id), []);
   }, [commit, docId]);
@@ -9953,7 +9984,7 @@ function Workspace({
             overflowAnchor: miniWhiteboardResizeActive ? 'none' : undefined,
             scrollBehavior: miniWhiteboardResizeActive ? 'auto' : undefined,
             cursor: surfaceCursor,
-            scrollSnapType: miniWhiteboardResizeActive || isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous'
+            scrollSnapType: miniWhiteboardResizeActive || hasExpandedMiniWhiteboard || isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous'
               ? 'none'
               : `${layout?.horizontal ? 'x' : 'y'} mandatory`,
           }}
@@ -10038,7 +10069,7 @@ function Workspace({
                     cssW={layout.ws[i]}
                     cssH={layout.hs[i]}
                     rotation={pageRotation}
-                    snap={activeTurnMode !== 'continuous'}
+                    snap={activeTurnMode !== 'continuous' && !hasExpandedMiniWhiteboard}
                     pageW={sz.w}
                     pageH={sz.h}
                     zoom={meta!.kind === 'pptx' ? layout.renderScales[i] : layer === 'page' ? Math.sqrt(layout.scaleXs[i] * layout.scaleYs[i]) : zoom}

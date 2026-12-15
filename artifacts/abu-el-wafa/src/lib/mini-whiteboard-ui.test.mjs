@@ -21,9 +21,9 @@ test('Mini Whiteboard activation stays first while settings move to the second o
   assert.match(workspace, /if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)[\s\S]{0,300}handleSurfacePointerDownCapture\?\.\(event\)/,
     'placement and resize gestures must bypass the reader scroll handler');
   assert.match(workspace, /mini-whiteboard-placement-hint-\$\{p\.n\}/);
-  assert.match(workspace, /onPointerMoveCapture=\{\(event\) => \{\s*if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)/,
+  assert.match(workspace, /onPointerMoveCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,180}if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)/,
     'the reader must not steal resize movement after the handle captures the pointer');
-  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*finishPptxTouchSwipe\(event\);\s*if \(isMiniWhiteboardDirectManipulationTarget\(event\.target\)\) return;/);
+  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,180}finishPptxTouchSwipe\(event\);[\s\S]{0,180}if \(isMiniWhiteboardDirectManipulationTarget\(event\.target\)\) return;/);
   const createStart = workspace.indexOf('const createMiniWhiteboard = useCallback');
   const createEnd = workspace.indexOf('const resizeMiniWhiteboard = useCallback', createStart);
   assert.match(workspace.slice(createStart, createEnd), /updateMiniWhiteboardState[\s\S]*setMiniWhiteboardPlacementActive\(false\)/,
@@ -95,8 +95,10 @@ test('Mini Whiteboard resizing preserves the reader anchor and animates lightly'
     'page snapping must not move the viewport while the page height changes');
   assert.match(workspace, /scrollBehavior: miniWhiteboardResizeActive \? 'auto' : undefined/,
     'resize compensation must not animate the reader viewport');
-  assert.match(workspace, /const fixedResizeViewport = miniWhiteboardResizeViewportRef\.current;[\s\S]{0,360}if \(el && fixedResizeViewport\)[\s\S]{0,200}el\.scrollTop = fixedResizeViewport\.top;[\s\S]{0,300}return;/,
-    'native browser scroll adjustments must be ignored during resizing');
+  assert.match(workspace, /const fixedResizeViewport = miniWhiteboardResizeViewportRef\.current;[\s\S]{0,360}if \(el && fixedResizeViewport && miniWhiteboardResizeActive\)[\s\S]{0,200}el\.scrollTop = fixedResizeViewport\.top;[\s\S]{0,300}return;/,
+    'the captured viewport must be locked only while the resize gesture is active');
+  assert.match(workspace, /if \(el && fixedResizeViewport && !miniWhiteboardResizeActive\)[\s\S]{0,500}miniWhiteboardResizeViewportRef\.current = null;/,
+    'a completed resize must not keep restoring the old scroll offset');
   assert.match(workspace, /else if \(miniWhiteboardResizeActive\)[\s\S]{0,260}el\.scrollTop = fixedViewport\.top;[\s\S]{0,100}el\.scrollLeft = fixedViewport\.left;/,
     'layout changes must keep the reader at the captured scroll offset during resize');
   assert.match(workspace, /else if \(miniWhiteboardResizeViewportRef\.current\)[\s\S]{0,420}viewAnchor\(layout, el\.scrollTop, el\.scrollLeft\)[\s\S]{0,220}miniWhiteboardResizeViewportRef\.current = null;/,
@@ -106,6 +108,13 @@ test('Mini Whiteboard resizing preserves the reader anchor and animates lightly'
   assert.match(workspace, /onMiniWhiteboardResizeStart=\{beginMiniWhiteboardResize\}/);
   assert.match(workspace, /onMiniWhiteboardResizeEnd=\{endMiniWhiteboardResize\}/);
   assert.match(workspace, /resize\.frame = requestAnimationFrame/);
+  assert.match(workspace, /hasExpandedMiniWhiteboard \|\| isPdfFullscreen/);
+  assert.match(workspace, /snap=\{activeTurnMode !== 'continuous' && !hasExpandedMiniWhiteboard\}/,
+    'an expanded Mini Whiteboard must not force page snapping back to the same position');
+  assert.match(workspace, /captureMiniWhiteboardFlowAnchor\(\);[\s\S]{0,260}createMiniWhiteboardExtension/,
+    'placing the Mini Whiteboard must preserve the current PDF pixel position');
+  assert.match(workspace, /pendingGeometryAnchor\.current = capturePageFlowGeometryAnchor\(/,
+    'layout changes must preserve the viewport offset in pixels, not page-height fractions');
   assert.match(workspace, /mini-whiteboard-extension-enter/);
   assert.match(stylesheet, /mini-whiteboard-extension-enter 140ms/);
   assert.match(stylesheet, /prefers-reduced-motion: reduce[\s\S]*?mini-whiteboard-extension-enter \{ animation: none; \}/);

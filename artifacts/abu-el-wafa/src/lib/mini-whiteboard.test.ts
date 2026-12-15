@@ -17,6 +17,7 @@ import {
   resolveMiniWhiteboardPlacement,
 } from './mini-whiteboard';
 import { miniWhiteboardRasterPlan } from './mini-whiteboard-raster';
+import { capturePageFlowGeometryAnchor, pageFlowGeometryScrollPosition } from './page-flow-anchor';
 
 test('extension records keep normalized page-space anchors and bounded dimensions', () => {
   const extension = normalizeMiniWhiteboardExtension({
@@ -107,6 +108,18 @@ test('resizing keeps the space top fixed and moves only content below it', () =>
   assert.equal(before.segments[0]?.displayTop, after.segments[0]?.displayTop);
   assert.equal(after.segments[1]?.displayTop, (before.segments[1]?.displayTop ?? 0) + 200);
   assert.equal(after.height, before.height + 200);
+});
+
+test('adding a Mini Whiteboard preserves the current pixel position instead of jumping by page fraction', () => {
+  const before = { horizontal: false, tops: [0], lefts: [0], ws: [600], hs: [800] };
+  const extension = createMiniWhiteboardExtension({ id: 'anchor', page: 1, anchorY: 200, height: 200, order: 0 });
+  const flow = miniWhiteboardPageFlow(800, [extension]);
+  const after = { ...before, hs: [flow.height] };
+  const anchor = capturePageFlowGeometryAnchor(before, 250, 0);
+
+  assert.equal(pageFlowGeometryScrollPosition(after, anchor), 250);
+  assert.equal(flow.segments[0]?.displayTop, 0, 'content above the insertion keeps its display position');
+  assert.equal(flow.segments[1]?.displayTop, 400, 'content below the insertion moves down by the board height');
 });
 
 test('pointer positions inside an extension map back to its insertion anchor', () => {
