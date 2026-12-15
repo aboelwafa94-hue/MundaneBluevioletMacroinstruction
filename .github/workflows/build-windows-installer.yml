@@ -133,14 +133,23 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      # Pin the debug signing key so every APK from this workflow shares one
-      # signature. Without this, each run generates a fresh debug key and the
-      # app must be uninstalled (losing local data) before every update.
-      - name: Install pinned debug keystore
+      # Generate a runner-local debug key. Never store or copy signing keys
+      # from the developer workspace into the repository or CI checkout.
+      # This key is temporary, so a later APK may not update this installation.
+      - name: Generate temporary debug keystore
         if: ${{ !inputs.android_release }}
         run: |
           mkdir -p "$HOME/.android"
-          cp artifacts/abu-el-wafa/scripts/android/debug.keystore "$HOME/.android/debug.keystore"
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          chmod 600 "$HOME/.android/debug.keystore"
 
       # The release keystore is stored only as repository secrets. It is
       # decoded into the runner temp directory, which is discarded with the

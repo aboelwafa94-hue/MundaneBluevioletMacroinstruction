@@ -755,6 +755,8 @@ pub async fn browser_close(app: AppHandle) -> Result<(), String> { platform::bro
 #[tauri::command]
 pub async fn browser_clear_assistant_website_data(app: AppHandle) -> Result<(), String> { platform::browser_clear_assistant_website_data(app).await }
 #[tauri::command]
+pub async fn browser_minimize(app: AppHandle) -> Result<(), String> { platform::browser_minimize(app).await }
+#[tauri::command]
 pub async fn browser_tab_open(app: AppHandle, url: Option<String>) -> Result<String, String> { platform::browser_tab_open(app, url).await }
 #[tauri::command]
 pub async fn browser_tab_activate(app: AppHandle, id: String) -> Result<(), String> { platform::browser_tab_activate(app, id).await }
