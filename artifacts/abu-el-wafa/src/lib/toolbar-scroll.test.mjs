@@ -5,6 +5,7 @@ import {
   shouldStartToolbarPan,
   shouldStartRadialSwipe,
   radialToolDragDelta,
+  radialSwipeStartThreshold,
   radialToolSettingsPosition,
   radialToolScrollDelta,
   toolbarPanPosition,
@@ -102,6 +103,20 @@ test('Huawei radial icons follow vertical finger movement in both arc layouts', 
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'vertical', verticalDirection: 1 }), 1);
   assert.equal(radialToolDragDelta({ delta: 36, axis: 'horizontal' }), -1);
   assert.equal(radialToolDragDelta({ delta: Number.NaN, axis: 'vertical' }), null);
+});
+
+test('Huawei radial keeps touch selection taps distinct from swipes on tool icons and shortcuts', () => {
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'touch', startsOnButton: true }), 22);
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'touch', startsOnButton: false }), 14,
+    'a swipe from empty space keeps its existing start distance');
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'touch', startsOnButton: true, fallbackThreshold: 12 }), 22,
+    'collapsed shortcut buttons also get a larger touch-tap margin');
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'touch', startsOnButton: false, fallbackThreshold: 12 }), 12,
+    'empty-space shortcut swipes keep their original start distance');
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'pen', startsOnButton: true }), 14,
+    'stylus swipe behavior stays unchanged');
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'mouse', startsOnButton: true }), 14,
+    'mouse swipe behavior stays unchanged');
 });
 
 test('Huawei radial swipe accepts primary mouse, pen, and touch but not option controls', () => {

@@ -81,6 +81,17 @@ export function radialToolDragDelta(input: {
   return direction * delta / itemExtent;
 }
 
+/** Give touch taps on radial buttons a little more room before claiming a swipe. */
+export function radialSwipeStartThreshold(input: {
+  pointerType: string;
+  startsOnButton: boolean;
+  fallbackThreshold?: number;
+}): number {
+  return input.pointerType === 'touch' && input.startsOnButton
+    ? 22
+    : Math.max(0, input.fallbackThreshold ?? 14);
+}
+
 export function toolbarPanPosition(input: {
   startX: number;
   currentX: number;

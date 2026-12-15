@@ -346,6 +346,17 @@ test('Huawei radial swipes continuously across entries instead of stepping by wh
   assert.match(component, /index - closedScrollFraction/);
 });
 
+test('touch taps on Huawei tool arcs and edge shortcuts keep a larger margin before swipe capture', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  assert.match(component, /radialSwipeStartThreshold\(\{\s*pointerType:\s*nativeEvent\.pointerType,\s*startsOnButton:\s*isArcToolButton/s);
+  assert.match(component, /startsOnButton:\s*st\.startsOnButton,\s*fallbackThreshold:\s*12/s);
+  assert.match(component, /visibleMateToolEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'tool'\)\)/);
+  assert.match(component, /visibleMateFixedEntries\.map\(\(\{ entry, index \}\) => renderRadialEntry\(entry, index, index, 'fixed'\)\)/);
+  assert.match(component, /if \(entry\.option && entry\.active\) toggleFly\(entry\.option, event\)/);
+  assert.match(component, /if \(entry\.option && active\) \{\s*toggleFly\(entry\.option, event\);/s,
+    'the collapsed shortcuts retain their direct active-tool settings action');
+});
+
 test('MatePad arc animation choices are shared, persisted, and previewable', async () => {
   const [component, settings, picker, css] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),

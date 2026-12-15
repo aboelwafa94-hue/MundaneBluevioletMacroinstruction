@@ -25,7 +25,7 @@ import {
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
-import { radialToolDragDelta, radialToolScrollDelta, radialToolSettingsPosition, shouldStartPointerDrag, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { radialSwipeStartThreshold, radialToolDragDelta, radialToolScrollDelta, radialToolSettingsPosition, shouldStartPointerDrag, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
@@ -3071,7 +3071,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [mateToolScrollOffset, setMateToolScrollOffset] = useState(() => p.presentation.matepadToolArcScrollOffset);
   const [mateFixedScrollOffset, setMateFixedScrollOffset] = useState(() => p.presentation.matepadFixedArcScrollOffset);
   const [closedScrollOffset, setClosedScrollOffset] = useState(0);
-  const closedSwipeRef = useRef<{ pointerId: number; startX: number; startY: number; lastY: number; dragging: boolean } | null>(null);
+  const closedSwipeRef = useRef<{
+    pointerId: number; startX: number; startY: number; lastY: number; dragging: boolean; startsOnButton: boolean;
+  } | null>(null);
   /*
    * The closed (first) half keeps its own scroll scheduler. It is deliberately
    * separate from the tool half's mate scheduler so either half's drag can be
@@ -3513,11 +3515,22 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (closedMaxScroll <= 0 || event.button > 0 || !event.isPrimary) return;
     const target = event.target instanceof Element ? event.target : null;
     if (target?.closest('[data-testid="button-radial-open"], [data-testid="button-radial-grip-closed"]')) return;
-    closedSwipeRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastY: event.clientY, dragging: false };
+    closedSwipeRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastY: event.clientY,
+      dragging: false,
+      startsOnButton: Boolean(target?.closest('button')),
+    };
     const onMove = (e: globalThis.PointerEvent) => {
       const st = closedSwipeRef.current;
       if (!st || st.pointerId !== e.pointerId) return;
-      if (!st.dragging && Math.hypot(e.clientX - st.startX, e.clientY - st.startY) >= 12) {
+      if (!st.dragging && Math.hypot(e.clientX - st.startX, e.clientY - st.startY) >= radialSwipeStartThreshold({
+        pointerType: e.pointerType,
+        startsOnButton: st.startsOnButton,
+        fallbackThreshold: 12,
+      })) {
         st.dragging = true;
         beginRadialSwipe();
       }
@@ -4215,7 +4228,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       if (!start || start.pointerId !== nativeEvent.pointerId) return;
       const deltaX = nativeEvent.clientX - start.startX;
       const deltaY = nativeEvent.clientY - start.startY;
-      if (!start.axis && Math.hypot(deltaX, deltaY) >= 14) {
+      if (!start.axis && Math.hypot(deltaX, deltaY) >= radialSwipeStartThreshold({
+        pointerType: nativeEvent.pointerType,
+        startsOnButton: isArcToolButton,
+      })) {
         start.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? 'horizontal' : 'vertical';
       }
       if (start.axis) {
