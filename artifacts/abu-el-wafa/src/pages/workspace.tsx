@@ -42,6 +42,10 @@ import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
 import { PdfTextSelectionLayer } from '@/components/pdf-text-selection-layer';
 import { SmartOcrTranslatorPanel, type TranslatorEntry, type TranslatorHistoryItem, type TranslatorMode } from '@/components/smart-ocr-translator-panel';
 import type { FreeDictEntry } from '@/lib/dictionary-text';
+import {
+  ARABTERM_SETTINGS_EVENT, readArabTermSettings,
+  type ArabTermSearchResult,
+} from '@/lib/arabterm';
 import { ZoomPill } from '@/components/zoom-pill';
 import { shouldAutoLockHorizontalPan } from '@/lib/fullscreen-horizontal-pan';
 import { STUDENT_MODE_ARROW_VISIBLE_MS, STUDENT_MODE_KEY, studentModeArrowState, studentModeExitOpacity } from '@/lib/student-mode';
@@ -3589,12 +3593,28 @@ function Workspace({
   const [translatorHistory, setTranslatorHistory] = useState<TranslatorHistoryItem[]>([]);
   const [translatorLocalMatches, setTranslatorLocalMatches] = useState<TranslatorEntry[]>([]);
   const [translatorBuiltinMatches, setTranslatorBuiltinMatches] = useState<TranslatorEntry[]>([]);
+  const [arabTermEnabled, setArabTermEnabled] = useState(() => readArabTermSettings().enabled);
+  const [arabTermMatches, setArabTermMatches] = useState<ArabTermSearchResult[]>([]);
+  const [arabTermSearchState, setArabTermSearchState] = useState<'idle' | 'loading' | 'ready' | 'not-installed' | 'error'>('idle');
+  const [arabTermSearchError, setArabTermSearchError] = useState<string | null>(null);
   const [translatorDictionaryState, setTranslatorDictionaryState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [translatorDictionaryError, setTranslatorDictionaryError] = useState<string | null>(null);
   const dictionaryWorkerRef = useRef<Worker | null>(null);
   const dictionaryRequestIdRef = useRef(0);
+  const arabTermWorkerRef = useRef<Worker | null>(null);
+  const arabTermRequestIdRef = useRef(0);
   const lastTranslatorHistoryRef = useRef<{ query: string; source: TranslatorHistoryItem['source'] } | null>(null);
   const [speechVoiceRevision, setSpeechVoiceRevision] = useState(0);
+
+  useEffect(() => {
+    const refreshArabTermSetting = () => setArabTermEnabled(readArabTermSettings().enabled);
+    window.addEventListener(ARABTERM_SETTINGS_EVENT, refreshArabTermSetting);
+    window.addEventListener('storage', refreshArabTermSetting);
+    return () => {
+      window.removeEventListener(ARABTERM_SETTINGS_EVENT, refreshArabTermSetting);
+      window.removeEventListener('storage', refreshArabTermSetting);
+    };
+  }, []);
 
   const refreshTranslatorData = useCallback(async () => {
     const [entries, history] = await Promise.all([listDictionaryEntries(), listTranslatorHistory()]);
@@ -3717,6 +3737,65 @@ function Workspace({
       if (dictionaryRequestIdRef.current === requestId) dictionaryRequestIdRef.current++;
     };
   }, [layer, meta?.kind, t, translatorOpen, translatorQuery]);
+
+  useEffect(() => {
+    const query = translatorQuery.trim();
+    if (!translatorOpen || meta?.kind !== 'pdf' || layer !== 'page') {
+      const worker = arabTermWorkerRef.current;
+      arabTermWorkerRef.current = null;
+      worker?.terminate();
+      setArabTermMatches([]);
+      setArabTermSearchState('idle');
+      setArabTermSearchError(null);
+      return;
+    }
+    if (!arabTermEnabled || !query || /[\u0600-\u06ff]/u.test(query)) {
+      setArabTermMatches([]);
+      setArabTermSearchState('idle');
+      setArabTermSearchError(null);
+      return;
+    }
+
+    const requestId = ++arabTermRequestIdRef.current;
+    setArabTermSearchState('loading');
+    setArabTermSearchError(null);
+    let worker = arabTermWorkerRef.current;
+    if (!worker) {
+      worker = new Worker(new URL('../workers/arabterm-search.worker.ts', import.meta.url), { type: 'module' });
+      arabTermWorkerRef.current = worker;
+    }
+    const activeWorker = worker;
+    activeWorker.onmessage = (event: MessageEvent<{
+      requestId: number;
+      type: 'results' | 'error';
+      installed?: boolean;
+      entries?: ArabTermSearchResult[];
+      message?: string;
+    }>) => {
+      if (event.data.requestId !== arabTermRequestIdRef.current) return;
+      if (event.data.type === 'error') {
+        setArabTermMatches([]);
+        setArabTermSearchState('error');
+        setArabTermSearchError(event.data.message ?? t('تعذر البحث في ArabTerm المحلي.', 'Could not search the local ArabTerm index.'));
+      } else {
+        setArabTermMatches(event.data.entries ?? []);
+        setArabTermSearchState(event.data.installed ? 'ready' : 'not-installed');
+        setArabTermSearchError(null);
+      }
+    };
+    activeWorker.onerror = () => {
+      if (requestId !== arabTermRequestIdRef.current) return;
+      setArabTermMatches([]);
+      setArabTermSearchState('error');
+      setArabTermSearchError(t('توقف عامل البحث في ArabTerm.', 'The ArabTerm search worker stopped.'));
+      activeWorker.terminate();
+      if (arabTermWorkerRef.current === activeWorker) arabTermWorkerRef.current = null;
+    };
+    activeWorker.postMessage({ requestId, query });
+    return () => {
+      if (arabTermRequestIdRef.current === requestId) arabTermRequestIdRef.current++;
+    };
+  }, [arabTermEnabled, layer, meta?.kind, t, translatorOpen, translatorQuery]);
 
   useEffect(() => {
     const query = translatorQuery.trim();
@@ -8683,7 +8762,7 @@ function Workspace({
     && toolbarPresentation.barTools.includes('viewControls');
   const translatorMatches = useMemo(() => {
     const unique = new Map<string, TranslatorEntry>();
-    for (const entry of [...translatorBuiltinMatches, ...translatorLocalMatches]) {
+    for (const entry of [...translatorLocalMatches, ...translatorBuiltinMatches]) {
       if (!unique.has(entry.id)) unique.set(entry.id, entry);
     }
     return [...unique.values()];
@@ -10613,6 +10692,10 @@ function Workspace({
             dictionaryState={translatorDictionaryState}
             dictionaryError={translatorDictionaryError}
             matches={translatorMatches}
+            arabTermEnabled={arabTermEnabled}
+            arabTermMatches={arabTermMatches}
+            arabTermSearchState={arabTermSearchState}
+            arabTermSearchError={arabTermSearchError}
             entries={translatorEntries}
             history={translatorHistory}
             onSaveEntry={saveTranslatorEntry}

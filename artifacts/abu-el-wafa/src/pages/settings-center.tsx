@@ -25,6 +25,7 @@ import { WhiteboardSettingsEditor } from '@/components/whiteboard-settings-edito
 import { ClosedRadialItemsControl } from '@/components/closed-radial-items-control';
 import { MatepadArcAnimationPicker } from '@/components/matepad-arc-animation-picker';
 import { AiAssistantSettingsPanel } from '@/components/ai-assistant-settings-panel';
+import { ArabTermSettingsCard } from '@/components/arabterm-settings-card';
 import { BRUSHES, BRUSH_WIDTHS, INK_COLORS, type Brush, type EraserMode, type ShapeTool } from '@/lib/annotations';
 import { ConfirmDialog } from '@/components/dialogs';
 import { useToast } from '@/hooks/use-toast';
@@ -212,7 +213,7 @@ const navGroups: SettingsNavigationSection[] = [
     id: 'reading', title: 'القراءة والشرح', icon: PenLine,
     items: [
       { id: 'pdf', label: 'عارض PDF', description: 'التكبير والتمرير وعرض الصفحات', icon: FileText },
-      { id: 'ocr-translation', label: 'OCR والترجمة', description: 'إعداد رابط موقع الترجمة الخارجي', icon: Languages },
+      { id: 'ocr-translation', label: 'OCR والترجمة', description: 'مصادر الترجمة وقواميس البحث المحلي وتراخيصها', icon: Languages },
       { id: 'ai-assistants', label: 'مساعدو الذكاء الاصطناعي', description: 'اختيار المواقع وحفظ تسجيل الدخول على Android وWindows', icon: Sparkles },
       { id: 'annotation', label: 'أدوات التعليق', description: 'أقلام وألوان وسماكة وأشكال', icon: PenLine },
       { id: 'scientific-library', label: 'المكتبة العلمية', description: 'الرسوم والصور العلمية وإدراجها في السبورة', icon: Sigma },
@@ -363,6 +364,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'about-app': ['معلومات التطبيق', 'App information', 'الإصدار الحالي وبيئة التشغيل.', 'Current version and runtime environment.'],
   'about-storage': ['التخزين المحلي', 'Local storage', 'حالة التخزين واستخدام المساحة على هذا الجهاز.', 'Storage status and space used on this device.'],
   'translator-site-url': ['رابط موقع الترجمة', 'Translation website URL', 'اختر موقعًا خارجيًا لفتحه عند طلب الترجمة.', 'Choose the external website to open when you request translation.'],
+  'arabterm-dictionary': ['قاموس ArabTerm العلمي', 'ArabTerm scientific dictionary', 'تثبيت الفهرس المحلي، تشغيل المصدر أو إيقافه، ومراجعة مصدره وترخيصه.', 'Install the local index, enable or disable the source, and review its source and license.'],
   'ai-assistant-sites': ['اختصارات المساعدين', 'Assistant shortcuts', 'تفعيل ChatGPT وGemini وClaude ومواقعك، واختيار الموقع الأساسي.', 'Enable ChatGPT, Gemini, Claude, and custom sites, then choose the default.'],
   'assistant-site-data': ['جلسات مواقع المساعدين', 'Assistant website sessions', 'الاحتفاظ بتسجيل الدخول محليًا على Android وWindows أو مسح بيانات المواقع.', 'Keep sign-in locally on Android and Windows or clear website data.'],
 };
@@ -392,6 +394,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'continuous', categoryId: 'pdf', title: 'اتجاه وطريقة تمرير PDF الافتراضيان', description: 'تؤثر هذه القيم في المستندات الجديدة؛ يمكن تخصيص كل مستند منفردًا.' },
   { id: 'scroll-speed', categoryId: 'pdf', title: 'سرعة التمرير', description: 'اختيار بطيء أو عادي أو سريع أو توربو.' },
   { id: 'translator-site-url', categoryId: 'ocr-translation', title: 'رابط موقع الترجمة', description: 'احفظ رابطًا آمنًا أو استعد Google Translate.' },
+  { id: 'arabterm-dictionary', categoryId: 'ocr-translation', title: 'قاموس ArabTerm العلمي', description: 'تثبيت البيانات العلمية محليًا وتفعيلها أو إيقافها مع مراجعة CC BY 4.0.' },
   { id: 'ai-assistant-sites', categoryId: 'ai-assistants', title: 'اختصارات المساعدين', description: 'تفعيل المواقع واختيار المساعد الأساسي.' },
   { id: 'assistant-site-data', categoryId: 'ai-assistants', title: 'جلسات مواقع المساعدين', description: 'الاحتفاظ بتسجيل الدخول أو مسح بيانات المواقع.' },
   { id: 'pen-presets', categoryId: 'annotation', title: 'إعدادات الأقلام المسبقة', description: 'اختيار لون وسماكة ونوع لكل قلم.' },
@@ -2400,6 +2403,7 @@ export default function SettingsCenterPage() {
               </p>
             </div>
           </SettingCard>
+          <ArabTermSettingsCard />
         </div>
       );
       case 'ai-assistants': return <AiAssistantSettingsPanel />;

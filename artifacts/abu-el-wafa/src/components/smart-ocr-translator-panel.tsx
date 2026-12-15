@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
 import type { LocalDictionaryEntry as TranslatorEntry, TranslatorHistoryItem } from '@/lib/db';
+import type { ArabTermSearchResult } from '@/lib/arabterm';
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from '@/components/ui/sheet';
@@ -28,6 +29,10 @@ export interface SmartOcrTranslatorPanelProps {
   dictionaryState: 'idle' | 'loading' | 'ready' | 'error';
   dictionaryError: string | null;
   matches: TranslatorEntry[];
+  arabTermEnabled: boolean;
+  arabTermMatches: ArabTermSearchResult[];
+  arabTermSearchState: 'idle' | 'loading' | 'ready' | 'not-installed' | 'error';
+  arabTermSearchError: string | null;
   entries: TranslatorEntry[];
   history: TranslatorHistoryItem[];
   onSaveEntry(draft: { id?: string; source: string; sourceLanguage: 'ar' | 'en'; meanings: string[] }): void;
@@ -226,10 +231,13 @@ export function SmartOcrTranslatorPanel(props: SmartOcrTranslatorPanelProps) {
             <section className={sectionClass} aria-labelledby="translator-search-heading">
               <div className="flex items-center justify-between gap-3">
                 <h3 id="translator-search-heading" className="text-sm font-semibold">{t('ابحث في مفرداتك', 'Look up vocabulary')}</h3>
-                <span className="text-xs text-muted-foreground">{t('بدون اتصال', 'Offline · FreeDict')}</span>
+                  <span className="text-xs text-muted-foreground">{t('مصادر محلية', 'Local sources')}</span>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {t('قاموس FreeDict عربي–إنجليزي محلي مع مفرداتك الشخصية.', 'Bundled local FreeDict Arabic–English lookup with your personal entries.')}
+                {t(
+                  'الأولوية لقاموسك الشخصي ثم FreeDict؛ ويأتي ArabTerm العلمي الاختياري بعدهما.',
+                  'Personal entries appear first, then FreeDict; optional scientific ArabTerm results follow.',
+                )}
               </p>
               <label htmlFor="translator-query" className="sr-only">{t('كلمة أو عبارة', 'Word or phrase')}</label>
               <div className="mt-3 flex items-center gap-2 rounded-lg border border-input bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
@@ -241,14 +249,96 @@ export function SmartOcrTranslatorPanel(props: SmartOcrTranslatorPanelProps) {
                 <div className="mt-3 space-y-2" aria-live="polite" data-testid="translator-match-list">
                   {props.matches.map((entry) => renderEntry(entry, 'match'))}
                 </div>
-              ) : (
+              ) : props.arabTermMatches.length === 0 && props.arabTermSearchState !== 'loading' ? (
                 <div className="mt-3 rounded-lg border border-dashed border-border px-3 py-4 text-center" data-testid="translator-empty-matches">
                   <p className="text-sm font-medium">{props.query.trim() ? t('لا توجد مطابقة محلية لهذه العبارة.', 'No offline match for this phrase.') : t('ابدأ بالكتابة للبحث في قاموسك.', 'Start typing to search your dictionary.')}</p>
                   <p className="mt-1 text-xs text-muted-foreground">{t('أضف معنى بنفسك، أو اختر الترجمة الخارجية صراحةً.', 'Add your own meaning, or choose external translation explicitly.')}</p>
                 </div>
-              )}
+              ) : null}
               {props.dictionaryState === 'loading' && <p data-testid="status-dictionary-loading" className="mt-2 text-xs text-muted-foreground" role="status">{t('جارٍ فتح القاموس المحلي…', 'Loading the offline dictionary…')}</p>}
               {props.dictionaryState === 'error' && props.dictionaryError && <p data-testid="status-dictionary-error" className="mt-2 text-xs text-destructive" role="alert">{props.dictionaryError}</p>}
+              {props.arabTermEnabled && props.query.trim() && !/[\u0600-\u06ff]/u.test(props.query) && (
+                <section className="mt-3 space-y-2" aria-labelledby="translator-arabterm-heading" data-testid="translator-arabterm-results">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 id="translator-arabterm-heading" className="text-sm font-semibold">{t('ArabTerm · مصطلحات علمية', 'ArabTerm · scientific terms')}</h4>
+                    <span className="text-[11px] text-muted-foreground">{t('المصدر الثالث', 'Third source')}</span>
+                  </div>
+                  {props.arabTermSearchState === 'loading' && (
+                    <p role="status" data-testid="status-arabterm-loading" className="text-xs text-muted-foreground">{t('جارٍ البحث في الفهرس المحلي…', 'Searching the local index…')}</p>
+                  )}
+                  {props.arabTermSearchState === 'not-installed' && (
+                    <p data-testid="status-arabterm-not-installed" className="rounded-lg border border-dashed border-border px-3 py-3 text-xs leading-relaxed text-muted-foreground">
+                      {t('لم تثبّت بيانات ArabTerm بعد. افتح الإعدادات ← OCR والترجمة لتثبيتها مرة واحدة.', 'ArabTerm data is not installed. Open Settings → OCR & translation to install it once.')}
+                    </p>
+                  )}
+                  {props.arabTermSearchState === 'error' && props.arabTermSearchError && (
+                    <p role="alert" data-testid="status-arabterm-error" className="text-xs text-destructive">{props.arabTermSearchError}</p>
+                  )}
+                  {props.arabTermSearchState === 'ready' && props.arabTermMatches.length === 0 && (
+                    <p data-testid="status-arabterm-empty" className="text-xs text-muted-foreground">{t('لا توجد مطابقة إنجليزية في ArabTerm لهذه العبارة.', 'No English match for this phrase in ArabTerm.')}</p>
+                  )}
+                  {props.arabTermMatches.map((result) => (
+                    <article key={result.id} data-testid={`arabterm-entry-${result.id}`} className="rounded-lg border border-[hsl(var(--gold)/.35)] bg-[hsl(var(--gold)/.04)] p-3">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <p lang="en" dir="ltr" className="text-base font-semibold leading-snug">{result.english}</p>
+                        <span className="rounded-full border border-[hsl(var(--gold)/.4)] px-2 py-0.5 text-[10px] text-muted-foreground">{t('ArabTerm', 'ArabTerm')}</span>
+                      </div>
+                      <p lang="ar" dir="rtl" className="mt-1 text-base leading-relaxed text-foreground">{result.arabic}</p>
+                      {result.descriptions.length > 0 && (
+                        <ul className="mt-2 space-y-1.5 border-t border-border/70 pt-2">
+                          {result.descriptions.map((description, index) => (
+                            <li key={`${result.id}-description-${index}`} dir="auto" className="text-xs leading-relaxed text-muted-foreground">{description}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {result.sources.length > 0 && (
+                        <div className="mt-2 border-t border-border/70 pt-2">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{t('المصدر والمجال', 'Source and domain')}</p>
+                          <ul className="mt-1 space-y-1.5">
+                            {result.sources.map((source) => (
+                              <li key={`${result.id}-source-${source.dictionaryId}`} className="text-[11px] leading-relaxed text-muted-foreground">
+                                <span className="font-medium text-foreground">{source.nameArabic}</span>
+                                {source.nameEnglish && <span dir="ltr" className="ms-1">({source.nameEnglish})</span>}
+                                {source.domains.length > 0 && (
+                                  <span className="block">
+                                    {t('المجال: ', 'Domain: ')}
+                                    {source.domains.map((domain) => domain.nameArabic).filter(Boolean).join('، ')}
+                                    {source.domains.some((domain) => domain.nameEnglish) && (
+                                      <span dir="ltr" className="ms-1">({source.domains.map((domain) => domain.nameEnglish).filter(Boolean).join(', ')})</span>
+                                    )}
+                                  </span>
+                                )}
+                                {(source.archiveUrl || source.references.length > 0) && (
+                                  <span className="flex flex-wrap gap-x-2">
+                                    {source.archiveUrl && (
+                                      <a href={source.archiveUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                                        {t('أرشيف القاموس', 'Dictionary archive')}
+                                      </a>
+                                    )}
+                                    {source.references.map((reference, referenceIndex) => (
+                                      <a
+                                        key={`${source.dictionaryId}-reference-${referenceIndex}`}
+                                        href={reference.url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="underline underline-offset-2"
+                                      >
+                                        {reference.page
+                                          ? t(`صفحة ${reference.page}`, `Page ${reference.page}`)
+                                          : t('مرجع المصطلح', 'Term reference')}
+                                      </a>
+                                    ))}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                </section>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button type="button" data-testid="button-copy-translation" className={controlClass} onClick={props.onCopy} disabled={!props.query.trim() && !props.selectedText.trim()}><Clipboard className="size-4" />{t('نسخ', 'Copy')}</button>
                 <button type="button" data-testid="button-external-translate" className={`${controlClass} border-accent/45`} onClick={props.onExternalTranslate} disabled={!props.query.trim() && !props.selectedText.trim()}><ExternalLink className="size-4" />{t('نسخ النص وفتح موقع الترجمة', 'Copy text and open translation website')}</button>
