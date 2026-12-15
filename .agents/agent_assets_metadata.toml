@@ -392,3 +392,17 @@ mtime_ms = 1797064983220
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/6b51c6f2-6ccc-4e8a-baab-ef4f75aafb04/d4f06fcf-2b27-4eb8-953a-1fb06a05ab85"
 storage_version_token = "1797065004151883"
 content_type = "image/jpeg"
+
+[[outputs]]
+id = "YHLzKZo-QXA-0hzt_e8xh"
+uri = "file://generated-artifacts/native-build-49629113225/Abu-El-Wafa-Studio-Android-20261215-R22.zip"
+type = "unspecified"
+title = "نسخة Android — R22"
+description = "افتح الملف المضغوط واستخرج APK لتثبيته على Android. APK موقّع بمفتاح اختبار."
+logical_id = "918cfa5e-4aa8-41d4-8a29-209507fccaf8"
+content_hash = "sha256:1f24a6538e80659dc996bb08c5f21b663769f1b15d638939defc3944e93c5659"
+size = 84671171
+mtime_ms = 1797363953199
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/918cfa5e-4aa8-41d4-8a29-209507fccaf8/1bbccbfe-5ddc-4a28-9663-2cdd8dc638f2"
+storage_version_token = "1797364013878763"
+content_type = "application/octet-stream"
