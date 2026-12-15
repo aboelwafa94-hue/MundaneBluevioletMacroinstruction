@@ -31,9 +31,13 @@ test('floating pen and hand switch stays distinct on PDF backgrounds and large e
   assert.match(floatingModeButton, /grid size-12/);
   assert.match(floatingModeButton, /rounded-full border-0 bg-transparent/);
   assert.match(floatingModeButton, /src=\{modeToggleIconUrl\}/);
-  assert.match(workspace, /const modeToggleShowsHand = androidAutoInputRouting \? androidFingerWritingEnabled : inputMode !== 'write'/);
+  assert.match(floatingModeButton, /data-testid="status-floating-input-mode"/);
+  assert.match(floatingModeButton, /androidFingerWritingEnabled && !androidFingerOnlyEnabled/);
+  assert.match(workspace, /const modeToggleShowsHand = androidAutoInputRouting \? androidFingerOnlyEnabled : inputMode !== 'write'/);
+  assert.match(workspace, /const androidFingerModeBadge = androidFingerOnlyEnabled[\s\S]*?androidFingerWritingEnabled \? t\('قلم \+ إصبع'/);
   assert.match(workspace, /theme === 'dark' \? handModeDarkIconUrl : handModeLightIconUrl/);
   assert.match(workspace, /theme === 'dark' \? penModeDarkIconUrl : penModeLightIconUrl/);
+  assert.match(workspace, /const renderInputModeIcon = \(\) => \{[\s\S]*?if \(androidFingerOnlyEnabled\) return <Hand[\s\S]*?if \(!androidFingerWritingEnabled\) return <PenLine[\s\S]*?<PenLine className="size-3.5" \/>[\s\S]*?<Hand className="size-1.5" \/>/);
   for (const [name, asset] of Object.entries(modeAssets)) {
     assert.equal(asset.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${name} icon must be a local PNG`);
     assert.equal(asset.readUInt32BE(16), 256, `${name} icon width`);
@@ -67,10 +71,16 @@ test('Android source changes only for accepted drawing pointers and keeps the pr
   assert.match(annotation, /finalizeDrawingStroke\(d, g, scale, penSettings, strokeProfile\)/);
 });
 
-test('two-finger Android gestures cancel the active finger draft before pinch handling', () => {
+test('two-finger Android gestures cancel finger ink but cannot interrupt active stylus ink', () => {
+  const stylusGuard = inputMode.indexOf('if (shouldBlockTouchDuringStylusContact');
+  const pinchStart = inputMode.indexOf('if (touches.current.size >= 2)', stylusGuard);
+  assert.ok(stylusGuard >= 0 && pinchStart > stylusGuard,
+    'active stylus contact must block touch before the pinch gesture starts');
+  assert.match(inputMode.slice(stylusGuard, pinchStart), /blockedTouches\.current\.add\(e\.pointerId\);[\s\S]*?return;/);
   assert.match(inputMode, /if \(pointerMode === 'write'\) pointersToCancel\.add\(firstId\)/);
   assert.match(inputMode, /contact\.target\.dispatchEvent\(new PointerEvent\('pointercancel'/);
   assert.match(annotation, /const cancelPointer = \(e: React\.PointerEvent<SVGSVGElement>\) => \{[\s\S]*?draftRef\.current = null;[\s\S]*?setDraft\(null\)/);
+  assert.match(inputMode, /setPinchZoomActive\(true\)/);
 });
 
 test('pen input keeps every coalesced sample and batches SVG draft renders by frame', () => {
