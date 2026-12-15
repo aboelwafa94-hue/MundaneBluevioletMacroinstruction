@@ -2263,7 +2263,7 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
   const cursor = !interactive && !androidAutoInputRouting ? 'grab' : tool === 'select' ? 'default' : tool === 'text' ? 'text' : tool === 'eraser' ? 'cell' : 'crosshair';
 
   return (
-    <div className="absolute inset-0">
+    <div className={androidAutoInputRouting ? 'absolute inset-0 z-[4]' : 'absolute inset-0'}>
       <svg
         ref={svgRef}
         data-annotation-key={annotationKey}

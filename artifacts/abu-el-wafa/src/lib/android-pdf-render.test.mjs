@@ -7,6 +7,7 @@ const pdfRuntime = readFileSync(new URL('./pdf.ts', import.meta.url), 'utf8');
 const library = readFileSync(new URL('../pages/library.tsx', import.meta.url), 'utf8');
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
+const annotationLayer = readFileSync(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 const renderCache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.url), 'utf8');
 const memoryMonitor = readFileSync(new URL('./pdf-memory-monitor.ts', import.meta.url), 'utf8');
 const nativeMemory = readFileSync(new URL('../../src-tauri/src/android_memory.rs', import.meta.url), 'utf8');
@@ -105,6 +106,8 @@ test('Android uses visible PDF tiles for crisp zoom without changing other platf
   assert.match(pdfCanvas, /cachePdfTile\(key/);
   assert.match(pdfCanvas, /tileViews\.map\(\(tile\) => \(\s*<PdfTileCanvas/);
   assert.match(pdfCanvas, /const TILE_PREFETCH_STEP_TIMEOUT_MS = 20_000/);
+  assert.match(annotationLayer, /className=\{androidAutoInputRouting \? 'absolute inset-0 z-\[4\]' : 'absolute inset-0'\}/,
+    'saved annotation SVGs must stay above Android zoom tiles during pinch zoom');
 });
 
 test('document replacement clears old images and prevents stale async raster writes', () => {
