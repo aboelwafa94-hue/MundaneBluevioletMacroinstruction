@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { edgeTuckSide, tuckedLeft } from './edge-tuck.ts';
+import { edgeTuckSide, isEdgeRadialExpanded, tuckedLeft } from './edge-tuck.ts';
 
 test('buttons near a side edge tuck, mid-screen ones do not', () => {
   assert.equal(edgeTuckSide(8, 1000, 56, 8), 'left');
@@ -28,6 +28,12 @@ test('radial edge mode is detected without translating the centre away from touc
   assert.equal(radialEdgeTuck({ ...base, left: 300, arcOnRight: true }), null);
   assert.deepEqual(radialEdgeTuck({ ...base, left: 1000 - 110 - 8, arcOnRight: false }), { side: 'right' });
   assert.equal(radialEdgeTuck({ ...base, left: 500, arcOnRight: false }), null);
+});
+test('an edge-expanded radial stays expanded when open geometry no longer qualifies as tucked', () => {
+  assert.equal(isEdgeRadialExpanded(1, true), true);
+  assert.equal(isEdgeRadialExpanded(2, true), true);
+  assert.equal(isEdgeRadialExpanded(2, false), false);
+  assert.equal(isEdgeRadialExpanded(0, true), false);
 });
 test('radial tuck is wired without touching the drag handlers', () => {
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
@@ -83,9 +89,10 @@ test('radial at the side edge keeps the first arc open and the revealed centre a
   const src = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
   assert.match(src, /const edgeTuck = radialGeometryOpen \? null : edgeTuckGeom;/);
   assert.match(src, /if \(open && edgeTuckGeom && !edgeRadialExpanded\) close\(\)/);
-  assert.match(src, /const edgeRadialExpanded = mateRadialLevel > 0 && edgeTuckExpanded && edgeTuckGeom !== null/);
+  assert.match(src, /const edgeRadialExpanded = isEdgeRadialExpanded\(mateRadialLevel, edgeTuckExpanded\)/);
   assert.match(src, /if \(!isMate \|\| mateRadialLevel === 0 \|\| drag \|\| edgeRadialExpanded\) return/);
   assert.match(src, /edgeTuckExpanded \? 'z-\[85\]'/);
+  assert.doesNotMatch(src, /if \(open\) \{[\s\S]{0,220}setEdgeTuckExpanded\(false\)/);
   assert.doesNotMatch(src, /transform: `translateX\(\$\{edgeTuck\.shift\}px\)`/);
   assert.match(src, /const radialGeometryOpen = open \|\| \(isMate && mateArcsClosing\)/);
   assert.match(src, /const mateCenterAnchorTranslate = isMate && radialGeometryOpen/);

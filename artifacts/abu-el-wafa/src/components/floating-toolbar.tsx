@@ -30,7 +30,7 @@ import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
 import { closedRadialDragDelta, closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
-import { radialEdgeTuck } from '@/lib/edge-tuck';
+import { isEdgeRadialExpanded, radialEdgeTuck } from '@/lib/edge-tuck';
 import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 import { QuickControlCenter, type QuickControlCenterProps } from '@/components/quick-control-center';
@@ -3122,7 +3122,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         mateArcCloseTimerRef.current = null;
       }
       setMateArcsClosing(false);
-      setEdgeTuckExpanded(false);
+      // Keep the edge-tuck latch when the second tap promotes the first arc
+      // into the full radial; the open-size geometry may no longer be tucked.
       return;
     }
     if (!isMate || !wasMateFullOpenRef.current) return;
@@ -3401,7 +3402,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : null;
   const edgeTuck = radialGeometryOpen ? null : edgeTuckGeom;
   const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
-  const edgeRadialExpanded = mateRadialLevel > 0 && edgeTuckExpanded && edgeTuckGeom !== null;
+  const edgeRadialExpanded = isEdgeRadialExpanded(mateRadialLevel, edgeTuckExpanded);
   const pinnedMateArcLevel = matepadPinnedArcLevel(p.presentation.matepadArcPinMode);
   useEffect(() => {
     if (!isMate || pinnedMateArcLevel === 0 || edgeTucked) return;

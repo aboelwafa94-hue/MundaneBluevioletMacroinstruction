@@ -29,3 +29,8 @@ export function radialEdgeTuck(input: {
   }
   return null;
 }
+
+/** An edge-opened arc remains latched even as its open geometry changes. */
+export function isEdgeRadialExpanded(radialLevel: number, edgeTuckExpanded: boolean): boolean {
+  return radialLevel > 0 && edgeTuckExpanded;
+}

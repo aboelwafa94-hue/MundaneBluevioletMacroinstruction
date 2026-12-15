@@ -18,6 +18,13 @@ export function nextFlingRenderActive(active: boolean, state: ReaderMotionState)
   return active;
 }
 
+/** Keep Android raster work held while a finger remains in an active drag. */
+export function nextAndroidDragRenderActive(active: boolean, state: ReaderMotionState) {
+  if (state === 'drag') return true;
+  if (state === 'fling' || state === null) return false;
+  return active;
+}
+
 /** A full raster already in cache is reused at every scroll speed. */
 export function shouldUseRenderedPageCache() {
   return true;

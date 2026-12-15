@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  nextFlingRenderActive, SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
+  nextAndroidDragRenderActive, nextFlingRenderActive, SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
   shouldDeferVisiblePageRaster, shouldUseRenderedPageCache,
 } from './scroll-settle.ts';
 
@@ -28,6 +28,14 @@ test('scroll events cannot release Android raster hold before the fling ends', (
   assert.equal(nextFlingRenderActive(true, null), false);
   assert.equal(nextFlingRenderActive(true, 'drag'), false);
   assert.equal(nextFlingRenderActive(false, 'scroll'), false);
+});
+
+test('scroll silence cannot resume Android raster work while a finger drag is still active', () => {
+  assert.equal(nextAndroidDragRenderActive(false, 'drag'), true);
+  assert.equal(nextAndroidDragRenderActive(true, 'scroll'), true);
+  assert.equal(nextAndroidDragRenderActive(true, 'fling'), false);
+  assert.equal(nextAndroidDragRenderActive(true, null), false);
+  assert.equal(nextAndroidDragRenderActive(false, 'scroll'), false);
 });
 
 test('new visible-page rasters wait for scroll idle while direct page views stay immediate', () => {

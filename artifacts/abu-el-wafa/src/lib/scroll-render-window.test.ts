@@ -111,14 +111,14 @@ test('continuous PDF motion keeps a stable one-page preview window on each side'
     'the existing non-Android render-window path must stay unchanged');
 });
 
-test('scroll settling resumes page quality without waiting for pointer-up', () => {
+test('Android scroll settling waits for active contact release before resuming background work', () => {
   const start = workspace.indexOf('const updatePdfRenderMotion = useCallback(');
   const end = workspace.indexOf('renderMotionUpdateRef.current = updatePdfRenderMotion', start);
   assert.ok(start >= 0 && end > start);
   const body = workspace.slice(start, end);
   assert.match(body, /renderHoldReleaseTimerRef\.current = window\.setTimeout/);
   assert.match(body, /SCROLL_SETTLE_IDLE_MS/);
-  assert.doesNotMatch(body, /pointerMotionRenderHoldRef/);
+  assert.match(body, /androidDragRenderHoldRef\.current \|\| androidFlingRenderHoldRef\.current/);
 });
 
 test('workspace sizes the live window from scroll speed and ranks visible pages first', () => {

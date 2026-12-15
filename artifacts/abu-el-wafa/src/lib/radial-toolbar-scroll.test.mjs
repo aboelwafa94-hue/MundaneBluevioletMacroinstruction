@@ -374,7 +374,7 @@ test('edge tap opens the first Huawei arc without changing drag and hides the ce
   const clickHandler = component.slice(clickStart, effectStart);
 
   assert.match(clickHandler, /if \(edgeTucked\) \{[\s\S]*?setEdgeTuckExpanded\(true\);[\s\S]*?setMateRadialLevel\(1\);[\s\S]*?return;/);
-  assert.match(component, /const edgeRadialExpanded = mateRadialLevel > 0 && edgeTuckExpanded && edgeTuckGeom !== null/);
+  assert.match(component, /const edgeRadialExpanded = isEdgeRadialExpanded\(mateRadialLevel, edgeTuckExpanded\)/);
   assert.match(component, /mateRadialLevel === 0 \|\| drag \|\| edgeRadialExpanded/);
   assert.match(component, /onPointerDown=\{onRadialCenterPointerDown\} onPointerMove=\{onRadialCenterPointerMove\}/);
   assert.doesNotMatch(component, /radial-closed-half-arc/);

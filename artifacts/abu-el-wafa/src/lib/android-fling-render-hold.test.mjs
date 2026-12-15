@@ -67,20 +67,21 @@ test('PDF prefetch and render holds adapt to current motion', () => {
   assert.match(workspace, /updatePdfRenderMotion\('scroll', fastScroll\)/);
   assert.doesNotMatch(workspace, /MAX_FLING_PREVIEW_AHEAD|ANDROID_FLING_PREVIEW_LOOKAHEAD_MS/);
   assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*handlePinchZoomStateChange,\s*\);/);
-  assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*androidFlingRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
+  assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*androidDragRenderHoldRef\.current = false;\s*androidFlingRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
   assert.match(workspace, /A still finger is not motion/);
 });
 
-test('the PDF render-release timer waits for the explicit end of an Android fling', () => {
+test('the PDF render-release timer waits for Android drag or fling completion', () => {
   const start = workspace.indexOf('const updatePdfRenderMotion = useCallback');
   const end = workspace.indexOf('renderMotionUpdateRef.current = updatePdfRenderMotion', start);
   const body = workspace.slice(start, end);
-  assert.match(workspace, /const androidFlingRenderHoldRef = useRef\(false\)/);
+  assert.match(workspace, /const androidDragRenderHoldRef = useRef\(false\)/);
+  assert.match(body, /nextAndroidDragRenderActive\(androidDragRenderHoldRef\.current, state\)/);
   assert.match(body, /nextFlingRenderActive\(androidFlingRenderHoldRef\.current, state\)/);
-  const flingGuard = body.indexOf('if (androidAutoInputRouting && androidFlingRenderHoldRef.current) return;');
+  const motionGuard = body.indexOf('if (androidAutoInputRouting');
   const releaseTimer = body.indexOf('renderHoldReleaseTimerRef.current = window.setTimeout');
-  assert.ok(flingGuard >= 0 && releaseTimer > flingGuard,
-    'scroll silence during a live fling must not start raster release');
+  assert.ok(motionGuard >= 0 && releaseTimer > motionGuard,
+    'scroll silence during a live drag or fling must not start raster release');
   assert.match(body, /SCROLL_SETTLE_IDLE_MS\);\s*\}, \[androidAutoInputRouting/);
 });
 
