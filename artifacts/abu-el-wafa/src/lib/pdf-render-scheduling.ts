@@ -1,6 +1,5 @@
 import {
-  isAppFastScrollActive, isAppInteractionRenderHeld, isAppPinchZoomActive, isAppScrollRenderHeld,
-  shouldPauseBackgroundRender,
+  isAppInteractionRenderHeld, isAppPinchZoomActive, isAppScrollRenderHeld, shouldPauseBackgroundRender,
 } from './app-render-holds';
 
 export function shouldPausePdfRender(
@@ -16,17 +15,11 @@ export function shouldPausePdfRender(
     if (kind === 'tile') return priority > 1;
     return !Number.isFinite(priority) || priority > 1;
   }
-  // Fast Android motion uses previews for visible pages. A direct page jump
-  // may finish its active full raster after the preview; other full rasters wait.
+  // Android scrolling and release flings get an uninterrupted motion window:
+  // use already-painted pixels/previews, then rasterize after the fling settles.
   if (androidRuntime && isAppScrollRenderHeld()) {
-    if (isAppInteractionRenderHeld() && priority !== 0) return true;
-    if (isAppFastScrollActive()) {
-      if (kind === 'page-jump') return priority !== 0;
-      if (kind === 'tile') return true;
-      return kind === 'preview' ? !Number.isFinite(priority) || priority >= -1 : true;
-    }
-    if (kind === 'tile') return priority > 1;
-    return (kind !== 'full' && kind !== 'page-jump') || !Number.isFinite(priority) || priority > 1;
+    if (kind === 'page-jump') return priority !== 0;
+    return true;
   }
   return shouldPauseBackgroundRender(priority);
 }

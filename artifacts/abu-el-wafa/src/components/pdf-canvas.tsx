@@ -544,9 +544,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   useEffect(() => subscribeAppRenderHolds(() => {
     const androidRuntime = isAndroidTauriRuntime();
     if (!isAppInteractionRenderHeld('split-divider-resize')) tileRefreshRef.current?.();
-    if (androidRuntime && isAppFastScrollActive() && motionPreviewPriorityRef.current <= 1) {
-      motionPreviewRef.current?.();
-    }
     if (!shouldPausePdfRender(1, androidRuntime) && retryAfterHoldRef.current) {
       retryAfterHoldRef.current = false;
       setRenderRetry((revision) => revision + 1);
@@ -1096,6 +1093,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         }
         recordAndroidPageEvent({ phase: 'started', renderScale: actualRenderScale });
         const queuedAt = performance.now();
+        const renderKind = pageJumpPreviewRef.current ? 'page-jump' : 'full';
         release = await acquire(
           () => priorityRef.current,
           controller.signal,
@@ -1103,7 +1101,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             cancellationReason = 'scroll-hold';
             retryAfterHoldRef.current = true;
           },
-          pageJumpPreviewRef.current ? 'page-jump' : 'full',
+          renderKind,
         );
         queueWaitMs = performance.now() - queuedAt;
         if (controller.signal.aborted) {
@@ -1173,7 +1171,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         let cancelledForHold = false;
         const activeTask: ActivePageRender = {
           priority: () => priorityRef.current,
-          kind: 'full',
+          kind: renderKind,
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
