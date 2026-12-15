@@ -3053,6 +3053,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const [open, setOpen] = useState(false);
   const [mateCenterScreenAnchor, setMateCenterScreenAnchor] = useState<{ x: number; y: number } | null>(null);
   const [mateCenterCorrection, setMateCenterCorrection] = useState({ x: 0, y: 0 });
+  const mateCenterCorrectionAppliedRef = useRef(false);
   const [mateArcsClosing, setMateArcsClosing] = useState(false);
   const [radialRippleKey, setRadialRippleKey] = useState(0);
   const [radialRippleLevel, setRadialRippleLevel] = useState<1 | 2 | null>(null);
@@ -3094,9 +3095,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       '[data-testid="button-radial-open"], [data-testid="button-radial-close"]',
     );
     const rect = center?.getBoundingClientRect();
-    if (rect) setMateCenterScreenAnchor({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    if (rect) {
+      mateCenterCorrectionAppliedRef.current = false;
+      setMateCenterScreenAnchor({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+    }
   }, [isMate, rootRef]);
   const clearMateCenterAnchor = useCallback(() => {
+    mateCenterCorrectionAppliedRef.current = false;
     setMateCenterScreenAnchor(null);
     setMateCenterCorrection({ x: 0, y: 0 });
   }, []);
@@ -3453,7 +3458,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     return `${offset.x}px ${offset.y}px`;
   })() : undefined;
   useLayoutEffect(() => {
-    if (!isMate || !mateCenterScreenAnchor || drag) return;
+    if (!isMate || !mateCenterScreenAnchor || drag || mateCenterCorrectionAppliedRef.current) return;
     const center = rootRef.current?.querySelector<HTMLElement>(
       '[data-testid="button-radial-open"], [data-testid="button-radial-close"]',
     );
@@ -3462,6 +3467,10 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const dx = mateCenterScreenAnchor.x - (rect.left + rect.width / 2);
     const dy = mateCenterScreenAnchor.y - (rect.top + rect.height / 2);
     if (Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) return;
+    // At a viewport edge, clamping can make some of this correction impossible.
+    // Apply one measured correction per captured anchor instead of feeding the
+    // remaining delta back into another layout update indefinitely.
+    mateCenterCorrectionAppliedRef.current = true;
     setMateCenterCorrection((current) => ({ x: current.x + dx, y: current.y + dy }));
   }, [
     drag, isMate, mateCenterAnchorTranslate, mateCenterCorrection.x, mateCenterCorrection.y,

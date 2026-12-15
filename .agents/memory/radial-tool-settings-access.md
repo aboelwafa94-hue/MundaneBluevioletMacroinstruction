@@ -74,3 +74,9 @@ Target six simultaneously visible tools on each Huawei arc, using the compact sh
 **Why:** The user explicitly chose six icons per arc, the shortcut icon size as the reference, and reduced spacing without overlap.
 
 **How to apply:** Fit each arc using center-to-center chord distance for its radius, keep both arc lists and scroll positions independent, and avoid enlarging the radial footprint to add capacity.
+
+Apply at most one measured center correction per captured touch anchor. A screen-edge clamp can make part of the correction impossible; feeding that residual back into the same layout effect can create an infinite React update loop.
+
+**Why:** Opening the web radial near a side edge triggered repeated center updates and an error boundary instead of showing the arcs.
+
+**How to apply:** Reset the one-correction guard only when capturing a new anchor, and clear the correction on drag or viewport resize. Do not recursively retry the residual from the prior clamped layout.

@@ -69,6 +69,14 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(css, /\.radial-mate-tool-half\[data-radial-layout="stacked"\]\[data-radial-tool-side="right"\]\s*\{[^}]*calc\(50% - 18px\)/s);
 });
 
+test('Huawei radial applies at most one center correction per captured anchor', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  assert.match(component, /const mateCenterCorrectionAppliedRef = useRef\(false\)/);
+  assert.match(component, /mateCenterCorrectionAppliedRef\.current = false;\s*setMateCenterScreenAnchor/);
+  assert.match(component, /if \(!isMate \|\| !mateCenterScreenAnchor \|\| drag \|\| mateCenterCorrectionAppliedRef\.current\) return/);
+  assert.match(component, /mateCenterCorrectionAppliedRef\.current = true;\s*setMateCenterCorrection\(\(current\) =>/);
+});
+
 test('Huawei radial keeps one stable first-arc geometry while the concentric second arc is added', async () => {
   const [component, geometry, css] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
