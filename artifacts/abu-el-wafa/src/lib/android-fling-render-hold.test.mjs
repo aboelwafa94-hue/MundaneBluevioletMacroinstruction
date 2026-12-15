@@ -35,7 +35,7 @@ test('Android touch alone gets a longer gradual glide without changing desktop i
   assert.match(inputMode, /maxDurationMs: androidTouchGlide \? ANDROID_TOUCH_FLING_MAX_MS : POINTER_FLING_MAX_MS/);
 });
 
-test('Android separates slow full-quality rendering from fast low-resolution previews', () => {
+test('Android queues new preview and full raster work until the drag or fling settles', () => {
   assert.match(canvas, /const previewQueuePriority = \(\) => previewRenderPriority\(\s*androidDiagnosticsEnabled && isAppFastScrollActive\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*priorityRef\.current,/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
   assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);
@@ -49,6 +49,9 @@ test('Android separates slow full-quality rendering from fast low-resolution pre
   assert.match(canvas, /queue\.findIndex\(\(job\) => !job\.cancelled\s*&& !shouldPausePdfRender/);
   assert.match(canvas, /onScrollHoldCancel\?: \(\) => void/);
   assert.match(canvas, /isAppScrollRenderHeld\(\)\s*&&\s*shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\), kind\)/);
+  assert.match(renderScheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*return true;/);
+  assert.match(canvas, /if \(androidDiagnosticsEnabled && isAppScrollRenderHeld\(\) && !pageJumpPreviewRef\.current\) \{\s*retryAfterHoldRef\.current = true;\s*return;\s*\}/);
+  assert.match(canvas, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*pageJumpPreviewRef\.current\s*\|\|\s*\(!isAppScrollRenderHeld\(\) && shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
   assert.match(canvas, /cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
   assert.match(canvas, /mainTask\.onContinue = \(continueRendering: \(\) => void\) => schedulePdfRenderContinuation/);
@@ -56,6 +59,8 @@ test('Android separates slow full-quality rendering from fast low-resolution pre
   assert.match(renderHold, /scrollMotionActive && priority !== 0 && priority !== 1/);
   assert.match(renderHold, /activeInteractions\.size > 0 && priority !== 0/);
   assert.match(renderHold, /setAppInteractionRenderHold/);
+  assert.doesNotMatch(canvas, /motionPreviewRef/,
+    'Android motion must not trigger newly generated previews');
 });
 
 test('PDF prefetch and render holds adapt to current motion', () => {

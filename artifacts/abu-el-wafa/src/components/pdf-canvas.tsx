@@ -211,8 +211,8 @@ function drainQueue() {
       for (const render of activePageRenders) {
         if (shouldPausePdfRender(render.priority(), androidRuntime, render.kind)) render.cancelForHold();
       }
-      // During Android motion, visible low-resolution previews can run. A
-      // direct jump may finish its active full raster; other full rasters wait.
+      // Android drag/fling holds cancel queued rasters and previews. A direct
+      // jump may finish its current page; other new page work waits for settle.
       if (isAppScrollRenderHeld()) {
         for (const job of [...queue]) {
           if (shouldPausePdfRender(job.priority(), androidRuntime, job.kind)) job.cancel();
@@ -486,7 +486,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const onCanvasRenderedRef = useRef(onCanvasRendered);
   onCanvasRenderedRef.current = onCanvasRendered;
   const retryAfterHoldRef = useRef(false);
-  const motionPreviewRef = useRef<(() => void) | null>(null);
   const pageJumpPreviewRequestRef = useRef<(() => void) | null>(null);
   const previewInFlightRef = useRef<{ key: string; token: object } | null>(null);
   const paintedRasterKeyRef = useRef<string | null>(null);
@@ -1318,8 +1317,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       }
     };
     let previewFlightToken: object | null = null;
-    // A page that has nothing to show yet gets a tiny, very fast first raster so
-    // fast scrolling never shows an empty slot; the full render sharpens it.
+    // A page with no cached pixels may get a small preview while idle. During
+    // Android drag/fling, only reuse existing pixels and do not start raster work.
     const quickPreview = async () => {
       const canvas = ref.current;
       if (!canvas || (androidDiagnosticsEnabled
@@ -1328,6 +1327,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         || (androidDiagnosticsEnabled
           ? previewInFlightRef.current?.key === previewKey
           : previewInFlightRef.current !== null)) return;
+      const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef.current;
+      if (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !directPageJumpPreview) return;
       const flightToken = {};
       previewFlightToken = flightToken;
       previewInFlightRef.current = { key: previewKey, token: flightToken };
@@ -1347,18 +1348,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         release = await acquire(previewQueuePriority, controller.signal, () => {
           cancelledForHold = true;
           retryAfterHoldRef.current = true;
-        }, 'preview');
+        }, directPageJumpPreview ? 'page-jump' : 'preview');
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
-        const visibleMotionPreview = androidDiagnosticsEnabled
-          && isAppFastScrollActive()
-          && motionPreviewPriorityRef.current <= 1;
-        const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef.current;
         if (controller.signal.aborted
-          || (androidDiagnosticsEnabled
-            && !visibleMotionPreview
-            && !directPageJumpPreview
-            && !shouldGeneratePdfQuickPreview(priorityRef.current))) return;
+          || (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !directPageJumpPreview)) return;
         const base = page.getViewport({ scale: 1 });
         const previewWidth = androidDiagnosticsEnabled ? PDF_DISK_PREVIEW_MAX_WIDTH : THUMB_MAX_WIDTH;
         const viewport = page.getViewport({ scale: Math.min(1, previewWidth / Math.max(1, base.width)) });
@@ -1380,7 +1374,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         task = previewTask;
         const activeTask: ActivePageRender = {
           priority: previewQueuePriority,
-          kind: 'preview',
+          kind: directPageJumpPreview ? 'page-jump' : 'preview',
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
@@ -1423,42 +1417,29 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         release?.();
         small.width = 0;
         small.height = 0;
-        if (cancelledForHold && !controller.signal.aborted
-          && androidDiagnosticsEnabled && isAppFastScrollActive() && motionPreviewPriorityRef.current <= 1) {
-          window.setTimeout(() => motionPreviewRef.current?.(), 0);
-        }
       }
     };
-    // Fast Android motion uses low-resolution previews when a visible page has
-    // no raster yet. Never destroy an already painted page just to lower its
-    // temporary display quality.
-    const motionPreviewAllowed = androidDiagnosticsEnabled
-      && isAppFastScrollActive()
-      && motionPreviewPriorityRef.current <= 1;
+    // During Android motion, show cached previews but do not generate new ones.
     const shouldGenerateNewPreview = !androidDiagnosticsEnabled
-      || motionPreviewAllowed
       || pageJumpPreviewRef.current
       || (!isAppScrollRenderHeld() && shouldGeneratePdfQuickPreview(priorityRef.current));
     if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
       && shouldGenerateNewPreview) void quickPreview();
-    const requestMotionPreview = () => {
-      if (controller.signal.aborted || !androidDiagnosticsEnabled
-        || !isAppFastScrollActive() || motionPreviewPriorityRef.current > 1) return;
-      void quickPreview();
-    };
     const requestPageJumpPreview = () => {
       if (controller.signal.aborted || !androidDiagnosticsEnabled || !pageJumpPreviewRef.current) return;
       void quickPreview();
     };
-    motionPreviewRef.current = requestMotionPreview;
     pageJumpPreviewRequestRef.current = requestPageJumpPreview;
-    requestMotionPreview();
     requestPageJumpPreview();
-    // The visible page is queued immediately. Fast motion uses low-resolution
-    // previews for visible pages; slow motion permits selected-quality rasters.
+    // Visible cached pixels stay on screen during motion; new PDF.js work waits
+    // until the drag/fling hold is released.
     installScrollActivityListener();
     let timer = 0;
     const scheduleRender = () => {
+      if (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !pageJumpPreviewRef.current) {
+        retryAfterHoldRef.current = true;
+        return;
+      }
       const now = performance.now();
       const currentPriority = priorityRef.current;
       const normalDelay = androidDiagnosticsEnabled && currentPriority <= 1
@@ -1479,6 +1460,10 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         ? deferredRenderDelay(now, currentPriority === 0 ? renderDelay : normalDelay)
         : renderDelay;
       timer = window.setTimeout(() => {
+        if (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !pageJumpPreviewRef.current) {
+          retryAfterHoldRef.current = true;
+          return;
+        }
         if (androidDiagnosticsEnabled && isAppPinchZoomActive()) {
           scheduleRender();
           return;
@@ -1497,7 +1482,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     };
     scheduleRender();
     return () => {
-      if (motionPreviewRef.current === requestMotionPreview) motionPreviewRef.current = null;
       if (pageJumpPreviewRequestRef.current === requestPageJumpPreview) pageJumpPreviewRequestRef.current = null;
       if (previewFlightToken && previewInFlightRef.current?.token === previewFlightToken) {
         previewInFlightRef.current = null;
@@ -1507,12 +1491,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       task?.cancel();
     };
   }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision, renderRetry]);
-
-  useEffect(() => {
-    if (isAndroidTauriRuntime() && isAppFastScrollActive() && motionPreviewPriority <= 1) {
-      motionPreviewRef.current?.();
-    }
-  }, [priority, motionPreviewPriority]);
 
   useEffect(() => {
     if (pageJumpPreview) pageJumpPreviewRequestRef.current?.();
