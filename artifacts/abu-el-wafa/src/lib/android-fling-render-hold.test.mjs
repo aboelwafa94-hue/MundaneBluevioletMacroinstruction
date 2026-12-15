@@ -85,6 +85,16 @@ test('the PDF render-release timer waits for Android drag or fling completion', 
   assert.match(body, /SCROLL_SETTLE_IDLE_MS\);\s*\}, \[androidAutoInputRouting/);
 });
 
+test('Android glide coalesces duplicate visible-range work into its frame measurement', () => {
+  const start = workspace.indexOf('const onScroll = useCallback(() => {');
+  const end = workspace.indexOf('}, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);', start);
+  const body = workspace.slice(start, end);
+  assert.match(body, /if \(!androidAutoInputRouting \|\| !androidFlingRenderHoldRef\.current\) \{\s*syncVisibleRangeOnScroll\(\);\s*\}/,
+    'Android fling skips the duplicate immediate range calculation');
+  assert.match(body, /if \(rafId\.current\) return;\s*rafId\.current = requestAnimationFrame\(\(\) => \{\s*rafId\.current = 0;\s*measure\(\);/,
+    'the coalesced frame measurement still updates the visible page window');
+});
+
 test('web and Windows use the settled PDF lookahead and retain the rolling raster window', () => {
   assert.match(workspace, /if \(layer !== 'page' \|\| meta\?\.kind !== 'pdf'\) return;/);
   assert.match(workspace, /const minimumAhead = fitMode \? 2 : 1/);

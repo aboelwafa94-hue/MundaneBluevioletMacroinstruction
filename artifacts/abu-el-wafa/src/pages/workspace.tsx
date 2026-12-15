@@ -5921,7 +5921,12 @@ function Workspace({
       viewDataRef.current.scrollTop = el.scrollTop;
       viewDataRef.current.scrollLeft = el.scrollLeft;
     }
-    syncVisibleRangeOnScroll();
+    // Android's released-finger glide already schedules one frame-coalesced
+    // measure(). Avoid calculating the visible range a second time per scroll
+    // event while it runs; the frame measurement still mounts pages in time.
+    if (!androidAutoInputRouting || !androidFlingRenderHoldRef.current) {
+      syncVisibleRangeOnScroll();
+    }
     scheduleViewSave();
     if (rafId.current) return;
     rafId.current = requestAnimationFrame(() => {
