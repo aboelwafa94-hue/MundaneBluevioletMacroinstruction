@@ -16,3 +16,9 @@ Keep the resize hit area at 44 CSS pixels while showing only a narrow visual gri
 **Why:** the user needs to extend writing space while keeping the question above stationary, and wants activation easy to reach without mixing it with settings. Desktop browsers may adjust scroll position on content-height changes, and a pointer-up render can otherwise release the anchor guard before its final layout commit.
 
 **How to apply:** preserve the extension's page-space anchor while changing only its height; verify the page-flow offsets above and below. Keep activation and settings in their requested toolbar openings. Use frame-synchronized resizing and brief reduced-motion-aware visual feedback, without animating ink strokes or delaying stylus input.
+
+In Write mode, ink gestures on the Mini Whiteboard belong to its annotation surface and must not also start the workspace PDF pan or shortcut handlers. In Scroll mode, blank Mini Whiteboard space may still scroll the PDF; selected-object movement stays with the annotation surface. Placement and resize targets always bypass reader gestures.
+
+**Why:** The user wants PDF movement and Mini Whiteboard drawing/resizing to remain distinct across Android, web, and Windows.
+
+**How to apply:** Test drawing inside the Mini Whiteboard in Write mode without PDF motion, scrolling over its blank area in Scroll mode, moving a selected mark without panning, and resizing without changing the viewport.

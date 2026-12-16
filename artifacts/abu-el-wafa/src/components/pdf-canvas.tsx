@@ -303,8 +303,30 @@ export async function renderAndroidIndexedPdfPreview(input: {
 
   const generation = currentPdfCacheGeneration(docId);
   const key = previewPdfImageKey({ docId, generation, pageNumber, rotation });
-  if (getCachedPdfPreview(key)) return true;
   if (await readPdfPreviewDiskEntry(docId, pageNumber, rotation)) return true;
+  const cachedPreview = getCachedPdfPreview(key);
+  if (cachedPreview) {
+    const snapshot = document.createElement('canvas');
+    const ratio = Math.min(1, PDF_DISK_PREVIEW_MAX_WIDTH / Math.max(1, cachedPreview.width));
+    snapshot.width = Math.max(1, Math.round(cachedPreview.width * ratio));
+    snapshot.height = Math.max(1, Math.round(cachedPreview.height * ratio));
+    try {
+      const context = snapshot.getContext('2d');
+      if (!context) return false;
+      context.drawImage(cachedPreview.image, 0, 0, snapshot.width, snapshot.height);
+      return await persistPdfPreviewCanvas({
+        docId,
+        pageNumber,
+        rotation,
+        source: snapshot,
+        baseWidth: cachedPreview.baseWidth,
+        baseHeight: cachedPreview.baseHeight,
+      });
+    } finally {
+      snapshot.width = 0;
+      snapshot.height = 0;
+    }
+  }
   if (signal.aborted) return false;
   const flightKey = pdfPreviewDiskKey(docId, pageNumber, rotation);
   if (indexedPreviewFlights.has(flightKey)) return false;
@@ -322,7 +344,30 @@ export async function renderAndroidIndexedPdfPreview(input: {
   try {
     release = await acquire(priority, signal, () => { cancelledForHold = true; }, 'preview');
     if (signal.aborted) return false;
-    if (getCachedPdfPreview(key) || await readPdfPreviewDiskEntry(docId, pageNumber, rotation)) return true;
+    if (await readPdfPreviewDiskEntry(docId, pageNumber, rotation)) return true;
+    const cachedAfterQueue = getCachedPdfPreview(key);
+    if (cachedAfterQueue) {
+      const snapshot = document.createElement('canvas');
+      const ratio = Math.min(1, PDF_DISK_PREVIEW_MAX_WIDTH / Math.max(1, cachedAfterQueue.width));
+      snapshot.width = Math.max(1, Math.round(cachedAfterQueue.width * ratio));
+      snapshot.height = Math.max(1, Math.round(cachedAfterQueue.height * ratio));
+      try {
+        const context = snapshot.getContext('2d');
+        if (!context) return false;
+        context.drawImage(cachedAfterQueue.image, 0, 0, snapshot.width, snapshot.height);
+        return await persistPdfPreviewCanvas({
+          docId,
+          pageNumber,
+          rotation,
+          source: snapshot,
+          baseWidth: cachedAfterQueue.baseWidth,
+          baseHeight: cachedAfterQueue.baseHeight,
+        });
+      } finally {
+        snapshot.width = 0;
+        snapshot.height = 0;
+      }
+    }
     if (signal.aborted) return false;
     page = await withTimeout(pdf.getPage(pageNumber), PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
     // The page slot applies user rotation with CSS, just like the main PDF
@@ -380,7 +425,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
       baseHeight: base.height,
       bytes: canvas.width * canvas.height * 4,
     });
-    await persistPdfPreviewCanvas({
+    const persisted = await persistPdfPreviewCanvas({
       docId,
       pageNumber,
       rotation,
@@ -388,7 +433,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
       baseWidth: base.width,
       baseHeight: base.height,
     });
-    return true;
+    return persisted;
   } catch (error) {
     const name = (error as { name?: string })?.name;
     if (!signal.aborted && !cancelledForHold && name !== 'AbortError'

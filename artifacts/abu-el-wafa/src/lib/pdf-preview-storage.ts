@@ -36,6 +36,7 @@ interface PdfPreviewBlob {
 
 interface TauriPreviewFs {
   BaseDirectory: { AppLocalData: unknown };
+  exists(path: string, options: { baseDir: unknown }): Promise<boolean>;
   mkdir(path: string, options: { baseDir: unknown; recursive?: boolean }): Promise<void>;
   readFile(path: string, options: { baseDir: unknown }): Promise<Uint8Array>;
   writeFile(path: string, data: Uint8Array, options: { baseDir: unknown }): Promise<void>;
@@ -180,11 +181,28 @@ export async function listPersistentPdfPreviewPages(
     const fs = await getFs();
     if (!fs) return new Set<number>();
     const current = await loadManifest(fs);
-    return new Set(current.entries
+    const entries = current.entries
       .filter((entry) => entry.docId === docId
         && entry.pageNumber <= pageCount
-        && normalizedRotation(entry.rotation) === normalizedRotation(rotationForPage(entry.pageNumber)))
-      .map((entry) => entry.pageNumber));
+        && normalizedRotation(entry.rotation) === normalizedRotation(rotationForPage(entry.pageNumber)));
+    const pages = new Set<number>();
+    const stale = new Set<PdfPreviewDiskEntry>();
+    for (let offset = 0; offset < entries.length; offset += 32) {
+      const batch = entries.slice(offset, offset + 32);
+      const available = await Promise.all(batch.map((entry) => fs.exists(
+        previewPath(entry.docId, entry.pageNumber, entry.rotation),
+        { baseDir: fs.BaseDirectory.AppLocalData },
+      )));
+      batch.forEach((entry, index) => {
+        if (available[index]) pages.add(entry.pageNumber);
+        else stale.add(entry);
+      });
+    }
+    if (stale.size) {
+      current.entries = current.entries.filter((entry) => !stale.has(entry));
+      await saveManifest(fs, current);
+    }
+    return pages;
   });
 }
 

@@ -12,6 +12,7 @@ test('Android page previews use a small, byte-capped cache in app-local storage'
   assert.match(storage, /PDF_DISK_PREVIEW_MAX_WIDTH = 160/);
   assert.match(storage, /PDF_PREVIEW_DISK_BUDGET_BYTES = 10 \* 1024 \* 1024 \* 1024/);
   assert.match(storage, /BaseDirectory\.AppLocalData/);
+  assert.match(androidCapability, /"fs:allow-exists"/);
   assert.match(storage, /if \(!isAndroidTauriRuntime\(\)\) return null/);
   assert.match(storage, /registerPdfCacheInvalidator/);
   assert.match(androidCapability, /"\$APPLOCALDATA\/pdf-page-previews\/\*\*"/);
@@ -33,4 +34,15 @@ test('background indexing prioritizes nearby pages and pauses on interaction', (
   assert.match(indexer, /isAppPinchZoomActive\(\)/);
   assert.match(indexer, /isAppInteractionRenderHeld\(\)/);
   assert.match(workspace, /startAndroidPdfPreviewIndexing\(\{/);
+});
+
+test('Android waits for every low-resolution preview before exposing the PDF reader', () => {
+  assert.match(indexer, /export async function prepareAndroidPdfPreviews/);
+  assert.match(indexer, /PREVIEW_WRITE_ATTEMPTS = 3/);
+  assert.match(indexer, /throw new PdfPreviewPreparationError\(pageNumber, total\)/);
+  assert.match(storage, /fs\.exists\(/);
+  assert.match(canvas, /const persisted = await persistPdfPreviewCanvas/);
+  assert.match(workspace, /await prepareAndroidPdfPreviews\(\{/);
+  assert.match(workspace, /Saving low-resolution page previews/);
+  assert.ok(workspace.indexOf('await prepareAndroidPdfPreviews({') < workspace.indexOf('setPdf(doc)'));
 });

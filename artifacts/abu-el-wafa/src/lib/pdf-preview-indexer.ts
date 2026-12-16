@@ -12,6 +12,7 @@ const IDLE_POLL_MS = 120;
 const IDLE_RETRY_MS = 80;
 const IDLE_CALLBACK_TIMEOUT_MS = 2000;
 const MIN_PREVIEW_IDLE_MS = 6;
+const PREVIEW_WRITE_ATTEMPTS = 3;
 
 type PreviewIdleDeadline = { timeRemaining: () => number; didTimeout: boolean };
 type PreviewIdleWindow = Window & {
@@ -78,6 +79,63 @@ function waitForPreviewIdleSlot(signal: AbortSignal): Promise<void> {
 function renderIsHeld(): boolean {
   return document.hidden || isAppScrollRenderHeld()
     || isAppPinchZoomActive() || isAppInteractionRenderHeld();
+}
+
+export class PdfPreviewPreparationError extends Error {
+  constructor(readonly pageNumber: number, readonly pageCount: number) {
+    super(`Could not save the low-resolution preview for PDF page ${pageNumber} of ${pageCount}.`);
+    this.name = 'PdfPreviewPreparationError';
+  }
+}
+
+export async function prepareAndroidPdfPreviews(input: {
+  pdf: PDFDocumentProxy;
+  docId: string;
+  startPage: number;
+  getRotation: (pageNumber: number) => number;
+  signal: AbortSignal;
+  onProgress: (completed: number, total: number) => void;
+}): Promise<void> {
+  if (!isAndroidTauriRuntime() || input.pdf.numPages < 1) return;
+  const total = input.pdf.numPages;
+  const ready = await listPersistentPdfPreviewPages(input.docId, total, input.getRotation);
+  input.onProgress(ready.size, total);
+
+  const priority = pdfPreviewPriorityOrder(input.startPage, 1, total);
+  const order = [...priority];
+  for (let pageNumber = 1; pageNumber <= total; pageNumber++) {
+    if (!order.includes(pageNumber)) order.push(pageNumber);
+  }
+
+  for (const pageNumber of order) {
+    if (input.signal.aborted) throw new DOMException('Preview preparation was cancelled', 'AbortError');
+    if (ready.has(pageNumber)) continue;
+
+    let persisted = false;
+    for (let attempt = 0; attempt < PREVIEW_WRITE_ATTEMPTS && !persisted; attempt++) {
+      if (input.signal.aborted) throw new DOMException('Preview preparation was cancelled', 'AbortError');
+      persisted = await renderAndroidIndexedPdfPreview({
+        pdf: input.pdf,
+        docId: input.docId,
+        pageNumber,
+        rotation: input.getRotation(pageNumber),
+        signal: input.signal,
+      });
+      if (!persisted && attempt + 1 < PREVIEW_WRITE_ATTEMPTS) {
+        await abortableDelay(input.signal, RETRY_DELAY_MS);
+      }
+    }
+    if (!persisted) throw new PdfPreviewPreparationError(pageNumber, total);
+    ready.add(pageNumber);
+    input.onProgress(ready.size, total);
+  }
+
+  const persistedPages = await listPersistentPdfPreviewPages(input.docId, total, input.getRotation);
+  if (persistedPages.size !== total) {
+    const missingPage = Array.from({ length: total }, (_, index) => index + 1)
+      .find((pageNumber) => !persistedPages.has(pageNumber));
+    if (missingPage !== undefined) throw new PdfPreviewPreparationError(missingPage, total);
+  }
 }
 
 export function startAndroidPdfPreviewIndexing(input: {

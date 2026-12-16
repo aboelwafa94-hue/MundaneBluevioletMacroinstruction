@@ -18,6 +18,8 @@ test('Mini Whiteboard activation stays first while settings move to the second o
   assert.match(workspace, /onMiniWhiteboardCreate=\{createMiniWhiteboard\}/);
   assert.match(workspace, /\[data-testid\^="mini-whiteboard-placement-"\], \[data-testid\^="mini-whiteboard-resize-"\]/,
     'placement and resize gestures must be recognized as direct page manipulation');
+  assert.match(workspace, /inputMode === 'write' && !presenterOn[\s\S]{0,130}mini-whiteboard-ink-surface-/,
+    'Mini Whiteboard ink must not start a competing PDF scroll or shortcut gesture while writing');
   assert.match(workspace, /if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target\)[\s\S]{0,300}handleSurfacePointerDownCapture\?\.\(event\)/,
     'placement and resize gestures must bypass the reader scroll handler');
   assert.match(workspace, /mini-whiteboard-placement-hint-\$\{p\.n\}/);
