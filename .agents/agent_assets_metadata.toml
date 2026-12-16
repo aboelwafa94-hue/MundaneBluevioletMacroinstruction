@@ -406,3 +406,17 @@ mtime_ms = 1797363953199
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/918cfa5e-4aa8-41d4-8a29-209507fccaf8/1bbccbfe-5ddc-4a28-9663-2cdd8dc638f2"
 storage_version_token = "1797364013878763"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "iTNSoKHgHf80gswAa_Ogn"
+uri = "file://generated-artifacts/Abu-El-Wafa-Studio-Android-20261216-R1.zip"
+type = "unspecified"
+title = "APK Android للاختبار"
+description = "ملف ZIP يحتوي APK موقّعًا؛ فك الضغط ثم ثبّت APK على MatePad."
+logical_id = "e26f1393-390a-4d2a-9f85-49a0cf332a51"
+content_hash = "sha256:b96d83cbab61e8304be1ed5f35135385fc4b1daa6d8da160ef295029a2cd57af"
+size = 32858388
+mtime_ms = 1797422264619
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e26f1393-390a-4d2a-9f85-49a0cf332a51/af61d52a-4e7d-44a9-aae0-a391c77b062e"
+storage_version_token = "1797422271662103"
+content_type = "application/octet-stream"

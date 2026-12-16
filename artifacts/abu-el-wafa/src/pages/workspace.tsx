@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { getPdfLiveCanvasBytes, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
 import {
-  PdfPreviewPreparationError, prepareAndroidPdfPreviews, startAndroidPdfPreviewIndexing,
+  startAndroidPdfPreviewIndexing,
 } from '@/lib/pdf-preview-indexer';
 import { MagnifierLens } from '@/components/magnifier-lens';
 import { useMagnifier } from '@/lib/magnifier';
@@ -2765,7 +2765,6 @@ function Workspace({
   const [viewReady, setViewReady] = useState(false);
   const [renderedPageDocId, setRenderedPageDocId] = useState('');
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [pdfPreviewPreparation, setPdfPreviewPreparation] = useState<{ completed: number; total: number } | null>(null);
   const initialLayer: Layer = initialView.layer === 'board' ? 'board' : 'page';
   const initialLayerView = useMemo(
     () => layerViewFor(initialView, initialLayer, DEFAULT_LAYER_VIEW),
@@ -4848,7 +4847,6 @@ function Workspace({
     let documentKind: DocMeta['kind'] | 'unknown' = 'unknown';
     const controller = new AbortController();
     setImageNoteUrl(null);
-    setPdfPreviewPreparation(null);
     (async () => {
       try {
         const m = await getDoc(docId);
@@ -4969,28 +4967,6 @@ function Workspace({
         if (!alive) return;
         setMeta(meta2);
         setPptxRenderer(null);
-        if (isAndroidTauriRuntime()) {
-          const previewSettings = readDocumentPageSettings(docId);
-          let lastProgressUpdate = 0;
-          setPdfPreviewPreparation({ completed: 0, total: n });
-          await prepareAndroidPdfPreviews({
-            pdf: doc,
-            docId,
-            startPage: startPage.current,
-            getRotation: (pageNumber) => pageRotationForPage(previewSettings, pageNumber),
-            signal: controller.signal,
-            onProgress: (completed, total) => {
-              const now = performance.now();
-              if (completed === total || completed === 0 || completed % 8 === 0
-                || now - lastProgressUpdate >= 250) {
-                lastProgressUpdate = now;
-                setPdfPreviewPreparation({ completed, total });
-              }
-            },
-          });
-        }
-        if (!alive) return;
-        setPdfPreviewPreparation(null);
         setPdf(doc);
         setSizes(initial);
         beginPdfTiming('firstPage', docId, startPage.current);
@@ -4999,10 +4975,7 @@ function Workspace({
         if (alive && (e as { name?: string })?.name !== 'AbortError') {
           cancelPdfTiming('open', docId);
           cancelPdfTiming('firstPage', docId);
-          setPdfPreviewPreparation(null);
-          if (e instanceof PdfPreviewPreparationError) {
-            setLoadError(`تعذر تجهيز معاينة الصفحة ${e.pageNumber} من ${e.pageCount}. تحقق من مساحة التخزين ثم أعد فتح الملف.`);
-          } else if (documentKind === 'pdf') {
+          if (documentKind === 'pdf') {
             recordPdfImportFailure(e, 'workspace-open', getPdfRuntimeInfo());
             setLoadError(friendlyPdfError(e));
           } else {
@@ -10578,52 +10551,20 @@ function Workspace({
         {!documentSurfaceReady && !loadError && (
           <div data-testid="workspace-document-loading" aria-live="polite"
             className={cn(
-              'absolute inset-x-0 bottom-0 z-30 grid place-items-center bg-background/30 px-4 backdrop-blur-[1px]',
-              pdfPreviewPreparation ? 'pointer-events-auto' : 'pointer-events-none',
+              'pointer-events-none absolute inset-x-0 bottom-0 z-30 grid place-items-center bg-background/30 px-4 backdrop-blur-[1px]',
             )}
             style={{ top: isFs ? 0 : 48 }}>
             <div className="flex w-[min(90vw,24rem)] max-w-[min(90vw,24rem)] flex-col gap-2 rounded-xl border border-border/80 bg-card/95 px-4 py-3 text-sm text-foreground shadow-xl">
               <div className="flex items-center gap-2">
-              {renderError
-                ? <AlertTriangle className="size-4 shrink-0 text-destructive" />
-                : <Loader2 className="size-4 shrink-0 animate-spin text-[hsl(var(--petrol))]" />}
-              <div className="min-w-0 flex-1">
-                <span>
-                  {renderError || (pdfPreviewPreparation
-                    ? t(
-                      `جارٍ حفظ معاينات الصفحات منخفضة الدقة: ${pdfPreviewPreparation.completed} / ${pdfPreviewPreparation.total}`,
-                      `Saving low-resolution page previews: ${pdfPreviewPreparation.completed} / ${pdfPreviewPreparation.total}`,
-                    )
-                    : t('جارٍ تجهيز الملف وعرض الصفحة…', 'Preparing the document and rendering the page…'))}
-                </span>
-                {pdfPreviewPreparation && (
-                  <div
-                    role="progressbar"
-                    aria-label={t('تقدم تجهيز معاينات الصفحات', 'Page preview preparation progress')}
-                    aria-valuemin={0}
-                    aria-valuemax={pdfPreviewPreparation.total}
-                    aria-valuenow={pdfPreviewPreparation.completed}
-                    className="mt-2 h-1.5 overflow-hidden rounded-full bg-secondary"
-                  >
-                    <div
-                      className="h-full rounded-full bg-[hsl(var(--petrol))] transition-[width] duration-200"
-                      style={{
-                        width: `${Math.round(pdfPreviewPreparation.completed / Math.max(1, pdfPreviewPreparation.total) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                )}
+                {renderError
+                  ? <AlertTriangle className="size-4 shrink-0 text-destructive" />
+                  : <Loader2 className="size-4 shrink-0 animate-spin text-[hsl(var(--petrol))]" />}
+                <div className="min-w-0 flex-1">
+                  <span>
+                    {renderError || t('جارٍ فتح الملف وعرض الصفحة…', 'Opening the document and rendering the page…')}
+                  </span>
+                </div>
               </div>
-              </div>
-              {pdfPreviewPreparation && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/')}
-                  className="self-start rounded-md px-2 py-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                >
-                  {t('إلغاء والعودة للمكتبة', 'Cancel and return to library')}
-                </button>
-              )}
             </div>
           </div>
         )}

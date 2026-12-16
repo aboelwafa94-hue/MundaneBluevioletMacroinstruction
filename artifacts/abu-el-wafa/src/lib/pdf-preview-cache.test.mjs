@@ -36,13 +36,12 @@ test('background indexing prioritizes nearby pages and pauses on interaction', (
   assert.match(workspace, /startAndroidPdfPreviewIndexing\(\{/);
 });
 
-test('Android waits for every low-resolution preview before exposing the PDF reader', () => {
-  assert.match(indexer, /export async function prepareAndroidPdfPreviews/);
-  assert.match(indexer, /PREVIEW_WRITE_ATTEMPTS = 3/);
-  assert.match(indexer, /throw new PdfPreviewPreparationError\(pageNumber, total\)/);
+test('Android opens the PDF without waiting for complete low-resolution preview coverage', () => {
+  assert.doesNotMatch(indexer, /prepareAndroidPdfPreviews|PdfPreviewPreparationError/);
+  assert.match(indexer, /export function startAndroidPdfPreviewIndexing/);
   assert.match(storage, /fs\.exists\(/);
   assert.match(canvas, /const persisted = await persistPdfPreviewCanvas/);
-  assert.match(workspace, /await prepareAndroidPdfPreviews\(\{/);
-  assert.match(workspace, /Saving low-resolution page previews/);
-  assert.ok(workspace.indexOf('await prepareAndroidPdfPreviews({') < workspace.indexOf('setPdf(doc)'));
+  assert.doesNotMatch(workspace, /prepareAndroidPdfPreviews|pdfPreviewPreparation|Saving low-resolution page previews/);
+  assert.match(workspace, /setPdf\(doc\);[\s\S]*?finishPdfTiming\('open', docId\);/);
+  assert.match(workspace, /if \(!pdf \|\| meta\?\.kind !== 'pdf'\) return;[\s\S]*?startAndroidPdfPreviewIndexing\(\{/);
 });
