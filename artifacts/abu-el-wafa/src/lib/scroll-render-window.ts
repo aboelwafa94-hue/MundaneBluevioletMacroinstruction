@@ -92,16 +92,15 @@ export function fitModePageRenderPriority(
   return distanceAhead > 0 && distanceAhead <= safeAhead ? 1 : 2;
 }
 
-/** Fast scrolling previews every page actually visible plus continuous neighbors. */
+/** During fast scroll, preview only the active page and pages actually visible. */
 export function pdfPageMotionPreviewPriority(
   pageNumber: number,
   currentPage: number,
   isVisible: boolean,
-  continuousPdf: boolean,
 ): number {
   if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
   if (pageNumber === currentPage) return 0;
-  if (isVisible || (continuousPdf && Math.abs(pageNumber - currentPage) === 1)) return 1;
+  if (isVisible) return 1;
   return 2;
 }
 
