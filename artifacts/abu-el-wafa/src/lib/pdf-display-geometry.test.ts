@@ -196,6 +196,29 @@ describe('PDF display geometry', () => {
     assert.equal(layout.scaleYs[1], 1.25);
   });
 
+  it('keeps the chosen manual zoom while normalizing continuous page widths', () => {
+    const pages = [{ w: 600, h: 800 }, { w: 1000, h: 700 }, { w: 400, h: 1200 }];
+    const layout = computePdfContinuousPageLayout({
+      pages,
+      referencePage: 0,
+      viewportWidth: 900,
+      viewportHeight: 700,
+      mode: 'manual',
+      manualScale: 1.25,
+      normalizePageWidths: true,
+      gap: 2,
+    });
+
+    assert.deepEqual(layout.ws, [750, 750, 750]);
+    assert.equal(layout.scaleXs[0], 1.25, 'the reference page keeps the selected manual zoom');
+    assert.notEqual(layout.scaleXs[0], layout.scaleXs[1], 'other pages are normalized by their own widths');
+    for (let index = 0; index < pages.length; index += 1) {
+      assert.ok(Math.abs(layout.ws[index] / layout.hs[index] - pages[index].w / pages[index].h) < 0.002);
+    }
+    assert.equal(layout.tops[1] - layout.tops[0] - layout.hs[0], 2);
+    assert.equal(layout.lefts[0], layout.lefts[1]);
+  });
+
   it('aligns the measured PDF pages 9 and 10 at a common Fit Width without distortion', () => {
     const pages = [
       { w: 554.88, h: 785.28 },
@@ -217,6 +240,29 @@ describe('PDF display geometry', () => {
     }
     assert.ok(Math.abs(layout.scaleXs[0] / layout.scaleXs[1] - 1.0242) < 0.0002);
     assert.equal(layout.tops[1] - layout.tops[0] - layout.hs[0], 2);
+  });
+
+  it('aligns the measured PDF pages 9 and 10 at manual zoom without changing its reference scale', () => {
+    const pages = [
+      { w: 554.88, h: 785.28 },
+      { w: 568.32, h: 785.28 },
+    ];
+    const layout = computePdfContinuousPageLayout({
+      pages,
+      referencePage: 0,
+      viewportWidth: 900,
+      viewportHeight: 700,
+      mode: 'manual',
+      manualScale: 4,
+      normalizePageWidths: true,
+      gap: 2,
+    });
+
+    assert.equal(layout.ws[0], layout.ws[1]);
+    assert.equal(layout.scaleXs[0], 4);
+    assert.ok(Math.abs(layout.scaleXs[0] / layout.scaleXs[1] - 1.0242) < 0.0002);
+    assert.ok(Math.abs(layout.ws[0] / layout.hs[0] - pages[0].w / pages[0].h) < 0.002);
+    assert.ok(Math.abs(layout.ws[1] / layout.hs[1] - pages[1].w / pages[1].h) < 0.002);
   });
 
   it('keeps PDF page spacing at 2px after zoom, independent from whiteboard spacing', () => {

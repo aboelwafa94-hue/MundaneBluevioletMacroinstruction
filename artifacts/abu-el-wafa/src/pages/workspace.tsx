@@ -4128,6 +4128,18 @@ function Workspace({
     if (zoomLockedRef.current) return;
     if (nextFit === 'page' && layer === 'page') fitPageReferencePage.current = page;
     if (nextFit === 'width' && layer === 'page') fitWidthReferencePage.current = page;
+    if (nextFit === 'width' && !isPdfFullscreen && layer === 'page' && meta?.kind === 'pdf'
+      && pageSettings.turnMode === 'continuous') {
+      const container = containerRef.current;
+      if (container) {
+        pendingZoomAnchor.current = {
+          page,
+          anchor: captureCurrentPdfAnchor(),
+          viewportX: container.clientWidth / 2,
+          viewportY: container.clientHeight / 2,
+        };
+      }
+    }
     if (isPdfFullscreen) {
       pendingZoomAnchor.current = null;
       fullscreenFitReferencePage.current = page;
@@ -4135,7 +4147,7 @@ function Workspace({
     }
     setFit(nextFit);
     setFitRequest((request) => request + 1);
-  }, [captureCurrentPdfAnchor, isPdfFullscreen, layer, page]);
+  }, [captureCurrentPdfAnchor, isPdfFullscreen, layer, meta?.kind, page, pageSettings.turnMode]);
   const appliedSplitResizeRevision = useRef(splitResizeRevision);
   const splitResizeAwaitingFitRef = useRef(false);
   useEffect(() => {
@@ -5430,9 +5442,37 @@ function Workspace({
         viewportHeight: box.h,
         mode: displayMode,
         manualScale: zoom,
+        normalizePageWidths: displayMode === 'manual',
         gap: PDF_CONTINUOUS_PAGE_GAP,
       });
       return { ...continuous, lefts: continuous.lefts.map((l) => l + freeSideRoom), totalWidth: continuous.totalWidth + 2 * freeSideRoom, horizontal: false };
+    }
+    if (layer === 'page' && meta?.kind === 'pdf' && activeTurnMode === 'continuous'
+      && !horizontal && !spread && pages.length > 0 && (fit === 'width' || fit === null)) {
+      const referenceIndex = Math.max(0, Math.min(
+        pages.length - 1,
+        Math.floor(fitWidthReferencePage.current - 1),
+      ));
+      const continuous = computePdfContinuousPageLayout({
+        pages,
+        referencePage: referenceIndex,
+        viewportWidth: Math.max(1, box.w - (isFs ? 0 : 24)),
+        viewportHeight: 1,
+        mode: fit === 'width' ? 'width' : 'manual',
+        manualScale: zoom,
+        normalizePageWidths: fit === null,
+        gap: PDF_CONTINUOUS_PAGE_GAP,
+      });
+      const totalWidth = continuous.totalWidth + 24 + 2 * freeSideRoom;
+      const innerWidth = Math.max(box.w, totalWidth);
+      return {
+        ...continuous,
+        tops: continuous.tops.map((top) => top + pagePad),
+        lefts: continuous.ws.map((width) => Math.max(0, (innerWidth - width) / 2)),
+        total: continuous.total + pagePad + bottomPad,
+        totalWidth,
+        horizontal: false,
+      };
     }
     if (horizontal) {
       const flow = layer === 'board'
@@ -9039,7 +9079,9 @@ function Workspace({
   const innerW = Math.max(box.w, layout?.totalWidth ?? 0);
   const documentSurfaceReady = !!meta && viewReady
     && (layer === 'board' || meta.kind === 'note' || renderedPageDocId === docId);
-  const visibleScale = isPdfFullscreen && layout
+  const normalizedContinuousZoom = isPdfFullscreen && activeTurnMode === 'continuous'
+    && (fit === 'width' || fit === null);
+  const visibleScale = isPdfFullscreen && layout && !normalizedContinuousZoom
     ? Math.sqrt((layout.scaleXs[page - 1] ?? zoom) * (layout.scaleYs[page - 1] ?? zoom))
     : zoom;
   const zoomLabel = isPdfFullscreen && fit === 'stretch'

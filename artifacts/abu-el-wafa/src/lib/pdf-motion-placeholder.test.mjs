@@ -63,6 +63,16 @@ test('Fit Width continuous PDF pages use a stable white canvas fallback', () => 
     'the stable white fallback does not alter other PDF display modes');
 });
 
+test('normal continuous PDFs normalize Fit Width and manual zoom without changing other layouts', () => {
+  assert.match(workspace, /layer === 'page' && meta\?\.kind === 'pdf' && activeTurnMode === 'continuous'[\s\S]*?fit === 'width' \|\| fit === null/);
+  assert.match(workspace, /normalizePageWidths: fit === null/,
+    'normal manual zoom keeps its multiplier while aligning page widths');
+  assert.match(workspace, /normalizePageWidths: displayMode === 'manual'/,
+    'fullscreen manual zoom uses the same continuous-page normalization');
+  assert.match(workspace, /pendingZoomAnchor\.current = \{[\s\S]*?anchor: captureCurrentPdfAnchor\(\)/,
+    'Fit Width keeps the reading anchor while page heights change');
+});
+
 test('the thumbnail is stored for every rendered or previewed page', () => {
   const stores = src.match(/storePreview\(previewKey,/g) || [];
   assert.ok(stores.length >= 2, 'full render and quick preview must both store thumbnails');

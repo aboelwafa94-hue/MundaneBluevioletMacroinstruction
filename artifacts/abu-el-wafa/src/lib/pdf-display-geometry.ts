@@ -98,7 +98,7 @@ export function computePdfDisplayGeometry(
   };
 }
 
-/** Lays PDF pages in one vertical flow, fitting each page to width only in Fit Width mode. */
+/** Lays PDF pages in one vertical flow with optional per-page width normalization. */
 export function computePdfContinuousPageLayout(input: {
   pages: Array<{ w: number; h: number }>;
   referencePage: number;
@@ -106,6 +106,7 @@ export function computePdfContinuousPageLayout(input: {
   viewportHeight: number;
   mode: PdfDisplayFit;
   manualScale?: number;
+  normalizePageWidths?: boolean;
   gap?: number;
 }): PdfContinuousPageLayout {
   const { pages, viewportWidth, viewportHeight, mode } = input;
@@ -122,10 +123,11 @@ export function computePdfContinuousPageLayout(input: {
   const scaleX = geometry.scaleX;
   const scaleY = geometry.scaleY;
   const gap = Math.max(0, Number.isFinite(input.gap) ? input.gap! : 16);
-  const scaleXs = pages.map((page) => mode === 'width'
+  const normalizePageWidths = mode === 'width' || input.normalizePageWidths === true;
+  const scaleXs = pages.map((page) => normalizePageWidths
     ? geometry.width / finiteDimension(page.w)
     : scaleX);
-  const scaleYs = pages.map((_, index) => mode === 'width'
+  const scaleYs = pages.map((_, index) => normalizePageWidths
     ? scaleXs[index]
     : scaleY);
   const ws = pages.map((page, index) => Math.max(1, Math.round(finiteDimension(page.w) * scaleXs[index])));
