@@ -4506,6 +4506,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
     const iconTint = radialIconTint(entry.id, p.presentation.theme, true);
     const showColorIndicator = Boolean(entry.active && radialEntryShowsColor(entry.id));
+    const activeMateIconSize = isMate && entry.active ? mateIconSize * 0.92 : mateIconSize;
     if (entry.separator) {
       return <div key={entry.id} aria-hidden="true" className="pointer-events-none absolute"
         data-testid={entry.testId}
@@ -4572,9 +4573,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 : isPalette
                 ? <span className="radial-tool-motion-icon"><span className="radial-c-color-swatch" style={{ background: p.color }} /></span>
                   : <span className="radial-tool-motion-icon">{radialIconVisual(entry.id,
-                    <Icon style={{ width: `${mateIconSize}px`, height: `${mateIconSize}px`, color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }}
+                    <Icon style={{ width: `${activeMateIconSize}px`, height: `${activeMateIconSize}px`, color: iconTint, strokeWidth: entry.active ? 2.9 : 2.65, opacity: 1 }}
                       strokeWidth={entry.active ? 2.9 : 2.65} />,
-                    mateIconSize)}</span>}
+                    activeMateIconSize)}</span>}
           </button>
         </TooltipTrigger>
         {!radialMotionSuppressed && <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{entry.label}</TooltipContent>}

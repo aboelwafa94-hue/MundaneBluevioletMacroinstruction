@@ -52,3 +52,9 @@ test('active radial tools use a soft highlight instead of concentric rings', () 
   assert.match(styles, /\.radial-closed-color\.radial-fixed-control-active\s*\{[^}]*border-color:\s*hsl\(0 0% 7% \/ \.96\)/s);
   assert.match(styles, /\.radial-current-color-swatch\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;[^}]*border:\s*2px solid hsl\(0 0% 7% \/ \.98\)/s);
 });
+
+test('active Huawei icons render slightly smaller without shrinking the touch target', () => {
+  assert.match(component, /const activeMateIconSize = isMate && entry\.active \? mateIconSize \* 0\.92 : mateIconSize/);
+  assert.match(component, /style=\{\{ width: `\$\{activeMateIconSize\}px`, height: `\$\{activeMateIconSize\}px`/);
+  assert.match(component, /isMate \? MATEPAD_TOOL_HIT_SIZE : itemSize \+ 2/);
+});
