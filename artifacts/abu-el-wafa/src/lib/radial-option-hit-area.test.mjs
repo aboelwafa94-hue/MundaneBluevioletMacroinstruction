@@ -47,7 +47,8 @@ test('settings opened from the first Huawei arc do not reveal the second arc', (
 
 test('active radial tools use a soft highlight instead of concentric rings', () => {
   assert.match(styles, /\.radial-closed-tool\[aria-pressed="true"\]\s*\{[^}]*border-color:\s*hsl\(0 0% 7% \/ \.96\)[^}]*box-shadow:\s*0 0 0 1px hsl\(0 0% 7% \/ \.9\)[^;]*;[^}]*transform:\s*scale\(1\.14\);/s);
-  assert.match(styles, /\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*0 0 0 1\.5px hsl\(43 96% 56%\)[^;]*;[^}]*transform:\s*scale\(1\.03\);/s);
+  assert.match(styles, /\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*box-shadow:\s*none !important;[^}]*transform:\s*none !important;/s);
+  assert.match(styles, /\.radial-c-tool-button\[data-active="true"\]::before\s*\{[^}]*box-shadow:\s*0 0 0 1px hsl\(var\(--gold\) \/ \.88\)[^;]*;[^}]*transform:\s*scale\(1\.04\);/s);
   assert.match(styles, /\.radial-fixed-control-active\s*\{[^}]*transform:\s*scale\(1\.12\)/s);
   assert.match(styles, /\.radial-closed-color\.radial-fixed-control-active\s*\{[^}]*border-color:\s*hsl\(0 0% 7% \/ \.96\)/s);
   assert.match(styles, /\.radial-current-color-swatch\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;[^}]*border:\s*2px solid hsl\(0 0% 7% \/ \.98\)/s);

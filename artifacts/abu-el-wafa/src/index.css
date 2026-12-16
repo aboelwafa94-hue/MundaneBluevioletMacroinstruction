@@ -3738,14 +3738,10 @@ html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][da
     0 3px 9px hsl(222 60% 2% / .35) !important;
 }
 
-/* Keep Huawei's active marker clear without letting its halo crowd the other arc. */
+/* Keep the button's outer hit box neutral; Huawei's visible face owns the active marker. */
 .radial-c-tool-button[data-active="true"] {
-  box-shadow:
-    0 0 0 .75px hsl(0 0% 100%),
-    0 0 0 1.5px hsl(43 96% 56%),
-    0 0 0 2.25px hsl(0 0% 0% / .4),
-    0 2px 7px hsl(222 60% 2% / .28) !important;
-  transform: scale(1.03);
+  box-shadow: none !important;
+  transform: none !important;
 }
 
 .wedge-range { -webkit-appearance: none; appearance: none; background: transparent; margin: 0; touch-action: none; cursor: pointer; }
@@ -3836,13 +3832,13 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
 .radial-c-tool-button[data-active="true"]::before {
   border-color: hsl(var(--gold));
   background: hsl(45 95% 86% / .98);
-  box-shadow: 0 0 0 2px hsl(var(--gold) / .95), 0 2px 8px hsl(222 60% 2% / .28);
-  transform: scale(1.14);
+  box-shadow: 0 0 0 1px hsl(var(--gold) / .88), 0 2px 6px hsl(222 60% 2% / .24);
+  transform: scale(1.04);
 }
 [data-toolbar-theme="light"] .radial-c-tool-button[data-active="true"]::before {
-  border-color: hsl(0 0% 7% / .96);
+  border-color: hsl(var(--gold));
   background: hsl(45 95% 93% / .99);
-  box-shadow: 0 0 0 1.5px hsl(0 0% 7% / .9), 0 2px 7px hsl(222 20% 8% / .2);
+  box-shadow: 0 0 0 1px hsl(var(--gold) / .88), 0 2px 6px hsl(222 20% 8% / .2);
 }
 .radial-c-tool-button[data-radial-modern-3d="true"]::before {
   border-color: transparent;
@@ -3851,7 +3847,7 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
 }
 .radial-c-tool-button[data-radial-modern-3d="true"][data-active="true"]::before {
   border-color: hsl(var(--gold));
-  box-shadow: 0 0 0 2px hsl(var(--gold) / .95);
+  box-shadow: 0 0 0 1px hsl(var(--gold) / .88);
 }
 
 /* The translator activates one page's selectable PDF.js text layer on demand. */
