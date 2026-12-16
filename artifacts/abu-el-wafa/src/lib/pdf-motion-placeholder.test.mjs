@@ -6,6 +6,7 @@ import test from 'node:test';
 // bitmap copy as its placeholder: the measured scroll-stall contributor.
 // It shows the tiny thumbnail instead and sharpens via the deferred render.
 const src = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
+const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const cache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.url), 'utf8');
 const budget = readFileSync(new URL('./pdf-memory-budget.ts', import.meta.url), 'utf8');
 
@@ -51,6 +52,15 @@ test('Android pages without cached pixels use a dark fallback instead of white',
     'Android must not place a dark overlay over rendered PDF pixels');
   assert.match(body, /if \(cached\) \{[\s\S]*?context\.drawImage\(cached\.image, 0, 0\)/,
     'a full-resolution cached copy is reused before considering thumbnails');
+});
+
+test('Fit Width continuous PDF pages use a stable white canvas fallback', () => {
+  assert.match(workspace, /stablePdfBackground=\{isPdfFullscreen && activeTurnMode === 'continuous' && fit === 'width'\}/,
+    'the white fallback is limited to fullscreen continuous Fit Width pages');
+  assert.match(workspace, /stableBlankBackground=\{p\.stablePdfBackground\}/,
+    'the stable page-slot background is passed to its PDF canvas');
+  assert.match(src, /stableBlankBackground \? 'bg-white' : androidRuntime \? 'bg-\[#101820\]' : 'bg-\[hsl\(40_20%_93%\)\]'/,
+    'the stable white fallback does not alter other PDF display modes');
 });
 
 test('the thumbnail is stored for every rendered or previewed page', () => {

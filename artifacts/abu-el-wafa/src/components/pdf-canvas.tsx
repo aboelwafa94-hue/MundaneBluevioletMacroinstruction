@@ -525,10 +525,11 @@ registerPdfCacheInvalidator(invalidatePdfImageCache);
  * Renders one page at a bounded resolution. Re-renders are debounced, renders
  * are queued globally, stale tasks are cancelled and page resources released.
  */
-export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priority = 1, motionPreviewPriority = priority, pageJumpPreview = false, maxDpr = MAX_DPR, landscapePageCache = false, onError, onSize, onRendered, onCanvasRendered }: {
+export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priority = 1, motionPreviewPriority = priority, pageJumpPreview = false, maxDpr = MAX_DPR, landscapePageCache = false, stableBlankBackground = false, onError, onSize, onRendered, onCanvasRendered }: {
   pdf: PDFDocumentProxy; docId: string; pageNumber: number; scale: number; rotation?: number;
   priority?: number; motionPreviewPriority?: number; pageJumpPreview?: boolean; maxDpr?: number;
   landscapePageCache?: boolean;
+  stableBlankBackground?: boolean;
   onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void; onRendered?: (page: number) => void;
   onCanvasRendered?: (page: number, canvas: HTMLCanvasElement) => void;
 }) {
@@ -1723,7 +1724,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         width={androidRuntime ? 0 : undefined}
         height={androidRuntime ? 0 : undefined}
         data-testid={`canvas-pdf-page-${pageNumber}`}
-        className={`absolute inset-0 w-full h-full ${androidRuntime ? 'bg-[#101820]' : 'bg-[hsl(40_20%_93%)]'}`}
+        className={`absolute inset-0 w-full h-full ${stableBlankBackground ? 'bg-white' : androidRuntime ? 'bg-[#101820]' : 'bg-[hsl(40_20%_93%)]'}`}
       />
       {androidRuntime && tileViews.map((tile) => (
         <PdfTileCanvas key={tile.key} tile={tile} scaleX={tile.scaleX} scaleY={tile.scaleY} />

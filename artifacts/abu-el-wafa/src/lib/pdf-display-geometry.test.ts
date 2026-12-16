@@ -156,7 +156,7 @@ describe('PDF display geometry', () => {
     assert.equal(normalizeLayerView({ fit: 'unknown' }).fit, null);
   });
 
-  it('keeps every page in one continuous vertical flow at a shared ratio-safe scale', () => {
+  it('fits every continuous page to the same width in Fit Width mode without distortion', () => {
     const pages = [
       { w: 600, h: 800 },
       { w: 1000, h: 700 },
@@ -170,10 +170,53 @@ describe('PDF display geometry', () => {
     assert.ok(layout.tops[0] < layout.tops[1] && layout.tops[1] < layout.tops[2]);
     assert.equal(layout.tops[1], layout.tops[0] + layout.hs[0] + 20);
     assert.equal(layout.tops[2], layout.tops[1] + layout.hs[1] + 20);
-    assert.equal(layout.ws[0], 900);
-    assert.equal(layout.ws[1] / layout.hs[1], pages[1].w / pages[1].h);
+    assert.deepEqual(layout.ws, [900, 900, 900]);
+    for (let index = 0; index < pages.length; index += 1) {
+      assert.ok(Math.abs(layout.ws[index] / layout.hs[index] - pages[index].w / pages[index].h) < 0.002);
+    }
+    assert.notEqual(layout.scaleXs[0], layout.scaleXs[1], 'the fit scale is computed from each page width');
     assert.ok(layout.total > layout.hs.reduce((sum, height) => sum + height, 0));
     assert.equal(layout.averagePageHeight, layout.hs.reduce((sum, height) => sum + height, 0) / pages.length);
+  });
+
+  it('keeps shared scale outside Fit Width mode', () => {
+    const layout = computePdfContinuousPageLayout({
+      pages: [{ w: 600, h: 800 }, { w: 1000, h: 700 }],
+      referencePage: 0,
+      viewportWidth: 900,
+      viewportHeight: 700,
+      mode: 'manual',
+      manualScale: 1.25,
+      gap: 2,
+    });
+
+    assert.equal(layout.scaleXs[0], 1.25);
+    assert.equal(layout.scaleXs[1], 1.25);
+    assert.equal(layout.scaleYs[0], 1.25);
+    assert.equal(layout.scaleYs[1], 1.25);
+  });
+
+  it('aligns the measured PDF pages 9 and 10 at a common Fit Width without distortion', () => {
+    const pages = [
+      { w: 554.88, h: 785.28 },
+      { w: 568.32, h: 785.28 },
+    ];
+    const layout = computePdfContinuousPageLayout({
+      pages,
+      referencePage: 0,
+      viewportWidth: 900,
+      viewportHeight: 700,
+      mode: 'width',
+      gap: 2,
+    });
+
+    assert.deepEqual(layout.ws, [900, 900]);
+    assert.equal(layout.lefts[0], layout.lefts[1]);
+    for (let index = 0; index < pages.length; index += 1) {
+      assert.ok(Math.abs(layout.ws[index] / layout.hs[index] - pages[index].w / pages[index].h) < 0.002);
+    }
+    assert.ok(Math.abs(layout.scaleXs[0] / layout.scaleXs[1] - 1.0242) < 0.0002);
+    assert.equal(layout.tops[1] - layout.tops[0] - layout.hs[0], 2);
   });
 
   it('keeps PDF page spacing at 2px after zoom, independent from whiteboard spacing', () => {

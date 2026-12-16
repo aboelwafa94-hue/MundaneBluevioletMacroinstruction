@@ -10290,6 +10290,7 @@ function Workspace({
                     docId={docId}
                     renderPriority={slotRenderPriority}
                     motionPreviewPriority={slotMotionPreviewPriority}
+                    stablePdfBackground={isPdfFullscreen && activeTurnMode === 'continuous' && fit === 'width'}
                     pageJumpPreview={androidAutoInputRouting && pageJumpPreview === n}
                     landscapePageCache={landscapePageCacheMode
                       && (layout.renderScales[i] ?? zoom) <= 2.5}
@@ -11180,6 +11181,7 @@ const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
 
 interface SlotProps {
   docId: string; renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean;
+  stablePdfBackground?: boolean;
   landscapePageCache: boolean; onPageRendered: (page: number) => void;
   teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
@@ -11419,7 +11421,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             pointerEvents: extendedCanvasReady ? 'none' : 'auto',
           } : undefined}
         >
-          <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} motionPreviewPriority={p.motionPreviewPriority} pageJumpPreview={p.pageJumpPreview} maxDpr={p.renderMaxDpr} landscapePageCache={p.landscapePageCache} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
+          <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} motionPreviewPriority={p.motionPreviewPriority} pageJumpPreview={p.pageJumpPreview} maxDpr={p.renderMaxDpr} landscapePageCache={p.landscapePageCache} stableBlankBackground={p.stablePdfBackground} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
         </div>
         {hasMiniExtensions && <>
           <canvas ref={extendedCanvasRef} data-testid={`canvas-pdf-extended-${p.n}`}

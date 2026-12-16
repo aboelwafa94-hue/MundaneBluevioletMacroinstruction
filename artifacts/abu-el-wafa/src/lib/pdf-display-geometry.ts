@@ -98,7 +98,7 @@ export function computePdfDisplayGeometry(
   };
 }
 
-/** Lays every PDF page out in one vertical flow using a shared page scale. */
+/** Lays PDF pages in one vertical flow, fitting each page to width only in Fit Width mode. */
 export function computePdfContinuousPageLayout(input: {
   pages: Array<{ w: number; h: number }>;
   referencePage: number;
@@ -122,8 +122,14 @@ export function computePdfContinuousPageLayout(input: {
   const scaleX = geometry.scaleX;
   const scaleY = geometry.scaleY;
   const gap = Math.max(0, Number.isFinite(input.gap) ? input.gap! : 16);
-  const ws = pages.map((page) => Math.max(1, Math.round(finiteDimension(page.w) * scaleX)));
-  const hs = pages.map((page) => Math.max(1, Math.round(finiteDimension(page.h) * scaleY)));
+  const scaleXs = pages.map((page) => mode === 'width'
+    ? geometry.width / finiteDimension(page.w)
+    : scaleX);
+  const scaleYs = pages.map((_, index) => mode === 'width'
+    ? scaleXs[index]
+    : scaleY);
+  const ws = pages.map((page, index) => Math.max(1, Math.round(finiteDimension(page.w) * scaleXs[index])));
+  const hs = pages.map((page, index) => Math.max(1, Math.round(finiteDimension(page.h) * scaleYs[index])));
   const maxW = Math.max(0, ...ws);
   const pageStackHeight = hs.reduce((sum, height) => sum + height, 0) + Math.max(0, pages.length - 1) * gap;
   const averagePageHeight = hs.length ? hs.reduce((sum, height) => sum + height, 0) / hs.length : 0;
@@ -142,9 +148,9 @@ export function computePdfContinuousPageLayout(input: {
     lefts,
     ws,
     hs,
-    scaleXs: pages.map(() => scaleX),
-    scaleYs: pages.map(() => scaleY),
-    renderScales: pages.map(() => Math.max(scaleX, scaleY)),
+    scaleXs,
+    scaleYs,
+    renderScales: pages.map((_, index) => Math.max(scaleXs[index], scaleYs[index])),
     total,
     totalWidth,
     maxW,
