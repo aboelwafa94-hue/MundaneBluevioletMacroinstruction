@@ -80,3 +80,9 @@ Apply at most one measured center correction per captured touch anchor. A screen
 **Why:** Opening the web radial near a side edge triggered repeated center updates and an error boundary instead of showing the arcs.
 
 **How to apply:** Reset the one-correction guard only when capturing a new anchor, and clear the correction on drag or viewport resize. Do not recursively retry the residual from the prior clamped layout.
+
+When both Huawei arcs are open, transparent full-canvas arc layers must not block taps on the other arc; only actual icon/settings buttons should capture pointer input. Keep the six-icon layout and make the selected gold halo compact enough to preserve a visible gap.
+
+**Why:** The user reported that the second arc made first-arc tools difficult to select and that the active gold outline crowded the neighboring arc.
+
+**How to apply:** Let empty arc-layer regions pass pointer events through, explicitly enable pointer events on each arc's real controls, and verify taps on both arcs with the second arc open. Preserve the hit-target diameter and icon count while reducing only the active visual halo.

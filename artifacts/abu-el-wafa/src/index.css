@@ -1000,6 +1000,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .radial-mate-tool-half {
   clip-path: inset(0 50% 0 0);
   touch-action: none;
+  pointer-events: none;
   opacity: 0;
   scale: .84;
 }
@@ -1037,6 +1038,11 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   opacity: 0;
   transform: scale(.84);
   transform-origin: center;
+  pointer-events: none;
+}
+.radial-mate-tool-half [data-radial-entry] button,
+.radial-mate-fixed-arc [data-radial-entry] button {
+  pointer-events: auto;
 }
 .radial-mate-fixed-arc[data-radial-visible="true"] {
   animation: radial-arc-open var(--toolbar-motion-duration, 300ms) var(--studio-motion-ease) both;
@@ -3730,6 +3736,16 @@ html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][da
     0 0 0 4.5px hsl(43 96% 56%),
     0 0 0 5.5px hsl(0 0% 0% / .45),
     0 3px 9px hsl(222 60% 2% / .35) !important;
+}
+
+/* Keep Huawei's active marker clear without letting its halo crowd the other arc. */
+.radial-c-tool-button[data-active="true"] {
+  box-shadow:
+    0 0 0 1px hsl(0 0% 100%),
+    0 0 0 2.5px hsl(43 96% 56%),
+    0 0 0 3.5px hsl(0 0% 0% / .4),
+    0 2px 7px hsl(222 60% 2% / .28) !important;
+  transform: scale(1.06);
 }
 
 .wedge-range { -webkit-appearance: none; appearance: none; background: transparent; margin: 0; touch-action: none; cursor: pointer; }

@@ -251,6 +251,10 @@ test.skip('legacy Huawei radial keeps scrollable tools separate from fixed contr
   assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*clip-path:\s*inset\(0 50% 0 0\)[^}]*touch-action:\s*none/s);
   assert.match(css, /\.radial-mate-tool-half\[data-radial-tool-side="right"\]\s*\{[^}]*clip-path:\s*inset\(0 0 0 50%\)/s);
   assert.match(css, /\.radial-mate-tool-half\[data-radial-layout="stacked"\]\s*\{[^}]*clip-path:\s*inset\(-72px 50% -72px 0\)/s);
+  assert.match(css, /\.radial-mate-tool-half\s*\{[^}]*pointer-events:\s*none;/s);
+  assert.match(css, /\.radial-mate-fixed-arc\s*\{[^}]*pointer-events:\s*none;/s);
+  assert.match(css, /\.radial-mate-tool-half \[data-radial-entry\] button,[\s\S]*?\.radial-mate-fixed-arc \[data-radial-entry\] button\s*\{[^}]*pointer-events:\s*auto;/s,
+    'only actual arc controls should catch touches; transparent layer boxes must let the other arc receive input');
   assert.doesNotMatch(css, /\.radial-scroll-track\s*\{/);
 });
 
