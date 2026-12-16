@@ -265,6 +265,28 @@ describe('PDF display geometry', () => {
     assert.ok(Math.abs(layout.ws[1] / layout.hs[1] - pages[1].w / pages[1].h) < 0.002);
   });
 
+  it('aligns the measured PDF pages 13 and 14 from the fullscreen comparison at manual zoom', () => {
+    const pages = [
+      { w: 556.8, h: 785.28 },
+      { w: 568.32, h: 785.28 },
+    ];
+    const layout = computePdfContinuousPageLayout({
+      pages,
+      referencePage: 0,
+      viewportWidth: 960,
+      viewportHeight: 700,
+      mode: 'manual',
+      manualScale: 4,
+      normalizePageWidths: true,
+      gap: 2,
+    });
+
+    assert.equal(layout.ws[0], layout.ws[1]);
+    assert.equal(layout.scaleXs[0], 4);
+    assert.ok(Math.abs(layout.scaleXs[0] / layout.scaleXs[1] - 1.0207) < 0.0002);
+    assert.equal(layout.tops[1] - layout.tops[0] - layout.hs[0], 2);
+  });
+
   it('keeps PDF page spacing at 2px after zoom, independent from whiteboard spacing', () => {
     const layout = computePdfContinuousPageLayout({
       pages: [{ w: 595, h: 842 }, { w: 842, h: 595 }, { w: 595, h: 842 }],
