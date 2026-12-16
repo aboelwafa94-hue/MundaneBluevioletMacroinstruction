@@ -4,6 +4,7 @@ import { summarizeFrameIntervals } from './frame-timing';
 import {
   ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY,
   PDF_RUNTIME_DIAGNOSTICS_KEY,
+  clearAndroidPdfPageRenderEvents,
   isAndroidTauriRuntime,
   pdfRuntimeReport,
   readAndroidPdfPageRenderEvents,
@@ -96,17 +97,29 @@ test('Android page-render report is bounded, local, and excludes document identi
       pageNumber: 3, phase: 'cancelled', scale: 1, devicePixelRatio: 2, maxDpr: 1.05,
       durationMs: 18, cancellationReason: 'scroll-hold',
     });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 4, phase: 'preview-read', source: 'disk-preview',
+      durationMs: 2.34, scrollHeld: true,
+    });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 4, phase: 'frame-stall', durationMs: 44.4, scrollHeld: true,
+    });
     assert.equal(storage.writes, 0, 'render events should not synchronously serialize storage during drawing');
     const renderEvents = readAndroidPdfPageRenderEvents();
     assert.equal(storage.writes, 1, 'a report read should flush a single batched write');
     const raw = storage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '';
     assert.doesNotMatch(raw, /private-document-id|confidential-exam|%PDF-1\.7/);
-    assert.equal(renderEvents.at(-2)?.pageNumber, 2);
-    assert.equal(renderEvents.at(-2)?.drawTargetReady, true);
-    assert.equal(renderEvents.at(-2)?.nonWhitePixelRatio, 0.237);
-    assert.equal(renderEvents.at(-2)?.rasterDurationMs, 42);
-    assert.equal(renderEvents.at(-2)?.queueWaitMs, 13);
-    assert.equal(renderEvents.at(-1)?.cancellationReason, 'scroll-hold');
+    assert.equal(renderEvents[1]?.pageNumber, 2);
+    assert.equal(renderEvents[1]?.drawTargetReady, true);
+    assert.equal(renderEvents[1]?.nonWhitePixelRatio, 0.237);
+    assert.equal(renderEvents[1]?.rasterDurationMs, 42);
+    assert.equal(renderEvents[1]?.queueWaitMs, 13);
+    assert.equal(renderEvents[2]?.cancellationReason, 'scroll-hold');
+    assert.equal(renderEvents.at(-2)?.source, 'disk-preview');
+    assert.equal(renderEvents.at(-2)?.durationMs, 2.3);
+    assert.equal(renderEvents.at(-2)?.scrollHeld, true);
+    assert.equal(renderEvents.at(-1)?.phase, 'frame-stall');
+    assert.ok(Number.isFinite(renderEvents.at(-1)?.monotonicMs));
 
     const runtime: PdfRuntimeInfo = {
       appRuntime: 'tauri-android', appVersion: '1.0.0', os: 'Android 12',
@@ -127,15 +140,14 @@ test('Android page-render report is bounded, local, and excludes document identi
         documentSwitch: { count: 0, lastMs: 0, averageMs: 0, samplesMs: [] },
       },
     });
-    assert.equal(report.androidPageRenders?.length, 3);
+    assert.equal(report.androidPageRenders?.length, 5);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
-    assert.equal(report.version, 2);
+    assert.equal(report.version, 3);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
     assert.equal(report.performance?.frameTimingByQuality.balanced?.fps, balancedSample.fps);
     assert.equal(report.performance?.frameTimingByQuality.economy?.fps, economySample.fps);
     assert.equal(report.performance?.pdfTimings.open.lastMs, 623.7);
     assert.doesNotMatch(JSON.stringify(report), /private-document-id|confidential-exam|%PDF-1\.7/);
-
     Object.defineProperty(globalThis, 'navigator', {
       configurable: true,
       value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0' },
@@ -143,8 +155,8 @@ test('Android page-render report is bounded, local, and excludes document identi
     recordAndroidPdfPageRenderEvent({
       pageNumber: 3, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
     });
-    assert.equal(readAndroidPdfPageRenderEvents().length, 3);
-    for (let pageNumber = 3; pageNumber < 70; pageNumber += 1) {
+    assert.equal(readAndroidPdfPageRenderEvents().length, 5);
+    for (let pageNumber = 3; pageNumber < 140; pageNumber += 1) {
       recordAndroidPdfPageRenderEvent({
         pageNumber, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
       });
@@ -153,7 +165,9 @@ test('Android page-render report is bounded, local, and excludes document identi
         value: { userAgent: 'Mozilla/5.0 (Linux; Android 12) Chrome/114.0.0.0' },
       });
     }
-    assert.ok(readAndroidPdfPageRenderEvents().length <= 60);
+    assert.ok(readAndroidPdfPageRenderEvents().length <= 120);
+    clearAndroidPdfPageRenderEvents();
+    assert.equal(readAndroidPdfPageRenderEvents().length, 0);
   } finally {
     if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
     else Reflect.deleteProperty(globalThis, 'localStorage');

@@ -15,6 +15,8 @@ export type FrameTimingByQuality = Partial<Record<FrameTimingQuality, FrameTimin
 /** Relative to the best stable requestAnimationFrame cadence in this scroll sample. */
 export const FRAME_SLOW_MULTIPLIER = 1.25;
 export const FRAME_JANK_MULTIPLIER = 1.5;
+const FRAME_JANK_BASELINE_WINDOW = 60;
+const FRAME_JANK_MIN_BASELINE_SAMPLES = 30;
 /** Sampling stops this long after the last scroll event. */
 export const FRAME_TIMING_IDLE_MS = 260;
 /** Do not count stationary frames after scrolling has paused. */
@@ -116,6 +118,18 @@ export function framePercentile(deltas: number[], percentile: number): number {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(percentile) ? percentile : 0));
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(clamped * sorted.length) - 1));
   return round(sorted[index]);
+}
+
+/** A rolling threshold for correlating visible stalls with page work during scroll. */
+export function frameJankThresholdMs(intervals: number[]): number | null {
+  const recent: number[] = [];
+  for (let index = Math.max(0, intervals.length - FRAME_JANK_BASELINE_WINDOW); index < intervals.length; index += 1) {
+    const delta = intervals[index];
+    if (Number.isFinite(delta) && delta > 0 && delta <= MAX_CAPTURED_FRAME_INTERVAL_MS) recent.push(delta);
+  }
+  if (recent.length < FRAME_JANK_MIN_BASELINE_SAMPLES) return null;
+  const cadence = framePercentile(recent, 0.2);
+  return cadence > 0 ? round(cadence * FRAME_JANK_MULTIPLIER) : null;
 }
 
 /** Summarise one scroll session. Returns null when there is not enough to report. */

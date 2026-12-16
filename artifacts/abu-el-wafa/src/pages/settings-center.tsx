@@ -51,7 +51,7 @@ import {
 } from '@/lib/edge-zone-settings';
 import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import {
-  pdfRuntimeReport, readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
+  clearAndroidPdfPageRenderEvents, pdfRuntimeReport, readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
   readAndroidPdfPageRenderEvents, subscribePdfRuntimeDiagnostics, type PdfRuntimeEvent,
 } from '@/lib/pdf-runtime-diagnostics';
 import { inspectAndPreserveInvalidColors, normalizeStoredColor } from '@/lib/color-safety.js';
@@ -3685,7 +3685,7 @@ export default function SettingsCenterPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 آخر أحداث محلية: {runtimeDiagnostics.length}
-                {isAndroidTauri ? ` · قياسات رسم الصفحات: ${androidPageRenderEvents.length}` : ''}
+                {isAndroidTauri ? ` · أحداث سجل الصفحات: ${androidPageRenderEvents.length}` : ''}
                 {' · لا تُسجل أسماء الملفات أو محتواها.'}
               </span>
               <div className="flex flex-wrap gap-2">
@@ -3729,32 +3729,55 @@ export default function SettingsCenterPage() {
               </div>
             )}
             {isAndroidTauri && androidPageRenderEvents.length > 0 && (
-              <ul data-testid="android-pdf-page-render-events" className="mt-3 space-y-1.5 border-t border-border pt-3 text-xs">
-                {androidPageRenderEvents.slice(-5).reverse().map((event, index) => (
-                  <li key={`${event.occurredAt}-${index}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">
-                    <span>
-                      الصفحة {event.pageNumber} · {event.phase === 'started' ? 'بدأ الرسم'
-                        : event.phase === 'rendered' ? 'اكتمل الرسم'
-                          : event.phase === 'cancelled'
-                            ? `أُلغي الرسم${event.cancellationReason
-                              ? ` · ${event.cancellationReason === 'scroll-hold' ? 'أثناء الحركة'
-                                : event.cancellationReason === 'component-replaced' ? 'تغيّرت الصفحة أو الإعدادات' : 'إلغاء PDF.js'}`
-                              : ''}`
-                            : `فشل الرسم${event.errorName ? ` (${event.errorName})` : ''}`}
-                      {event.cacheHit ? ' · من الذاكرة' : ''}
-                    </span>
-                    <span className="font-mono-num">
-                      {event.canvasWidth && event.canvasHeight ? `${event.canvasWidth}×${event.canvasHeight}px · ` : ''}
-                      المقياس {event.renderScale?.toFixed(2) ?? event.scale.toFixed(2)}
-                      {event.nonWhitePixelRatio == null ? '' : ` · بكسلات غير بيضاء ${(event.nonWhitePixelRatio * 100).toFixed(1)}%`}
-                      {event.durationMs != null ? ` · إجمالي ${Math.round(event.durationMs)}ms` : ''}
-                      {event.queueWaitMs != null ? ` · انتظار ${Math.round(event.queueWaitMs)}ms` : ''}
-                      {event.pageLookupMs != null ? ` · جلب الصفحة ${Math.round(event.pageLookupMs)}ms` : ''}
-                      {event.rasterDurationMs != null ? ` · رسم PDF.js ${Math.round(event.rasterDurationMs)}ms` : ''}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <div data-testid="android-pdf-page-render-events" className="mt-3 border-t border-border pt-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">سجل محلي مرتب بالوقت لربط الصفحة والمعاينة والإطارات المتأخرة. الوقت الرتيب مشترك بين الأحداث.</p>
+                  <button type="button" data-testid="button-clear-android-page-trace"
+                    onClick={clearAndroidPdfPageRenderEvents}
+                    className="min-h-8 rounded-lg border border-border px-2 text-xs hover:bg-secondary">مسح سجل الصفحات</button>
+                </div>
+                <ul className="space-y-1.5 text-xs">
+                  {androidPageRenderEvents.slice(-12).reverse().map((event, index) => (
+                    <li key={`${event.monotonicMs ?? event.occurredAt}-${index}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">
+                      <span>
+                        {event.occurredAt.slice(11, 23)} · الصفحة {event.pageNumber} · {
+                          event.phase === 'active-page' ? 'تغيرت الصفحة النشطة'
+                            : event.phase === 'page-canvas-mounted' ? 'تفعيل لوحة الصفحة'
+                              : event.phase === 'placeholder-painted' ? 'عرض عنصر مخزن'
+                                : event.phase === 'preview-read' ? 'قراءة معاينة من التخزين'
+                                  : event.phase === 'preview-decoded' ? 'فك صورة المعاينة'
+                                      : event.phase === 'preview-decode-failed' ? 'تعذر فك صورة المعاينة'
+                                    : event.phase === 'preview-painted' ? 'رسم المعاينة'
+                                      : event.phase === 'frame-stall' ? 'إطار متأخر أثناء الحركة'
+                                        : event.phase === 'started' ? 'بدأ الرسم الكامل'
+                                          : event.phase === 'rendered' ? 'اكتمل الرسم'
+                                            : event.phase === 'cancelled'
+                                              ? `أُلغي الرسم${event.cancellationReason
+                                                ? ` · ${event.cancellationReason === 'scroll-hold' ? 'أثناء الحركة'
+                                                  : event.cancellationReason === 'component-replaced' ? 'تغيّرت الصفحة أو الإعدادات' : 'إلغاء PDF.js'}`
+                                                : ''}`
+                                              : `فشل الرسم${event.errorName ? ` (${event.errorName})` : ''}`
+                        }
+                        {event.source ? ` · ${event.source === 'raster-cache' ? 'كاش الرسم'
+                          : event.source === 'memory-preview' ? 'معاينة الذاكرة'
+                            : event.source === 'disk-preview' ? 'معاينة الجهاز' : 'لا توجد معاينة'}` : ''}
+                        {event.scrollHeld ? ' · الحركة مستمرة' : ''}
+                        {event.priority != null ? ` · أولوية ${event.priority}` : ''}
+                      </span>
+                      <span className="font-mono-num">
+                        {event.canvasWidth && event.canvasHeight ? `${event.canvasWidth}×${event.canvasHeight}px · ` : ''}
+                        {event.renderScale != null || event.scale != null
+                          ? `المقياس ${event.renderScale?.toFixed(2) ?? event.scale?.toFixed(2)}`
+                          : ''}
+                        {event.durationMs != null ? ` · ${event.phase === 'frame-stall' ? 'فاصل الإطار' : 'المدة'} ${event.durationMs}ms` : ''}
+                        {event.queueWaitMs != null ? ` · انتظار ${Math.round(event.queueWaitMs)}ms` : ''}
+                        {event.pageLookupMs != null ? ` · جلب الصفحة ${Math.round(event.pageLookupMs)}ms` : ''}
+                        {event.rasterDurationMs != null ? ` · رسم PDF.js ${Math.round(event.rasterDurationMs)}ms` : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {runtimeDiagnostics.length > 0 && (
               <ul className="mt-3 space-y-1.5 border-t border-border pt-3 text-xs">

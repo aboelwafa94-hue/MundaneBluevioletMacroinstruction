@@ -123,7 +123,8 @@ import {
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
 } from '@/lib/drawing-tool-settings';
 import {
-  isAndroidDeviceRuntime, isAndroidTauriRuntime, recordPdfImportFailure, recordPdfRuntimeEvent,
+  isAndroidDeviceRuntime, isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent,
+  recordPdfImportFailure, recordPdfRuntimeEvent,
 } from '@/lib/pdf-runtime-diagnostics';
 import {
   isAppFastScrollActive, isAppScrollRenderHeld, setAppInteractionRenderHold,
@@ -175,7 +176,7 @@ import { getPdfImageCacheStats, setRecentPdfPages } from '@/lib/pdf-render-cache
 import { PERFORMANCE_SETTINGS_EVENT, readPerformanceSettings, renderMaxDprForQuality } from '@/lib/performance-settings';
 import {
   ANDROID_FRAME_SAMPLE_WINDOW_MS, FRAME_TIMING_ACTIVE_WINDOW_MS, FRAME_TIMING_IDLE_MS, FRAME_TIMING_UPDATED_EVENT,
-  MAX_CAPTURED_FRAME_INTERVAL_MS, summarizeFrameIntervals,
+  MAX_CAPTURED_FRAME_INTERVAL_MS, frameJankThresholdMs, summarizeFrameIntervals,
   writeFrameTiming, readFrameTiming,
 } from '@/lib/frame-timing';
 import { getLatestAndroidPdfMemoryStatus } from '@/lib/pdf-memory-monitor';
@@ -5991,6 +5992,16 @@ function Workspace({
   }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
 
+  useEffect(() => {
+    if (!isAndroidTauriRuntime() || layer !== 'page' || meta?.kind !== 'pdf') return;
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: Math.max(1, page),
+      phase: 'active-page',
+      priority: 0,
+      scrollHeld: isAppScrollRenderHeld(),
+    });
+  }, [docId, layer, meta?.kind, page]);
+
   // Sampling does not update UI during motion. Android runs a fixed 30-second
   // capture across multiple swipe bursts so one short fling cannot look like a
   // comparable device benchmark.
@@ -6068,6 +6079,17 @@ function Workspace({
         if (delta > 0 && delta <= MAX_CAPTURED_FRAME_INTERVAL_MS
           && (delta <= FRAME_TIMING_ACTIVE_WINDOW_MS || inputDuringInterval)) {
           intervals.push(delta);
+          if (androidDevice && layer === 'page' && meta?.kind === 'pdf') {
+            const stallThreshold = frameJankThresholdMs(intervals);
+            if (stallThreshold != null && delta > stallThreshold) {
+              recordAndroidPdfPageRenderEvent({
+                pageNumber: Math.max(1, pageRef.current),
+                phase: 'frame-stall',
+                durationMs: delta,
+                scrollHeld: isAppScrollRenderHeld(),
+              });
+            }
+          }
         }
       }
       lastFrameAt = now;
@@ -6111,7 +6133,7 @@ function Workspace({
       if (idle) window.clearTimeout(idle);
       if (fixedWindow) window.clearTimeout(fixedWindow);
     };
-  }, [performanceSettings.frameTiming, performanceSettings.renderQuality]);
+  }, [layer, meta?.kind, performanceSettings.frameTiming, performanceSettings.renderQuality]);
 
   // Keep the reading position stable across zoom, fit and lazily discovered page sizes.
   useLayoutEffect(() => {

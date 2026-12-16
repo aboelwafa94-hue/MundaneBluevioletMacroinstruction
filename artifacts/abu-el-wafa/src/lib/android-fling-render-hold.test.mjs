@@ -14,6 +14,7 @@ const inputMode = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta
 const renderHold = readFileSync(new URL('./app-render-holds.ts', import.meta.url), 'utf8');
 const renderScheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
 const frameTiming = readFileSync(new URL('./frame-timing.ts', import.meta.url), 'utf8');
+const runtimeDiagnostics = readFileSync(new URL('./pdf-runtime-diagnostics.ts', import.meta.url), 'utf8');
 
 test('the fling keeps its launch and decay while ending with a finer low-speed tail', () => {
   assert.equal(MAX_POINTER_FLING_SPEED, 7);
@@ -140,4 +141,16 @@ test('frame timing reports observed cadence and excludes stationary tail frames'
   assert.match(frameTiming, /MIN_COMPARABLE_FRAME_COUNT = 600/);
   assert.match(workspace, /if \(now - Math\.max\(lastScrollAt, lastTouchEventAt\) > FRAME_TIMING_ACTIVE_WINDOW_MS\)/);
   assert.match(workspace, /summarizeFrameIntervals\(intervals/);
+});
+
+test('Android page tracing records local preview phases and frame stalls on one monotonic timeline', () => {
+  assert.match(workspace, /phase: 'active-page'/);
+  assert.match(workspace, /phase: 'frame-stall'/);
+  assert.match(workspace, /frameJankThresholdMs\(intervals\)/);
+  assert.match(canvas, /phase: 'page-canvas-mounted'/);
+  assert.match(canvas, /phase: 'preview-read'/);
+  assert.match(canvas, /phase: 'preview-decoded'/);
+  assert.match(canvas, /phase: 'preview-painted'/);
+  assert.match(runtimeDiagnostics, /monotonicMs: performance\.now\(\)/);
+  assert.match(runtimeDiagnostics, /MAX_ANDROID_PAGE_RENDER_EVENTS = 120/);
 });

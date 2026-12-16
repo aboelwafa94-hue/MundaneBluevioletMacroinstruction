@@ -6,7 +6,7 @@ export const PDF_RUNTIME_DIAGNOSTICS_KEY = 'aew:pdf-runtime-diagnostics';
 export const ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY = 'aew:android-pdf-page-render-diagnostics';
 const CHANGE_EVENT = 'aew:pdf-runtime-diagnostics-changed';
 const MAX_EVENTS = 12;
-const MAX_ANDROID_PAGE_RENDER_EVENTS = 60;
+const MAX_ANDROID_PAGE_RENDER_EVENTS = 120;
 const ANDROID_PAGE_RENDER_FLUSH_DELAY_MS = 180;
 
 export interface PdfRuntimeInfo {
@@ -30,7 +30,20 @@ export interface PdfRuntimeReportPerformance {
   pdfTimings: PdfDiagnostics;
 }
 
-export type AndroidPdfPageRenderPhase = 'started' | 'rendered' | 'failed' | 'cancelled';
+export type AndroidPdfPageRenderPhase =
+  | 'active-page'
+  | 'page-canvas-mounted'
+  | 'placeholder-painted'
+  | 'preview-read'
+  | 'preview-decoded'
+  | 'preview-decode-failed'
+  | 'preview-painted'
+  | 'frame-stall'
+  | 'started'
+  | 'rendered'
+  | 'failed'
+  | 'cancelled';
+export type AndroidPdfPageRenderSource = 'raster-cache' | 'memory-preview' | 'disk-preview' | 'disk-miss';
 export type AndroidPdfPageCancellationReason =
   | 'scroll-hold'
   | 'pinch-zoom-hold'
@@ -38,12 +51,16 @@ export type AndroidPdfPageCancellationReason =
   | 'pdfjs-cancel';
 export interface AndroidPdfPageRenderEvent {
   occurredAt: string;
+  monotonicMs?: number;
   pageNumber: number;
   phase: AndroidPdfPageRenderPhase;
-  scale: number;
+  scale?: number;
   renderScale?: number;
-  devicePixelRatio: number;
-  maxDpr: number;
+  devicePixelRatio?: number;
+  maxDpr?: number;
+  priority?: number;
+  scrollHeld?: boolean;
+  source?: AndroidPdfPageRenderSource;
   canvasWidth?: number;
   canvasHeight?: number;
   visibleCanvasWidth?: number;
@@ -163,29 +180,52 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   if (!value || typeof value !== 'object') return null;
   const item = value as Partial<AndroidPdfPageRenderEvent>;
   const phase = item.phase;
+  const phases = [
+    'active-page', 'page-canvas-mounted', 'placeholder-painted', 'preview-read',
+    'preview-decoded', 'preview-decode-failed', 'preview-painted', 'frame-stall',
+    'started', 'rendered', 'failed', 'cancelled',
+  ];
+  const scaleIsValid = item.scale == null
+    || (Number.isFinite(item.scale) && Number(item.scale) > 0 && Number(item.scale) <= 1000);
+  const dprIsValid = item.devicePixelRatio == null
+    || (Number.isFinite(item.devicePixelRatio) && Number(item.devicePixelRatio) > 0 && Number(item.devicePixelRatio) <= 10);
+  const maxDprIsValid = item.maxDpr == null
+    || (Number.isFinite(item.maxDpr) && Number(item.maxDpr) > 0 && Number(item.maxDpr) <= 10);
   if (!Number.isInteger(item.pageNumber) || Number(item.pageNumber) < 1
-    || !['started', 'rendered', 'failed', 'cancelled'].includes(String(phase))
-    || !Number.isFinite(item.scale) || Number(item.scale) <= 0 || Number(item.scale) > 1000
-    || !Number.isFinite(item.devicePixelRatio) || Number(item.devicePixelRatio) <= 0 || Number(item.devicePixelRatio) > 10
-    || !Number.isFinite(item.maxDpr) || Number(item.maxDpr) <= 0 || Number(item.maxDpr) > 10) return null;
+    || !phases.includes(String(phase))
+    || !scaleIsValid || !dprIsValid || !maxDprIsValid) return null;
   const bounded = (number: unknown, max: number) => Number.isFinite(number)
     ? Math.max(0, Math.min(max, Math.round(Number(number))))
+    : undefined;
+  const boundedDuration = (number: unknown) => Number.isFinite(number)
+    ? Math.max(0, Math.min(600_000, Math.round(Number(number) * 10) / 10))
     : undefined;
   const optionalSize = (number: unknown) => bounded(number, 100_000);
   const errorName = typeof item.errorName === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(item.errorName)
     ? item.errorName : undefined;
   const cancellationReason = ['scroll-hold', 'pinch-zoom-hold', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
     ? item.cancellationReason as AndroidPdfPageCancellationReason : undefined;
+  const source = ['raster-cache', 'memory-preview', 'disk-preview', 'disk-miss'].includes(String(item.source))
+    ? item.source as AndroidPdfPageRenderSource : undefined;
   return {
     occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)
       ? item.occurredAt : new Date().toISOString(),
+    ...(Number.isFinite(item.monotonicMs) && Number(item.monotonicMs) >= 0
+      ? { monotonicMs: Math.round(Number(item.monotonicMs) * 10) / 10 } : {}),
     pageNumber: Math.min(1_000_000, Math.floor(Number(item.pageNumber))),
     phase: phase as AndroidPdfPageRenderPhase,
-    scale: Math.round(Number(item.scale) * 1000) / 1000,
+    ...(Number.isFinite(item.scale) && Number(item.scale) > 0
+      ? { scale: Math.round(Number(item.scale) * 1000) / 1000 } : {}),
     ...(Number.isFinite(item.renderScale) && Number(item.renderScale) > 0
       ? { renderScale: Math.round(Number(item.renderScale) * 1000) / 1000 } : {}),
-    devicePixelRatio: Math.round(Number(item.devicePixelRatio) * 1000) / 1000,
-    maxDpr: Math.round(Number(item.maxDpr) * 1000) / 1000,
+    ...(Number.isFinite(item.devicePixelRatio) && Number(item.devicePixelRatio) > 0
+      ? { devicePixelRatio: Math.round(Number(item.devicePixelRatio) * 1000) / 1000 } : {}),
+    ...(Number.isFinite(item.maxDpr) && Number(item.maxDpr) > 0
+      ? { maxDpr: Math.round(Number(item.maxDpr) * 1000) / 1000 } : {}),
+    ...(Number.isFinite(item.priority) && Number(item.priority) >= 0 && Number(item.priority) <= 10
+      ? { priority: Math.round(Number(item.priority) * 10) / 10 } : {}),
+    ...(typeof item.scrollHeld === 'boolean' ? { scrollHeld: item.scrollHeld } : {}),
+    ...(source ? { source } : {}),
     ...(optionalSize(item.canvasWidth) != null ? { canvasWidth: optionalSize(item.canvasWidth) } : {}),
     ...(optionalSize(item.canvasHeight) != null ? { canvasHeight: optionalSize(item.canvasHeight) } : {}),
     ...(optionalSize(item.visibleCanvasWidth) != null ? { visibleCanvasWidth: optionalSize(item.visibleCanvasWidth) } : {}),
@@ -194,10 +234,10 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(typeof item.cacheHit === 'boolean' ? { cacheHit: item.cacheHit } : {}),
     ...(Number.isFinite(item.nonWhitePixelRatio) && Number(item.nonWhitePixelRatio) >= 0 && Number(item.nonWhitePixelRatio) <= 1
       ? { nonWhitePixelRatio: Math.round(Number(item.nonWhitePixelRatio) * 1000) / 1000 } : {}),
-    ...(bounded(item.durationMs, 600_000) != null ? { durationMs: bounded(item.durationMs, 600_000) } : {}),
-    ...(bounded(item.queueWaitMs, 600_000) != null ? { queueWaitMs: bounded(item.queueWaitMs, 600_000) } : {}),
-    ...(bounded(item.pageLookupMs, 600_000) != null ? { pageLookupMs: bounded(item.pageLookupMs, 600_000) } : {}),
-    ...(bounded(item.rasterDurationMs, 600_000) != null ? { rasterDurationMs: bounded(item.rasterDurationMs, 600_000) } : {}),
+    ...(boundedDuration(item.durationMs) != null ? { durationMs: boundedDuration(item.durationMs) } : {}),
+    ...(boundedDuration(item.queueWaitMs) != null ? { queueWaitMs: boundedDuration(item.queueWaitMs) } : {}),
+    ...(boundedDuration(item.pageLookupMs) != null ? { pageLookupMs: boundedDuration(item.pageLookupMs) } : {}),
+    ...(boundedDuration(item.rasterDurationMs) != null ? { rasterDurationMs: boundedDuration(item.rasterDurationMs) } : {}),
     ...(bounded(item.jsHeapUsedBytes, 1_000_000_000_000) != null
       ? { jsHeapUsedBytes: bounded(item.jsHeapUsedBytes, 1_000_000_000_000) } : {}),
     ...(errorName ? { errorName } : {}),
@@ -249,11 +289,15 @@ export function readAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
 }
 
 export function recordAndroidPdfPageRenderEvent(
-  event: Omit<AndroidPdfPageRenderEvent, 'occurredAt'>,
+  event: Omit<AndroidPdfPageRenderEvent, 'occurredAt' | 'monotonicMs'>,
 ) {
   if (!isAndroidTauriRuntime()) return;
   try {
-    const normalized = normalizeAndroidPdfPageRenderEvent({ ...event, occurredAt: new Date().toISOString() });
+    const normalized = normalizeAndroidPdfPageRenderEvent({
+      ...event,
+      occurredAt: new Date().toISOString(),
+      monotonicMs: performance.now(),
+    });
     if (!normalized) return;
     pendingAndroidPageRenderEvents.push(normalized);
     if (pendingAndroidPageRenderEvents.length > MAX_ANDROID_PAGE_RENDER_EVENTS) {
@@ -264,6 +308,18 @@ export function recordAndroidPdfPageRenderEvent(
     }
   } catch {
     // Page diagnostics are optional and must never block PDF rendering.
+  }
+}
+
+export function clearAndroidPdfPageRenderEvents() {
+  pendingAndroidPageRenderEvents = [];
+  if (androidPageRenderFlushTimer !== null) clearTimeout(androidPageRenderFlushTimer);
+  androidPageRenderFlushTimer = null;
+  try {
+    localStorage.removeItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGE_EVENT));
+  } catch {
+    // Clearing optional diagnostics must not affect PDF use.
   }
 }
 
@@ -339,9 +395,9 @@ export function subscribePdfRuntimeDiagnostics(listener: () => void) {
 export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: PdfRuntimeReportPerformance) {
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: performanceSnapshot ? 2 : 1,
+    version: performanceSnapshot ? 3 : 1,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included. Version 2 also includes performance preferences, per-quality frame samples, and aggregate PDF timings.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included. Version 3 also includes bounded Android page-activation, preview, frame-stall, and render timing events.',
     runtime,
     ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),

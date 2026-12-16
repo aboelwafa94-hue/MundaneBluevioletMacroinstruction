@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ANDROID_FRAME_SAMPLE_WINDOW_MS, FRAME_JANK_MULTIPLIER, FRAME_SLOW_MULTIPLIER, FRAME_TIMING_BY_QUALITY_KEY,
-  FRAME_TIMING_KEY, MIN_COMPARABLE_FRAME_COUNT, frameDeltas, framePercentile, normalizeFrameTimingByQuality,
+  FRAME_TIMING_KEY, MIN_COMPARABLE_FRAME_COUNT, frameDeltas, frameJankThresholdMs, framePercentile, normalizeFrameTimingByQuality,
   normalizeFrameTimingSummary, readFrameTimingForQuality,
   summarizeFrameIntervals, summarizeFrameTimestamps,
 } from './frame-timing';
@@ -55,6 +55,11 @@ test('a dropped frame is counted as jank and as a missed refresh opportunity', (
   assert.equal(summary.slow, 2);
   assert.ok(summary.p95 > summary.p50 * FRAME_SLOW_MULTIPLIER);
   assert.ok(summary.max > summary.p50 * FRAME_JANK_MULTIPLIER);
+});
+
+test('the rolling frame-stall threshold adapts to the device cadence and waits for a baseline', () => {
+  assert.equal(frameJankThresholdMs(Array(29).fill(11.1)), null);
+  assert.equal(frameJankThresholdMs([...Array(59).fill(11.1), 44.4]), 16.7);
 });
 
 test('P99, touch-to-rAF latency, and memory estimates are summarized without conflating display latency', () => {
