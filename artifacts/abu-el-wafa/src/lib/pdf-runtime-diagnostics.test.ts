@@ -129,9 +129,9 @@ test('Android page-render report is bounded, local, and excludes document identi
     assert.equal(renderEvents[1]?.rasterDurationMs, 42);
     assert.equal(renderEvents[1]?.queueWaitMs, 13);
     assert.equal(renderEvents[2]?.cancellationReason, 'scroll-hold');
-    assert.equal(renderEvents.at(-2)?.source, 'disk-preview');
-    assert.equal(renderEvents.at(-2)?.durationMs, 2.3);
-    assert.equal(renderEvents.at(-2)?.scrollHeld, true);
+    assert.equal(renderEvents.at(-4)?.source, 'disk-preview');
+    assert.equal(renderEvents.at(-4)?.durationMs, 2.3);
+    assert.equal(renderEvents.at(-4)?.scrollHeld, true);
     assert.equal(renderEvents.at(-3)?.phase, 'frame-stall');
     assert.ok(Number.isFinite(renderEvents.at(-3)?.monotonicMs));
     assert.equal(renderEvents.at(-2)?.phase, 'scroll-summary');
@@ -176,7 +176,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     recordAndroidPdfPageRenderEvent({
       pageNumber: 3, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
     });
-    assert.equal(readAndroidPdfPageRenderEvents().length, 5);
+    assert.equal(readAndroidPdfPageRenderEvents().length, 7);
     for (let pageNumber = 3; pageNumber < 140; pageNumber += 1) {
       recordAndroidPdfPageRenderEvent({
         pageNumber, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,

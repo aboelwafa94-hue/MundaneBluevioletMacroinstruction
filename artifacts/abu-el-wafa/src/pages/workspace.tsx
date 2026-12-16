@@ -321,6 +321,41 @@ function stableBoardAppearance(
 }
 const GAP = 30;
 const PDF_CONTINUOUS_PAGE_GAP = 2;
+type AndroidPdfScrollTrace = {
+  startedAt: number;
+  lastAt: number;
+  startPageNumber: number;
+  endPageNumber: number;
+  scrollStartLeft: number;
+  scrollEndLeft: number;
+  scrollMinLeft: number;
+  scrollMaxLeft: number;
+  scrollStartTop: number;
+  scrollEndTop: number;
+  scrollEventCount: number;
+  pageLeftStart: number;
+  pageLeftEnd: number;
+  pageWidthStart: number;
+  pageWidthEnd: number;
+  pageHeightStart: number;
+  pageHeightEnd: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  horizontalPanLocked: boolean;
+  dragHeld: boolean;
+  flingHeld: boolean;
+  scrollHeld: boolean;
+};
+type AndroidPdfGeometryTrace = {
+  pageNumber: number;
+  previousPageWidth: number;
+  previousPageHeight: number;
+  pageWidth: number;
+  pageHeight: number;
+  previousPageLeft: number;
+  scrollLeftBefore: number;
+  scrollTopBefore: number;
+};
 async function imageFileDimensions(file: Blob) {
   if (typeof createImageBitmap === 'function') {
     try {
@@ -3889,6 +3924,8 @@ function Workspace({
     : { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING });
   const scrollSpeedRef = useRef({ at: 0, pos: 0, speed: 0 });
   const scrollDirectionRef = useRef<-1 | 1>(1);
+  const androidPdfScrollTraceRef = useRef<AndroidPdfScrollTrace | null>(null);
+  const androidPdfScrollTraceFlushTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (!pdf || meta?.kind !== 'pdf') return;
     return startAndroidPdfPreviewIndexing({
@@ -5057,6 +5094,7 @@ function Workspace({
   const pendingSizes = useRef(new Map<number, Size>());
   const sizeFlushTimer = useRef<number | null>(null);
   const pendingGeometryAnchor = useRef<PageFlowGeometryAnchor | null>(null);
+  const pendingAndroidGeometryDiagnostics = useRef<AndroidPdfGeometryTrace[]>([]);
   // During a direct page jump, hold intermediate size flushes so resolving many
   // uncached pages triggers one relayout at the end instead of one per batch.
   const sizeFlushHold = useRef(false);
@@ -5096,16 +5134,43 @@ function Workspace({
         return current && (Math.abs(current.w - size.w) > 0.5 || Math.abs(current.h - size.h) > 0.5);
       })
       .map(([index]) => index));
-    if (changedIndexes.size && viewReadyRef.current && !sizeFlushHold.current && !pendingGeometryAnchor.current) {
+    if (changedIndexes.size && viewReadyRef.current && !sizeFlushHold.current) {
       const element = containerRef.current;
       const currentLayout = layoutRef.current;
       if (element && currentLayout) {
-        pendingGeometryAnchor.current = capturePageFlowGeometryAnchor(
-          currentLayout,
-          element.scrollTop,
-          element.scrollLeft,
-          changedIndexes,
-        );
+        if (isAndroidTauriRuntime() && meta?.kind === 'pdf' && layer === 'page') {
+          const updates = new Map(upd);
+          const traceEntries = [...changedIndexes]
+            .sort((a, b) => Math.abs(a - (pageRef.current - 1)) - Math.abs(b - (pageRef.current - 1)))
+            .slice(0, 8)
+            .flatMap((index): AndroidPdfGeometryTrace[] => {
+              const previous = currentSizes?.[index];
+              const next = updates.get(index);
+              if (!previous || !next) return [];
+              return [{
+                pageNumber: index + 1,
+                previousPageWidth: previous.w,
+                previousPageHeight: previous.h,
+                pageWidth: next.w,
+                pageHeight: next.h,
+                previousPageLeft: currentLayout.lefts[index] ?? 0,
+                scrollLeftBefore: element.scrollLeft,
+                scrollTopBefore: element.scrollTop,
+              }];
+            });
+          pendingAndroidGeometryDiagnostics.current = [
+            ...pendingAndroidGeometryDiagnostics.current,
+            ...traceEntries,
+          ].slice(-16);
+        }
+        if (!pendingGeometryAnchor.current) {
+          pendingGeometryAnchor.current = capturePageFlowGeometryAnchor(
+            currentLayout,
+            element.scrollTop,
+            element.scrollLeft,
+            changedIndexes,
+          );
+        }
       }
     }
     setSizes((cur) => {
@@ -5117,7 +5182,7 @@ function Workspace({
       }
       return changed ? next : cur;
     });
-  }, []);
+  }, [layer, meta?.kind]);
   const reportSize = useCallback((pageNum: number, w: number, h: number) => {
     const i = pageNum - 1;
     if (!isUsablePageSize(w, h)) return;
@@ -5917,6 +5982,110 @@ function Workspace({
       ? current
       : { vf, vl: visible.last });
   }, [activeTurnMode, isPdfFullscreen]);
+  const sampleAndroidPdfScroll = useCallback((
+    element: HTMLDivElement,
+    currentLayout: Layout,
+    observedScrollLeft: number,
+    observedScrollTop: number,
+  ) => {
+    if (!isAndroidTauriRuntime() || layer !== 'page' || meta?.kind !== 'pdf') return;
+    const now = performance.now();
+    const pageNumber = Math.max(1, Math.min(currentLayout.lefts.length, pageRef.current));
+    const pageIndex = pageNumber - 1;
+    const pageLeft = currentLayout.lefts[pageIndex] ?? 0;
+    const pageWidth = currentLayout.ws[pageIndex] ?? 0;
+    const pageHeight = currentLayout.hs[pageIndex] ?? 0;
+    const trace = androidPdfScrollTraceRef.current;
+    if (!trace) {
+      androidPdfScrollTraceRef.current = {
+        startedAt: now,
+        lastAt: now,
+        startPageNumber: pageNumber,
+        endPageNumber: pageNumber,
+        scrollStartLeft: observedScrollLeft,
+        scrollEndLeft: observedScrollLeft,
+        scrollMinLeft: observedScrollLeft,
+        scrollMaxLeft: observedScrollLeft,
+        scrollStartTop: observedScrollTop,
+        scrollEndTop: observedScrollTop,
+        scrollEventCount: 1,
+        pageLeftStart: pageLeft,
+        pageLeftEnd: pageLeft,
+        pageWidthStart: pageWidth,
+        pageWidthEnd: pageWidth,
+        pageHeightStart: pageHeight,
+        pageHeightEnd: pageHeight,
+        viewportWidth: element.clientWidth,
+        viewportHeight: element.clientHeight,
+        horizontalPanLocked: horizontalPanLockedRef.current,
+        dragHeld: androidDragRenderHoldRef.current,
+        flingHeld: androidFlingRenderHoldRef.current,
+        scrollHeld: isAppScrollRenderHeld(),
+      };
+    } else {
+      trace.lastAt = now;
+      trace.endPageNumber = pageNumber;
+      trace.scrollEndLeft = observedScrollLeft;
+      trace.scrollMinLeft = Math.min(trace.scrollMinLeft, observedScrollLeft);
+      trace.scrollMaxLeft = Math.max(trace.scrollMaxLeft, observedScrollLeft);
+      trace.scrollEndTop = observedScrollTop;
+      trace.scrollEventCount += 1;
+      trace.pageLeftEnd = pageLeft;
+      trace.pageWidthEnd = pageWidth;
+      trace.pageHeightEnd = pageHeight;
+      trace.viewportWidth = element.clientWidth;
+      trace.viewportHeight = element.clientHeight;
+      trace.horizontalPanLocked = horizontalPanLockedRef.current;
+      trace.dragHeld ||= androidDragRenderHoldRef.current;
+      trace.flingHeld ||= androidFlingRenderHoldRef.current;
+      trace.scrollHeld ||= isAppScrollRenderHeld();
+    }
+
+    if (androidPdfScrollTraceFlushTimerRef.current !== null) return;
+    const flush = () => {
+      androidPdfScrollTraceFlushTimerRef.current = null;
+      const pending = androidPdfScrollTraceRef.current;
+      if (!pending) return;
+      const idleFor = performance.now() - pending.lastAt;
+      if (idleFor < SCROLL_SETTLE_IDLE_MS) {
+        androidPdfScrollTraceFlushTimerRef.current = window.setTimeout(
+          flush,
+          Math.max(32, SCROLL_SETTLE_IDLE_MS - idleFor),
+        );
+        return;
+      }
+      androidPdfScrollTraceRef.current = null;
+      recordAndroidPdfPageRenderEvent({
+        pageNumber: pending.endPageNumber,
+        startPageNumber: pending.startPageNumber,
+        phase: 'scroll-summary',
+        scrollStartLeft: pending.scrollStartLeft,
+        scrollEndLeft: pending.scrollEndLeft,
+        scrollMinLeft: pending.scrollMinLeft,
+        scrollMaxLeft: pending.scrollMaxLeft,
+        scrollStartTop: pending.scrollStartTop,
+        scrollEndTop: pending.scrollEndTop,
+        scrollEventCount: pending.scrollEventCount,
+        pageLeftStart: pending.pageLeftStart,
+        pageLeftEnd: pending.pageLeftEnd,
+        pageWidthStart: pending.pageWidthStart,
+        pageWidthEnd: pending.pageWidthEnd,
+        pageHeightStart: pending.pageHeightStart,
+        pageHeightEnd: pending.pageHeightEnd,
+        viewportWidth: pending.viewportWidth,
+        viewportHeight: pending.viewportHeight,
+        horizontalPanLocked: pending.horizontalPanLocked,
+        dragHeld: pending.dragHeld,
+        flingHeld: pending.flingHeld,
+        scrollHeld: pending.scrollHeld,
+        durationMs: pending.lastAt - pending.startedAt,
+      });
+    };
+    androidPdfScrollTraceFlushTimerRef.current = window.setTimeout(
+      flush,
+      SCROLL_SETTLE_IDLE_MS + 24,
+    );
+  }, [layer, meta?.kind]);
   const onScroll = useCallback(() => {
     const el = containerRef.current;
     const Lo = layoutRef.current;
@@ -5957,6 +6126,11 @@ function Workspace({
       }
     }
     if (layer === 'page' && meta?.kind === 'pdf') updatePdfRenderMotion('scroll', fastScroll);
+    if (el && Lo && layer === 'page' && meta?.kind === 'pdf') {
+      // Capture the position before the horizontal-lock correction below; that
+      // correction is a safety behavior and must not hide the user's raw X drift.
+      sampleAndroidPdfScroll(el, Lo, el.scrollLeft, el.scrollTop);
+    }
     if (el) {
       if (horizontalPanLockedRef.current && el.scrollWidth > el.clientWidth) {
         const centeredLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
@@ -5989,8 +6163,16 @@ function Workspace({
         };
       }
     });
-  }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
+  }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, sampleAndroidPdfScroll, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
+  useEffect(() => () => {
+    if (androidPdfScrollTraceFlushTimerRef.current !== null) {
+      window.clearTimeout(androidPdfScrollTraceFlushTimerRef.current);
+    }
+    androidPdfScrollTraceFlushTimerRef.current = null;
+    androidPdfScrollTraceRef.current = null;
+    pendingAndroidGeometryDiagnostics.current = [];
+  }, [docId, layer, meta?.kind]);
 
   useEffect(() => {
     if (!isAndroidTauriRuntime() || layer !== 'page' || meta?.kind !== 'pdf') return;
@@ -6337,6 +6519,33 @@ function Workspace({
       persistViewNow(true);
     }
   }, [layout, box.h, box.w, measure, isPdfFullscreen, page, activeTurnMode, initialLayerView.anchorPage, initialLayerView.anchorOffset, initialLayerView.scrollLeft, fit, normalRestoreReady, persistViewNow, miniWhiteboardResizeActive]);
+  useLayoutEffect(() => {
+    const pending = pendingAndroidGeometryDiagnostics.current;
+    const element = containerRef.current;
+    const currentLayout = layoutRef.current;
+    if (!pending.length || !element || !currentLayout) return;
+    pendingAndroidGeometryDiagnostics.current = [];
+    for (const item of pending) {
+      const pageIndex = item.pageNumber - 1;
+      recordAndroidPdfPageRenderEvent({
+        pageNumber: item.pageNumber,
+        phase: 'geometry-change',
+        previousPageWidth: item.previousPageWidth,
+        previousPageHeight: item.previousPageHeight,
+        pageWidth: item.pageWidth,
+        pageHeight: item.pageHeight,
+        previousPageLeft: item.previousPageLeft,
+        pageLeft: currentLayout.lefts[pageIndex] ?? item.previousPageLeft,
+        scrollLeftBefore: item.scrollLeftBefore,
+        scrollLeftAfter: element.scrollLeft,
+        scrollTopBefore: item.scrollTopBefore,
+        scrollTopAfter: element.scrollTop,
+        viewportWidth: element.clientWidth,
+        viewportHeight: element.clientHeight,
+        scrollHeld: isAppScrollRenderHeld(),
+      });
+    }
+  }, [layout]);
 
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;

@@ -3629,7 +3629,7 @@ export default function SettingsCenterPage() {
               <button type="button" data-testid="button-clear-pdf-diagnostics" onClick={clearPdfDiagnostics} className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">مسح القياسات</button>
             </div>
           </SettingCard>
-          <SettingCard id="pdf-runtime-check" title="تشخيص واستيراد PDF محلي" description="اعزل اختبار القراءة عن المكتبة والإعدادات المحفوظة، ثم صدّر معلومات المتصفح والتوافق عند الحاجة. كل شيء يبقى على هذا الجهاز.">
+          <SettingCard id="pdf-runtime-check" title="تشخيص واستيراد PDF محلي" description="التقرير المحلي على Android يتضمن ملخص التمرير X/Y وتغيّر أبعاد الصفحة؛ لا يُرسل خارج الجهاز.">
             <div className="grid gap-2 sm:grid-cols-2">
               {[
                 ['التطبيق', getPdfRuntimeInfo().appRuntime === 'tauri-android' ? 'Android / Tauri'
@@ -3743,6 +3743,8 @@ export default function SettingsCenterPage() {
                         {event.occurredAt.slice(11, 23)} · الصفحة {event.pageNumber} · {
                           event.phase === 'active-page' ? 'تغيرت الصفحة النشطة'
                             : event.phase === 'page-canvas-mounted' ? 'تفعيل لوحة الصفحة'
+                              : event.phase === 'scroll-summary' ? 'ملخص حركة التمرير X/Y'
+                                : event.phase === 'geometry-change' ? 'تغير قياس الصفحة'
                               : event.phase === 'placeholder-painted' ? 'عرض عنصر مخزن'
                                 : event.phase === 'preview-read' ? 'قراءة معاينة من التخزين'
                                   : event.phase === 'preview-decoded' ? 'فك صورة المعاينة'
@@ -3765,6 +3767,11 @@ export default function SettingsCenterPage() {
                         {event.priority != null ? ` · أولوية ${event.priority}` : ''}
                       </span>
                       <span className="font-mono-num">
+                        {event.phase === 'scroll-summary'
+                          ? `X ${event.scrollStartLeft ?? '—'}→${event.scrollEndLeft ?? '—'}px (${event.scrollMinLeft ?? '—'}…${event.scrollMaxLeft ?? '—'}) · Y ${event.scrollStartTop ?? '—'}→${event.scrollEndTop ?? '—'}px · ${event.scrollEventCount ?? 0} حدث${event.horizontalPanLocked ? ' · القفل مفعّل' : ' · القفل غير مفعّل'}${event.flingHeld ? ' · شمل انزلاقًا بعد الرفع' : ''}`
+                          : event.phase === 'geometry-change'
+                            ? `المقاس ${event.previousPageWidth ?? '—'}×${event.previousPageHeight ?? '—'}→${event.pageWidth ?? '—'}×${event.pageHeight ?? '—'} · موضع X ${event.previousPageLeft ?? '—'}→${event.pageLeft ?? '—'}px · Y التمرير ${event.scrollTopBefore ?? '—'}→${event.scrollTopAfter ?? '—'}px`
+                            : ''}
                         {event.canvasWidth && event.canvasHeight ? `${event.canvasWidth}×${event.canvasHeight}px · ` : ''}
                         {event.renderScale != null || event.scale != null
                           ? `المقياس ${event.renderScale?.toFixed(2) ?? event.scale?.toFixed(2)}`
