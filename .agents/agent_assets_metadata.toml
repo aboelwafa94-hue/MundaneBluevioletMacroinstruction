@@ -420,3 +420,17 @@ mtime_ms = 1797422264619
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e26f1393-390a-4d2a-9f85-49a0cf332a51/af61d52a-4e7d-44a9-aae0-a391c77b062e"
 storage_version_token = "1797422271662103"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "mbq4RCrj49LNeIj6sExph"
+uri = "file://generated-artifacts/android/Abu-El-Wafa-Studio-Android-20261216-R2.zip"
+type = "unspecified"
+title = "APK Android — أبو الوفا ستوديو R2"
+description = "ملف ZIP يحتوي APK موقّع من بناء GitHub Actions بتاريخ 2026-12-16. شهادة التوقيع مطابقة للبناء السابق؛ فك الضغط ثم ثبّت ملف APK."
+logical_id = "24025eda-85b9-4e5b-be8e-0c293741198b"
+content_hash = "sha256:6e2c244a6d5ae7d4660b9afe9a99ac2b7e60de6a94a66ea580d78a1d48b1ce1e"
+size = 49975356
+mtime_ms = 1797438803370
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/24025eda-85b9-4e5b-be8e-0c293741198b/887d1a3f-4472-4aa4-a665-0695f5644d9e"
+storage_version_token = "1797438812980780"
+content_type = "application/octet-stream"
