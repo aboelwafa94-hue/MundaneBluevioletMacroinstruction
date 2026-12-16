@@ -3743,6 +3743,8 @@ export default function SettingsCenterPage() {
                         {event.occurredAt.slice(11, 23)} · الصفحة {event.pageNumber} · {
                           event.phase === 'active-page' ? 'تغيرت الصفحة النشطة'
                             : event.phase === 'page-canvas-mounted' ? 'تفعيل لوحة الصفحة'
+                              : event.phase === 'canvas-cleared' ? 'مسح لوحة الصفحة السابقة'
+                                : event.phase === 'blank-placeholder' ? 'خلفية بيضاء بلا معاينة'
                               : event.phase === 'scroll-summary' ? 'ملخص حركة التمرير X/Y'
                                 : event.phase === 'geometry-change' ? 'تغير قياس الصفحة'
                               : event.phase === 'placeholder-painted' ? 'عرض عنصر مخزن'
@@ -3763,7 +3765,9 @@ export default function SettingsCenterPage() {
                         }
                         {event.source ? ` · ${event.source === 'raster-cache' ? 'كاش الرسم'
                           : event.source === 'memory-preview' ? 'معاينة الذاكرة'
-                            : event.source === 'disk-preview' ? 'معاينة الجهاز' : 'لا توجد معاينة'}` : ''}
+                            : event.source === 'disk-preview' ? 'معاينة الجهاز'
+                              : event.source === 'white-background' ? 'خلفية بيضاء'
+                                : event.source === 'disk-miss' ? 'لا توجد معاينة' : 'معاينة مولّدة'}` : ''}
                         {event.scrollHeld ? ' · الحركة مستمرة' : ''}
                         {event.priority != null ? ` · أولوية ${event.priority}` : ''}
                       </span>

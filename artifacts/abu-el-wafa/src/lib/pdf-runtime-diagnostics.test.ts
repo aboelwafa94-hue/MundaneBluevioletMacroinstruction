@@ -142,6 +142,18 @@ test('Android page-render report is bounded, local, and excludes document identi
     assert.equal(renderEvents.at(-1)?.pageLeft, 120);
     assert.equal(renderEvents.at(-1)?.scrollTopBefore, 920);
 
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 8, phase: 'canvas-cleared',
+    });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 9, phase: 'blank-placeholder', source: 'white-background',
+    });
+    const lifecycleEvents = readAndroidPdfPageRenderEvents();
+    assert.equal(lifecycleEvents.at(-2)?.phase, 'canvas-cleared');
+    assert.equal(lifecycleEvents.at(-1)?.phase, 'blank-placeholder');
+    assert.equal(lifecycleEvents.at(-1)?.source, 'white-background');
+    assert.ok((lifecycleEvents.at(-1)?.monotonicMs ?? 0) >= (lifecycleEvents.at(-2)?.monotonicMs ?? 0));
+
     const runtime: PdfRuntimeInfo = {
       appRuntime: 'tauri-android', appVersion: '1.0.0', os: 'Android 12',
       engine: 'Chromium', engineVersion: '114.0.0.0', pdfjsVersion: '6.4.299',
@@ -161,7 +173,7 @@ test('Android page-render report is bounded, local, and excludes document identi
         documentSwitch: { count: 0, lastMs: 0, averageMs: 0, samplesMs: [] },
       },
     });
-    assert.equal(report.androidPageRenders?.length, 7);
+    assert.equal(report.androidPageRenders?.length, 9);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
     assert.equal(report.version, 4);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
@@ -176,7 +188,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     recordAndroidPdfPageRenderEvent({
       pageNumber: 3, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
     });
-    assert.equal(readAndroidPdfPageRenderEvents().length, 7);
+    assert.equal(readAndroidPdfPageRenderEvents().length, 9);
     for (let pageNumber = 3; pageNumber < 140; pageNumber += 1) {
       recordAndroidPdfPageRenderEvent({
         pageNumber, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,

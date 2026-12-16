@@ -41,11 +41,15 @@ test('Android canvas starts empty and uses explicit painted state for placeholde
     'Android preview generation must be allowed for a newly mounted canvas');
 });
 
-test('Android pages without cached pixels use a dark fallback instead of white', () => {
+test('PDF pages without cached pixels keep a white fallback behind the target page', () => {
   assert.match(body, /if \(thumb\?\.width\) \{/,
-    'only a valid cached thumbnail may replace the dark fallback');
-  assert.match(src, /androidRuntime \? 'bg-\[#101820\]' : 'bg-\[hsl\(40_20%_93%\)\]'/,
-    'Android canvas background must remain dark while a page preview is unavailable');
+    'only a valid cached thumbnail may replace the white fallback');
+  assert.match(src, /className="absolute inset-0 w-full h-full bg-white"/,
+    'an empty target canvas must show white instead of the viewer background');
+  assert.match(body, /phase: 'blank-placeholder'[\s\S]*?source: 'white-background'/,
+    'the local trace must mark when no synchronous target preview exists');
+  assert.match(src, /phase: 'canvas-cleared'/,
+    'the local trace must timestamp clearing the previous page canvas');
   assert.match(src, /busy && !androidRuntime && <div className="pointer-events-none absolute inset-0 z-\[1\] shimmer bg-\[hsl\(40_20%_93%\)\]"/,
     'loading shimmer remains browser-only so Android page brightness does not change');
   assert.doesNotMatch(src, /pdf-motion-dimmer|bg-black\/15/,
@@ -54,13 +58,22 @@ test('Android pages without cached pixels use a dark fallback instead of white',
     'a full-resolution cached copy is reused before considering thumbnails');
 });
 
-test('Fit Width continuous PDF pages use a stable white canvas fallback', () => {
-  assert.match(workspace, /stablePdfBackground=\{isPdfFullscreen && activeTurnMode === 'continuous' && fit === 'width'\}/,
-    'the white fallback is limited to fullscreen continuous Fit Width pages');
-  assert.match(workspace, /stableBlankBackground=\{p\.stablePdfBackground\}/,
-    'the stable page-slot background is passed to its PDF canvas');
-  assert.match(src, /stableBlankBackground \? 'bg-white' : androidRuntime \? 'bg-\[#101820\]' : 'bg-\[hsl\(40_20%_93%\)\]'/,
-    'the stable white fallback does not alter other PDF display modes');
+test('page identity changes cancel old work and clear pixels before the next paint', () => {
+  const layoutEffectStart = src.indexOf('useLayoutEffect(() => {', src.indexOf('export function PdfCanvas'));
+  const layoutEffectEnd = src.indexOf('const pageRasterPixelLimit', layoutEffectStart);
+  const layoutEffect = src.slice(layoutEffectStart, layoutEffectEnd);
+  assert.ok(layoutEffect.indexOf('activePageEffectCancelRef.current?.()')
+    < layoutEffect.indexOf('currentCanvas.width = 0'),
+  'the previous PDF task is cancelled before the old canvas is cleared');
+  assert.match(layoutEffect, /phase: 'canvas-cleared'/,
+    'the previous pixels are timestamped before clearing');
+  assert.match(src, /recordAndroidPageEvent\(\{\s*phase: 'started',\s*renderScale: actualRenderScale,\s*queueWaitMs,\s*pageLookupMs,/,
+    'the full-render start event follows queue wait and page lookup');
+});
+
+test('Fit Width width normalization remains separate from placeholder behavior', () => {
+  assert.doesNotMatch(workspace, /stablePdfBackground|stableBlankBackground/,
+    'the placeholder background no longer depends on the selected zoom mode');
 });
 
 test('normal continuous PDFs normalize Fit Width and manual zoom without changing other layouts', () => {
@@ -145,11 +158,12 @@ test('obsolete Android zoom-tile jobs are cancelled when the viewport moves away
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
-  assert.match(src, /if \(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\) \{\s*\/\/ Keep the last complete raster[\s\S]*?if \(pageChanged \|\| cacheInvalidated\) \{\s*const c = ref\.current;\s*if \(c\) \{ c\.width = 0; c\.height = 0; \}/);
+  assert.match(src, /if \(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\) \{\s*\/\/ Keep the last complete raster[\s\S]*?if \(cacheInvalidated && !pageChanged\) \{\s*const c = ref\.current;\s*if \(c\) \{ c\.width = 0; c\.height = 0; \}/);
 });
 
-test('Android keeps page brightness stable while browser loading colors stay unchanged', () => {
-  assert.match(src, /androidRuntime \? 'bg-\[#101820\]' : 'bg-\[hsl\(40_20%_93%\)\]'/);
+test('PDF page fallback is white while browser loading treatment stays separate', () => {
+  assert.match(src, /className="absolute inset-0 w-full h-full bg-white"/);
+  assert.match(src, /busy && !androidRuntime && <div className="pointer-events-none absolute inset-0 z-\[1\] shimmer bg-\[hsl\(40_20%_93%\)\]"/);
   assert.doesNotMatch(src, /androidFastMotion|pdf-motion-dimmer|bg-black\/15/);
 });
 
@@ -175,7 +189,7 @@ test('a cancelled Android page preview cannot block the next visible page previe
   assert.match(src, /previewInFlightRef = useRef<\{ key: string; token: object \} \| null>\(null\)/);
   assert.match(src, /previewInFlightRef\.current\?\.key === previewKey/,
     'the active preview reservation belongs to a specific document-page key');
-  assert.match(src, /if \(previewFlightToken && previewInFlightRef\.current\?\.token === previewFlightToken\) \{\s*previewInFlightRef\.current = null;\s*\}\s*controller\.abort\(\)/,
+  assert.match(src, /if \(previewFlightToken && previewInFlightRef\.current\?\.token === previewFlightToken\) \{\s*previewInFlightRef\.current = null;\s*\}\s*if \(activePageEffectCancelRef\.current === cancelOwnedPageEffect\) \{\s*activePageEffectCancelRef\.current = null;\s*\}\s*cancelOwnedPageEffect\(\)/,
     'effect cleanup releases only its own reservation before a replacement page starts');
   assert.match(src, /if \(previewInFlightRef\.current\?\.token === flightToken\) \{\s*previewInFlightRef\.current = null;\s*previewFlightToken = null;\s*\}/,
     'late completion from an old page cannot clear a newer page reservation');

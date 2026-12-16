@@ -33,6 +33,8 @@ export interface PdfRuntimeReportPerformance {
 export type AndroidPdfPageRenderPhase =
   | 'active-page'
   | 'page-canvas-mounted'
+  | 'canvas-cleared'
+  | 'blank-placeholder'
   | 'scroll-summary'
   | 'geometry-change'
   | 'placeholder-painted'
@@ -50,6 +52,7 @@ export type AndroidPdfPageRenderSource =
   | 'memory-preview'
   | 'disk-preview'
   | 'disk-miss'
+  | 'white-background'
   | 'generated-preview'
   | 'motion-preview';
 export type AndroidPdfPageCancellationReason =
@@ -219,8 +222,8 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   const item = value as Partial<AndroidPdfPageRenderEvent>;
   const phase = item.phase;
   const phases = [
-    'active-page', 'page-canvas-mounted', 'scroll-summary', 'geometry-change',
-    'placeholder-painted', 'preview-read',
+    'active-page', 'page-canvas-mounted', 'canvas-cleared', 'blank-placeholder',
+    'scroll-summary', 'geometry-change', 'placeholder-painted', 'preview-read',
     'preview-decoded', 'preview-decode-failed', 'preview-painted', 'frame-stall',
     'started', 'rendered', 'failed', 'cancelled',
   ];
@@ -250,7 +253,7 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ? item.errorName : undefined;
   const cancellationReason = ['scroll-hold', 'pinch-zoom-hold', 'visible-page-priority', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
     ? item.cancellationReason as AndroidPdfPageCancellationReason : undefined;
-  const source = ['raster-cache', 'memory-preview', 'disk-preview', 'disk-miss'].includes(String(item.source))
+  const source = ['raster-cache', 'memory-preview', 'disk-preview', 'disk-miss', 'white-background'].includes(String(item.source))
     ? item.source as AndroidPdfPageRenderSource : undefined;
   return {
     occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)

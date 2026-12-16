@@ -525,11 +525,10 @@ registerPdfCacheInvalidator(invalidatePdfImageCache);
  * Renders one page at a bounded resolution. Re-renders are debounced, renders
  * are queued globally, stale tasks are cancelled and page resources released.
  */
-export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priority = 1, motionPreviewPriority = priority, pageJumpPreview = false, maxDpr = MAX_DPR, landscapePageCache = false, stableBlankBackground = false, onError, onSize, onRendered, onCanvasRendered }: {
+export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priority = 1, motionPreviewPriority = priority, pageJumpPreview = false, maxDpr = MAX_DPR, landscapePageCache = false, onError, onSize, onRendered, onCanvasRendered }: {
   pdf: PDFDocumentProxy; docId: string; pageNumber: number; scale: number; rotation?: number;
   priority?: number; motionPreviewPriority?: number; pageJumpPreview?: boolean; maxDpr?: number;
   landscapePageCache?: boolean;
-  stableBlankBackground?: boolean;
   onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void; onRendered?: (page: number) => void;
   onCanvasRendered?: (page: number, canvas: HTMLCanvasElement) => void;
 }) {
@@ -562,6 +561,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const previewInFlightRef = useRef<{ key: string; token: object } | null>(null);
   const paintedRasterKeyRef = useRef<string | null>(null);
   const paintedFrameRef = useRef<'empty' | 'preview' | 'raster'>('empty');
+  const activePageEffectCancelRef = useRef<(() => void) | null>(null);
   const [renderRetry, setRenderRetry] = useState(0);
   const [tileViews, setTileViews] = useState<PdfTileView[]>([]);
   const tileViewsRef = useRef<PdfTileView[]>([]);
@@ -569,8 +569,50 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const tileRefreshRef = useRef<(() => void) | null>(null);
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
-
   const rasterScale = quantizePdfRasterScale(scale);
+
+  useLayoutEffect(() => {
+    const canvas = ref.current;
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    paintedRasterKeyRef.current = null;
+    paintedFrameRef.current = 'empty';
+    if (androidRuntime) {
+      recordAndroidPdfPageRenderEvent({
+        pageNumber,
+        phase: 'page-canvas-mounted',
+        scale: rasterScale,
+        devicePixelRatio: window.devicePixelRatio || 1,
+        maxDpr,
+        priority: priorityRef.current,
+        scrollHeld: isAppScrollRenderHeld(),
+      });
+    }
+    return () => {
+      activePageEffectCancelRef.current?.();
+      if (androidRuntime) {
+        recordAndroidPdfPageRenderEvent({
+          pageNumber,
+          phase: 'canvas-cleared',
+          scale: rasterScale,
+          devicePixelRatio: window.devicePixelRatio || 1,
+          maxDpr,
+          priority: priorityRef.current,
+          scrollHeld: isAppScrollRenderHeld(),
+        });
+      }
+      const currentCanvas = ref.current;
+      if (currentCanvas) {
+        currentCanvas.width = 0;
+        currentCanvas.height = 0;
+      }
+      paintedRasterKeyRef.current = null;
+      paintedFrameRef.current = 'empty';
+    };
+  }, [androidRuntime, docId, pageNumber]);
+
   const pageRasterPixelLimit = androidPdfRasterPixelLimit({
     androidRuntime,
     landscape: landscapePageCache,
@@ -957,6 +999,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   useEffect(() => {
     let task: { cancel: () => void; promise: Promise<void> } | null = null;
     const controller = new AbortController();
+    const cancelOwnedPageEffect = () => {
+      controller.abort();
+      task?.cancel();
+    };
+    activePageEffectCancelRef.current = cancelOwnedPageEffect;
     const androidDiagnosticsEnabled = isAndroidTauriRuntime();
     const generation = currentPdfCacheGeneration(docId);
     const effectiveDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR, Math.max(0.75, maxDpr));
@@ -973,27 +1020,27 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     const cacheInvalidated = lastCacheRevision.current !== cacheRevision;
     const androidScaleOnlyChange = androidDiagnosticsEnabled
       && !pageChanged && scaleChanged;
-    if (androidDiagnosticsEnabled && pageChanged) {
-      recordAndroidPdfPageRenderEvent({
-        pageNumber,
-        phase: 'page-canvas-mounted',
-        scale: rasterScale,
-        devicePixelRatio: window.devicePixelRatio || 1,
-        maxDpr,
-        priority: priorityRef.current,
-        scrollHeld: isAppScrollRenderHeld(),
-      });
-    }
     if (pageChanged || scaleChanged || rotationChanged || cacheInvalidated) {
       // Keep the last complete raster on the canvas while zoom/rotation
       // replacement renders offscreen. Clearing it here caused a blank flash
-      // during pinch and page adjustments. A different page/document or an
-      // invalidated source must still clear stale pixels.
-      if (pageChanged || cacheInvalidated) {
+      // during pinch and page adjustments. Identity changes are cleared in a
+      // layout effect before paint; a same-page invalidation clears here.
+      if (cacheInvalidated && !pageChanged) {
         const c = ref.current;
         if (c) { c.width = 0; c.height = 0; }
         paintedRasterKeyRef.current = null;
         paintedFrameRef.current = 'empty';
+        if (androidDiagnosticsEnabled) {
+          recordAndroidPdfPageRenderEvent({
+            pageNumber,
+            phase: 'canvas-cleared',
+            scale: rasterScale,
+            devicePixelRatio: window.devicePixelRatio || 1,
+            maxDpr,
+            priority: priorityRef.current,
+            scrollHeld: isAppScrollRenderHeld(),
+          });
+        }
       }
       setBusy(true);
     }
@@ -1055,6 +1102,18 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           }
         }
         return;
+      }
+      if (androidDiagnosticsEnabled) {
+        recordAndroidPdfPageRenderEvent({
+          pageNumber,
+          phase: 'blank-placeholder',
+          scale: rasterScale,
+          devicePixelRatio: window.devicePixelRatio || 1,
+          maxDpr,
+          priority: priorityRef.current,
+          scrollHeld: isAppScrollRenderHeld(),
+          source: 'white-background',
+        });
       }
       if (!androidRuntime || typeof createImageBitmap !== 'function') return;
       const previewReadStartedAt = performance.now();
@@ -1257,7 +1316,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             && drawCached()) return;
           flight = joinPdfRenderFlight(key);
         }
-        recordAndroidPageEvent({ phase: 'started', renderScale: actualRenderScale });
         const queuedAt = performance.now();
         const renderKind = pageJumpPreviewRef.current ? 'page-jump' : 'full';
         release = await acquire(
@@ -1319,6 +1377,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         renderCanvas.width = Math.floor(viewport.width);
         renderCanvas.height = Math.floor(viewport.height);
         rasterStartedAt = performance.now();
+        recordAndroidPageEvent({
+          phase: 'started',
+          renderScale: actualRenderScale,
+          queueWaitMs,
+          pageLookupMs,
+        });
         const mainTask = page.render({ canvas: renderCanvas, viewport });
         mainTask.onContinue = (continueRendering: () => void) => schedulePdfRenderContinuation(
           continueRendering,
@@ -1694,9 +1758,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       if (previewFlightToken && previewInFlightRef.current?.token === previewFlightToken) {
         previewInFlightRef.current = null;
       }
-      controller.abort();
+      if (activePageEffectCancelRef.current === cancelOwnedPageEffect) {
+        activePageEffectCancelRef.current = null;
+      }
+      cancelOwnedPageEffect();
       window.clearTimeout(timer);
-      task?.cancel();
     };
   }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision, renderRetry]);
 
@@ -1710,13 +1776,6 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     }
   }, [androidRuntime, motionPreviewPriority, priority]);
 
-  // Free the bitmap promptly when the slot unmounts.
-  useEffect(() => () => {
-    const c = ref.current;
-    if (c) { c.width = 0; c.height = 0; }
-    paintedFrameRef.current = 'empty';
-  }, []);
-
   return (
     <>
       <canvas
@@ -1724,7 +1783,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         width={androidRuntime ? 0 : undefined}
         height={androidRuntime ? 0 : undefined}
         data-testid={`canvas-pdf-page-${pageNumber}`}
-        className={`absolute inset-0 w-full h-full ${stableBlankBackground ? 'bg-white' : androidRuntime ? 'bg-[#101820]' : 'bg-[hsl(40_20%_93%)]'}`}
+        className="absolute inset-0 w-full h-full bg-white"
       />
       {androidRuntime && tileViews.map((tile) => (
         <PdfTileCanvas key={tile.key} tile={tile} scaleX={tile.scaleX} scaleY={tile.scaleY} />
