@@ -10265,8 +10265,8 @@ function Workspace({
                     pageIsVisible,
                     isContinuousPdf,
                   );
-      const slotMotionPreviewPriority = isContinuousPdf
-        ? pdfPageMotionPreviewPriority(n, page, pageIsVisible)
+                const slotMotionPreviewPriority = isContinuousPdf
+                  ? pdfPageMotionPreviewPriority(n, page, pageIsVisible, scrollDirectionRef.current)
                   : slotRenderPriority;
                 const k = annotationKeyFor(layer, n);
                 const live = i >= rf && i <= rl;
