@@ -88,15 +88,13 @@ test('all PDF runtimes pre-render forward fit pages and retain recent rasters', 
   assert.match(workspace, /cacheHeadroomBytes: Math\.max\(0, cacheStats\.budgetBytes - cacheStats\.bytes\)/);
 });
 
-test('fast-scroll previews include one offscreen page in the direction of travel', () => {
-  assert.equal(pdfPageMotionPreviewPriority(12, 12, true, 1), 0);
-  assert.equal(pdfPageMotionPreviewPriority(13, 12, false, 1), 1, 'one forward page may warm a low-resolution preview');
-  assert.equal(pdfPageMotionPreviewPriority(14, 12, false, 1), 2, 'farther offscreen pages must not start raster work');
-  assert.equal(pdfPageMotionPreviewPriority(11, 12, false, 1), 2, 'the page behind movement must not start raster work');
-  assert.equal(pdfPageMotionPreviewPriority(11, 12, false, -1), 1, 'the single preview follows reverse movement');
-  assert.equal(pdfPageMotionPreviewPriority(13, 12, false, -1), 2);
-  assert.equal(pdfPageMotionPreviewPriority(14, 12, false, -1), 2);
-  assert.equal(pdfPageMotionPreviewPriority(14, 12, true, -1), 1, 'every actually visible page keeps priority');
+test('fast-scroll previews stay limited to the active and actually visible pages', () => {
+  assert.equal(pdfPageMotionPreviewPriority(12, 12, true), 0);
+  assert.equal(pdfPageMotionPreviewPriority(11, 12, false), 2, 'offscreen previous pages must not start raster work');
+  assert.equal(pdfPageMotionPreviewPriority(13, 12, false), 2, 'offscreen next pages must not start raster work');
+  assert.equal(pdfPageMotionPreviewPriority(10, 12, true), 1);
+  assert.equal(pdfPageMotionPreviewPriority(14, 12, false), 2);
+  assert.equal(pdfPageMotionPreviewPriority(14, 12, true), 1, 'a page is promoted as soon as it becomes visible');
 });
 
 test('continuous PDF motion keeps a stable one-page preview window on each side', () => {
@@ -130,7 +128,7 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
   assert.match(workspace, /MAX_RENDER_AHEAD/);
   assert.match(workspace, /const slotRenderPriority = fitModeNeighbors\s*\?\s*fitModePageRenderPriority\([\s\S]*?:\s*pdfPageRenderPriority/);
   assert.match(workspace, /renderPriority=\{slotRenderPriority\}/);
-  assert.match(workspace, /const slotMotionPreviewPriority = isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(n, page, pageIsVisible, scrollDirectionRef\.current\)/);
+  assert.match(workspace, /const slotMotionPreviewPriority = isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(n, page, pageIsVisible\)/);
   assert.match(workspace, /motionPreviewPriority=\{slotMotionPreviewPriority\}/);
   assert.match(workspace, /pageJumpPreview=\{androidAutoInputRouting && pageJumpPreview === n\}/);
   assert.match(workspace, /pageJumpPreviewTargetRef\.current = next;\s*setPageJumpPreview\(next\);/);

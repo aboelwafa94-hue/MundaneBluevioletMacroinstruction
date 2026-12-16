@@ -36,7 +36,7 @@ test('Android touch alone gets a longer gradual glide without changing desktop i
   assert.match(inputMode, /maxDurationMs: androidTouchGlide \? ANDROID_TOUCH_FLING_MAX_MS : POINTER_FLING_MAX_MS/);
 });
 
-test('Android yields visible and directional cache-miss previews during motion and prioritizes current-page rasters after it settles', () => {
+test('Android yields visible cache-miss previews during motion and prioritizes current-page rasters after it settles', () => {
   assert.match(canvas, /const previewQueuePriority = \(\) => androidDiagnosticsEnabled && isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*previewRenderPriority\(priorityRef\.current\)/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
   assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);

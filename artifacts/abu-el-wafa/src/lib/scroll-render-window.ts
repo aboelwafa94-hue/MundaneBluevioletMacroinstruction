@@ -92,17 +92,15 @@ export function fitModePageRenderPriority(
   return distanceAhead > 0 && distanceAhead <= safeAhead ? 1 : 2;
 }
 
-/** During fast scroll, include one low-res preview in the travel direction. */
+/** During fast scroll, preview only the active page and pages actually visible. */
 export function pdfPageMotionPreviewPriority(
   pageNumber: number,
   currentPage: number,
   isVisible: boolean,
-  direction: -1 | 1,
 ): number {
   if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
   if (pageNumber === currentPage) return 0;
   if (isVisible) return 1;
-  if (pageNumber === currentPage + direction) return 1;
   return 2;
 }
 
