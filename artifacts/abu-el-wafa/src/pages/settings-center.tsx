@@ -3756,7 +3756,8 @@ export default function SettingsCenterPage() {
                                             : event.phase === 'cancelled'
                                               ? `أُلغي الرسم${event.cancellationReason
                                                 ? ` · ${event.cancellationReason === 'scroll-hold' ? 'أثناء الحركة'
-                                                  : event.cancellationReason === 'component-replaced' ? 'تغيّرت الصفحة أو الإعدادات' : 'إلغاء PDF.js'}`
+                                                  : event.cancellationReason === 'visible-page-priority' ? 'تقدمت صفحة ظاهرة'
+                                                    : event.cancellationReason === 'component-replaced' ? 'تغيّرت الصفحة أو الإعدادات' : 'إلغاء PDF.js'}`
                                                 : ''}`
                                               : `فشل الرسم${event.errorName ? ` (${event.errorName})` : ''}`
                         }

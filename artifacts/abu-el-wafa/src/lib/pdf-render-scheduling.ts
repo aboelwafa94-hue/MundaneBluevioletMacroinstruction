@@ -2,10 +2,22 @@ import {
   isAppInteractionRenderHeld, isAppPinchZoomActive, isAppScrollRenderHeld, shouldPauseBackgroundRender,
 } from './app-render-holds';
 
+export type PdfRenderKind = 'full' | 'preview' | 'motion-preview' | 'page-jump' | 'tile';
+
+export function shouldPreemptPdfRenderForVisiblePage(
+  active: { kind: PdfRenderKind; priority: number },
+  waiting: { kind: PdfRenderKind; priority: number },
+): boolean {
+  return active.kind === 'full'
+    && waiting.kind === 'full'
+    && waiting.priority === 0
+    && active.priority > waiting.priority;
+}
+
 export function shouldPausePdfRender(
   priority: number,
   androidRuntime: boolean,
-  kind: 'full' | 'preview' | 'motion-preview' | 'page-jump' | 'tile' = 'full',
+  kind: PdfRenderKind = 'full',
 ): boolean {
   if (androidRuntime && isAppPinchZoomActive()) return kind !== 'tile' || priority > 1;
   if (!androidRuntime && isAppScrollRenderHeld()) {

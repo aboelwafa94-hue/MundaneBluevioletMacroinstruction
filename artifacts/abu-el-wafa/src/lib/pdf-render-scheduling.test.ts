@@ -3,7 +3,36 @@ import test from 'node:test';
 import {
   setAppInteractionRenderHold, setAppPinchZoomHold, setAppScrollRenderHold,
 } from './app-render-holds';
-import { schedulePdfRenderContinuation, shouldPausePdfRender } from './pdf-render-scheduling';
+import {
+  schedulePdfRenderContinuation, shouldPausePdfRender, shouldPreemptPdfRenderForVisiblePage,
+} from './pdf-render-scheduling';
+
+test('a visible page in either split pane preempts a lower-priority Android raster', () => {
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'full', priority: 1 },
+    { kind: 'full', priority: 0 },
+  ), true);
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'full', priority: 2 },
+    { kind: 'full', priority: 0 },
+  ), true);
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'full', priority: 0 },
+    { kind: 'full', priority: 0 },
+  ), false);
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'full', priority: 1 },
+    { kind: 'full', priority: 1 },
+  ), false);
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'preview', priority: 1 },
+    { kind: 'full', priority: 0 },
+  ), false);
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'full', priority: 1 },
+    { kind: 'preview', priority: 0 },
+  ), false);
+});
 
 test('slow Android dragging allows visible motion previews but pauses full rasters', () => {
   setAppScrollRenderHold(false);

@@ -32,7 +32,10 @@ import {
 } from '@/lib/pdf-runtime-diagnostics';
 import { recordPdfRenderDuration } from '@/lib/pdf-render-pressure';
 import { joinPdfRenderFlight, type PdfRenderFlight } from '@/lib/pdf-render-inflight';
-import { schedulePdfRenderContinuation, shouldPausePdfRender } from '@/lib/pdf-render-scheduling';
+import {
+  schedulePdfRenderContinuation, shouldPausePdfRender, shouldPreemptPdfRenderForVisiblePage,
+  type PdfRenderKind,
+} from '@/lib/pdf-render-scheduling';
 import {
   androidPdfRasterPixelLimit, shouldUseAndroidLandscapeFullPageRaster,
 } from '@/lib/android-landscape-raster-policy';
@@ -177,7 +180,6 @@ function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined
   }
 }
 
-type PdfRenderKind = 'full' | 'preview' | 'motion-preview' | 'page-jump' | 'tile';
 type RenderJob = {
   priority: () => number;
   kind: PdfRenderKind;
@@ -186,7 +188,12 @@ type RenderJob = {
   start: () => void;
   cancel: () => void;
 };
-type ActivePageRender = { priority: () => number; kind: PdfRenderKind; cancelForHold: () => void };
+type ActivePageRender = {
+  priority: () => number;
+  kind: PdfRenderKind;
+  cancelForHold: () => void;
+  cancelForPriority?: () => void;
+};
 let active = 0;
 const queue: RenderJob[] = [];
 const activePageRenders = new Set<ActivePageRender>();
@@ -208,6 +215,23 @@ function drainQueue() {
     do {
       queueDrainRequested = false;
       const androidRuntime = isAndroidTauriRuntime();
+      if (androidRuntime && !isAppScrollRenderHeld()) {
+        const visibleFullRasterWaiting = queue.some((job) => !job.cancelled
+          && job.kind === 'full'
+          && job.priority() === 0
+          && !shouldPausePdfRender(job.priority(), androidRuntime, job.kind));
+        if (visibleFullRasterWaiting) {
+          for (const render of activePageRenders) {
+            if (render.cancelForPriority
+              && shouldPreemptPdfRenderForVisiblePage(
+                { kind: render.kind, priority: render.priority() },
+                { kind: 'full', priority: 0 },
+              )) {
+              render.cancelForPriority();
+            }
+          }
+        }
+      }
       for (const render of activePageRenders) {
         if (shouldPausePdfRender(render.priority(), androidRuntime, render.kind)) render.cancelForHold();
       }
@@ -285,6 +309,7 @@ function acquire(
     else {
       queue.push(job);
       queue.sort((a, b) => a.priority() - b.priority() || a.sequence - b.sequence);
+      drainQueue();
     }
   });
 }
@@ -1182,6 +1207,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       let bitmapSnapshot: Promise<ImageBitmap> | null = null;
       let unregisterActiveTask: (() => void) | null = null;
       let rasterStartedAt: number | null = null;
+      let cancelledForPriority = false;
       let pageLookupStartedAt: number | null = null;
       let baseWidth = 0;
       let baseHeight = 0;
@@ -1311,6 +1337,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const activeTask: ActivePageRender = {
           priority: () => priorityRef.current,
           kind: renderKind,
+          cancelForPriority: () => {
+            if (cancelledForPriority || controller.signal.aborted) return;
+            cancelledForPriority = true;
+            cancellationReason = 'visible-page-priority';
+            try { mainTask.cancel(); } catch { /* A higher-priority page has already taken over. */ }
+          },
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
@@ -1454,6 +1486,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           }
         }
         flight?.complete(cacheReady);
+        if (cancelledForPriority && !controller.signal.aborted) {
+          window.setTimeout(() => {
+            if (!controller.signal.aborted) setRenderRetry((revision) => revision + 1);
+          }, 0);
+        }
       }
     };
     let previewFlightToken: object | null = null;

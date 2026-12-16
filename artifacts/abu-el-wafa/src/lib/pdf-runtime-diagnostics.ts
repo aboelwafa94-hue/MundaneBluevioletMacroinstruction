@@ -55,6 +55,7 @@ export type AndroidPdfPageRenderSource =
 export type AndroidPdfPageCancellationReason =
   | 'scroll-hold'
   | 'pinch-zoom-hold'
+  | 'visible-page-priority'
   | 'component-replaced'
   | 'pdfjs-cancel';
 export interface AndroidPdfPageRenderEvent {
@@ -247,7 +248,7 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     : undefined;
   const errorName = typeof item.errorName === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(item.errorName)
     ? item.errorName : undefined;
-  const cancellationReason = ['scroll-hold', 'pinch-zoom-hold', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
+  const cancellationReason = ['scroll-hold', 'pinch-zoom-hold', 'visible-page-priority', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
     ? item.cancellationReason as AndroidPdfPageCancellationReason : undefined;
   const source = ['raster-cache', 'memory-preview', 'disk-preview', 'disk-miss'].includes(String(item.source))
     ? item.source as AndroidPdfPageRenderSource : undefined;

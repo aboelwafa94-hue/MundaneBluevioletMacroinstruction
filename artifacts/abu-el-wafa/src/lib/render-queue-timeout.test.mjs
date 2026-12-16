@@ -10,6 +10,8 @@ test('page render steps are bounded so a stuck page frees its render slot', () =
   assert.match(canvas, /withTimeout\(mainTask\.promise, PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, \(\) => mainTask\.cancel\(\)\)/);
   assert.match(canvas, /withTimeout\(previewTask\.promise, PREVIEW_STEP_TIMEOUT_MS/);
   assert.match(canvas, /release\?\.\(\);/);
+  assert.match(canvas, /visibleFullRasterWaiting[\s\S]*?render\.cancelForPriority\(\)/,
+    'a waiting current page must free the Android slot from lower-priority full renders');
 });
 
 test('library inspectPdf cannot hang on open, thumbnail or destroy', () => {
