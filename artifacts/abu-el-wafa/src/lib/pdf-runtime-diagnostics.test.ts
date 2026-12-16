@@ -104,6 +104,20 @@ test('Android page-render report is bounded, local, and excludes document identi
     recordAndroidPdfPageRenderEvent({
       pageNumber: 4, phase: 'frame-stall', durationMs: 44.4, scrollHeld: true,
     });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 7, startPageNumber: 6, phase: 'scroll-summary',
+      scrollStartLeft: 0, scrollEndLeft: 2.4, scrollMinLeft: -0.5, scrollMaxLeft: 2.4,
+      scrollStartTop: 400, scrollEndTop: 920, scrollEventCount: 38,
+      pageLeftStart: 80, pageLeftEnd: 80, pageWidthStart: 720, pageWidthEnd: 720,
+      pageHeightStart: 960, pageHeightEnd: 960, viewportWidth: 900, viewportHeight: 600,
+      horizontalPanLocked: false, dragHeld: true, flingHeld: true,
+    });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 7, phase: 'geometry-change',
+      previousPageWidth: 720, previousPageHeight: 960, pageWidth: 640, pageHeight: 860,
+      previousPageLeft: 80, pageLeft: 120, scrollLeftBefore: 0, scrollLeftAfter: 0,
+      scrollTopBefore: 920, scrollTopAfter: 912,
+    });
     assert.equal(storage.writes, 0, 'render events should not synchronously serialize storage during drawing');
     const renderEvents = readAndroidPdfPageRenderEvents();
     assert.equal(storage.writes, 1, 'a report read should flush a single batched write');
@@ -118,8 +132,15 @@ test('Android page-render report is bounded, local, and excludes document identi
     assert.equal(renderEvents.at(-2)?.source, 'disk-preview');
     assert.equal(renderEvents.at(-2)?.durationMs, 2.3);
     assert.equal(renderEvents.at(-2)?.scrollHeld, true);
-    assert.equal(renderEvents.at(-1)?.phase, 'frame-stall');
-    assert.ok(Number.isFinite(renderEvents.at(-1)?.monotonicMs));
+    assert.equal(renderEvents.at(-3)?.phase, 'frame-stall');
+    assert.ok(Number.isFinite(renderEvents.at(-3)?.monotonicMs));
+    assert.equal(renderEvents.at(-2)?.phase, 'scroll-summary');
+    assert.equal(renderEvents.at(-2)?.scrollMinLeft, -0.5);
+    assert.equal(renderEvents.at(-2)?.scrollMaxLeft, 2.4);
+    assert.equal(renderEvents.at(-2)?.flingHeld, true);
+    assert.equal(renderEvents.at(-1)?.phase, 'geometry-change');
+    assert.equal(renderEvents.at(-1)?.pageLeft, 120);
+    assert.equal(renderEvents.at(-1)?.scrollTopBefore, 920);
 
     const runtime: PdfRuntimeInfo = {
       appRuntime: 'tauri-android', appVersion: '1.0.0', os: 'Android 12',
@@ -140,9 +161,9 @@ test('Android page-render report is bounded, local, and excludes document identi
         documentSwitch: { count: 0, lastMs: 0, averageMs: 0, samplesMs: [] },
       },
     });
-    assert.equal(report.androidPageRenders?.length, 5);
+    assert.equal(report.androidPageRenders?.length, 7);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
-    assert.equal(report.version, 3);
+    assert.equal(report.version, 4);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
     assert.equal(report.performance?.frameTimingByQuality.balanced?.fps, balancedSample.fps);
     assert.equal(report.performance?.frameTimingByQuality.economy?.fps, economySample.fps);

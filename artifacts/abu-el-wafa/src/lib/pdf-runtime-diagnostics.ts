@@ -33,6 +33,8 @@ export interface PdfRuntimeReportPerformance {
 export type AndroidPdfPageRenderPhase =
   | 'active-page'
   | 'page-canvas-mounted'
+  | 'scroll-summary'
+  | 'geometry-change'
   | 'placeholder-painted'
   | 'preview-read'
   | 'preview-decoded'
@@ -73,6 +75,35 @@ export interface AndroidPdfPageRenderEvent {
   pageLookupMs?: number;
   rasterDurationMs?: number;
   jsHeapUsedBytes?: number;
+  startPageNumber?: number;
+  scrollStartLeft?: number;
+  scrollEndLeft?: number;
+  scrollMinLeft?: number;
+  scrollMaxLeft?: number;
+  scrollStartTop?: number;
+  scrollEndTop?: number;
+  scrollEventCount?: number;
+  pageLeftStart?: number;
+  pageLeftEnd?: number;
+  pageWidthStart?: number;
+  pageWidthEnd?: number;
+  pageHeightStart?: number;
+  pageHeightEnd?: number;
+  viewportWidth?: number;
+  viewportHeight?: number;
+  horizontalPanLocked?: boolean;
+  dragHeld?: boolean;
+  flingHeld?: boolean;
+  previousPageWidth?: number;
+  previousPageHeight?: number;
+  pageWidth?: number;
+  pageHeight?: number;
+  previousPageLeft?: number;
+  pageLeft?: number;
+  scrollLeftBefore?: number;
+  scrollLeftAfter?: number;
+  scrollTopBefore?: number;
+  scrollTopAfter?: number;
   errorName?: string;
   cancellationReason?: AndroidPdfPageCancellationReason;
 }
@@ -181,7 +212,8 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   const item = value as Partial<AndroidPdfPageRenderEvent>;
   const phase = item.phase;
   const phases = [
-    'active-page', 'page-canvas-mounted', 'placeholder-painted', 'preview-read',
+    'active-page', 'page-canvas-mounted', 'scroll-summary', 'geometry-change',
+    'placeholder-painted', 'preview-read',
     'preview-decoded', 'preview-decode-failed', 'preview-painted', 'frame-stall',
     'started', 'rendered', 'failed', 'cancelled',
   ];
@@ -201,6 +233,12 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ? Math.max(0, Math.min(600_000, Math.round(Number(number) * 10) / 10))
     : undefined;
   const optionalSize = (number: unknown) => bounded(number, 100_000);
+  const optionalCoordinate = (number: unknown) => Number.isFinite(number)
+    ? Math.max(-100_000, Math.min(100_000, Math.round(Number(number) * 10) / 10))
+    : undefined;
+  const optionalPage = (number: unknown) => Number.isInteger(number)
+    ? Math.max(1, Math.min(1_000_000, Math.floor(Number(number))))
+    : undefined;
   const errorName = typeof item.errorName === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(item.errorName)
     ? item.errorName : undefined;
   const cancellationReason = ['scroll-hold', 'pinch-zoom-hold', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
@@ -240,6 +278,35 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(boundedDuration(item.rasterDurationMs) != null ? { rasterDurationMs: boundedDuration(item.rasterDurationMs) } : {}),
     ...(bounded(item.jsHeapUsedBytes, 1_000_000_000_000) != null
       ? { jsHeapUsedBytes: bounded(item.jsHeapUsedBytes, 1_000_000_000_000) } : {}),
+    ...(optionalPage(item.startPageNumber) != null ? { startPageNumber: optionalPage(item.startPageNumber) } : {}),
+    ...(optionalCoordinate(item.scrollStartLeft) != null ? { scrollStartLeft: optionalCoordinate(item.scrollStartLeft) } : {}),
+    ...(optionalCoordinate(item.scrollEndLeft) != null ? { scrollEndLeft: optionalCoordinate(item.scrollEndLeft) } : {}),
+    ...(optionalCoordinate(item.scrollMinLeft) != null ? { scrollMinLeft: optionalCoordinate(item.scrollMinLeft) } : {}),
+    ...(optionalCoordinate(item.scrollMaxLeft) != null ? { scrollMaxLeft: optionalCoordinate(item.scrollMaxLeft) } : {}),
+    ...(optionalCoordinate(item.scrollStartTop) != null ? { scrollStartTop: optionalCoordinate(item.scrollStartTop) } : {}),
+    ...(optionalCoordinate(item.scrollEndTop) != null ? { scrollEndTop: optionalCoordinate(item.scrollEndTop) } : {}),
+    ...(bounded(item.scrollEventCount, 100_000) != null ? { scrollEventCount: bounded(item.scrollEventCount, 100_000) } : {}),
+    ...(optionalCoordinate(item.pageLeftStart) != null ? { pageLeftStart: optionalCoordinate(item.pageLeftStart) } : {}),
+    ...(optionalCoordinate(item.pageLeftEnd) != null ? { pageLeftEnd: optionalCoordinate(item.pageLeftEnd) } : {}),
+    ...(optionalSize(item.pageWidthStart) != null ? { pageWidthStart: optionalSize(item.pageWidthStart) } : {}),
+    ...(optionalSize(item.pageWidthEnd) != null ? { pageWidthEnd: optionalSize(item.pageWidthEnd) } : {}),
+    ...(optionalSize(item.pageHeightStart) != null ? { pageHeightStart: optionalSize(item.pageHeightStart) } : {}),
+    ...(optionalSize(item.pageHeightEnd) != null ? { pageHeightEnd: optionalSize(item.pageHeightEnd) } : {}),
+    ...(optionalSize(item.viewportWidth) != null ? { viewportWidth: optionalSize(item.viewportWidth) } : {}),
+    ...(optionalSize(item.viewportHeight) != null ? { viewportHeight: optionalSize(item.viewportHeight) } : {}),
+    ...(typeof item.horizontalPanLocked === 'boolean' ? { horizontalPanLocked: item.horizontalPanLocked } : {}),
+    ...(typeof item.dragHeld === 'boolean' ? { dragHeld: item.dragHeld } : {}),
+    ...(typeof item.flingHeld === 'boolean' ? { flingHeld: item.flingHeld } : {}),
+    ...(optionalSize(item.previousPageWidth) != null ? { previousPageWidth: optionalSize(item.previousPageWidth) } : {}),
+    ...(optionalSize(item.previousPageHeight) != null ? { previousPageHeight: optionalSize(item.previousPageHeight) } : {}),
+    ...(optionalSize(item.pageWidth) != null ? { pageWidth: optionalSize(item.pageWidth) } : {}),
+    ...(optionalSize(item.pageHeight) != null ? { pageHeight: optionalSize(item.pageHeight) } : {}),
+    ...(optionalCoordinate(item.previousPageLeft) != null ? { previousPageLeft: optionalCoordinate(item.previousPageLeft) } : {}),
+    ...(optionalCoordinate(item.pageLeft) != null ? { pageLeft: optionalCoordinate(item.pageLeft) } : {}),
+    ...(optionalCoordinate(item.scrollLeftBefore) != null ? { scrollLeftBefore: optionalCoordinate(item.scrollLeftBefore) } : {}),
+    ...(optionalCoordinate(item.scrollLeftAfter) != null ? { scrollLeftAfter: optionalCoordinate(item.scrollLeftAfter) } : {}),
+    ...(optionalCoordinate(item.scrollTopBefore) != null ? { scrollTopBefore: optionalCoordinate(item.scrollTopBefore) } : {}),
+    ...(optionalCoordinate(item.scrollTopAfter) != null ? { scrollTopAfter: optionalCoordinate(item.scrollTopAfter) } : {}),
     ...(errorName ? { errorName } : {}),
     ...(cancellationReason ? { cancellationReason } : {}),
   };
@@ -395,9 +462,9 @@ export function subscribePdfRuntimeDiagnostics(listener: () => void) {
 export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: PdfRuntimeReportPerformance) {
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: performanceSnapshot ? 3 : 1,
+    version: performanceSnapshot ? 4 : 1,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included. Version 3 also includes bounded Android page-activation, preview, frame-stall, and render timing events.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included. Version 4 also includes bounded Android scroll-axis summaries and measured-page geometry changes.',
     runtime,
     ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),
