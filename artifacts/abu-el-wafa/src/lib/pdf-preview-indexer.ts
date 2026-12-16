@@ -9,6 +9,18 @@ import type { PDFDocumentProxy } from './pdf';
 
 const RETRY_DELAY_MS = 180;
 const IDLE_POLL_MS = 120;
+const IDLE_RETRY_MS = 80;
+const IDLE_CALLBACK_TIMEOUT_MS = 2000;
+const MIN_PREVIEW_IDLE_MS = 6;
+
+type PreviewIdleDeadline = { timeRemaining: () => number; didTimeout: boolean };
+type PreviewIdleWindow = Window & {
+  requestIdleCallback?: (
+    callback: (deadline: PreviewIdleDeadline) => void,
+    options?: { timeout: number },
+  ) => number;
+  cancelIdleCallback?: (handle: number) => void;
+};
 
 function abortableDelay(signal: AbortSignal, delayMs: number): Promise<void> {
   if (signal.aborted) return Promise.resolve();
@@ -20,6 +32,46 @@ function abortableDelay(signal: AbortSignal, delayMs: number): Promise<void> {
     };
     const timer = window.setTimeout(finish, delayMs);
     signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+function waitForPreviewIdleSlot(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  const idleWindow = window as PreviewIdleWindow;
+  if (!idleWindow.requestIdleCallback) return abortableDelay(signal, IDLE_RETRY_MS);
+
+  return new Promise((resolve) => {
+    let idleHandle: number | null = null;
+    let retryTimer: number | null = null;
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (idleHandle !== null) idleWindow.cancelIdleCallback?.(idleHandle);
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const requestSlot = () => {
+      if (signal.aborted) {
+        finish();
+        return;
+      }
+      idleHandle = idleWindow.requestIdleCallback!((deadline) => {
+        idleHandle = null;
+        if (signal.aborted) {
+          finish();
+          return;
+        }
+        if (deadline.timeRemaining() >= MIN_PREVIEW_IDLE_MS) {
+          finish();
+          return;
+        }
+        retryTimer = window.setTimeout(requestSlot, IDLE_RETRY_MS);
+      }, { timeout: IDLE_CALLBACK_TIMEOUT_MS });
+    };
+    signal.addEventListener('abort', finish, { once: true });
+    requestSlot();
   });
 }
 
@@ -53,6 +105,11 @@ export function startAndroidPdfPreviewIndexing(input: {
         await abortableDelay(controller.signal, IDLE_POLL_MS);
         continue;
       }
+
+      // Gesture silence alone is not enough: wait for an actual browser idle
+      // slice so bulk preview generation cannot contend with settled rasters.
+      await waitForPreviewIdleSlot(controller.signal);
+      if (controller.signal.aborted || renderIsHeld()) continue;
 
       const priorityPages = pdfPreviewPriorityOrder(
         input.getCurrentPage(),
