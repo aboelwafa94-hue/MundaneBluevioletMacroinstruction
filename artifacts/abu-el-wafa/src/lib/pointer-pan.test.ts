@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   accumulatePointerPanDelta, applyPointerPan, carryFlingSpeed, clampFlingPosition, drainPointerPanDelta,
-  flingAxisVelocity, isPointerFlingActive, pointerPanGain,
+  didTwoFingerGestureChangeZoom, flingAxisVelocity, isPointerFlingActive, pointerPanGain,
   pointerFlingStep, pointerFlingVelocityAfterRelease, shouldStartPointerFling, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS,
   ANDROID_TOUCH_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
+  shouldUseAndroidTwoFingerPanMomentum,
 } from './pointer-pan.ts';
 
 /** The fling loop as the workspace runs it now: float position, one write per frame, no read-back. */
@@ -70,6 +71,27 @@ test('Android finger tracking stays 1:1 while other pointer settings remain unch
   assert.equal(pointerPanGain('touch', true, 1.5525, 65, 2.8), 1);
   assert.ok(Math.abs(pointerPanGain('touch', false, 1.5, 20, 2) - 2.4) < 1e-9);
   assert.ok(Math.abs(pointerPanGain('pen', true, 1.5, 20, 2) - 2.4) < 1e-9);
+});
+
+test('two-finger scroll momentum is limited to Android Pen + Finger mode', () => {
+  const penAndFinger = {
+    androidAutoRouting: true,
+    pointerMode: 'write' as const,
+    fingerWritingEnabled: true,
+    fingerOnlyEnabled: false,
+    contactCount: 2,
+  };
+  assert.equal(shouldUseAndroidTwoFingerPanMomentum(penAndFinger), true);
+  assert.equal(shouldUseAndroidTwoFingerPanMomentum({ ...penAndFinger, fingerOnlyEnabled: true }), false);
+  assert.equal(shouldUseAndroidTwoFingerPanMomentum({ ...penAndFinger, pointerMode: 'scroll' }), false);
+  assert.equal(shouldUseAndroidTwoFingerPanMomentum({ ...penAndFinger, contactCount: 1 }), false);
+  assert.equal(shouldUseAndroidTwoFingerPanMomentum({ ...penAndFinger, androidAutoRouting: false }), false);
+});
+
+test('two-finger movement distinguishes a real pinch from small spacing noise', () => {
+  assert.equal(didTwoFingerGestureChangeZoom(180, 183), false);
+  assert.equal(didTwoFingerGestureChangeZoom(180, 185), true);
+  assert.equal(didTwoFingerGestureChangeZoom(180, 174), true);
 });
 
 test('immediate finger updates preserve exact fractional distance at 1:1', () => {

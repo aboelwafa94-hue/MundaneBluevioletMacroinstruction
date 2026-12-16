@@ -5,10 +5,10 @@ import {
 } from '@/lib/scroll-settings';
 import {
   accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
-  pointerFlingVelocityAfterRelease,
+  didTwoFingerGestureChangeZoom, pointerFlingVelocityAfterRelease,
   pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
-  shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
+  shouldUseAndroidTwoFingerPanMomentum, shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
   isPointerFlingActive, type PointerPanSample, type PointerPanDeltaAccumulator,
 } from '@/lib/pointer-pan';
 import {
@@ -117,6 +117,14 @@ type ActivePointerPan = {
   motionHeld: boolean;
   pending: PointerPanDeltaAccumulator;
   frame: number;
+};
+type AndroidTwoFingerPan = {
+  ids: [number, number];
+  surface: HTMLDivElement;
+  startDistance: number;
+  pinchChanged: boolean;
+  samples: PointerPanSample[];
+  snapType: string | null;
 };
 
 function flushPendingTouchPan(
@@ -407,6 +415,7 @@ export function useInputMode(
   const pinchIds = useRef<[number, number] | null>(null);
   const pinchDistance = useRef(0);
   const pinchCenter = useRef<{ x: number; y: number; at: number } | null>(null);
+  const androidTwoFingerPan = useRef<AndroidTwoFingerPan | null>(null);
   const preserveCancel = useRef<number | null>(null);
   const selectedAnnotationPointers = useRef(new Set<number>());
   const selectedAnnotationTargetRef = useRef(isSelectedAnnotationTarget);
@@ -420,6 +429,12 @@ export function useInputMode(
     if (pinchZoomActive.current === active) return;
     pinchZoomActive.current = active;
     pinchZoomStateCallback.current?.(active);
+  }, []);
+  const clearAndroidTwoFingerPan = useCallback(() => {
+    const active = androidTwoFingerPan.current;
+    if (!active) return;
+    if (active.snapType !== null) active.surface.style.scrollSnapType = active.snapType;
+    androidTwoFingerPan.current = null;
   }, []);
   const pendingZoom = useRef(1);
   const pendingZoomPoint = useRef<{ clientX: number; clientY: number } | null>(null);
@@ -562,6 +577,65 @@ export function useInputMode(
     active.frame = requestAnimationFrame(tick);
     return true;
   }, []);
+  const finishAndroidTwoFingerPan = useCallback((
+    pointerId: number,
+    eventType: string,
+    clientX: number,
+    clientY: number,
+    at: number,
+  ) => {
+    const active = androidTwoFingerPan.current;
+    if (!active || !active.ids.includes(pointerId)) return;
+    const otherId = active.ids[0] === pointerId ? active.ids[1] : active.ids[0];
+    const other = touches.current.get(otherId);
+    if (other) {
+      const center = { x: (clientX + other.x) / 2, y: (clientY + other.y) / 2 };
+      const previousCenter = pinchCenter.current;
+      if (previousCenter) {
+        const lockHorizontal = horizontalPanLockedRef?.current === true;
+        const deltaX = lockHorizontal ? 0 : previousCenter.x - center.x;
+        const deltaY = previousCenter.y - center.y;
+        if (Math.abs(deltaX) > 0.01 || Math.abs(deltaY) > 0.01) {
+          const surface = active.surface;
+          const beforeX = surface.scrollLeft;
+          const beforeY = surface.scrollTop;
+          const bounds = {
+            maxX: Math.max(0, surface.scrollWidth - surface.clientWidth),
+            maxY: Math.max(0, surface.scrollHeight - surface.clientHeight),
+          };
+          const nextX = clampFlingPosition(beforeX + deltaX, bounds.maxX);
+          const nextY = clampFlingPosition(beforeY + deltaY, bounds.maxY);
+          applyPointerPan(surface, deltaX, deltaY, 1, lockHorizontal, bounds);
+          active.samples = pushPointerPanSample(
+            active.samples,
+            at,
+            nextX - beforeX,
+            nextY - beforeY,
+          );
+        }
+        pinchCenter.current = { ...center, at };
+      }
+      const distance = Math.max(1, Math.hypot(other.x - clientX, other.y - clientY));
+      active.pinchChanged ||= didTwoFingerGestureChangeZoom(active.startDistance, distance);
+    }
+    androidTwoFingerPan.current = null;
+    let flingStarted = false;
+    if (eventType === 'pointerup' && touches.current.size === 2 && !active.pinchChanged) {
+      const velocity = pointerPanVelocityFromSamples(active.samples, at);
+      if (velocity) {
+        flingStarted = startMomentumPan(
+          active.surface,
+          velocity.velocityX,
+          velocity.velocityY,
+          active.snapType,
+          true,
+        );
+      }
+    }
+    if (!flingStarted && active.snapType !== null) {
+      active.surface.style.scrollSnapType = active.snapType;
+    }
+  }, [horizontalPanLockedRef, startMomentumPan]);
   const releasePanCapture = useCallback(() => {
     const activePan = pan.current;
     const target = panCaptureTarget.current;
@@ -647,6 +721,7 @@ export function useInputMode(
   const resetWindowsInput = useCallback(() => {
     releasePanCapture();
     clearGestureState();
+    clearAndroidTwoFingerPan();
     screenTouchCandidate.current = null;
     screenTouchTapSequence.current = null;
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
@@ -662,7 +737,7 @@ export function useInputMode(
     setPinchZoomActive(false);
     flushPinchZoom();
     window.dispatchEvent(new Event('aew:windows-input-reset'));
-  }, [clearGestureState, flushPinchZoom, releasePanCapture, setPinchZoomActive]);
+  }, [clearAndroidTwoFingerPan, clearGestureState, flushPinchZoom, releasePanCapture, setPinchZoomActive]);
   const queuePinchZoom = useCallback((factor: number, point: { clientX: number; clientY: number }) => {
     if (!Number.isFinite(factor) || factor <= 0) return;
     pendingZoom.current *= factor;
@@ -676,6 +751,7 @@ export function useInputMode(
     if (zoomTimer.current != null) window.clearTimeout(zoomTimer.current);
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
     if (stylusGuardRecoveryTimer.current != null) window.clearTimeout(stylusGuardRecoveryTimer.current);
+    clearAndroidTwoFingerPan();
     setPinchZoomActive(false);
     stylusGuardRecoveryTimer.current = null;
     screenTouchTimer.current = null;
@@ -686,7 +762,7 @@ export function useInputMode(
       dispatchAndroidPenReplay(activePenTap.target, 'pointercancel', activePenTap.down);
     }
     androidPenTapCandidate.current = null;
-  }, [clearGestureState, flushPendingAndroidPenTap, setPinchZoomActive]);
+  }, [clearAndroidTwoFingerPan, clearGestureState, flushPendingAndroidPenTap, setPinchZoomActive]);
   useEffect(() => {
     clearGestureState();
   }, [mode, tactGestureSettings, tactGesturesAvailable, clearGestureState]);
@@ -750,12 +826,13 @@ export function useInputMode(
     // clear every real-device drag before its first move event.
     if (normalized === getScrollAxisSnapshot()) return;
     cancelMomentumPan();
+    clearAndroidTwoFingerPan();
     if (windowsDesktopInput) releasePanCapture();
     else clearActivePan();
     axisSnapshot = normalized;
     writeJSON(AXIS_KEY, { axis: normalized });
     axisSubscribers.forEach((subscriber) => subscriber());
-  }, [cancelMomentumPan, clearActivePan, onScrollAxisOverrideChange, releasePanCapture, scrollAxisOverride, windowsDesktopInput]);
+  }, [cancelMomentumPan, clearActivePan, clearAndroidTwoFingerPan, onScrollAxisOverrideChange, releasePanCapture, scrollAxisOverride, windowsDesktopInput]);
   useEffect(() => {
     if (windowsDesktopInput) releasePanCapture();
     else clearActivePan();
@@ -763,6 +840,7 @@ export function useInputMode(
   const changeMode = useCallback((next: InputMode) => {
     clearGestureState();
     cancelMomentumPan();
+    clearAndroidTwoFingerPan();
     screenTouchCandidate.current = null;
     screenTouchTapSequence.current = null;
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
@@ -782,7 +860,7 @@ export function useInputMode(
     }
     flushPinchZoom();
     setMode(next);
-  }, [androidAutoRouting, cancelMomentumPan, clearActivePan, clearGestureState, flushPinchZoom, releasePanCapture, setPinchZoomActive, windowsDesktopInput]);
+  }, [androidAutoRouting, cancelMomentumPan, clearActivePan, clearAndroidTwoFingerPan, clearGestureState, flushPinchZoom, releasePanCapture, setPinchZoomActive, windowsDesktopInput]);
   const clearTouchGestureTimer = useCallback(() => {
     if (screenTouchTimer.current != null) window.clearTimeout(screenTouchTimer.current);
     screenTouchTimer.current = null;
@@ -906,6 +984,7 @@ export function useInputMode(
   }, [clearTouchGestureSequence]);
   const cancelConcurrentTouches = () => {
     resetScreenTouchGestures();
+    clearAndroidTwoFingerPan();
     for (const [touchId, point] of [...touches.current.entries()]) {
       blockedTouches.current.add(touchId);
       if (point.target && typeof PointerEvent === 'function') {
@@ -1126,12 +1205,33 @@ export function useInputMode(
         const pair = [...touches.current.entries()].slice(-2);
         const [firstId, first] = pair[0];
         const [secondId, second] = pair[1];
+        const startedAt = performance.now();
+        const startDistance = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
         pinchIds.current = [firstId, secondId];
         blockedTouches.current.add(firstId);
         blockedTouches.current.add(secondId);
         setPinchZoomActive(true);
-        pinchDistance.current = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
-        pinchCenter.current = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, at: performance.now() };
+        pinchDistance.current = startDistance;
+        pinchCenter.current = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, at: startedAt };
+        clearAndroidTwoFingerPan();
+        if (shouldUseAndroidTwoFingerPanMomentum({
+          androidAutoRouting,
+          pointerMode,
+          fingerWritingEnabled: androidInputPreferencesRef.current.fingerWritingEnabled,
+          fingerOnlyEnabled: androidInputPreferencesRef.current.fingerOnlyEnabled,
+          contactCount: pair.length,
+        })) {
+          const snapType = e.currentTarget.style.scrollSnapType;
+          e.currentTarget.style.scrollSnapType = 'none';
+          androidTwoFingerPan.current = {
+            ids: [firstId, secondId],
+            surface: e.currentTarget,
+            startDistance,
+            pinchChanged: false,
+            samples: [{ at: startedAt, x: 0, y: 0 }],
+            snapType,
+          };
+        }
         cancelMomentumPan();
         clearActivePan();
         e.preventDefault();
@@ -1389,11 +1489,35 @@ export function useInputMode(
             if (androidAutoRouting && previousCenter) {
               const dx = previousCenter.x - center.x;
               const dy = previousCenter.y - center.y;
-              const elapsed = now - previousCenter.at;
-              const settings = scrollSettingsRef.current;
-              const gain = scrollGain(settings) * (1 - dragResistanceRef.current / 100);
-              const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, 0, 1.45);
-              applyPointerPan(e.currentTarget, dx, dy, gain * boost, horizontalPanLockedRef?.current === true, panBounds.current);
+              const active = androidTwoFingerPan.current;
+              const tracksThisPair = active !== null
+                && ids.every((id) => active.ids.includes(id));
+              if (tracksThisPair && active) {
+                active.pinchChanged ||= didTwoFingerGestureChangeZoom(active.startDistance, distance);
+                const surface = active.surface;
+                const lockHorizontal = horizontalPanLockedRef?.current === true;
+                const beforeX = surface.scrollLeft;
+                const beforeY = surface.scrollTop;
+                const bounds = {
+                  maxX: Math.max(0, surface.scrollWidth - surface.clientWidth),
+                  maxY: Math.max(0, surface.scrollHeight - surface.clientHeight),
+                };
+                const nextX = clampFlingPosition(beforeX + (lockHorizontal ? 0 : dx), bounds.maxX);
+                const nextY = clampFlingPosition(beforeY + dy, bounds.maxY);
+                applyPointerPan(surface, dx, dy, 1, lockHorizontal, bounds);
+                active.samples = pushPointerPanSample(
+                  active.samples,
+                  now,
+                  nextX - beforeX,
+                  nextY - beforeY,
+                );
+              } else {
+                const elapsed = now - previousCenter.at;
+                const settings = scrollSettingsRef.current;
+                const gain = scrollGain(settings) * (1 - dragResistanceRef.current / 100);
+                const boost = gestureBoost(Math.hypot(dx, dy), elapsed, settings.acceleration, 0, 1.45);
+                applyPointerPan(e.currentTarget, dx, dy, gain * boost, horizontalPanLockedRef?.current === true, panBounds.current);
+              }
             }
             pinchCenter.current = { ...center, at: now };
             if (factor !== null) {
@@ -1639,6 +1763,7 @@ export function useInputMode(
     }
     if (e.pointerType === 'touch') {
       const isSyntheticCancel = e.type === 'pointercancel' && preserveCancel.current === e.pointerId;
+      finishAndroidTwoFingerPan(e.pointerId, e.type, e.clientX, e.clientY, performance.now());
       if (!isSyntheticCancel) {
         const alreadyEnded = screenTouchCandidate.current?.contacts.get(e.pointerId)?.endedAt != null;
         updateScreenTouchContact(e.pointerId, e.clientX, e.clientY, performance.now());

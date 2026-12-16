@@ -9,6 +9,8 @@ The user's existing settings remain the Stylus profile unchanged. Create the Fin
 
 Keep the existing Pen Only and Pen + Finger routes, and add Finger Only. Stylus contact wins over concurrent finger contact; never allow concurrent ink strokes. Keep two-finger pan and pinch gestures out of drawing. Windows input behavior remains unchanged. Do not add a native MotionEvent bridge unless real MatePad testing proves PointerEvents insufficient.
 
-**Why:** The user wants source-specific tool settings without weakening existing Android palm rejection or changing Windows behavior.
+In Pen + Finger mode, two-finger drags pan at 1:1 while contact remains; a fast release keeps Android fling momentum and may carry across multiple pages. Preserve pinch zoom when finger spacing changes. If the second touch converts an unfinished finger stroke to navigation, cancel that draft so it cannot leave stray ink.
 
-**How to apply:** Switch the active profile before the first stroke event, keep that profile fixed for the stroke, and verify regressions before real-device validation. Never claim MatePad testing unless it happened on the device.
+**Why:** The user wants source-specific tool settings without weakening existing Android palm rejection or changing Windows behavior. They explicitly want fast two-finger releases to keep momentum rather than stop immediately.
+
+**How to apply:** Switch the active profile before the first stroke event, keep that profile fixed for the stroke, test two-finger 1:1 panning, fast-release momentum, pinch zoom, and draft cancellation, and verify regressions before real-device validation. Never claim MatePad testing unless it happened on the device.

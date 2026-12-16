@@ -111,6 +111,27 @@ export function pointerPanVelocityFromSamples(samples: PointerPanSample[], relea
   return limitVelocity((last.x - first.x) / span, (last.y - first.y) / span);
 }
 
+/** Only Pen + Finger on Android turns a two-contact drag into a scroll fling. */
+export function shouldUseAndroidTwoFingerPanMomentum(input: {
+  androidAutoRouting: boolean;
+  pointerMode: 'scroll' | 'write';
+  fingerWritingEnabled: boolean;
+  fingerOnlyEnabled: boolean;
+  contactCount: number;
+}): boolean {
+  return input.androidAutoRouting
+    && input.pointerMode === 'write'
+    && input.fingerWritingEnabled
+    && !input.fingerOnlyEnabled
+    && input.contactCount === 2;
+}
+
+/** Ignore tiny finger-spacing noise, but treat deliberate spread/pinch as zoom. */
+export function didTwoFingerGestureChangeZoom(startDistance: number, currentDistance: number): boolean {
+  if (![startDistance, currentDistance].every(Number.isFinite) || startDistance <= 0 || currentDistance <= 0) return false;
+  return Math.abs(currentDistance - startDistance) > Math.max(4, startDistance * 0.02);
+}
+
 /** Keep ordinary pointer checks, with the Windows Wacom pen-tip fallback. */
 export function canStartPointerPan(input: {
   pointerType: string;
