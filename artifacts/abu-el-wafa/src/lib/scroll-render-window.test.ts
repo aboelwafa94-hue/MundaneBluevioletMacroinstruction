@@ -147,8 +147,8 @@ test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () =
   assert.match(workspace, /setRecentPdfPages\(docId, cachePages\)/);
   assert.match(canvas, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(canvas, /const quickPreview = async/);
-  assert.match(canvas, /const previewQueuePriority = \(\) => previewRenderPriority\(\s*androidDiagnosticsEnabled && isAppFastScrollActive\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*priorityRef\.current,/);
-  assert.match(canvas, /acquire\(previewQueuePriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, directPageJumpPreview \? 'page-jump' : 'preview'\);/);
+  assert.match(canvas, /const previewQueuePriority = \(\) => androidDiagnosticsEnabled && isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*previewRenderPriority\(priorityRef\.current\)/);
+  assert.match(canvas, /acquire\(previewQueuePriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, directPageJumpPreview \? 'page-jump' : visibleMotionPreview \? 'motion-preview' : 'preview'\);/);
   assert.match(canvas, /storePreview\(previewKey, renderCanvas/);
   assert.match(canvas, /getCachedPdfPreview\(previewKey\)/);
 });
