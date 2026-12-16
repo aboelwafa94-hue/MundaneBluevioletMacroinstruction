@@ -11530,6 +11530,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       onPressureReport={p.onPressureReport}
     />
   );
+  const softenAndroidFullscreenPdfEdge = p.kind === 'pdf'
+    && p.fullscreen
+    && isAndroidTauriRuntime();
 
   return (
     <div
@@ -11548,7 +11551,19 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
           : 'rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
         p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
         p.current && !p.fullBleed && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
-      style={{ top: Math.round(p.top), left: Math.round(p.left), width: p.cssW, height: p.cssH, contain: 'layout', scrollSnapAlign: p.snap ? 'start' : undefined }}
+      style={{
+        top: Math.round(p.top),
+        left: Math.round(p.left),
+        width: p.cssW,
+        height: p.cssH,
+        contain: 'layout',
+        scrollSnapAlign: p.snap ? 'start' : undefined,
+        boxShadow: softenAndroidFullscreenPdfEdge
+          ? p.current
+            ? '0 3px 14px -10px hsl(222 60% 2% / 0.3), 0 0 0 1px hsl(var(--petrol) / 0.45)'
+            : '0 3px 14px -10px hsl(222 60% 2% / 0.3), 0 0 0 1px hsl(220 30% 30% / 0.18)'
+          : undefined,
+      }}
     >
       <div
         className={cn('absolute', (p.sideRoom ?? 0) > 0 ? 'overflow-visible' : 'overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
