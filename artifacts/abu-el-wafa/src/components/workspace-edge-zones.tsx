@@ -62,7 +62,7 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
         if (action === 'none') return null;
         const isLeft = edge === 'left';
         const swipePosition = isLeft
-          ? (android ? 'left-7' : 'left-5')
+          ? (android ? 'left-0' : 'left-5')
           : (android ? 'right-7' : 'right-5');
 
         if (mode === 'edge') {

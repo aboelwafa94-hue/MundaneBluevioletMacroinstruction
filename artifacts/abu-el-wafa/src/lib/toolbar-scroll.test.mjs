@@ -119,6 +119,15 @@ test('Huawei radial keeps touch selection taps distinct from swipes on tool icon
     'mouse swipe behavior stays unchanged');
 });
 
+test('Android Huawei radial gives stylus and finger taps extra room before treating them as swipes', () => {
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'touch', startsOnButton: true, androidTouch: true }), 34);
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'pen', startsOnButton: true, androidTouch: true }), 24);
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'touch', startsOnButton: false, androidTouch: true }), 14,
+    'swiping from the arc track keeps its existing threshold');
+  assert.equal(radialSwipeStartThreshold({ pointerType: 'pen', startsOnButton: true }), 14,
+    'Windows and non-Android stylus behavior stays unchanged');
+});
+
 test('Huawei radial swipe accepts primary mouse, pen, and touch but not option controls', () => {
   for (const pointerType of ['mouse', 'pen', 'touch']) {
     assert.equal(shouldStartRadialSwipe({

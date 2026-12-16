@@ -3530,6 +3530,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         pointerType: e.pointerType,
         startsOnButton: st.startsOnButton,
         fallbackThreshold: 12,
+        androidTouch: p.androidRuntime,
       })) {
         st.dragging = true;
         beginRadialSwipe();
@@ -4231,6 +4232,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
       if (!start.axis && Math.hypot(deltaX, deltaY) >= radialSwipeStartThreshold({
         pointerType: nativeEvent.pointerType,
         startsOnButton: isArcToolButton,
+        androidTouch: p.androidRuntime,
       })) {
         start.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? 'horizontal' : 'vertical';
       }

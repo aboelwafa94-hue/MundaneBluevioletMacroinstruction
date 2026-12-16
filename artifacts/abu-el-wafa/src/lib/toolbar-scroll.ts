@@ -86,7 +86,12 @@ export function radialSwipeStartThreshold(input: {
   pointerType: string;
   startsOnButton: boolean;
   fallbackThreshold?: number;
+  androidTouch?: boolean;
 }): number {
+  if (input.androidTouch && input.startsOnButton) {
+    if (input.pointerType === 'touch') return 34;
+    if (input.pointerType === 'pen') return 24;
+  }
   return input.pointerType === 'touch' && input.startsOnButton
     ? 22
     : Math.max(0, input.fallbackThreshold ?? 14);

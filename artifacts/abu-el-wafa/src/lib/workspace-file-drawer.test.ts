@@ -349,6 +349,8 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(edgeZones, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
   assert.match(edgeZones, /const edges: Array<\{ edge: WorkspaceFileDrawerEdge; action: WorkspaceFileDrawerAction; label: string \}> = \[\s*\{ edge: 'left'[\s\S]*?\{ edge: 'right'/);
   assert.match(edgeZones, /pointer-events-auto absolute z-\[80\] touch-pan-y bg-transparent/);
+  assert.match(edgeZones, /android \? 'left-0' : 'left-5'/, 'Android left-edge swipe target starts at the screen edge');
+  assert.match(edgeZones, /android \? 'right-7' : 'right-5'/, 'Right edge and non-Android positions remain unchanged');
   assert.match(edgeZones, /height: resolveEdgeHandleHeight\(handleLengthPercent\)/);
   assert.match(edgeZones, /height: `\$\{settings\.lengthPct\}%`/);
   assert.match(workspace, /<WorkspaceEdgeZones[\s\S]*?onBegin=\{beginEdgeGesture\}/);
