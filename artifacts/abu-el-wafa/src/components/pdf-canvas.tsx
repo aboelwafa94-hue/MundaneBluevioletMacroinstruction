@@ -177,7 +177,7 @@ function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined
   }
 }
 
-type PdfRenderKind = 'full' | 'preview' | 'page-jump' | 'tile';
+type PdfRenderKind = 'full' | 'preview' | 'motion-preview' | 'page-jump' | 'tile';
 type RenderJob = {
   priority: () => number;
   kind: PdfRenderKind;
@@ -532,6 +532,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   onCanvasRenderedRef.current = onCanvasRendered;
   const retryAfterHoldRef = useRef(false);
   const pageJumpPreviewRequestRef = useRef<(() => void) | null>(null);
+  const motionPreviewRequestRef = useRef<(() => void) | null>(null);
   const previewInFlightRef = useRef<{ key: string; token: object } | null>(null);
   const paintedRasterKeyRef = useRef<string | null>(null);
   const paintedFrameRef = useRef<'empty' | 'preview' | 'raster'>('empty');
@@ -1457,7 +1458,8 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     };
     let previewFlightToken: object | null = null;
     // A page with no cached pixels may get a small preview while idle. During
-    // Android drag/fling, only reuse existing pixels and do not start raster work.
+    // Android drag/fling, allow only small previews for visible cache misses;
+    // keep full-quality and offscreen raster work paused.
     const quickPreview = async () => {
       const canvas = ref.current;
       if (!canvas || (androidDiagnosticsEnabled
@@ -1467,7 +1469,13 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           ? previewInFlightRef.current?.key === previewKey
           : previewInFlightRef.current !== null)) return;
       const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef.current;
-      if (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !directPageJumpPreview) return;
+      const visibleMotionPreview = androidDiagnosticsEnabled
+        && isAppScrollRenderHeld()
+        && motionPreviewPriorityRef.current <= 1
+        && !isAppInteractionRenderHeld()
+        && !isAppPinchZoomActive();
+      const allowMotionPreview = directPageJumpPreview || visibleMotionPreview;
+      if (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !allowMotionPreview) return;
       const flightToken = {};
       previewFlightToken = flightToken;
       previewInFlightRef.current = { key: previewKey, token: flightToken };
@@ -1479,19 +1487,17 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       try {
         // The active page gets the first preview slot. Other visible pages
         // follow it before background pages can use a slot.
-        const previewQueuePriority = () => previewRenderPriority(
-          androidDiagnosticsEnabled && isAppFastScrollActive()
-            ? motionPreviewPriorityRef.current
-            : priorityRef.current,
-        );
+        const previewQueuePriority = () => androidDiagnosticsEnabled && isAppScrollRenderHeld()
+          ? motionPreviewPriorityRef.current
+          : previewRenderPriority(priorityRef.current);
         release = await acquire(previewQueuePriority, controller.signal, () => {
           cancelledForHold = true;
           retryAfterHoldRef.current = true;
-        }, directPageJumpPreview ? 'page-jump' : 'preview');
+        }, directPageJumpPreview ? 'page-jump' : visibleMotionPreview ? 'motion-preview' : 'preview');
         if (controller.signal.aborted) return;
         page = await withTimeout(pdf.getPage(pageNumber), PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
         if (controller.signal.aborted
-          || (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !directPageJumpPreview)) return;
+          || (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !allowMotionPreview)) return;
         const base = page.getViewport({ scale: 1 });
         const previewWidth = androidDiagnosticsEnabled ? PDF_DISK_PREVIEW_MAX_WIDTH : THUMB_MAX_WIDTH;
         const viewport = page.getViewport({ scale: Math.min(1, previewWidth / Math.max(1, base.width)) });
@@ -1513,7 +1519,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         task = previewTask;
         const activeTask: ActivePageRender = {
           priority: previewQueuePriority,
-          kind: directPageJumpPreview ? 'page-jump' : 'preview',
+          kind: directPageJumpPreview ? 'page-jump' : visibleMotionPreview ? 'motion-preview' : 'preview',
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
@@ -1537,6 +1543,19 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           paintedRasterKeyRef.current = null;
           paintedFrameRef.current = 'preview';
           setBusy(false);
+          if (androidDiagnosticsEnabled) {
+            recordAndroidPdfPageRenderEvent({
+              pageNumber,
+              phase: 'preview-painted',
+              scale: rasterScale,
+              devicePixelRatio: window.devicePixelRatio || 1,
+              maxDpr,
+              priority: priorityRef.current,
+              scrollHeld: isAppScrollRenderHeld(),
+              source: visibleMotionPreview ? 'motion-preview' : 'generated-preview',
+              durationMs: performance.now() - previewStartedAt,
+            });
+          }
         }
         storePreview(previewKey, small, {
           docId,
@@ -1558,20 +1577,31 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         small.height = 0;
       }
     };
-    // During Android motion, show cached previews but do not generate new ones.
+    // During Android motion, fill visible cache misses with tiny previews only.
     const shouldGenerateNewPreview = !androidDiagnosticsEnabled
       || pageJumpPreviewRef.current
-      || (!isAppScrollRenderHeld() && shouldGeneratePdfQuickPreview(priorityRef.current));
+      || (isAppScrollRenderHeld()
+        ? motionPreviewPriorityRef.current <= 1
+          && !isAppInteractionRenderHeld()
+          && !isAppPinchZoomActive()
+        : shouldGeneratePdfQuickPreview(priorityRef.current));
     if ((pageChanged || scaleChanged || rotationChanged || cacheInvalidated)
       && shouldGenerateNewPreview) void quickPreview();
     const requestPageJumpPreview = () => {
       if (controller.signal.aborted || !androidDiagnosticsEnabled || !pageJumpPreviewRef.current) return;
       void quickPreview();
     };
+    const requestVisibleMotionPreview = () => {
+      if (controller.signal.aborted || !androidDiagnosticsEnabled || !isAppScrollRenderHeld()
+        || motionPreviewPriorityRef.current > 1
+        || isAppInteractionRenderHeld() || isAppPinchZoomActive()) return;
+      void quickPreview();
+    };
     pageJumpPreviewRequestRef.current = requestPageJumpPreview;
+    motionPreviewRequestRef.current = requestVisibleMotionPreview;
     requestPageJumpPreview();
-    // Visible cached pixels stay on screen during motion; new PDF.js work waits
-    // until the drag/fling hold is released.
+    // Reuse cached pixels during motion; visible cache misses get only a small
+    // preview while the full-quality raster waits for the drag/fling to settle.
     installScrollActivityListener();
     let timer = 0;
     const scheduleRender = () => {
@@ -1622,6 +1652,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     scheduleRender();
     return () => {
       if (pageJumpPreviewRequestRef.current === requestPageJumpPreview) pageJumpPreviewRequestRef.current = null;
+      if (motionPreviewRequestRef.current === requestVisibleMotionPreview) motionPreviewRequestRef.current = null;
       if (previewFlightToken && previewInFlightRef.current?.token === previewFlightToken) {
         previewInFlightRef.current = null;
       }
@@ -1634,6 +1665,12 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   useEffect(() => {
     if (pageJumpPreview) pageJumpPreviewRequestRef.current?.();
   }, [pageJumpPreview]);
+
+  useEffect(() => {
+    if (androidRuntime && isAppScrollRenderHeld() && motionPreviewPriority <= 1) {
+      motionPreviewRequestRef.current?.();
+    }
+  }, [androidRuntime, motionPreviewPriority, priority]);
 
   // Free the bitmap promptly when the slot unmounts.
   useEffect(() => () => {

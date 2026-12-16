@@ -5,7 +5,7 @@ import {
 } from './app-render-holds';
 import { schedulePdfRenderContinuation, shouldPausePdfRender } from './pdf-render-scheduling';
 
-test('slow Android dragging pauses new raster work until the motion hold ends', () => {
+test('slow Android dragging allows visible motion previews but pauses full rasters', () => {
   setAppScrollRenderHold(false);
   setAppScrollRenderHold(true, false);
   try {
@@ -17,11 +17,15 @@ test('slow Android dragging pauses new raster work until the motion hold ends', 
     assert.equal(shouldPausePdfRender(2, true, 'tile'), true);
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
     assert.equal(shouldPausePdfRender(-2, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(0, true, 'motion-preview'), false);
+    assert.equal(shouldPausePdfRender(1, true, 'motion-preview'), false);
+    assert.equal(shouldPausePdfRender(2, true, 'motion-preview'), true);
     assert.equal(shouldPausePdfRender(0, true, 'page-jump'), false);
     assert.equal(shouldPausePdfRender(1, true, 'page-jump'), true);
     setAppInteractionRenderHold('writing-page', true);
     assert.equal(shouldPausePdfRender(0, true), true);
     assert.equal(shouldPausePdfRender(1, true), true);
+    assert.equal(shouldPausePdfRender(0, true, 'motion-preview'), true);
     setAppInteractionRenderHold('writing-page', false);
   } finally {
     setAppScrollRenderHold(false);
@@ -32,7 +36,7 @@ test('slow Android dragging pauses new raster work until the motion hold ends', 
   assert.equal(shouldPausePdfRender(-1, true, 'preview'), false);
 });
 
-test('released Android flings keep all raster work paused and preserve direct page jumps', () => {
+test('released Android flings keep full rasters paused and preserve visible previews and page jumps', () => {
   setAppScrollRenderHold(false);
   setAppScrollRenderHold(true, true);
   try {
@@ -44,10 +48,14 @@ test('released Android flings keep all raster work paused and preserve direct pa
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
     assert.equal(shouldPausePdfRender(-2, true, 'preview'), true);
     assert.equal(shouldPausePdfRender(-1, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(0, true, 'motion-preview'), false);
+    assert.equal(shouldPausePdfRender(1, true, 'motion-preview'), false);
+    assert.equal(shouldPausePdfRender(2, true, 'motion-preview'), true);
     assert.equal(shouldPausePdfRender(-0.25, true, 'tile'), true);
     assert.equal(shouldPausePdfRender(0.75, true, 'tile'), true);
     setAppInteractionRenderHold('writing-page', true);
     assert.equal(shouldPausePdfRender(-3, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(0, true, 'motion-preview'), true);
     assert.equal(shouldPausePdfRender(-0.25, true, 'tile'), true);
     assert.equal(shouldPausePdfRender(0.75, true, 'tile'), true);
     setAppInteractionRenderHold('writing-page', false);
@@ -83,6 +91,7 @@ test('Android PDF raster work pauses during pinch zoom but other platforms do no
   try {
     assert.equal(shouldPausePdfRender(0, true), true);
     assert.equal(shouldPausePdfRender(1, true, 'preview'), true);
+    assert.equal(shouldPausePdfRender(0, true, 'motion-preview'), true);
     assert.equal(shouldPausePdfRender(0, true, 'tile'), false);
     assert.equal(shouldPausePdfRender(1, true, 'tile'), false);
     assert.equal(shouldPausePdfRender(2, true, 'tile'), true);

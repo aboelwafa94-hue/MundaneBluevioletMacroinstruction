@@ -45,7 +45,13 @@ export type AndroidPdfPageRenderPhase =
   | 'rendered'
   | 'failed'
   | 'cancelled';
-export type AndroidPdfPageRenderSource = 'raster-cache' | 'memory-preview' | 'disk-preview' | 'disk-miss';
+export type AndroidPdfPageRenderSource =
+  | 'raster-cache'
+  | 'memory-preview'
+  | 'disk-preview'
+  | 'disk-miss'
+  | 'generated-preview'
+  | 'motion-preview';
 export type AndroidPdfPageCancellationReason =
   | 'scroll-hold'
   | 'pinch-zoom-hold'

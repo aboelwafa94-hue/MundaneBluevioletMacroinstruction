@@ -5,7 +5,7 @@ import {
 export function shouldPausePdfRender(
   priority: number,
   androidRuntime: boolean,
-  kind: 'full' | 'preview' | 'page-jump' | 'tile' = 'full',
+  kind: 'full' | 'preview' | 'motion-preview' | 'page-jump' | 'tile' = 'full',
 ): boolean {
   if (androidRuntime && isAppPinchZoomActive()) return kind !== 'tile' || priority > 1;
   if (!androidRuntime && isAppScrollRenderHeld()) {
@@ -19,6 +19,7 @@ export function shouldPausePdfRender(
   // use already-painted pixels/previews, then rasterize after the fling settles.
   if (androidRuntime && isAppScrollRenderHeld()) {
     if (kind === 'page-jump') return priority !== 0;
+    if (kind === 'motion-preview') return priority > 1 || isAppInteractionRenderHeld();
     return true;
   }
   return shouldPauseBackgroundRender(priority);

@@ -113,7 +113,7 @@ export function previewRenderPriority(pagePriority: number): number {
   return -2;
 }
 
-/** A newly generated thumbnail must never take the slot ahead of the active page raster. */
+/** Outside motion, thumbnails must not take the slot ahead of active-page rasters. */
 export function shouldGeneratePdfQuickPreview(pagePriority: number): boolean {
   return Number.isFinite(pagePriority) && pagePriority >= 2;
 }
