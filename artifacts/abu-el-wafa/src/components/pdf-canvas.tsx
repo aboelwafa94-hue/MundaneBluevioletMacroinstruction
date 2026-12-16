@@ -200,6 +200,25 @@ const activePageRenders = new Set<ActivePageRender>();
 let queueSequence = 0;
 let queueDraining = false;
 let queueDrainRequested = false;
+export function getPdfRenderQueueSnapshot() {
+  const activeKinds = [...activePageRenders].map((task) => task.kind);
+  const queuedKinds = queue.filter((job) => !job.cancelled).map((job) => job.kind);
+  const count = (kinds: PdfRenderKind[], predicate: (kind: PdfRenderKind) => boolean) =>
+    kinds.filter(predicate).length;
+  const isPreview = (kind: PdfRenderKind) =>
+    kind === 'preview' || kind === 'motion-preview' || kind === 'page-jump';
+  return {
+    activeRenderSlots: active,
+    activePdfjsTasks: activeKinds.length,
+    queuedRenderJobs: queuedKinds.length,
+    activeFullRenders: count(activeKinds, (kind) => kind === 'full'),
+    activePreviewRenders: count(activeKinds, isPreview),
+    activeTileRenders: count(activeKinds, (kind) => kind === 'tile'),
+    queuedFullRenders: count(queuedKinds, (kind) => kind === 'full'),
+    queuedPreviewRenders: count(queuedKinds, isPreview),
+    queuedTileRenders: count(queuedKinds, (kind) => kind === 'tile'),
+  };
+}
 /** Full rasters at this priority are offscreen prefetch; previews use distinct motion rules. */
 export function setPdfRenderHold(hold: boolean, fast?: boolean) {
   setAppScrollRenderHold(hold, fast);

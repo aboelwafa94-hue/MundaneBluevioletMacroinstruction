@@ -13,7 +13,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, ScanText,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
 } from 'lucide-react';
-import { getPdfLiveCanvasBytes, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
+import { getPdfLiveCanvasBytes, getPdfRenderQueueSnapshot, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
 import {
   startAndroidPdfPreviewIndexing,
 } from '@/lib/pdf-preview-indexer';
@@ -333,6 +333,26 @@ type AndroidPdfScrollTrace = {
   scrollStartTop: number;
   scrollEndTop: number;
   scrollEventCount: number;
+  axisPosition: number;
+  totalScrollDistancePx: number;
+  maxScrollSpeedPxPerMs: number;
+  slowScrollEventCount: number;
+  fastScrollEventCount: number;
+  scrollDirection?: 'up' | 'down' | 'left' | 'right' | 'mixed';
+  rangeSyncCount: number;
+  rangeSyncTotalMs: number;
+  rangeSyncMaxMs: number;
+  frameMeasureCount: number;
+  frameMeasureTotalMs: number;
+  frameMeasureMaxMs: number;
+  touchPointerEventCount: number;
+  touchDomEventCount: number;
+  penEventCount: number;
+  penFrameCount: number;
+  penStallCount: number;
+  virtualizationCheckCount: number;
+  virtualizationMissingCheckCount: number;
+  virtualizationTransientMissingPages: number;
   pageLeftStart: number;
   pageLeftEnd: number;
   pageWidthStart: number;
@@ -3918,6 +3938,7 @@ function Workspace({
     writeJSON(FULLSCREEN_PAGE_CONTROLS_KEY, fullscreenPageControlsLevel);
   }, [fullscreenPageControlsLevel]);
   const [range, setRange] = useState({ vf: 0, vl: 0 });
+  const lastVirtualizationCheckKeyRef = useRef('');
   const [scrollPad, setScrollPad] = useState<RenderWindowPadding>(() => androidAutoInputRouting
     ? NO_RENDER_PADDING
     : { back: BASE_RENDER_PADDING, fwd: BASE_RENDER_PADDING });
@@ -5863,6 +5884,86 @@ function Workspace({
   const didInit = useRef(false);
   const rafId = useRef(0);
 
+  const scheduleAndroidPdfVirtualizationCheck = useCallback((visibleFirst: number, visibleLast: number) => {
+    if (!performanceSettings.frameTiming || !pdf || !isAndroidTauriRuntime()
+      || layer !== 'page' || meta?.kind !== 'pdf' || visibleLast < visibleFirst) return;
+    const rangeKey = `${docId}:${visibleFirst}:${visibleLast}`;
+    if (lastVirtualizationCheckKeyRef.current === rangeKey) return;
+    lastVirtualizationCheckKeyRef.current = rangeKey;
+    const checkStillVisible = () => {
+      const el = containerRef.current;
+      const currentLayout = layoutRef.current;
+      if (!el || !currentLayout || !currentLayout.tops.length) return false;
+      const starts = isPdfFullscreen ? currentLayout.tops : currentLayout.horizontal ? currentLayout.lefts : currentLayout.tops;
+      const extents = isPdfFullscreen ? currentLayout.hs : currentLayout.horizontal ? currentLayout.ws : currentLayout.hs;
+      const position = isPdfFullscreen ? el.scrollTop : currentLayout.horizontal ? el.scrollLeft : el.scrollTop;
+      const viewport = isPdfFullscreen ? el.clientHeight || 1
+        : currentLayout.horizontal ? el.clientWidth || 1 : el.clientHeight || 1;
+      const visible = getVisiblePdfPageRange(starts, extents, position, viewport, isPdfFullscreen ? undefined : 0.38);
+      let first = visible.first;
+      if (!isPdfFullscreen && activeTurnMode === 'spread') {
+        while (first > 0 && starts[first - 1] === starts[first]) first -= 1;
+      }
+      return first === visibleFirst && visible.last === visibleLast;
+    };
+    const getMissingPages = () => {
+      const el = containerRef.current;
+      if (!el || !checkStillVisible()) return null;
+      const missing: number[] = [];
+      for (let index = visibleFirst; index <= visibleLast; index += 1) {
+        const pageNumber = index + 1;
+        if (!el.querySelector(`[data-testid="canvas-pdf-page-${pageNumber}"]`)) missing.push(pageNumber);
+      }
+      return missing;
+    };
+    requestAnimationFrame(() => {
+      const firstCheck = getMissingPages();
+      if (firstCheck === null) return;
+      if (firstCheck.length === 0) {
+        const trace = androidPdfScrollTraceRef.current;
+        if (trace) trace.virtualizationCheckCount += 1;
+        return;
+      }
+      requestAnimationFrame(() => {
+        const secondCheck = getMissingPages();
+        if (secondCheck === null) return;
+        const trace = androidPdfScrollTraceRef.current;
+        if (trace) {
+          trace.virtualizationCheckCount += 1;
+          if (secondCheck.length === 0) trace.virtualizationTransientMissingPages += firstCheck.length;
+          else trace.virtualizationMissingCheckCount += 1;
+        }
+        if (secondCheck.length > 0) {
+          recordAndroidPdfPageRenderEvent({
+            pageNumber: secondCheck[0],
+            phase: 'virtualization-check',
+            visiblePageFirst: visibleFirst + 1,
+            visiblePageLast: visibleLast + 1,
+            visiblePageCount: visibleLast - visibleFirst + 1,
+            mountedVisiblePageCount: visibleLast - visibleFirst + 1 - secondCheck.length,
+            missingVisiblePageCount: secondCheck.length,
+            virtualizationCheckDelayFrames: 2,
+          });
+        }
+      });
+    });
+  }, [activeTurnMode, docId, isPdfFullscreen, layer, meta?.kind, pdf, performanceSettings.frameTiming]);
+
+  const recordAndroidPdfScrollWork = useCallback((kind: 'range-sync' | 'frame-measure', durationMs: number) => {
+    if (!performanceSettings.frameTiming || !isAndroidTauriRuntime() || layer !== 'page' || meta?.kind !== 'pdf') return;
+    const trace = androidPdfScrollTraceRef.current;
+    if (!trace || !Number.isFinite(durationMs) || durationMs < 0) return;
+    if (kind === 'range-sync') {
+      trace.rangeSyncCount += 1;
+      trace.rangeSyncTotalMs += durationMs;
+      trace.rangeSyncMaxMs = Math.max(trace.rangeSyncMaxMs, durationMs);
+    } else {
+      trace.frameMeasureCount += 1;
+      trace.frameMeasureTotalMs += durationMs;
+      trace.frameMeasureMaxMs = Math.max(trace.frameMeasureMaxMs, durationMs);
+    }
+  }, [layer, meta?.kind, performanceSettings.frameTiming]);
+
   const measure = useCallback(() => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;
@@ -5915,6 +6016,7 @@ function Workspace({
       const vl = visible.last;
       const current = visible.current;
       const activePage = current + 1;
+      scheduleAndroidPdfVirtualizationCheck(vf, vl);
       fullscreenAnchor.current = pageAnchorAtViewportCenter({
         pageLeft: Lo.lefts[current] ?? 0,
         pageTop: Lo.tops[current] ?? 0,
@@ -5957,6 +6059,7 @@ function Workspace({
       cur = rowStart === currentRowStart ? page - 1 : rowStart;
     }
     anchor.current = { i: vf, off: (position - starts[vf]) / Math.max(1, extents[vf]) };
+    if (layer === 'page' && meta?.kind === 'pdf') scheduleAndroidPdfVirtualizationCheck(vf, vl);
     setRange((r) => (r.vf === vf && r.vl === vl ? r : { vf, vl }));
     if (performance.now() > navLock.current) {
       navTarget.current = null;
@@ -5966,7 +6069,7 @@ function Workspace({
       navigationPageRef.current = cur + 1;
       setPage(cur + 1);
     }
-  }, [activeTurnMode, androidAutoInputRouting, isPdfFullscreen, page, meta?.kind, requestPptxTransition]);
+  }, [activeTurnMode, androidAutoInputRouting, isPdfFullscreen, page, meta?.kind, requestPptxTransition, scheduleAndroidPdfVirtualizationCheck]);
   const syncVisibleRangeOnScroll = useCallback(() => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;
@@ -6000,6 +6103,7 @@ function Workspace({
     currentLayout: Layout,
     observedScrollLeft: number,
     observedScrollTop: number,
+    fastScroll?: boolean,
   ) => {
     if (!isAndroidTauriRuntime() || layer !== 'page' || meta?.kind !== 'pdf') return;
     const now = performance.now();
@@ -6008,6 +6112,7 @@ function Workspace({
     const pageLeft = currentLayout.lefts[pageIndex] ?? 0;
     const pageWidth = currentLayout.ws[pageIndex] ?? 0;
     const pageHeight = currentLayout.hs[pageIndex] ?? 0;
+    const axisPosition = currentLayout.horizontal ? observedScrollLeft : observedScrollTop;
     const trace = androidPdfScrollTraceRef.current;
     if (!trace) {
       androidPdfScrollTraceRef.current = {
@@ -6022,6 +6127,28 @@ function Workspace({
         scrollStartTop: observedScrollTop,
         scrollEndTop: observedScrollTop,
         scrollEventCount: 1,
+        axisPosition,
+        totalScrollDistancePx: 0,
+        maxScrollSpeedPxPerMs: 0,
+        slowScrollEventCount: fastScroll ? 0 : 1,
+        fastScrollEventCount: fastScroll ? 1 : 0,
+        scrollDirection: currentLayout.horizontal
+          ? scrollDirectionRef.current > 0 ? 'right' : 'left'
+          : scrollDirectionRef.current > 0 ? 'down' : 'up',
+        rangeSyncCount: 0,
+        rangeSyncTotalMs: 0,
+        rangeSyncMaxMs: 0,
+        frameMeasureCount: 0,
+        frameMeasureTotalMs: 0,
+        frameMeasureMaxMs: 0,
+        touchPointerEventCount: 0,
+        touchDomEventCount: 0,
+        penEventCount: 0,
+        penFrameCount: 0,
+        penStallCount: 0,
+        virtualizationCheckCount: 0,
+        virtualizationMissingCheckCount: 0,
+        virtualizationTransientMissingPages: 0,
         pageLeftStart: pageLeft,
         pageLeftEnd: pageLeft,
         pageWidthStart: pageWidth,
@@ -6036,6 +6163,21 @@ function Workspace({
         scrollHeld: isAppScrollRenderHeld(),
       };
     } else {
+      const elapsedMs = Math.max(1, now - trace.lastAt);
+      const axisDelta = axisPosition - trace.axisPosition;
+      const absoluteDistance = Math.abs(axisDelta);
+      trace.totalScrollDistancePx += absoluteDistance;
+      trace.maxScrollSpeedPxPerMs = Math.max(trace.maxScrollSpeedPxPerMs, absoluteDistance / elapsedMs);
+      trace.axisPosition = axisPosition;
+      if (fastScroll) trace.fastScrollEventCount += 1;
+      else trace.slowScrollEventCount += 1;
+      if (absoluteDistance > 0.1) {
+        const direction = currentLayout.horizontal
+          ? axisDelta > 0 ? 'right' : 'left'
+          : axisDelta > 0 ? 'down' : 'up';
+        if (trace.scrollDirection && trace.scrollDirection !== direction) trace.scrollDirection = 'mixed';
+        else trace.scrollDirection = direction;
+      }
       trace.lastAt = now;
       trace.endPageNumber = pageNumber;
       trace.scrollEndLeft = observedScrollLeft;
@@ -6079,6 +6221,28 @@ function Workspace({
         scrollStartTop: pending.scrollStartTop,
         scrollEndTop: pending.scrollEndTop,
         scrollEventCount: pending.scrollEventCount,
+        motionProfile: pending.fastScrollEventCount > 0 && pending.slowScrollEventCount > 0
+          ? 'mixed' : pending.fastScrollEventCount > 0 ? 'fast' : 'slow',
+        scrollDirection: pending.scrollDirection,
+        maxScrollSpeedPxPerMs: pending.maxScrollSpeedPxPerMs,
+        averageScrollSpeedPxPerMs: pending.totalScrollDistancePx
+          / Math.max(1, pending.lastAt - pending.startedAt),
+        slowScrollEventCount: pending.slowScrollEventCount,
+        fastScrollEventCount: pending.fastScrollEventCount,
+        rangeSyncCount: pending.rangeSyncCount,
+        rangeSyncTotalMs: pending.rangeSyncTotalMs,
+        rangeSyncMaxMs: pending.rangeSyncMaxMs,
+        frameMeasureCount: pending.frameMeasureCount,
+        frameMeasureTotalMs: pending.frameMeasureTotalMs,
+        frameMeasureMaxMs: pending.frameMeasureMaxMs,
+        virtualizationCheckCount: pending.virtualizationCheckCount,
+        virtualizationMissingCheckCount: pending.virtualizationMissingCheckCount,
+        virtualizationTransientMissingPages: pending.virtualizationTransientMissingPages,
+        touchPointerEvents: pending.touchPointerEventCount,
+        touchDomEvents: pending.touchDomEventCount,
+        penEvents: pending.penEventCount,
+        penFrames: pending.penFrameCount,
+        penStalls: pending.penStallCount,
         pageLeftStart: pending.pageLeftStart,
         pageLeftEnd: pending.pageLeftEnd,
         pageWidthStart: pending.pageWidthStart,
@@ -6098,7 +6262,7 @@ function Workspace({
       flush,
       SCROLL_SETTLE_IDLE_MS + 24,
     );
-  }, [layer, meta?.kind]);
+  }, [layer, meta?.kind, performanceSettings.frameTiming]);
   const onScroll = useCallback(() => {
     const el = containerRef.current;
     const Lo = layoutRef.current;
@@ -6142,7 +6306,7 @@ function Workspace({
     if (el && Lo && layer === 'page' && meta?.kind === 'pdf') {
       // Capture the position before the horizontal-lock correction below; that
       // correction is a safety behavior and must not hide the user's raw X drift.
-      sampleAndroidPdfScroll(el, Lo, el.scrollLeft, el.scrollTop);
+      sampleAndroidPdfScroll(el, Lo, el.scrollLeft, el.scrollTop, fastScroll);
     }
     if (el) {
       if (horizontalPanLockedRef.current && el.scrollWidth > el.clientWidth) {
@@ -6158,13 +6322,21 @@ function Workspace({
     // measure(). Avoid calculating the visible range a second time per scroll
     // event while it runs; the frame measurement still mounts pages in time.
     if (!androidAutoInputRouting || !androidFlingRenderHoldRef.current) {
+      const rangeSyncStartedAt = performanceSettings.frameTiming ? performance.now() : 0;
       syncVisibleRangeOnScroll();
+      if (performanceSettings.frameTiming) {
+        recordAndroidPdfScrollWork('range-sync', performance.now() - rangeSyncStartedAt);
+      }
     }
     scheduleViewSave();
     if (rafId.current) return;
     rafId.current = requestAnimationFrame(() => {
       rafId.current = 0;
+      const frameMeasureStartedAt = performanceSettings.frameTiming ? performance.now() : 0;
       measure();
+      if (performanceSettings.frameTiming) {
+        recordAndroidPdfScrollWork('frame-measure', performance.now() - frameMeasureStartedAt);
+      }
       const el = containerRef.current;
       const currentLayout = layoutRef.current;
       if (el && currentLayout) {
@@ -6176,7 +6348,7 @@ function Workspace({
         };
       }
     });
-  }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, sampleAndroidPdfScroll, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
+  }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, performanceSettings.frameTiming, recordAndroidPdfScrollWork, sampleAndroidPdfScroll, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
   useEffect(() => () => {
     if (androidPdfScrollTraceFlushTimerRef.current !== null) {
@@ -6210,15 +6382,45 @@ function Workspace({
     let fixedWindow = 0;
     let lastScrollAt = 0;
     let lastTouchEventAt = 0;
+    let lastTouchDomEventAt = -Infinity;
+    let lastPenEventAt = 0;
     let lastFrameAt: number | null = null;
     let sampleStartedAt: number | null = null;
     let intervals: number[] = [];
-    let pendingTouchAt: number | null = null;
+    let pendingInputs: Array<{ kind: 'touch' | 'pen'; at: number }> = [];
     const touchToRafSamples: number[] = [];
+    const penToRafSamples: number[] = [];
+    const touchPointers = new Set<number>();
+    const penPointers = new Set<number>();
+    let activeDomTouches = 0;
+    let touchPointerEvents = 0;
+    let touchDomEvents = 0;
+    let penEvents = 0;
+    let touchActiveFrames = 0;
+    let touchActiveStalls = 0;
+    let penActiveFrames = 0;
+    let penActiveStalls = 0;
+    let slowScrollFrames = 0;
+    let slowScrollStalls = 0;
+    let fastScrollFrames = 0;
+    let fastScrollStalls = 0;
+    let longTaskCount = 0;
+    let longTaskObserverAvailable = false;
+    let longTaskObserver: PerformanceObserver | null = null;
+    const isTouchActive = () => touchPointers.size > 0 || activeDomTouches > 0;
+    const isPenActive = () => penPointers.size > 0;
+    const eventTimeInPerformanceClock = (rawTimestamp: number, now: number) => {
+      if (!Number.isFinite(rawTimestamp)) return null;
+      const converted = rawTimestamp > now + 1000 ? rawTimestamp - performance.timeOrigin : rawTimestamp;
+      if (!Number.isFinite(converted) || converted < 0 || converted > now + 5 || now - converted > 10_000) return null;
+      return Math.min(now, converted);
+    };
     const finishSample = () => {
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       lastFrameAt = null;
+      longTaskObserver?.disconnect();
+      longTaskObserver = null;
       const cache = getPdfImageCacheStats();
       const androidMemory = getLatestAndroidPdfMemoryStatus();
       const runtimeInfo = getPdfRuntimeInfo();
@@ -6241,6 +6443,20 @@ function Workspace({
         pdfPreviewSampleCount: renderStats.previewCount,
         pdfPreviewP95Ms: renderStats.previewP95Ms ?? undefined,
         touchToRafMs: touchToRafSamples,
+        touchPointerEvents,
+        touchDomEvents,
+        penEvents,
+        penToRafMs: penToRafSamples,
+        touchActiveFrames,
+        touchActiveStalls,
+        penActiveFrames,
+        penActiveStalls,
+        slowScrollFrames,
+        slowScrollStalls,
+        fastScrollFrames,
+        fastScrollStalls,
+        longTaskObserverAvailable,
+        longTaskCount,
         pdfCacheBytes: cache.bytes,
         pdfCacheBudgetBytes: cache.budgetBytes,
         liveCanvasBytes: getPdfLiveCanvasBytes(),
@@ -6253,77 +6469,227 @@ function Workspace({
       });
       intervals = [];
       touchToRafSamples.length = 0;
+      penToRafSamples.length = 0;
       sampleStartedAt = null;
       if (summary) writeFrameTiming(summary, performanceSettings.renderQuality);
-    };
-    const onTouchPointerMove = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch' || !Number.isFinite(event.timeStamp)) return;
-      const now = performance.now();
-      const rawTimestamp = event.timeStamp;
-      const eventAt = rawTimestamp > now + 1000 ? rawTimestamp - performance.timeOrigin : rawTimestamp;
-      if (eventAt >= 0 && eventAt <= now && now - eventAt < 250) {
-        pendingTouchAt = eventAt;
-        lastTouchEventAt = eventAt;
-      }
     };
     const sample = (now: number) => {
       const previousFrameAt = lastFrameAt;
       if (previousFrameAt !== null) {
         const delta = now - previousFrameAt;
-        const inputDuringInterval = lastScrollAt >= previousFrameAt || lastTouchEventAt >= previousFrameAt;
+        const touchActive = isTouchActive() || lastTouchEventAt >= previousFrameAt;
+        const penActive = isPenActive() || lastPenEventAt >= previousFrameAt;
+        const scrollActive = lastScrollAt >= previousFrameAt
+          || (now - lastScrollAt <= FRAME_TIMING_ACTIVE_WINDOW_MS && isAppScrollRenderHeld());
+        const fastMotion = scrollActive && isAppFastScrollActive();
+        const inputDuringInterval = scrollActive || touchActive || penActive;
         if (delta > 0 && delta <= MAX_CAPTURED_FRAME_INTERVAL_MS
           && (delta <= FRAME_TIMING_ACTIVE_WINDOW_MS || inputDuringInterval)) {
           intervals.push(delta);
+          if (touchActive) touchActiveFrames += 1;
+          if (penActive) penActiveFrames += 1;
+          if (scrollActive && fastMotion) fastScrollFrames += 1;
+          else if (scrollActive) slowScrollFrames += 1;
+          const stallThreshold = frameJankThresholdMs(intervals);
+          const isStall = stallThreshold != null && delta > stallThreshold;
+          if (isStall) {
+            if (touchActive) touchActiveStalls += 1;
+            if (penActive) penActiveStalls += 1;
+            if (scrollActive && fastMotion) fastScrollStalls += 1;
+            else if (scrollActive) slowScrollStalls += 1;
+          }
+          const trace = androidPdfScrollTraceRef.current;
+          if (trace && now - trace.lastAt <= FRAME_TIMING_ACTIVE_WINDOW_MS && penActive) {
+            trace.penFrameCount += 1;
+            if (isStall) trace.penStallCount += 1;
+          }
           if (androidDevice && layer === 'page' && meta?.kind === 'pdf') {
-            const stallThreshold = frameJankThresholdMs(intervals);
-            if (stallThreshold != null && delta > stallThreshold) {
+            if (isStall) {
+              const queueSnapshot = getPdfRenderQueueSnapshot();
+              const currentLayout = layoutRef.current;
+              const direction = scrollDirectionRef.current > 0
+                ? currentLayout?.horizontal ? 'right' : 'down'
+                : currentLayout?.horizontal ? 'left' : 'up';
+              const activeTrace = androidPdfScrollTraceRef.current;
               recordAndroidPdfPageRenderEvent({
                 pageNumber: Math.max(1, pageRef.current),
                 phase: 'frame-stall',
                 durationMs: delta,
                 scrollHeld: isAppScrollRenderHeld(),
+                ...(scrollActive ? { motionProfile: fastMotion ? 'fast' : 'slow', scrollDirection: direction } : {}),
+                touchActive,
+                penActive,
+                touchPointerEvents,
+                touchDomEvents,
+                penEvents,
+                ...(activeTrace ? {
+                  rangeSyncCount: activeTrace.rangeSyncCount,
+                  rangeSyncTotalMs: activeTrace.rangeSyncTotalMs,
+                  rangeSyncMaxMs: activeTrace.rangeSyncMaxMs,
+                  frameMeasureCount: activeTrace.frameMeasureCount,
+                  frameMeasureTotalMs: activeTrace.frameMeasureTotalMs,
+                  frameMeasureMaxMs: activeTrace.frameMeasureMaxMs,
+                } : {}),
+                ...queueSnapshot,
               });
             }
           }
         }
       }
       lastFrameAt = now;
-      if (pendingTouchAt !== null) {
-        const latency = now - pendingTouchAt;
-        if (latency >= 0 && latency <= 250) touchToRafSamples.push(latency);
-        pendingTouchAt = null;
+      const pendingForNextFrame: typeof pendingInputs = [];
+      for (const input of pendingInputs) {
+        if (input.at <= now + 1) {
+          const latency = Math.max(0, now - input.at);
+          if (input.kind === 'touch') touchToRafSamples.push(latency);
+          else penToRafSamples.push(latency);
+        } else pendingForNextFrame.push(input);
       }
-      if (now - Math.max(lastScrollAt, lastTouchEventAt) > FRAME_TIMING_ACTIVE_WINDOW_MS) {
+      pendingInputs = pendingForNextFrame;
+      if (now - Math.max(lastScrollAt, lastTouchEventAt, lastPenEventAt) > FRAME_TIMING_ACTIVE_WINDOW_MS) {
         frame = 0;
         lastFrameAt = null;
         return;
       }
       frame = requestAnimationFrame(sample);
     };
-    const onScrollSample = () => {
-      lastScrollAt = performance.now();
+    const startCaptureWindow = (activityAt: number) => {
       if (!frame) {
         lastFrameAt = null;
         frame = requestAnimationFrame(sample);
       }
       if (androidDevice) {
         if (sampleStartedAt === null) {
-          sampleStartedAt = lastScrollAt;
+          sampleStartedAt = activityAt;
           fixedWindow = window.setTimeout(finishSample, ANDROID_FRAME_SAMPLE_WINDOW_MS);
         }
-        return;
+      } else {
+        if (idle) window.clearTimeout(idle);
+        idle = window.setTimeout(() => {
+          idle = 0;
+          finishSample();
+        }, FRAME_TIMING_IDLE_MS);
       }
-      if (idle) window.clearTimeout(idle);
-      idle = window.setTimeout(() => {
-        idle = 0;
-        finishSample();
-      }, FRAME_TIMING_IDLE_MS);
+    };
+    const noteInputEvent = (kind: 'touch' | 'pen', source: 'pointer' | 'dom', rawTimestamp: number) => {
+      const now = performance.now();
+      const eventAt = eventTimeInPerformanceClock(rawTimestamp, now);
+      if (kind === 'touch') {
+        if (source === 'pointer') touchPointerEvents += 1;
+        else touchDomEvents += 1;
+        lastTouchEventAt = eventAt ?? now;
+      } else {
+        penEvents += 1;
+        lastPenEventAt = eventAt ?? now;
+      }
+      if (eventAt !== null && kind === 'touch') {
+        const duplicateIndex = pendingInputs.findIndex((input) =>
+          input.kind === 'touch' && Math.abs(input.at - eventAt) <= 2);
+        if (duplicateIndex >= 0) {
+          if (source === 'dom') pendingInputs[duplicateIndex] = { kind, at: eventAt };
+        } else if (source === 'dom' || Math.abs(eventAt - lastTouchDomEventAt) > 2) {
+          pendingInputs.push({ kind, at: eventAt });
+        }
+        if (source === 'dom') lastTouchDomEventAt = eventAt;
+      } else if (eventAt !== null) {
+        pendingInputs.push({ kind, at: eventAt });
+      }
+      if (pendingInputs.length > 4096) pendingInputs.splice(0, pendingInputs.length - 4096);
+      const trace = androidPdfScrollTraceRef.current;
+      if (trace && now - trace.lastAt <= FRAME_TIMING_ACTIVE_WINDOW_MS) {
+        if (kind === 'touch' && source === 'pointer') trace.touchPointerEventCount += 1;
+        else if (kind === 'touch') trace.touchDomEventCount += 1;
+        else trace.penEventCount += 1;
+      }
+      startCaptureWindow(now);
+    };
+    const onPointerEvent = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !surface.contains(event.target)) return;
+      const eventType = event.type;
+      if (event.pointerType === 'touch') {
+        if (eventType === 'pointerdown') touchPointers.add(event.pointerId);
+        noteInputEvent('touch', 'pointer', event.timeStamp);
+        if (eventType === 'pointerup' || eventType === 'pointercancel') touchPointers.delete(event.pointerId);
+      } else if (event.pointerType === 'pen') {
+        const isWriting = eventType === 'pointerdown' || penPointers.has(event.pointerId)
+          || (eventType === 'pointermove' && event.buttons !== 0);
+        if (!isWriting) return;
+        if (eventType === 'pointerdown') penPointers.add(event.pointerId);
+        noteInputEvent('pen', 'pointer', event.timeStamp);
+        if (eventType === 'pointerup' || eventType === 'pointercancel') penPointers.delete(event.pointerId);
+      }
+    };
+    const onTouchEvent = (event: TouchEvent) => {
+      if (!(event.target instanceof Node) || !surface.contains(event.target)) return;
+      if (event.type === 'touchstart' || event.type === 'touchmove') activeDomTouches = event.touches.length;
+      noteInputEvent('touch', 'dom', event.timeStamp);
+      if (event.type === 'touchend' || event.type === 'touchcancel') activeDomTouches = event.touches.length;
+    };
+    if (androidDevice && layer === 'page' && meta?.kind === 'pdf'
+      && typeof PerformanceObserver !== 'undefined'
+      && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
+      try {
+        longTaskObserver = new PerformanceObserver((list) => {
+          const now = performance.now();
+          for (const entry of list.getEntries()) {
+            if (now - Math.max(lastScrollAt, lastTouchEventAt, lastPenEventAt) > FRAME_TIMING_ACTIVE_WINDOW_MS) continue;
+            longTaskCount += 1;
+            const activeTrace = androidPdfScrollTraceRef.current;
+            recordAndroidPdfPageRenderEvent({
+              pageNumber: Math.max(1, pageRef.current),
+              phase: 'main-thread-longtask',
+              durationMs: entry.duration,
+              workStartMonotonicMs: entry.startTime,
+              scrollHeld: isAppScrollRenderHeld(),
+              touchActive: isTouchActive(),
+              penActive: isPenActive(),
+              touchPointerEvents,
+              touchDomEvents,
+              penEvents,
+              longTaskCount,
+              ...(activeTrace ? {
+                rangeSyncCount: activeTrace.rangeSyncCount,
+                rangeSyncTotalMs: activeTrace.rangeSyncTotalMs,
+                rangeSyncMaxMs: activeTrace.rangeSyncMaxMs,
+                frameMeasureCount: activeTrace.frameMeasureCount,
+                frameMeasureTotalMs: activeTrace.frameMeasureTotalMs,
+                frameMeasureMaxMs: activeTrace.frameMeasureMaxMs,
+              } : {}),
+              ...getPdfRenderQueueSnapshot(),
+            });
+          }
+        });
+        longTaskObserver.observe({ entryTypes: ['longtask'] });
+        longTaskObserverAvailable = true;
+      } catch {
+        longTaskObserver?.disconnect();
+        longTaskObserver = null;
+      }
+    }
+    const onScrollSample = () => {
+      lastScrollAt = performance.now();
+      startCaptureWindow(lastScrollAt);
     };
     surface.addEventListener('scroll', onScrollSample, { passive: true });
-    surface.addEventListener('pointermove', onTouchPointerMove, { passive: true });
+    window.addEventListener('pointerdown', onPointerEvent, { capture: true, passive: true });
+    window.addEventListener('pointermove', onPointerEvent, { capture: true, passive: true });
+    window.addEventListener('pointerup', onPointerEvent, { capture: true, passive: true });
+    window.addEventListener('pointercancel', onPointerEvent, { capture: true, passive: true });
+    window.addEventListener('touchstart', onTouchEvent, { capture: true, passive: true });
+    window.addEventListener('touchmove', onTouchEvent, { capture: true, passive: true });
+    window.addEventListener('touchend', onTouchEvent, { capture: true, passive: true });
+    window.addEventListener('touchcancel', onTouchEvent, { capture: true, passive: true });
     return () => {
       surface.removeEventListener('scroll', onScrollSample);
-      surface.removeEventListener('pointermove', onTouchPointerMove);
+      window.removeEventListener('pointerdown', onPointerEvent, true);
+      window.removeEventListener('pointermove', onPointerEvent, true);
+      window.removeEventListener('pointerup', onPointerEvent, true);
+      window.removeEventListener('pointercancel', onPointerEvent, true);
+      window.removeEventListener('touchstart', onTouchEvent, true);
+      window.removeEventListener('touchmove', onTouchEvent, true);
+      window.removeEventListener('touchend', onTouchEvent, true);
+      window.removeEventListener('touchcancel', onTouchEvent, true);
+      longTaskObserver?.disconnect();
       if (frame) cancelAnimationFrame(frame);
       if (idle) window.clearTimeout(idle);
       if (fixedWindow) window.clearTimeout(fixedWindow);

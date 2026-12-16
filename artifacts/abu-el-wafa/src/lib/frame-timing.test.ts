@@ -68,6 +68,20 @@ test('P99, touch-to-rAF latency, and memory estimates are summarized without con
     1,
     {
       touchToRafMs: [3, 5, 8, 10],
+      touchPointerEvents: 8,
+      touchDomEvents: 7,
+      penEvents: 9,
+      penToRafMs: [2, 4, 12, 20],
+      touchActiveFrames: 20,
+      touchActiveStalls: 2,
+      penActiveFrames: 30,
+      penActiveStalls: 3,
+      slowScrollFrames: 40,
+      slowScrollStalls: 4,
+      fastScrollFrames: 50,
+      fastScrollStalls: 5,
+      longTaskObserverAvailable: true,
+      longTaskCount: 6,
       pdfCacheBytes: 20 * 1024 * 1024,
       pdfCacheBudgetBytes: 256 * 1024 * 1024,
       liveCanvasBytes: 40 * 1024 * 1024,
@@ -87,6 +101,16 @@ test('P99, touch-to-rAF latency, and memory estimates are summarized without con
   assert.equal(summary.observedRafHz, 120.5);
   assert.equal(summary.touchToRafP95Ms, 10);
   assert.equal(summary.touchSamples, 4);
+  assert.equal(summary.touchPointerEvents, 8);
+  assert.equal(summary.touchDomEvents, 7);
+  assert.equal(summary.penEvents, 9);
+  assert.equal(summary.penToRafP95Ms, 20);
+  assert.equal(summary.penActiveFrames, 30);
+  assert.equal(summary.penActiveStalls, 3);
+  assert.equal(summary.slowScrollStalls, 4);
+  assert.equal(summary.fastScrollStalls, 5);
+  assert.equal(summary.longTaskObserverAvailable, true);
+  assert.equal(summary.longTaskCount, 6);
   assert.equal(summary.pdfCacheBytes, 20 * 1024 * 1024);
   assert.equal(summary.pdfCacheBudgetBytes, 256 * 1024 * 1024);
   assert.equal(summary.liveCanvasBytes, 40 * 1024 * 1024);
@@ -96,6 +120,9 @@ test('P99, touch-to-rAF latency, and memory estimates are summarized without con
   assert.equal(stored?.appRuntime, 'tauri-android');
   assert.equal(stored?.engine, 'Chromium');
   assert.equal(stored?.engineVersion, '114.0.0');
+  assert.equal(stored?.penToRafP95Ms, 20);
+  assert.equal(stored?.penActiveStalls, 3);
+  assert.equal(stored?.touchDomEvents, 7);
 });
 
 test('a single stray timestamp is not a sample', () => {

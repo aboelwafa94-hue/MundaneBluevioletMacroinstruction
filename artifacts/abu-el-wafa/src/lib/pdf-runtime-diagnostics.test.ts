@@ -85,6 +85,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     recordAndroidPdfPageRenderEvent({
       pageNumber: 2, phase: 'started', scale: 1, devicePixelRatio: 2, maxDpr: 1.05,
       documentId: 'private-document-id', filename: 'confidential-exam.pdf', pdfData: '%PDF-1.7',
+      pointerId: 42, touchX: 123, touchY: 456,
     } as never);
     recordAndroidPdfPageRenderEvent({
       pageNumber: 2, phase: 'rendered', scale: 1, renderScale: 1.05,
@@ -108,6 +109,9 @@ test('Android page-render report is bounded, local, and excludes document identi
       pageNumber: 7, startPageNumber: 6, phase: 'scroll-summary',
       scrollStartLeft: 0, scrollEndLeft: 2.4, scrollMinLeft: -0.5, scrollMaxLeft: 2.4,
       scrollStartTop: 400, scrollEndTop: 920, scrollEventCount: 38,
+      motionProfile: 'slow', scrollDirection: 'down', maxScrollSpeedPxPerMs: 0.42,
+      rangeSyncCount: 24, rangeSyncTotalMs: 3.2, frameMeasureCount: 24, frameMeasureTotalMs: 4.1,
+      virtualizationCheckCount: 3, virtualizationTransientMissingPages: 1,
       pageLeftStart: 80, pageLeftEnd: 80, pageWidthStart: 720, pageWidthEnd: 720,
       pageHeightStart: 960, pageHeightEnd: 960, viewportWidth: 900, viewportHeight: 600,
       horizontalPanLocked: false, dragHeld: true, flingHeld: true,
@@ -118,29 +122,49 @@ test('Android page-render report is bounded, local, and excludes document identi
       previousPageLeft: 80, pageLeft: 120, scrollLeftBefore: 0, scrollLeftAfter: 0,
       scrollTopBefore: 920, scrollTopAfter: 912,
     });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 8, phase: 'virtualization-check',
+      visiblePageFirst: 8, visiblePageLast: 9, visiblePageCount: 2,
+      mountedVisiblePageCount: 1, missingVisiblePageCount: 1, virtualizationCheckDelayFrames: 2,
+    });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 8, phase: 'main-thread-longtask', durationMs: 74,
+      workStartMonotonicMs: 1234, activePdfjsTasks: 1, activeRenderSlots: 1,
+      queuedRenderJobs: 2, activePreviewRenders: 1, queuedFullRenders: 1, penActive: true,
+    });
     assert.equal(storage.writes, 0, 'render events should not synchronously serialize storage during drawing');
     const renderEvents = readAndroidPdfPageRenderEvents();
     assert.equal(storage.writes, 1, 'a report read should flush a single batched write');
     const raw = storage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '';
-    assert.doesNotMatch(raw, /private-document-id|confidential-exam|%PDF-1\.7/);
+    assert.doesNotMatch(raw, /private-document-id|confidential-exam|%PDF-1\.7|pointerId|touchX|touchY/);
     assert.equal(renderEvents[1]?.pageNumber, 2);
     assert.equal(renderEvents[1]?.drawTargetReady, true);
     assert.equal(renderEvents[1]?.nonWhitePixelRatio, 0.237);
     assert.equal(renderEvents[1]?.rasterDurationMs, 42);
     assert.equal(renderEvents[1]?.queueWaitMs, 13);
     assert.equal(renderEvents[2]?.cancellationReason, 'scroll-hold');
-    assert.equal(renderEvents.at(-4)?.source, 'disk-preview');
-    assert.equal(renderEvents.at(-4)?.durationMs, 2.3);
-    assert.equal(renderEvents.at(-4)?.scrollHeld, true);
-    assert.equal(renderEvents.at(-3)?.phase, 'frame-stall');
-    assert.ok(Number.isFinite(renderEvents.at(-3)?.monotonicMs));
-    assert.equal(renderEvents.at(-2)?.phase, 'scroll-summary');
-    assert.equal(renderEvents.at(-2)?.scrollMinLeft, -0.5);
-    assert.equal(renderEvents.at(-2)?.scrollMaxLeft, 2.4);
-    assert.equal(renderEvents.at(-2)?.flingHeld, true);
-    assert.equal(renderEvents.at(-1)?.phase, 'geometry-change');
-    assert.equal(renderEvents.at(-1)?.pageLeft, 120);
-    assert.equal(renderEvents.at(-1)?.scrollTopBefore, 920);
+    const previewRead = renderEvents.find((event) => event.phase === 'preview-read');
+    assert.equal(previewRead?.source, 'disk-preview');
+    assert.equal(previewRead?.durationMs, 2.3);
+    assert.equal(previewRead?.scrollHeld, true);
+    const frameStall = renderEvents.find((event) => event.phase === 'frame-stall');
+    assert.ok(Number.isFinite(frameStall?.monotonicMs));
+    const scrollSummary = renderEvents.find((event) => event.phase === 'scroll-summary');
+    assert.equal(scrollSummary?.scrollMinLeft, -0.5);
+    assert.equal(scrollSummary?.scrollMaxLeft, 2.4);
+    assert.equal(scrollSummary?.flingHeld, true);
+    assert.equal(scrollSummary?.motionProfile, 'slow');
+    assert.equal(scrollSummary?.rangeSyncCount, 24);
+    assert.equal(scrollSummary?.virtualizationTransientMissingPages, 1);
+    const geometry = renderEvents.find((event) => event.phase === 'geometry-change');
+    assert.equal(geometry?.pageLeft, 120);
+    assert.equal(geometry?.scrollTopBefore, 920);
+    const virtualization = renderEvents.find((event) => event.phase === 'virtualization-check');
+    assert.equal(virtualization?.missingVisiblePageCount, 1);
+    assert.equal(virtualization?.virtualizationCheckDelayFrames, 2);
+    const longTask = renderEvents.find((event) => event.phase === 'main-thread-longtask');
+    assert.equal(longTask?.activePdfjsTasks, 1);
+    assert.equal(longTask?.penActive, true);
 
     recordAndroidPdfPageRenderEvent({
       pageNumber: 8, phase: 'canvas-cleared',
@@ -173,9 +197,9 @@ test('Android page-render report is bounded, local, and excludes document identi
         documentSwitch: { count: 0, lastMs: 0, averageMs: 0, samplesMs: [] },
       },
     });
-    assert.equal(report.androidPageRenders?.length, 9);
+    assert.equal(report.androidPageRenders?.length, 11);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
-    assert.equal(report.version, 4);
+    assert.equal(report.version, 5);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
     assert.equal(report.performance?.frameTimingByQuality.balanced?.fps, balancedSample.fps);
     assert.equal(report.performance?.frameTimingByQuality.economy?.fps, economySample.fps);
@@ -188,7 +212,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     recordAndroidPdfPageRenderEvent({
       pageNumber: 3, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
     });
-    assert.equal(readAndroidPdfPageRenderEvents().length, 9);
+    assert.equal(readAndroidPdfPageRenderEvents().length, 11);
     for (let pageNumber = 3; pageNumber < 140; pageNumber += 1) {
       recordAndroidPdfPageRenderEvent({
         pageNumber, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,

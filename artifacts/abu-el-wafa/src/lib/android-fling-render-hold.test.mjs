@@ -94,11 +94,11 @@ test('the PDF render-release timer waits for Android drag or fling completion', 
 
 test('Android glide coalesces duplicate visible-range work into its frame measurement', () => {
   const start = workspace.indexOf('const onScroll = useCallback(() => {');
-  const end = workspace.indexOf('}, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, page, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);', start);
+  const end = workspace.indexOf('useEffect(() => () => cancelAnimationFrame(rafId.current)', start);
   const body = workspace.slice(start, end);
-  assert.match(body, /if \(!androidAutoInputRouting \|\| !androidFlingRenderHoldRef\.current\) \{\s*syncVisibleRangeOnScroll\(\);\s*\}/,
+  assert.match(body, /if \(!androidAutoInputRouting \|\| !androidFlingRenderHoldRef\.current\) \{\s*const rangeSyncStartedAt = .*?;\s*syncVisibleRangeOnScroll\(\);/,
     'Android fling skips the duplicate immediate range calculation');
-  assert.match(body, /if \(rafId\.current\) return;\s*rafId\.current = requestAnimationFrame\(\(\) => \{\s*rafId\.current = 0;\s*measure\(\);/,
+  assert.match(body, /if \(rafId\.current\) return;\s*rafId\.current = requestAnimationFrame\(\(\) => \{\s*rafId\.current = 0;\s*const frameMeasureStartedAt = .*?;\s*measure\(\);/,
     'the coalesced frame measurement still updates the visible page window');
 });
 
@@ -140,7 +140,7 @@ test('frame timing reports observed cadence and excludes stationary tail frames'
   assert.match(workspace, /FRAME_TIMING_ACTIVE_WINDOW_MS/);
   assert.match(workspace, /ANDROID_FRAME_SAMPLE_WINDOW_MS/);
   assert.match(frameTiming, /MIN_COMPARABLE_FRAME_COUNT = 600/);
-  assert.match(workspace, /if \(now - Math\.max\(lastScrollAt, lastTouchEventAt\) > FRAME_TIMING_ACTIVE_WINDOW_MS\)/);
+  assert.match(workspace, /if \(now - Math\.max\(lastScrollAt, lastTouchEventAt, lastPenEventAt\) > FRAME_TIMING_ACTIVE_WINDOW_MS\)/);
   assert.match(workspace, /summarizeFrameIntervals\(intervals/);
 });
 

@@ -51,11 +51,24 @@ test('a cached full-page raster stays reusable at every Android scroll speed', (
 
 test('scroll events update the visible page window before frame-coalesced bookkeeping', () => {
   const start = workspaceSource.indexOf('const onScroll = useCallback(() => {');
-  const end = workspaceSource.indexOf('}, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, sampleAndroidPdfScroll, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);', start);
+  const end = workspaceSource.indexOf('useEffect(() => () => cancelAnimationFrame(rafId.current)', start);
   assert.ok(start >= 0 && end > start, 'workspace scroll handler must exist');
   const body = workspaceSource.slice(start, end);
   const sync = body.indexOf('syncVisibleRangeOnScroll();');
   const frame = body.indexOf('requestAnimationFrame(');
   assert.ok(sync >= 0, 'scroll handler must synchronize visible page slots immediately');
   assert.ok(frame > sync, 'visible page slots must update before deferred measurement');
+});
+
+test('Android PDF motion diagnostics observe inputs passively and never take over gestures', () => {
+  const start = workspaceSource.indexOf('// Sampling does not update UI during motion.');
+  const end = workspaceSource.indexOf('// Keep the reading position stable', start);
+  assert.ok(start >= 0 && end > start, 'frame sampling effect must exist');
+  const body = workspaceSource.slice(start, end);
+  assert.match(body, /window\.addEventListener\('touchmove', onTouchEvent, \{ capture: true, passive: true \}\)/);
+  assert.match(body, /window\.addEventListener\('pointermove', onPointerEvent, \{ capture: true, passive: true \}\)/);
+  assert.doesNotMatch(body, /preventDefault\(/);
+  assert.match(body, /getPdfRenderQueueSnapshot\(\)/);
+  assert.match(body, /phase: 'main-thread-longtask'/);
+  assert.match(workspaceSource, /phase: 'virtualization-check'/);
 });

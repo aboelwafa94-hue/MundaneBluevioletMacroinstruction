@@ -36,6 +36,8 @@ export type AndroidPdfPageRenderPhase =
   | 'canvas-cleared'
   | 'blank-placeholder'
   | 'scroll-summary'
+  | 'virtualization-check'
+  | 'main-thread-longtask'
   | 'geometry-change'
   | 'placeholder-painted'
   | 'preview-read'
@@ -116,6 +118,45 @@ export interface AndroidPdfPageRenderEvent {
   scrollTopAfter?: number;
   errorName?: string;
   cancellationReason?: AndroidPdfPageCancellationReason;
+  motionProfile?: 'slow' | 'fast' | 'mixed';
+  scrollDirection?: 'up' | 'down' | 'left' | 'right' | 'mixed';
+  maxScrollSpeedPxPerMs?: number;
+  averageScrollSpeedPxPerMs?: number;
+  slowScrollEventCount?: number;
+  fastScrollEventCount?: number;
+  rangeSyncCount?: number;
+  rangeSyncTotalMs?: number;
+  rangeSyncMaxMs?: number;
+  frameMeasureCount?: number;
+  frameMeasureTotalMs?: number;
+  frameMeasureMaxMs?: number;
+  virtualizationCheckCount?: number;
+  virtualizationMissingCheckCount?: number;
+  virtualizationTransientMissingPages?: number;
+  visiblePageFirst?: number;
+  visiblePageLast?: number;
+  visiblePageCount?: number;
+  mountedVisiblePageCount?: number;
+  missingVisiblePageCount?: number;
+  virtualizationCheckDelayFrames?: number;
+  activeRenderSlots?: number;
+  activePdfjsTasks?: number;
+  queuedRenderJobs?: number;
+  activeFullRenders?: number;
+  activePreviewRenders?: number;
+  activeTileRenders?: number;
+  queuedFullRenders?: number;
+  queuedPreviewRenders?: number;
+  queuedTileRenders?: number;
+  touchActive?: boolean;
+  penActive?: boolean;
+  touchPointerEvents?: number;
+  touchDomEvents?: number;
+  penEvents?: number;
+  penFrames?: number;
+  penStalls?: number;
+  longTaskCount?: number;
+  workStartMonotonicMs?: number;
 }
 
 export function isAndroidTauriRuntime(environment?: { tauri: boolean; userAgent: string }) {
@@ -223,7 +264,8 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   const phase = item.phase;
   const phases = [
     'active-page', 'page-canvas-mounted', 'canvas-cleared', 'blank-placeholder',
-    'scroll-summary', 'geometry-change', 'placeholder-painted', 'preview-read',
+    'scroll-summary', 'virtualization-check', 'main-thread-longtask',
+    'geometry-change', 'placeholder-painted', 'preview-read',
     'preview-decoded', 'preview-decode-failed', 'preview-painted', 'frame-stall',
     'started', 'rendered', 'failed', 'cancelled',
   ];
@@ -253,8 +295,15 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ? item.errorName : undefined;
   const cancellationReason = ['scroll-hold', 'pinch-zoom-hold', 'visible-page-priority', 'component-replaced', 'pdfjs-cancel'].includes(String(item.cancellationReason))
     ? item.cancellationReason as AndroidPdfPageCancellationReason : undefined;
-  const source = ['raster-cache', 'memory-preview', 'disk-preview', 'disk-miss', 'white-background'].includes(String(item.source))
+  const source = ['raster-cache', 'memory-preview', 'disk-preview', 'disk-miss', 'white-background', 'generated-preview', 'motion-preview'].includes(String(item.source))
     ? item.source as AndroidPdfPageRenderSource : undefined;
+  const motionProfile = ['slow', 'fast', 'mixed'].includes(String(item.motionProfile))
+    ? item.motionProfile as AndroidPdfPageRenderEvent['motionProfile'] : undefined;
+  const scrollDirection = ['up', 'down', 'left', 'right', 'mixed'].includes(String(item.scrollDirection))
+    ? item.scrollDirection as AndroidPdfPageRenderEvent['scrollDirection'] : undefined;
+  const optionalSpeed = (number: unknown) => Number.isFinite(number)
+    ? Math.max(0, Math.min(10_000, Math.round(Number(number) * 1000) / 1000))
+    : undefined;
   return {
     occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)
       ? item.occurredAt : new Date().toISOString(),
@@ -319,6 +368,59 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(optionalCoordinate(item.scrollTopAfter) != null ? { scrollTopAfter: optionalCoordinate(item.scrollTopAfter) } : {}),
     ...(errorName ? { errorName } : {}),
     ...(cancellationReason ? { cancellationReason } : {}),
+    ...(motionProfile ? { motionProfile } : {}),
+    ...(scrollDirection ? { scrollDirection } : {}),
+    ...(optionalSpeed(item.maxScrollSpeedPxPerMs) != null
+      ? { maxScrollSpeedPxPerMs: optionalSpeed(item.maxScrollSpeedPxPerMs) } : {}),
+    ...(optionalSpeed(item.averageScrollSpeedPxPerMs) != null
+      ? { averageScrollSpeedPxPerMs: optionalSpeed(item.averageScrollSpeedPxPerMs) } : {}),
+    ...(bounded(item.slowScrollEventCount, 100_000) != null
+      ? { slowScrollEventCount: bounded(item.slowScrollEventCount, 100_000) } : {}),
+    ...(bounded(item.fastScrollEventCount, 100_000) != null
+      ? { fastScrollEventCount: bounded(item.fastScrollEventCount, 100_000) } : {}),
+    ...(bounded(item.rangeSyncCount, 100_000) != null
+      ? { rangeSyncCount: bounded(item.rangeSyncCount, 100_000) } : {}),
+    ...(boundedDuration(item.rangeSyncTotalMs) != null ? { rangeSyncTotalMs: boundedDuration(item.rangeSyncTotalMs) } : {}),
+    ...(boundedDuration(item.rangeSyncMaxMs) != null ? { rangeSyncMaxMs: boundedDuration(item.rangeSyncMaxMs) } : {}),
+    ...(bounded(item.frameMeasureCount, 100_000) != null
+      ? { frameMeasureCount: bounded(item.frameMeasureCount, 100_000) } : {}),
+    ...(boundedDuration(item.frameMeasureTotalMs) != null ? { frameMeasureTotalMs: boundedDuration(item.frameMeasureTotalMs) } : {}),
+    ...(boundedDuration(item.frameMeasureMaxMs) != null ? { frameMeasureMaxMs: boundedDuration(item.frameMeasureMaxMs) } : {}),
+    ...(bounded(item.virtualizationCheckCount, 100_000) != null
+      ? { virtualizationCheckCount: bounded(item.virtualizationCheckCount, 100_000) } : {}),
+    ...(bounded(item.virtualizationMissingCheckCount, 100_000) != null
+      ? { virtualizationMissingCheckCount: bounded(item.virtualizationMissingCheckCount, 100_000) } : {}),
+    ...(bounded(item.virtualizationTransientMissingPages, 100_000) != null
+      ? { virtualizationTransientMissingPages: bounded(item.virtualizationTransientMissingPages, 100_000) } : {}),
+    ...(optionalPage(item.visiblePageFirst) != null ? { visiblePageFirst: optionalPage(item.visiblePageFirst) } : {}),
+    ...(optionalPage(item.visiblePageLast) != null ? { visiblePageLast: optionalPage(item.visiblePageLast) } : {}),
+    ...(bounded(item.visiblePageCount, 100_000) != null
+      ? { visiblePageCount: bounded(item.visiblePageCount, 100_000) } : {}),
+    ...(bounded(item.mountedVisiblePageCount, 100_000) != null
+      ? { mountedVisiblePageCount: bounded(item.mountedVisiblePageCount, 100_000) } : {}),
+    ...(bounded(item.missingVisiblePageCount, 100_000) != null
+      ? { missingVisiblePageCount: bounded(item.missingVisiblePageCount, 100_000) } : {}),
+    ...(bounded(item.virtualizationCheckDelayFrames, 10) != null
+      ? { virtualizationCheckDelayFrames: bounded(item.virtualizationCheckDelayFrames, 10) } : {}),
+    ...(bounded(item.activeRenderSlots, 100) != null ? { activeRenderSlots: bounded(item.activeRenderSlots, 100) } : {}),
+    ...(bounded(item.activePdfjsTasks, 100) != null ? { activePdfjsTasks: bounded(item.activePdfjsTasks, 100) } : {}),
+    ...(bounded(item.queuedRenderJobs, 100_000) != null ? { queuedRenderJobs: bounded(item.queuedRenderJobs, 100_000) } : {}),
+    ...(bounded(item.activeFullRenders, 100) != null ? { activeFullRenders: bounded(item.activeFullRenders, 100) } : {}),
+    ...(bounded(item.activePreviewRenders, 100) != null ? { activePreviewRenders: bounded(item.activePreviewRenders, 100) } : {}),
+    ...(bounded(item.activeTileRenders, 100) != null ? { activeTileRenders: bounded(item.activeTileRenders, 100) } : {}),
+    ...(bounded(item.queuedFullRenders, 100_000) != null ? { queuedFullRenders: bounded(item.queuedFullRenders, 100_000) } : {}),
+    ...(bounded(item.queuedPreviewRenders, 100_000) != null ? { queuedPreviewRenders: bounded(item.queuedPreviewRenders, 100_000) } : {}),
+    ...(bounded(item.queuedTileRenders, 100_000) != null ? { queuedTileRenders: bounded(item.queuedTileRenders, 100_000) } : {}),
+    ...(typeof item.touchActive === 'boolean' ? { touchActive: item.touchActive } : {}),
+    ...(typeof item.penActive === 'boolean' ? { penActive: item.penActive } : {}),
+    ...(bounded(item.touchPointerEvents, 100_000) != null ? { touchPointerEvents: bounded(item.touchPointerEvents, 100_000) } : {}),
+    ...(bounded(item.touchDomEvents, 100_000) != null ? { touchDomEvents: bounded(item.touchDomEvents, 100_000) } : {}),
+    ...(bounded(item.penEvents, 100_000) != null ? { penEvents: bounded(item.penEvents, 100_000) } : {}),
+    ...(bounded(item.penFrames, 100_000) != null ? { penFrames: bounded(item.penFrames, 100_000) } : {}),
+    ...(bounded(item.penStalls, 100_000) != null ? { penStalls: bounded(item.penStalls, 100_000) } : {}),
+    ...(bounded(item.longTaskCount, 100_000) != null ? { longTaskCount: bounded(item.longTaskCount, 100_000) } : {}),
+    ...(Number.isFinite(item.workStartMonotonicMs) && Number(item.workStartMonotonicMs) >= 0
+      ? { workStartMonotonicMs: Math.min(86_400_000, Math.round(Number(item.workStartMonotonicMs) * 10) / 10) } : {}),
   };
 }
 
@@ -472,9 +574,9 @@ export function subscribePdfRuntimeDiagnostics(listener: () => void) {
 export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: PdfRuntimeReportPerformance) {
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: performanceSnapshot ? 4 : 1,
+    version: performanceSnapshot ? 5 : 1,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, or raw stored colors are included. Version 4 also includes bounded Android scroll-axis summaries and measured-page geometry changes.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 5 adds bounded input, queue, range, and virtualization timing summaries.',
     runtime,
     ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),

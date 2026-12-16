@@ -66,6 +66,22 @@ export interface FrameTimingSummary {
   touchToRafP95Ms: number | null;
   touchToRafP99Ms: number | null;
   touchSamples: number;
+  touchPointerEvents: number;
+  touchDomEvents: number;
+  penEvents: number;
+  penToRafP50Ms: number | null;
+  penToRafP95Ms: number | null;
+  penToRafP99Ms: number | null;
+  touchActiveFrames: number;
+  touchActiveStalls: number;
+  penActiveFrames: number;
+  penActiveStalls: number;
+  slowScrollFrames: number;
+  slowScrollStalls: number;
+  fastScrollFrames: number;
+  fastScrollStalls: number;
+  longTaskObserverAvailable: boolean | null;
+  longTaskCount: number;
   /** Byte estimates captured when the scroll sample ends. */
   pdfCacheBytes: number | null;
   pdfCacheBudgetBytes: number | null;
@@ -88,6 +104,20 @@ export interface FrameTimingExtras {
   pdfPreviewSampleCount?: number;
   pdfPreviewP95Ms?: number | null;
   touchToRafMs?: number[];
+  touchPointerEvents?: number;
+  touchDomEvents?: number;
+  penEvents?: number;
+  penToRafMs?: number[];
+  touchActiveFrames?: number;
+  touchActiveStalls?: number;
+  penActiveFrames?: number;
+  penActiveStalls?: number;
+  slowScrollFrames?: number;
+  slowScrollStalls?: number;
+  fastScrollFrames?: number;
+  fastScrollStalls?: number;
+  longTaskObserverAvailable?: boolean;
+  longTaskCount?: number;
   pdfCacheBytes?: number;
   pdfCacheBudgetBytes?: number;
   liveCanvasBytes?: number;
@@ -156,6 +186,7 @@ export function summarizeFrameIntervals(
   const slowThreshold = cadenceFrameMs * FRAME_SLOW_MULTIPLIER;
   const jankThreshold = cadenceFrameMs * FRAME_JANK_MULTIPLIER;
   const touchSamples = (extras.touchToRafMs ?? []).filter((sample) => Number.isFinite(sample) && sample >= 0);
+  const penSamples = (extras.penToRafMs ?? []).filter((sample) => Number.isFinite(sample) && sample >= 0);
   const sampleDurationMs = Number.isFinite(extras.sampleDurationMs)
     ? Math.max(0, Math.round(Number(extras.sampleDurationMs))) : null;
   const comparisonEligible = sampleDurationMs != null
@@ -163,6 +194,9 @@ export function summarizeFrameIntervals(
     && deltas.length >= MIN_COMPARABLE_FRAME_COUNT;
   const optionalBytes = (value: number | undefined) => Number.isFinite(value) && Number(value) >= 0
     ? Math.round(Number(value)) : null;
+  const count = (value: number | undefined) => Number.isFinite(value)
+    ? Math.max(0, Math.min(1_000_000, Math.floor(Number(value))))
+    : 0;
   return {
     at,
     appRuntime: extras.appRuntime ?? null,
@@ -193,6 +227,22 @@ export function summarizeFrameIntervals(
     touchToRafP95Ms: touchSamples.length ? framePercentile(touchSamples, 0.95) : null,
     touchToRafP99Ms: touchSamples.length ? framePercentile(touchSamples, 0.99) : null,
     touchSamples: touchSamples.length,
+    touchPointerEvents: count(extras.touchPointerEvents),
+    touchDomEvents: count(extras.touchDomEvents),
+    penEvents: count(extras.penEvents),
+    penToRafP50Ms: penSamples.length ? framePercentile(penSamples, 0.5) : null,
+    penToRafP95Ms: penSamples.length ? framePercentile(penSamples, 0.95) : null,
+    penToRafP99Ms: penSamples.length ? framePercentile(penSamples, 0.99) : null,
+    touchActiveFrames: count(extras.touchActiveFrames),
+    touchActiveStalls: count(extras.touchActiveStalls),
+    penActiveFrames: count(extras.penActiveFrames),
+    penActiveStalls: count(extras.penActiveStalls),
+    slowScrollFrames: count(extras.slowScrollFrames),
+    slowScrollStalls: count(extras.slowScrollStalls),
+    fastScrollFrames: count(extras.fastScrollFrames),
+    fastScrollStalls: count(extras.fastScrollStalls),
+    longTaskObserverAvailable: extras.longTaskObserverAvailable === true,
+    longTaskCount: count(extras.longTaskCount),
     pdfCacheBytes: optionalBytes(extras.pdfCacheBytes),
     pdfCacheBudgetBytes: optionalBytes(extras.pdfCacheBudgetBytes),
     liveCanvasBytes: optionalBytes(extras.liveCanvasBytes),
@@ -252,6 +302,23 @@ export function normalizeFrameTimingSummary(value: unknown): FrameTimingSummary 
     touchToRafP95Ms: optional(candidate.touchToRafP95Ms),
     touchToRafP99Ms: optional(candidate.touchToRafP99Ms),
     touchSamples: Math.round(finiteNumber(candidate.touchSamples) ?? 0),
+    touchPointerEvents: Math.round(finiteNumber(candidate.touchPointerEvents) ?? 0),
+    touchDomEvents: Math.round(finiteNumber(candidate.touchDomEvents) ?? 0),
+    penEvents: Math.round(finiteNumber(candidate.penEvents) ?? 0),
+    penToRafP50Ms: optional(candidate.penToRafP50Ms),
+    penToRafP95Ms: optional(candidate.penToRafP95Ms),
+    penToRafP99Ms: optional(candidate.penToRafP99Ms),
+    touchActiveFrames: Math.round(finiteNumber(candidate.touchActiveFrames) ?? 0),
+    touchActiveStalls: Math.round(finiteNumber(candidate.touchActiveStalls) ?? 0),
+    penActiveFrames: Math.round(finiteNumber(candidate.penActiveFrames) ?? 0),
+    penActiveStalls: Math.round(finiteNumber(candidate.penActiveStalls) ?? 0),
+    slowScrollFrames: Math.round(finiteNumber(candidate.slowScrollFrames) ?? 0),
+    slowScrollStalls: Math.round(finiteNumber(candidate.slowScrollStalls) ?? 0),
+    fastScrollFrames: Math.round(finiteNumber(candidate.fastScrollFrames) ?? 0),
+    fastScrollStalls: Math.round(finiteNumber(candidate.fastScrollStalls) ?? 0),
+    longTaskObserverAvailable: typeof candidate.longTaskObserverAvailable === 'boolean'
+      ? candidate.longTaskObserverAvailable : null,
+    longTaskCount: Math.round(finiteNumber(candidate.longTaskCount) ?? 0),
     pdfCacheBytes: optional(candidate.pdfCacheBytes),
     pdfCacheBudgetBytes: optional(candidate.pdfCacheBudgetBytes),
     liveCanvasBytes: optional(candidate.liveCanvasBytes),

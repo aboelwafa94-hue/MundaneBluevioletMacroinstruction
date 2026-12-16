@@ -350,7 +350,7 @@ const searchEnglish: Record<string, [string, string, string, string]> = {
   'workspace-file-drawer': ['درج الملفات والسحب من الحافة', 'File drawer and edge gestures', 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.', 'Choose a handle or edge gesture and assign each side.'],
   'render-quality': ['جودة العرض والذاكرة', 'Rendering quality and memory', 'تقليل كثافة العرض أو استخدام توازن أعلى.', 'Reduce rendering load or choose higher quality.'],
   'pdf-diagnostics': ['قياسات سرعة PDF', 'PDF performance metrics', 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.', 'Local timings for open, first page, navigation, and switching.'],
-  'frame-timing': ['قياس معدل الإطارات', 'Frame timing', 'زمن الإطار أثناء التمرير في المستند، محفوظ على هذا الجهاز فقط.', 'Frame times while scrolling a document, stored on this device only.'],
+  'frame-timing': ['قياس معدل الإطارات', 'Frame timing', 'rAF واللمس والقلم وطابور PDF أثناء الحركة؛ تُحفظ القياسات محليًا بلا إحداثيات لمس.', 'rAF, touch, pen, and PDF queue timings; stored locally without touch coordinates.'],
   'pdf-runtime-check': ['تشخيص استيراد PDF', 'PDF import diagnostics', 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.', 'Local PDF.js and WebView2 test; no filenames or data are sent.'],
   'backup-export': ['تصدير نسخة محلية', 'Export local backup', 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.', 'Export documents, source files, and settings as JSON.'],
   'backup-import': ['استعادة نسخة محلية', 'Restore local backup', 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.', 'Restore local data from a selected backup.'],
@@ -427,7 +427,7 @@ const searchIndex: SettingsSearchResult[] = [
   { id: 'workspace-file-drawer', categoryId: 'workspace', title: 'درج الملفات والسحب من الحافة', description: 'اختيار المقبض أو الحواف وتحديد وظيفة كل جهة.' },
   { id: 'render-quality', categoryId: 'performance', title: 'جودة العرض والذاكرة', description: 'تقليل كثافة العرض أو استخدام توازن أعلى.' },
   { id: 'pdf-diagnostics', categoryId: 'performance', title: 'قياسات سرعة PDF', description: 'زمن الفتح والصفحة الأولى والتنقل والتبديل، محفوظ محليًا.' },
-  { id: 'frame-timing', categoryId: 'performance', title: 'قياس معدل الإطارات', description: 'زمن الإطار أثناء التمرير في المستند، محفوظ على هذا الجهاز فقط.' },
+  { id: 'frame-timing', categoryId: 'performance', title: 'قياس معدل الإطارات', description: 'rAF واللمس والقلم وطابور PDF أثناء الحركة؛ تُحفظ القياسات محليًا بلا إحداثيات لمس.' },
   { id: 'pdf-runtime-check', categoryId: 'performance', title: 'تشخيص استيراد PDF', description: 'اختبار محلي معزول ومعلومات PDF.js وWebView2 دون أسماء ملفات أو إرسال بيانات.' },
   { id: 'backup-export', categoryId: 'data', title: 'تصدير نسخة محلية', description: 'نسخة JSON تشمل المستندات والملفات الأصلية والإعدادات.' },
   { id: 'backup-import', categoryId: 'data', title: 'استعادة نسخة محلية', description: 'استبدال البيانات المحلية بنسخة احتياطية مؤكدة.' },
@@ -3511,9 +3511,9 @@ export default function SettingsCenterPage() {
               </div>
             </div>
           </SettingCard>
-          <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لوقت rAF أثناء التمرير؛ لا يُرسل إلى أي مكان.">
+            <SettingCard id="frame-timing" title="قياس معدل الإطارات" description="قياس محلي لحركة rAF واللمس والقلم ونطاق الصفحات وطابور PDF؛ لا يُرسل إلى أي مكان.">
             <ToggleField testId="toggle-frame-timing" label="تسجيل زمن الإطارات أثناء التمرير"
-              description="يُطبَّق عند فتح المستند. Android يجمع حركة 30 ثانية؛ أقل من 600 إطار لا يصلح للمقارنة."
+              description="يُطبَّق عند فتح المستند. Android يجمع 30 ثانية، ويربط Touch/Pointer والقلم بالإطارات والمهام الطويلة؛ أقل من 600 إطار لا يصلح للمقارنة."
               checked={performance.frameTiming}
               onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -3550,8 +3550,19 @@ export default function SettingsCenterPage() {
                 { key: 'missed', label: 'إطارات فائتة تقديريًا' },
                 { key: 'jank', label: 'فترات التقطّع' },
                 { key: 'touchSamples', label: 'عينات لمس' },
+                { key: 'touchPointerEvents', label: 'أحداث لمس Pointer' },
+                { key: 'touchDomEvents', label: 'أحداث Touch DOM' },
                 { key: 'touchToRafP95Ms', label: 'لمس إلى rAF · P95' },
                 { key: 'touchToRafP99Ms', label: 'لمس إلى rAF · P99' },
+                { key: 'penEvents', label: 'أحداث القلم' },
+                { key: 'penToRafP95Ms', label: 'قلم إلى rAF · P95' },
+                { key: 'penActiveFrames', label: 'إطارات أثناء ضغط القلم' },
+                { key: 'penActiveStalls', label: 'تقطعات أثناء ضغط القلم' },
+                { key: 'slowScrollFrames', label: 'إطارات السحب البطيء' },
+                { key: 'slowScrollStalls', label: 'تقطعات السحب البطيء' },
+                { key: 'fastScrollFrames', label: 'إطارات السحب السريع' },
+                { key: 'fastScrollStalls', label: 'تقطعات السحب السريع' },
+                { key: 'longTaskCount', label: 'مهام رئيسية طويلة' },
                 { key: 'pdfCacheBytes', label: 'كاش صور PDF' },
                 { key: 'pdfCacheBudgetBytes', label: 'حد كاش PDF' },
                 { key: 'liveCanvasBytes', label: 'Canvas الصفحات الحية' },
@@ -3559,7 +3570,10 @@ export default function SettingsCenterPage() {
                 { key: 'androidAvailableBytes', label: 'RAM المتاحة للنظام' },
               ] as Array<{
                 key: 'fps' | 'averageFrameMs' | 'p50' | 'p95' | 'p99' | 'observedRafHz' | 'max'
-                  | 'missed' | 'jank' | 'touchSamples' | 'touchToRafP95Ms' | 'touchToRafP99Ms' | 'pdfCacheBytes' | 'pdfCacheBudgetBytes'
+                  | 'missed' | 'jank' | 'touchSamples' | 'touchPointerEvents' | 'touchDomEvents'
+                  | 'touchToRafP95Ms' | 'touchToRafP99Ms' | 'penEvents' | 'penToRafP95Ms'
+                  | 'penActiveFrames' | 'penActiveStalls' | 'slowScrollFrames' | 'slowScrollStalls'
+                  | 'fastScrollFrames' | 'fastScrollStalls' | 'longTaskCount' | 'pdfCacheBytes' | 'pdfCacheBudgetBytes'
                   | 'liveCanvasBytes' | 'jsHeapUsedBytes' | 'androidAvailableBytes';
                 label: string;
               }>).map(({ key, label }) => (
@@ -3569,7 +3583,10 @@ export default function SettingsCenterPage() {
                     {frameTimingSummary
                       ? (key === 'fps' ? `${frameTimingSummary.fps} FPS`
                         : key === 'observedRafHz' ? (frameTimingSummary.observedRafHz == null ? '—' : `${frameTimingSummary.observedRafHz} Hz`)
-                          : key === 'missed' || key === 'jank' || key === 'touchSamples' ? String(frameTimingSummary[key])
+                          : ['missed', 'jank', 'touchSamples', 'touchPointerEvents', 'touchDomEvents', 'penEvents',
+                            'penActiveFrames', 'penActiveStalls', 'slowScrollFrames', 'slowScrollStalls',
+                            'fastScrollFrames', 'fastScrollStalls', 'longTaskCount'].includes(key)
+                            ? String(frameTimingSummary[key])
                             : key === 'androidAvailableBytes'
                               ? (frameTimingSummary.androidAvailableBytes == null ? '—' : `${(frameTimingSummary.androidAvailableBytes / (1024 * 1024)).toFixed(0)} / ${frameTimingSummary.androidTotalBytes == null ? '—' : (frameTimingSummary.androidTotalBytes / (1024 * 1024)).toFixed(0)} MiB`)
                             : key === 'pdfCacheBytes' || key === 'pdfCacheBudgetBytes' || key === 'liveCanvasBytes'
@@ -3584,18 +3601,28 @@ export default function SettingsCenterPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {frameTimingSummary
-                  ? `${frameTimingSourceLabel || 'بيئة غير معروفة'} · ${frameTimingSummary.frames} إطار و${frameTimingSummary.touchSamples} عينة لمس · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود${frameTimingSummary.pdfRenderSampleCount > 0
-                    ? ` · رسم كامل (${frameTimingSummary.pdfRenderSampleCount})${frameTimingSummary.pdfRenderP50Ms == null
-                      ? '' : `: P50 ${frameTimingSummary.pdfRenderP50Ms}ms / P95 ${frameTimingSummary.pdfRenderP95Ms ?? '—'}ms`}`
-                    : ''}${frameTimingSummary.pdfPreviewSampleCount > 0
+                  ? [
+                    `${frameTimingSourceLabel || 'بيئة غير معروفة'} · ${frameTimingSummary.frames} إطار و${frameTimingSummary.touchSamples} عينة لمس · ${frameTimingSummary.penEvents} حدث قلم · ${frameTimingSummary.slow} أبطأ من cadence rAF المرصود`,
+                    frameTimingSummary.pdfRenderSampleCount > 0
+                      ? ` · رسم كامل (${frameTimingSummary.pdfRenderSampleCount})${frameTimingSummary.pdfRenderP50Ms == null
+                        ? '' : `: P50 ${frameTimingSummary.pdfRenderP50Ms}ms / P95 ${frameTimingSummary.pdfRenderP95Ms ?? '—'}ms`}`
+                      : '',
+                    frameTimingSummary.pdfPreviewSampleCount > 0
                       ? ` · معاينات (${frameTimingSummary.pdfPreviewSampleCount}) P95 ${frameTimingSummary.pdfPreviewP95Ms ?? '—'}ms`
-                    : ''}${frameTimingSummary.sampleDurationMs != null
-                    ? ` · عينة ${(frameTimingSummary.sampleDurationMs / 1000).toFixed(0)} ث · ${frameTimingSummary.comparisonEligible
-                      ? 'صالحة للمقارنة'
-                      : `قصيرة للمقارنة؛ المطلوب ${MIN_COMPARABLE_FRAME_COUNT} إطارًا على الأقل`}`
-                    : ' · قياس قديم أو قصير'}${frameTimingSelection.quality === null
+                      : '',
+                    frameTimingSummary.sampleDurationMs != null
+                      ? ` · عينة ${(frameTimingSummary.sampleDurationMs / 1000).toFixed(0)} ث · ${frameTimingSummary.comparisonEligible
+                        ? 'صالحة للمقارنة'
+                        : `قصيرة للمقارنة؛ المطلوب ${MIN_COMPARABLE_FRAME_COUNT} إطارًا على الأقل`}`
+                      : ' · قياس قديم أو قصير',
+                    frameTimingSummary.longTaskObserverAvailable === true
+                      ? ` · Long Task API: ${frameTimingSummary.longTaskCount} حدث`
+                      : frameTimingSummary.longTaskObserverAvailable === false ? ' · Long Task API غير متاح' : '',
+                    frameTimingSelection.quality === null
                       ? ' · قياس سابق غير مرتبط بوضع جودة محدد'
-                      : ` · وضع ${frameTimingSelection.quality === 'balanced' ? 'توازن أعلى' : 'ذاكرة أقل'}`} · محفوظ على هذا الجهاز فقط`
+                      : ` · وضع ${frameTimingSelection.quality === 'balanced' ? 'توازن أعلى' : 'ذاكرة أقل'}`,
+                    ' · محفوظ على هذا الجهاز فقط',
+                  ].join('')
                   : 'لا يوجد قياس بعد. افتح مستندًا ومرّر فيه، ثم ارجع هنا أو حدّث القياس.'}
               </span>
               <div className="flex flex-wrap gap-2">
@@ -3606,7 +3633,7 @@ export default function SettingsCenterPage() {
               </div>
             </div>
             <p className="mt-2 text-xs text-muted-foreground">
-              لمس→rAF ليس زمن ظهور الصورة الفعلي على الشاشة؛ وP95/P99 يتأثران بعدد العينات. الذاكرة تقديرية ولا تشمل كل تخصيصات PDF.js أو GPU.
+              لمس/قلم→rAF يقيس وصول الحدث إلى callback، وليس زمن ظهور الصورة الفعلي. تُلتقط مهام الصفحة الطويلة إن دعمها Chromium؛ الذاكرة تقديرية ولا تشمل كل تخصيصات PDF.js أو GPU.
             </p>
           </SettingCard>
           <SettingCard id="pdf-diagnostics" title="قياسات استجابة PDF" description="تُسجّل الأوقات على هذا الجهاز فقط، ولا تُرسل إلى أي خدمة.">
@@ -3629,7 +3656,7 @@ export default function SettingsCenterPage() {
               <button type="button" data-testid="button-clear-pdf-diagnostics" onClick={clearPdfDiagnostics} className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">مسح القياسات</button>
             </div>
           </SettingCard>
-          <SettingCard id="pdf-runtime-check" title="تشخيص واستيراد PDF محلي" description="التقرير المحلي على Android يتضمن ملخص التمرير X/Y وتغيّر أبعاد الصفحة؛ لا يُرسل خارج الجهاز.">
+          <SettingCard id="pdf-runtime-check" title="تشخيص واستيراد PDF محلي" description="التقرير محلي على Android؛ يتضمن لمسًا وقلمًا وطابور الرسم وتوقيت نطاق الصفحات وفحوص Virtualization، دون إحداثيات لمس أو معرفات ملفات.">
             <div className="grid gap-2 sm:grid-cols-2">
               {[
                 ['التطبيق', getPdfRuntimeInfo().appRuntime === 'tauri-android' ? 'Android / Tauri'
@@ -3746,6 +3773,8 @@ export default function SettingsCenterPage() {
                               : event.phase === 'canvas-cleared' ? 'مسح لوحة الصفحة السابقة'
                                 : event.phase === 'blank-placeholder' ? 'خلفية بيضاء بلا معاينة'
                               : event.phase === 'scroll-summary' ? 'ملخص حركة التمرير X/Y'
+                                    : event.phase === 'virtualization-check' ? 'صفحات ظاهرة لم تُركّب بعد إطارين'
+                                      : event.phase === 'main-thread-longtask' ? 'مهمة طويلة على الخيط الرئيسي'
                                 : event.phase === 'geometry-change' ? 'تغير قياس الصفحة'
                               : event.phase === 'placeholder-painted' ? 'عرض عنصر مخزن'
                                 : event.phase === 'preview-read' ? 'قراءة معاينة من التخزين'
@@ -3769,13 +3798,18 @@ export default function SettingsCenterPage() {
                               : event.source === 'white-background' ? 'خلفية بيضاء'
                                 : event.source === 'disk-miss' ? 'لا توجد معاينة' : 'معاينة مولّدة'}` : ''}
                         {event.scrollHeld ? ' · الحركة مستمرة' : ''}
+                        {event.motionProfile
+                          ? ` · ${event.motionProfile === 'slow' ? 'سحب بطيء' : event.motionProfile === 'fast' ? 'سحب سريع' : 'حركة مختلطة'}${event.scrollDirection ? ` ${event.scrollDirection}` : ''}`
+                          : ''}
                         {event.priority != null ? ` · أولوية ${event.priority}` : ''}
                       </span>
                       <span className="font-mono-num">
                         {event.phase === 'scroll-summary'
-                          ? `X ${event.scrollStartLeft ?? '—'}→${event.scrollEndLeft ?? '—'}px (${event.scrollMinLeft ?? '—'}…${event.scrollMaxLeft ?? '—'}) · Y ${event.scrollStartTop ?? '—'}→${event.scrollEndTop ?? '—'}px · ${event.scrollEventCount ?? 0} حدث${event.horizontalPanLocked ? ' · القفل مفعّل' : ' · القفل غير مفعّل'}${event.flingHeld ? ' · شمل انزلاقًا بعد الرفع' : ''}`
+                          ? `X ${event.scrollStartLeft ?? '—'}→${event.scrollEndLeft ?? '—'}px (${event.scrollMinLeft ?? '—'}…${event.scrollMaxLeft ?? '—'}) · Y ${event.scrollStartTop ?? '—'}→${event.scrollEndTop ?? '—'}px · ${event.scrollEventCount ?? 0} حدث · ${event.motionProfile === 'slow' ? 'بطيء' : event.motionProfile === 'fast' ? 'سريع' : event.motionProfile === 'mixed' ? 'مختلط' : '—'} ${event.scrollDirection === 'up' ? 'لأعلى' : event.scrollDirection === 'down' ? 'لأسفل' : event.scrollDirection === 'left' ? 'يسارًا' : event.scrollDirection === 'right' ? 'يمينًا' : event.scrollDirection === 'mixed' ? 'اتجاهات متعددة' : ''} · سرعة قصوى ${event.maxScrollSpeedPxPerMs ?? '—'}px/ms · نطاق فوري ${event.rangeSyncCount ?? 0}×/${event.rangeSyncTotalMs ?? 0}ms، أقصى ${event.rangeSyncMaxMs ?? '—'}ms · قياس rAF ${event.frameMeasureCount ?? 0}×/${event.frameMeasureTotalMs ?? 0}ms، أقصى ${event.frameMeasureMaxMs ?? '—'}ms · فحوص Virtualization ${event.virtualizationCheckCount ?? 0}، فحوص بها نقص ${event.virtualizationMissingCheckCount ?? 0}، صفحات غابت مؤقتًا ${event.virtualizationTransientMissingPages ?? 0} · لمس ${event.touchPointerEvents ?? 0} pointer/${event.touchDomEvents ?? 0} DOM · قلم ${event.penEvents ?? 0} حدث/${event.penFrames ?? 0} إطار/${event.penStalls ?? 0} تقطع${event.horizontalPanLocked ? ' · القفل مفعّل' : ' · القفل غير مفعّل'}${event.flingHeld ? ' · شمل انزلاقًا بعد الرفع' : ''}`
                           : event.phase === 'geometry-change'
                             ? `المقاس ${event.previousPageWidth ?? '—'}×${event.previousPageHeight ?? '—'}→${event.pageWidth ?? '—'}×${event.pageHeight ?? '—'} · موضع X ${event.previousPageLeft ?? '—'}→${event.pageLeft ?? '—'}px · Y التمرير ${event.scrollTopBefore ?? '—'}→${event.scrollTopAfter ?? '—'}px`
+                            : event.phase === 'virtualization-check'
+                              ? `مرئي ${event.visiblePageFirst ?? '—'}–${event.visiblePageLast ?? '—'}: متوقع ${event.visiblePageCount ?? '—'}، عناصر Canvas ${event.mountedVisiblePageCount ?? '—'}، ناقص ${event.missingVisiblePageCount ?? '—'} بعد ${event.virtualizationCheckDelayFrames ?? '—'} إطار`
                             : ''}
                         {event.canvasWidth && event.canvasHeight ? `${event.canvasWidth}×${event.canvasHeight}px · ` : ''}
                         {event.renderScale != null || event.scale != null
@@ -3785,6 +3819,9 @@ export default function SettingsCenterPage() {
                         {event.queueWaitMs != null ? ` · انتظار ${Math.round(event.queueWaitMs)}ms` : ''}
                         {event.pageLookupMs != null ? ` · جلب الصفحة ${Math.round(event.pageLookupMs)}ms` : ''}
                         {event.rasterDurationMs != null ? ` · رسم PDF.js ${Math.round(event.rasterDurationMs)}ms` : ''}
+                        {event.phase === 'frame-stall' || event.phase === 'main-thread-longtask'
+                          ? ` · مهام PDF.js ${event.activePdfjsTasks ?? 0} · خانات ${event.activeRenderSlots ?? 0} · طابور ${event.queuedRenderJobs ?? 0} (كامل ${event.activeFullRenders ?? 0}/${event.queuedFullRenders ?? 0}، معاينة ${event.activePreviewRenders ?? 0}/${event.queuedPreviewRenders ?? 0}، بلاطات ${event.activeTileRenders ?? 0}/${event.queuedTileRenders ?? 0}) · نطاق ${event.rangeSyncCount ?? 0}× أقصى ${event.rangeSyncMaxMs ?? '—'}ms · قياس ${event.frameMeasureCount ?? 0}× أقصى ${event.frameMeasureMaxMs ?? '—'}ms${event.workStartMonotonicMs != null ? ` · بدأ عند ${event.workStartMonotonicMs}ms` : ''}${event.touchActive ? ' · لمس نشط' : ''}${event.penActive ? ' · قلم نشط' : ''}`
+                          : ''}
                       </span>
                     </li>
                   ))}
