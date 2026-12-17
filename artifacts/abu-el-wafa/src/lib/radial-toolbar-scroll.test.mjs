@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { matepadRadialCanvasSize, matepadStackedArcRadii, matepadToolArcOffset, matepadToolArcOffsetForLayout } from './matepad-radial-geometry.ts';
+import { matepadRadialCanvasSize, matepadRadialViewportDeltaToLocalOffset, matepadStackedArcRadii, matepadToolArcOffset, matepadToolArcOffsetForLayout } from './matepad-radial-geometry.ts';
 
 const appRoot = resolve(import.meta.dirname, '../..');
 
@@ -44,7 +44,10 @@ test('Huawei radial exposes independent arc membership, positions, and persisted
   assert.match(component, /const closedMateRenderedCenterY = closedMateSurfaceOriginY \+ closedMateCenterY \* closedMateScale/);
   assert.match(component, /matepadRadialCenterAnchorOffset\(\{/);
   assert.match(component, /mateCenterScreenAnchor\.x - \(rect\.left \+ rect\.width \/ 2\)/);
-  assert.match(component, /setMateCenterCorrection\(\(current\) => \(\{ x: current\.x \+ dx, y: current\.y \+ dy \}\)\)/);
+  assert.match(component, /matepadRadialViewportDeltaToLocalOffset\(\{/);
+  assert.match(component, /parentLayoutWidth: parent\?\.offsetWidth \?\? 0/);
+  assert.match(component, /parentRectWidth: parentRect\?\.width \?\? 0/);
+  assert.match(component, /setMateCenterCorrection\(\(current\) => \(\{ x: current\.x \+ localDelta\.x, y: current\.y \+ localDelta\.y \}\)\)/);
   assert.match(component, /if \(isMate && open\) captureMateCenterAnchor\(\)/);
   assert.match(component, /clearMateCenterAnchor\(\);\s*onGripDown/);
   assert.match(component, /radialDragMetrics: mateRadialDragMetrics/);
@@ -75,6 +78,25 @@ test('Huawei radial applies at most one center correction per captured anchor', 
   assert.match(component, /mateCenterCorrectionAppliedRef\.current = false;\s*setMateCenterScreenAnchor/);
   assert.match(component, /if \(!isMate \|\| !mateCenterScreenAnchor \|\| drag \|\| mateCenterCorrectionAppliedRef\.current\) return/);
   assert.match(component, /mateCenterCorrectionAppliedRef\.current = true;\s*setMateCenterCorrection\(\(current\) =>/);
+});
+
+test('Huawei radial center corrections use the local containing-block scale', () => {
+  assert.deepEqual(matepadRadialViewportDeltaToLocalOffset({
+    deltaX: 12,
+    deltaY: -9,
+    parentLayoutWidth: 800,
+    parentLayoutHeight: 600,
+    parentRectWidth: 1000,
+    parentRectHeight: 900,
+  }), { x: 9.6, y: -6 });
+  assert.deepEqual(matepadRadialViewportDeltaToLocalOffset({
+    deltaX: 12,
+    deltaY: -9,
+    parentLayoutWidth: 0,
+    parentLayoutHeight: 0,
+    parentRectWidth: 0,
+    parentRectHeight: 0,
+  }), { x: 12, y: -9 });
 });
 
 test('Huawei radial keeps one stable first-arc geometry while the concentric second arc is added', async () => {

@@ -160,6 +160,25 @@ export function matepadRadialCanvasSize(
 export type MatepadRadialAnchorSide = 'left' | 'right' | 'center';
 export type MatepadRadialAnchorVertical = 'top' | 'bottom' | 'center';
 
+/** Converts a viewport-space center correction into the toolbar containing block's local CSS pixels. */
+export function matepadRadialViewportDeltaToLocalOffset(input: {
+  deltaX: number;
+  deltaY: number;
+  parentLayoutWidth: number;
+  parentLayoutHeight: number;
+  parentRectWidth: number;
+  parentRectHeight: number;
+}): MatepadArcOffset {
+  const scaleX = input.parentLayoutWidth > 0 && input.parentRectWidth > 0
+    ? input.parentRectWidth / input.parentLayoutWidth : 1;
+  const scaleY = input.parentLayoutHeight > 0 && input.parentRectHeight > 0
+    ? input.parentRectHeight / input.parentLayoutHeight : 1;
+  return {
+    x: input.deltaX / (Number.isFinite(scaleX) && scaleX > 0 ? scaleX : 1),
+    y: input.deltaY / (Number.isFinite(scaleY) && scaleY > 0 ? scaleY : 1),
+  };
+}
+
 /** Calculates the open-state translation that keeps the scaled closed center at the same screen point. */
 export function matepadRadialCenterAnchorOffset(input: {
   canvasSize: number;

@@ -41,7 +41,8 @@ import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 import { nextRadialOpenLevel, radialNearScreenEdge, type RadialOpenLevel } from '@/lib/radial-open-level';
 import {
   matepadArcPathForRange, matepadArcRadiusForVisibleCount, matepadArcVisibleLayout, matepadRadialCanvasSize,
-  matepadRadialCenterAnchorOffset, matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
+  matepadRadialCenterAnchorOffset, matepadRadialViewportDeltaToLocalOffset,
+  matepadToolArcAngleRange, matepadToolArcOffsetForLayout, matepadToolArcSide,
   matepadPinnedArcLevel, normalizeMatepadArcLayout, normalizeMatepadArcOffset, normalizeMatepadArcPinMode,
   resolveMatepadStackedArcGeometry,
   type MatepadArcLayout, type MatepadArcPinMode,
@@ -3470,11 +3471,24 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const dx = mateCenterScreenAnchor.x - (rect.left + rect.width / 2);
     const dy = mateCenterScreenAnchor.y - (rect.top + rect.height / 2);
     if (Math.abs(dx) < 0.1 && Math.abs(dy) < 0.1) return;
+    const containingBlock = rootRef.current?.offsetParent;
+    const parent = containingBlock instanceof HTMLElement ? containingBlock : null;
+    const parentRect = parent?.getBoundingClientRect();
+    const localDelta = matepadRadialViewportDeltaToLocalOffset({
+      deltaX: dx,
+      deltaY: dy,
+      parentLayoutWidth: parent?.offsetWidth ?? 0,
+      parentLayoutHeight: parent?.offsetHeight ?? 0,
+      parentRectWidth: parentRect?.width ?? 0,
+      parentRectHeight: parentRect?.height ?? 0,
+    });
     // At a viewport edge, clamping can make some of this correction impossible.
     // Apply one measured correction per captured anchor instead of feeding the
-    // remaining delta back into another layout update indefinitely.
+    // remaining delta back into another layout update indefinitely. The measured
+    // delta is in viewport pixels, so convert it before applying CSS translate
+    // inside a scaled or zoomed positioned ancestor.
     mateCenterCorrectionAppliedRef.current = true;
-    setMateCenterCorrection((current) => ({ x: current.x + dx, y: current.y + dy }));
+    setMateCenterCorrection((current) => ({ x: current.x + localDelta.x, y: current.y + localDelta.y }));
   }, [
     drag, isMate, mateCenterAnchorTranslate, mateCenterCorrection.x, mateCenterCorrection.y,
     mateCenterScreenAnchor, radialCanvasSize, radialGeometryOpen, radialHeight, radialWidth, rootRef,
