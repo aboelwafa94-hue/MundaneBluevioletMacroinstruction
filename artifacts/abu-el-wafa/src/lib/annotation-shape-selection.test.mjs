@@ -53,7 +53,7 @@ test('recognized strokes resume their ink family; other temporary selections saf
   assert.match(source, /onSelect\(hit \? \[hit\.id\] : \[\]\);[\s\S]*?onToolChange\(inkToolForTemporarySelection\(style\)\)/);
 });
 
-test('temporary post-recognition selection resumes the original ink tool on empty contact', () => {
+test('first blank contact after shape recognition exits selection without drawing', () => {
   const selection = source.slice(
     source.indexOf("} else if (pointerTool === 'select')"),
     source.indexOf("} else if (pointerTool === 'text')"),
@@ -62,9 +62,16 @@ test('temporary post-recognition selection resumes the original ink tool on empt
   assert.match(source, /onTemporarySelectionReturnStyleChange\?\.\(returnStyle\)/);
   assert.match(selection, /const resumeStyle = temporarySelectionReturnStyle \?\? temporarySelectionReturnStyleRef\.current/);
   assert.match(selection, /const resumeTool = inkToolForTemporarySelection\(resumeStyle\)/);
-  assert.match(selection, /onToolChange\(resumeTool\);\s*gesture\.current\.kind = resumeTool === 'highlight'/);
-  assert.match(selection, /color: resumeStyle\?\.color \?\? color/);
-  assert.match(selection, /width: resumeStyle\?\.width \?\? width/);
+  assert.match(selection, /onToolChange\(resumeTool\);\s*if \(resumeStyle\) \{/);
+  const dismissStart = selection.indexOf('if (resumeStyle) {');
+  const dismissEnd = selection.indexOf('return;', dismissStart);
+  const nextStroke = selection.indexOf('const stroke: StrokeObj', dismissStart);
+  assert.ok(dismissStart >= 0 && dismissEnd > dismissStart && nextStroke > dismissEnd);
+  assert.doesNotMatch(selection.slice(dismissStart, dismissEnd), /draftRef\.current = stroke|setDraft\(stroke\)/);
+  assert.match(selection, /activePointer\.current = null;\s*gesture\.current = null/);
+  assert.match(selection, /releasePointerCapture\(e\.pointerId\)/);
+  assert.match(selection, /gesture\.current\.kind = resumeTool === 'highlight'/);
+  assert.match(selection, /color,\s*width,/);
   assert.match(selection, /draftRef\.current = stroke;\s*setDraft\(stroke\)/);
   assert.match(selection, /if \(e\.shiftKey \|\| persistentSelectionMode\)\s*\{[\s\S]*?gesture\.current\.kind = 'lasso'/);
   assert.match(selection, /selectedObjects\.some\(\(object\) => hitTest\(object, p\.x, p\.y, tol\)\)/);

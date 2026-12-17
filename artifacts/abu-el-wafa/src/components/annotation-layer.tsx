@@ -1512,30 +1512,38 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
             gesture.current.additive = additive;
             setLasso([p.x, p.y]);
           } else {
-            // When selection mode came from creating a shape, the first
-            // blank contact resumes the ink tool that created it and starts
-            // the next stroke without requiring another tap.
+            // A blank contact dismisses a shape's temporary selection first.
+            // Consume this entire contact so it cannot also begin a stroke.
             onSelect([]);
             const resumeStyle = temporarySelectionReturnStyle ?? temporarySelectionReturnStyleRef.current;
             const resumeTool = inkToolForTemporarySelection(resumeStyle);
             temporarySelectionReturnStyleRef.current = null;
             onTemporarySelectionReturnStyleChange?.(null);
             onToolChange(resumeTool);
+            if (resumeStyle) {
+              activePointer.current = null;
+              gesture.current = null;
+              draftRef.current = null;
+              releaseInkRenderHold();
+              try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* Capture may already be released. */ }
+              e.stopPropagation();
+              return;
+            }
             gesture.current.kind = resumeTool === 'highlight' ? 'highlight' : resumeTool === 'pencil' ? 'pencil' : 'pen';
             const trackPressure = e.pointerType === 'pen' && penSettings.pressureMode === 'auto';
             const stroke: StrokeObj = {
               id: uid(),
-              type: resumeStyle?.type ?? 'pen',
-              color: resumeStyle?.color ?? color,
-              width: resumeStyle?.width ?? width,
+              type: 'pen',
+              color,
+              width,
               points: [p.x, p.y],
-              ...(resumeStyle?.brush ? { brush: resumeStyle.brush } : resumeStyle ? {} : { brush }),
-              ...(resumeStyle?.brushPresetId ? { brushPresetId: resumeStyle.brushPresetId } : resumeStyle ? {} : brushPresetId ? { brushPresetId } : {}),
-              opacity: resumeStyle?.opacity ?? Math.max(0, Math.min(1, drawingProfile.opacity / 100)),
-              roundness: resumeStyle?.roundness ?? drawingProfile.roundness,
+              ...(brush ? { brush } : {}),
+              ...(brushPresetId ? { brushPresetId } : {}),
+              opacity: Math.max(0, Math.min(1, drawingProfile.opacity / 100)),
+              roundness: drawingProfile.roundness,
               ...initialTipSamples,
               ...(trackPressure
-                ? { widths: [penFactor(e.nativeEvent, 1, resumeStyle?.pressureSensitivity ?? drawingProfile.pressureSensitivity)] }
+                ? { widths: [penFactor(e.nativeEvent, 1, drawingProfile.pressureSensitivity)] }
                 : {}),
             };
             draftRef.current = stroke;

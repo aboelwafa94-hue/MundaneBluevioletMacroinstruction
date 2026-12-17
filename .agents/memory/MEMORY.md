@@ -9,7 +9,7 @@
 - [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 needs newer Promise, typed-array, and Map APIs installed before both main and worker bundles run.
 - [PDF page preview budget](pdf-page-preview-budget.md) — share scroll holds, visible previews, and settled forward-page rendering across Android, web, and Windows; keep disk preview indexing Android-only.
 - [Smart shape recognition](smart-shape-recognition.md) — enable recognition by default, keep it user-toggleable, pressure-independent, high-confidence, and reversible.
-- [Selection tool modes](selection-to-pen-transition.md) — auto-selected shapes resume the ink tool that drew them; deliberate Select mode stays active and supports multi-selection.
+- [Selection tool modes](selection-to-pen-transition.md) — the first blank touch dismisses auto-selection; the next resumes drawing, while deliberate Select stays persistent.
 - [Abu El Wafa Studio Arabic branding](brand-naming.md) — use the exact personal and family-name spellings across the app; avoid alternate hamza/spacing forms.
 - [Virtual library folders](virtual-library-folders.md) — folder operations change organization metadata only; PDF bytes, annotations, and per-document reading state must remain untouched.
 - [Offline PowerPoint rendering](pptx-offline-rendering.md) — keep PPTX rendering local-only, lazily loaded, and protected by decompression limits.
