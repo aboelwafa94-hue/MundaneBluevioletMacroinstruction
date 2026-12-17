@@ -3870,6 +3870,7 @@ export default function SettingsCenterPage() {
                                   : event.phase === 'preview-decoded' ? 'فك صورة المعاينة'
                                       : event.phase === 'preview-decode-failed' ? 'تعذر فك صورة المعاينة'
                                     : event.phase === 'preview-painted' ? 'رسم المعاينة'
+                                        : event.phase === 'quality-recovery' ? 'زمن استعادة الوضوح بعد السحب'
                                       : event.phase === 'frame-stall' ? 'إطار متأخر أثناء الحركة'
                                         : event.phase === 'started' ? 'بدأ الرسم الكامل'
                                           : event.phase === 'rendered' ? 'اكتمل الرسم'
@@ -3893,7 +3894,9 @@ export default function SettingsCenterPage() {
                         {event.priority != null ? ` · أولوية ${event.priority}` : ''}
                       </span>
                       <span className="font-mono-num">
-                        {event.phase === 'scroll-summary'
+                        {event.phase === 'quality-recovery'
+                          ? `${event.motionProfile === 'fast' ? 'سحب سريع' : event.motionProfile === 'slow' ? 'سحب بطيء' : 'حركة مختلطة'} · ${event.cacheHit ? 'الرسم الكامل من الكاش' : 'اكتمال رسم PDF.js'} · من نهاية السحب إلى الوضوح الكامل ${event.durationMs ?? '—'}ms`
+                          : event.phase === 'scroll-summary'
                           ? `X ${event.scrollStartLeft ?? '—'}→${event.scrollEndLeft ?? '—'}px (${event.scrollMinLeft ?? '—'}…${event.scrollMaxLeft ?? '—'}) · Y ${event.scrollStartTop ?? '—'}→${event.scrollEndTop ?? '—'}px · ${event.scrollEventCount ?? 0} حدث · ${event.motionProfile === 'slow' ? 'بطيء' : event.motionProfile === 'fast' ? 'سريع' : event.motionProfile === 'mixed' ? 'مختلط' : '—'} ${event.scrollDirection === 'up' ? 'لأعلى' : event.scrollDirection === 'down' ? 'لأسفل' : event.scrollDirection === 'left' ? 'يسارًا' : event.scrollDirection === 'right' ? 'يمينًا' : event.scrollDirection === 'mixed' ? 'اتجاهات متعددة' : ''} · سرعة قصوى ${event.maxScrollSpeedPxPerMs ?? '—'}px/ms · نطاق فوري ${event.rangeSyncCount ?? 0}×/${event.rangeSyncTotalMs ?? 0}ms، أقصى ${event.rangeSyncMaxMs ?? '—'}ms · قياس rAF ${event.frameMeasureCount ?? 0}×/${event.frameMeasureTotalMs ?? 0}ms، أقصى ${event.frameMeasureMaxMs ?? '—'}ms · فحوص Virtualization ${event.virtualizationCheckCount ?? 0}، فحوص بها نقص ${event.virtualizationMissingCheckCount ?? 0}، صفحات غابت مؤقتًا ${event.virtualizationTransientMissingPages ?? 0} · لمس ${event.touchPointerEvents ?? 0} pointer/${event.touchDomEvents ?? 0} DOM · قلم ${event.penEvents ?? 0} حدث/${event.penFrames ?? 0} إطار/${event.penStalls ?? 0} تقطع${event.horizontalPanLocked ? ' · القفل مفعّل' : ' · القفل غير مفعّل'}${event.flingHeld ? ' · شمل انزلاقًا بعد الرفع' : ''}`
                           : event.phase === 'geometry-change'
                             ? `المقاس ${event.previousPageWidth ?? '—'}×${event.previousPageHeight ?? '—'}→${event.pageWidth ?? '—'}×${event.pageHeight ?? '—'} · موضع X ${event.previousPageLeft ?? '—'}→${event.pageLeft ?? '—'}px · Y التمرير ${event.scrollTopBefore ?? '—'}→${event.scrollTopAfter ?? '—'}px`
@@ -3904,7 +3907,7 @@ export default function SettingsCenterPage() {
                         {event.renderScale != null || event.scale != null
                           ? `المقياس ${event.renderScale?.toFixed(2) ?? event.scale?.toFixed(2)}`
                           : ''}
-                        {event.durationMs != null ? ` · ${event.phase === 'frame-stall' ? 'فاصل الإطار' : 'المدة'} ${event.durationMs}ms` : ''}
+                        {event.phase !== 'quality-recovery' && event.durationMs != null ? ` · ${event.phase === 'frame-stall' ? 'فاصل الإطار' : 'المدة'} ${event.durationMs}ms` : ''}
                         {event.queueWaitMs != null ? ` · انتظار ${Math.round(event.queueWaitMs)}ms` : ''}
                         {event.pageLookupMs != null ? ` · جلب الصفحة ${Math.round(event.pageLookupMs)}ms` : ''}
                         {event.rasterDurationMs != null ? ` · رسم PDF.js ${Math.round(event.rasterDurationMs)}ms` : ''}

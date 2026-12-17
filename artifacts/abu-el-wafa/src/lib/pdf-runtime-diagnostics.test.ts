@@ -5,9 +5,11 @@ import {
   ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY,
   ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY,
   PDF_RUNTIME_DIAGNOSTICS_KEY,
+  cancelAndroidPdfQualityRecoveryProbe,
   clearAndroidPdfCanvasBoundsSamples,
   clearAndroidPdfPageRenderEvents,
   isAndroidTauriRuntime,
+  noteAndroidPdfFullQualityReady,
   pdfRuntimeReport,
   readAndroidPdfCanvasBoundsSamples,
   readAndroidPdfPageRenderEvents,
@@ -15,6 +17,7 @@ import {
   recordAndroidPdfCanvasBoundsSample,
   recordAndroidPdfPageRenderEvent,
   recordPdfImportFailure,
+  startAndroidPdfQualityRecoveryProbe,
   type PdfRuntimeInfo,
 } from './pdf-runtime-diagnostics';
 
@@ -280,7 +283,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     });
     assert.equal(report.androidPageRenders?.length, 11);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
-    assert.equal(report.version, 6);
+    assert.equal(report.version, 7);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
     assert.equal(report.performance?.frameTimingByQuality.balanced?.fps, balancedSample.fps);
     assert.equal(report.performance?.frameTimingByQuality.economy?.fps, economySample.fps);
@@ -307,6 +310,56 @@ test('Android page-render report is bounded, local, and excludes document identi
     clearAndroidPdfPageRenderEvents();
     assert.equal(readAndroidPdfPageRenderEvents().length, 0);
   } finally {
+    if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});
+
+test('Android quality-recovery diagnostics measure sharp render time after scroll without storing scope', () => {
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const storage = new MemoryStorage();
+  const androidWindow = Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: androidWindow });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 Chrome/114.0.0.0 Mobile Safari/537.36' },
+  });
+  try {
+    clearAndroidPdfPageRenderEvents();
+    startAndroidPdfQualityRecoveryProbe({
+      scope: 'private-document-scope', pageNumber: 10, scale: 1.25,
+      scrollStartedAtMs: 1000, scrollEndedAtMs: 1400, motionProfile: 'fast',
+    });
+    noteAndroidPdfFullQualityReady('another-document', 10, 1.25, false, 1700);
+    assert.equal(readAndroidPdfPageRenderEvents().some((event) => event.phase === 'quality-recovery'), false);
+    noteAndroidPdfFullQualityReady('private-document-scope', 10, 1.25, false, 1780);
+
+    const qualityRecovery = readAndroidPdfPageRenderEvents().find((event) => event.phase === 'quality-recovery');
+    assert.equal(qualityRecovery?.durationMs, 380);
+    assert.equal(qualityRecovery?.qualityStartMonotonicMs, 1400);
+    assert.equal(qualityRecovery?.qualityReadyMonotonicMs, 1780);
+    assert.equal(qualityRecovery?.motionProfile, 'fast');
+    assert.equal(qualityRecovery?.cacheHit, false);
+    assert.doesNotMatch(JSON.stringify(readAndroidPdfPageRenderEvents()), /private-document-scope|another-document/);
+
+    cancelAndroidPdfQualityRecoveryProbe('private-document-scope');
+    startAndroidPdfQualityRecoveryProbe({
+      scope: 'private-document-scope', pageNumber: 10, scale: 1.25,
+      scrollStartedAtMs: 2000, scrollEndedAtMs: 2200, motionProfile: 'slow',
+    });
+    noteAndroidPdfFullQualityReady('private-document-scope', 10, 1.25, true, 2150);
+    const recoveredFromCache = readAndroidPdfPageRenderEvents().filter((event) => event.phase === 'quality-recovery').at(-1);
+    assert.equal(recoveredFromCache?.durationMs, 0, 'quality already ready at scroll stop should report no recovery wait');
+    assert.equal(recoveredFromCache?.cacheHit, true);
+  } finally {
+    clearAndroidPdfPageRenderEvents();
     if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
     else Reflect.deleteProperty(globalThis, 'localStorage');
     if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);

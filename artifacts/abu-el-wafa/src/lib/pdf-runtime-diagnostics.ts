@@ -239,14 +239,16 @@ type AndroidPdfQualityRecoveryProbe = {
   motionProfile: 'slow' | 'fast' | 'mixed';
 };
 
-let androidPdfQualityRecoveryProbe: AndroidPdfQualityRecoveryProbe | null = null;
+const androidPdfQualityRecoveryProbes = new Map<string, AndroidPdfQualityRecoveryProbe>();
 const androidPdfQualityReadyAt = new Map<string, { atMs: number; cacheHit: boolean }>();
+const MAX_ANDROID_PDF_QUALITY_RECOVERY_PROBES = 32;
 
 function androidPdfQualityKey(scope: string, pageNumber: number, scale: number) {
   return `${scope}\u0000${pageNumber}\u0000${Math.round(scale * 1000) / 1000}`;
 }
 
 function finishAndroidPdfQualityRecovery(
+  key: string,
   probe: AndroidPdfQualityRecoveryProbe,
   readyAtMs: number,
   cacheHit: boolean,
@@ -260,13 +262,13 @@ function finishAndroidPdfQualityRecovery(
     motionProfile: probe.motionProfile,
     cacheHit,
   });
-  androidPdfQualityRecoveryProbe = null;
+  androidPdfQualityRecoveryProbes.delete(key);
 }
 
 /** Cancel a pending measurement when another scroll burst begins. */
 export function cancelAndroidPdfQualityRecoveryProbe(scope: string) {
-  if (androidPdfQualityRecoveryProbe?.scope === scope) {
-    androidPdfQualityRecoveryProbe = null;
+  for (const [key, probe] of androidPdfQualityRecoveryProbes) {
+    if (probe.scope === scope) androidPdfQualityRecoveryProbes.delete(key);
   }
 }
 
@@ -279,10 +281,18 @@ export function startAndroidPdfQualityRecoveryProbe(input: AndroidPdfQualityReco
     || !Number.isFinite(input.scrollStartedAtMs)
     || !Number.isFinite(input.scrollEndedAtMs)) return;
 
-  androidPdfQualityRecoveryProbe = { ...input };
-  const ready = androidPdfQualityReadyAt.get(androidPdfQualityKey(input.scope, input.pageNumber, input.scale));
+  const key = androidPdfQualityKey(input.scope, input.pageNumber, input.scale);
+  const probe = { ...input };
+  androidPdfQualityRecoveryProbes.delete(key);
+  androidPdfQualityRecoveryProbes.set(key, probe);
+  while (androidPdfQualityRecoveryProbes.size > MAX_ANDROID_PDF_QUALITY_RECOVERY_PROBES) {
+    const oldestKey = androidPdfQualityRecoveryProbes.keys().next().value;
+    if (oldestKey == null) break;
+    androidPdfQualityRecoveryProbes.delete(oldestKey);
+  }
+  const ready = androidPdfQualityReadyAt.get(key);
   if (ready && ready.atMs >= input.scrollStartedAtMs) {
-    finishAndroidPdfQualityRecovery(androidPdfQualityRecoveryProbe, ready.atMs, ready.cacheHit);
+    finishAndroidPdfQualityRecovery(key, probe, ready.atMs, ready.cacheHit);
   }
 }
 
@@ -309,11 +319,9 @@ export function noteAndroidPdfFullQualityReady(
     androidPdfQualityReadyAt.delete(oldestKey);
   }
 
-  const probe = androidPdfQualityRecoveryProbe;
-  if (!probe || probe.scope !== scope || probe.pageNumber !== pageNumber
-    || Math.abs(probe.scale - scale) > 0.001
-    || readyAtMs < probe.scrollStartedAtMs) return;
-  finishAndroidPdfQualityRecovery(probe, readyAtMs, cacheHit);
+  const probe = androidPdfQualityRecoveryProbes.get(key);
+  if (!probe || readyAtMs < probe.scrollStartedAtMs) return;
+  finishAndroidPdfQualityRecovery(key, probe, readyAtMs, cacheHit);
 }
 
 export function isAndroidTauriRuntime(environment?: { tauri: boolean; userAgent: string }) {
@@ -851,7 +859,7 @@ export function recordAndroidPdfPageRenderEvent(
 
 export function clearAndroidPdfPageRenderEvents() {
   pendingAndroidPageRenderEvents = [];
-  androidPdfQualityRecoveryProbe = null;
+  androidPdfQualityRecoveryProbes.clear();
   androidPdfQualityReadyAt.clear();
   if (androidPageRenderFlushTimer !== null) clearTimeout(androidPageRenderFlushTimer);
   androidPageRenderFlushTimer = null;
@@ -935,9 +943,9 @@ export function subscribePdfRuntimeDiagnostics(listener: () => void) {
 export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: PdfRuntimeReportPerformance) {
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: performanceSnapshot ? 6 : 1,
+    version: performanceSnapshot ? 7 : 1,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 6 adds bounded page/canvas bounds and CSS clipping geometry samples.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 7 adds scroll-to-full-quality recovery timing; version 6 added bounded page/canvas bounds and CSS clipping geometry samples.',
     runtime,
     ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),

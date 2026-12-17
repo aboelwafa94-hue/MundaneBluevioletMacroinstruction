@@ -27,8 +27,8 @@ import {
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import { ANDROID_PDF_CACHE_MAX_BYTES } from '@/lib/pdf-memory-budget';
 import {
-  isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent, recordPdfRenderFailure,
-  type AndroidPdfPageCancellationReason,
+  isAndroidTauriRuntime, noteAndroidPdfFullQualityReady, recordAndroidPdfPageRenderEvent,
+  recordPdfRenderFailure, type AndroidPdfPageCancellationReason,
 } from '@/lib/pdf-runtime-diagnostics';
 import { recordPdfRenderDuration } from '@/lib/pdf-render-pressure';
 import { joinPdfRenderFlight, type PdfRenderFlight } from '@/lib/pdf-render-inflight';
@@ -1279,6 +1279,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           ...(Number.isFinite(heapUsed) ? { jsHeapUsedBytes: heapUsed } : {}),
           ...event,
         });
+        if (event.phase === 'rendered' && event.drawTargetReady === true) {
+          requestAnimationFrame((readyAtMs) => {
+            noteAndroidPdfFullQualityReady(docId, pageNumber, scale, event.cacheHit === true, readyAtMs);
+          });
+        }
       };
       let release: (() => void) | null = null;
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;

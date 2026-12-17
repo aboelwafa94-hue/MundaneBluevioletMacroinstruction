@@ -125,8 +125,9 @@ import {
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
 } from '@/lib/drawing-tool-settings';
 import {
-  isAndroidDeviceRuntime, isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent,
-  recordPdfImportFailure, recordPdfRuntimeEvent,
+  cancelAndroidPdfQualityRecoveryProbe, isAndroidDeviceRuntime, isAndroidTauriRuntime,
+  recordAndroidPdfPageRenderEvent, recordPdfImportFailure, recordPdfRuntimeEvent,
+  startAndroidPdfQualityRecoveryProbe,
 } from '@/lib/pdf-runtime-diagnostics';
 import {
   isAppFastScrollActive, isAppScrollRenderHeld, setAppInteractionRenderHold,
@@ -6207,6 +6208,7 @@ function Workspace({
     const axisPosition = currentLayout.horizontal ? observedScrollLeft : observedScrollTop;
     const trace = androidPdfScrollTraceRef.current;
     if (!trace) {
+      cancelAndroidPdfQualityRecoveryProbe(docId);
       androidPdfScrollTraceRef.current = {
         startedAt: now,
         lastAt: now,
@@ -6302,6 +6304,16 @@ function Workspace({
         return;
       }
       androidPdfScrollTraceRef.current = null;
+      const motionProfile = pending.fastScrollEventCount > 0 && pending.slowScrollEventCount > 0
+        ? 'mixed' : pending.fastScrollEventCount > 0 ? 'fast' : 'slow';
+      startAndroidPdfQualityRecoveryProbe({
+        scope: docId,
+        pageNumber: pending.endPageNumber,
+        scale: currentLayout.renderScales[pending.endPageNumber - 1] ?? 1,
+        scrollStartedAtMs: pending.startedAt,
+        scrollEndedAtMs: pending.lastAt,
+        motionProfile,
+      });
       recordAndroidPdfPageRenderEvent({
         pageNumber: pending.endPageNumber,
         startPageNumber: pending.startPageNumber,
@@ -6313,8 +6325,7 @@ function Workspace({
         scrollStartTop: pending.scrollStartTop,
         scrollEndTop: pending.scrollEndTop,
         scrollEventCount: pending.scrollEventCount,
-        motionProfile: pending.fastScrollEventCount > 0 && pending.slowScrollEventCount > 0
-          ? 'mixed' : pending.fastScrollEventCount > 0 ? 'fast' : 'slow',
+        motionProfile,
         scrollDirection: pending.scrollDirection,
         maxScrollSpeedPxPerMs: pending.maxScrollSpeedPxPerMs,
         averageScrollSpeedPxPerMs: pending.totalScrollDistancePx
@@ -6354,7 +6365,7 @@ function Workspace({
       flush,
       SCROLL_SETTLE_IDLE_MS + 24,
     );
-  }, [layer, meta?.kind, performanceSettings.frameTiming]);
+  }, [docId, layer, meta?.kind, performanceSettings.frameTiming]);
   const onScroll = useCallback(() => {
     const el = containerRef.current;
     const Lo = layoutRef.current;
