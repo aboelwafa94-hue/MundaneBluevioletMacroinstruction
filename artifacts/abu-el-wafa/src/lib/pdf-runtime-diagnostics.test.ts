@@ -2,13 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { summarizeFrameIntervals } from './frame-timing';
 import {
+  ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY,
   ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY,
   PDF_RUNTIME_DIAGNOSTICS_KEY,
+  clearAndroidPdfCanvasBoundsSamples,
   clearAndroidPdfPageRenderEvents,
   isAndroidTauriRuntime,
   pdfRuntimeReport,
+  readAndroidPdfCanvasBoundsSamples,
   readAndroidPdfPageRenderEvents,
   readPdfRuntimeEvents,
+  recordAndroidPdfCanvasBoundsSample,
   recordAndroidPdfPageRenderEvent,
   recordPdfImportFailure,
   type PdfRuntimeInfo,
@@ -64,6 +68,83 @@ test('PDF import diagnostics identify the fingerprint byte type without storing 
     else Reflect.deleteProperty(globalThis, 'localStorage');
     if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
     else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('Android canvas-bounds samples retain clipped geometry separately from render events', () => {
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const storage = new MemoryStorage();
+  const androidWindow = Object.assign(new EventTarget(), { __TAURI_INTERNALS__: {} });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: androidWindow });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'Mozilla/5.0 (Linux; Android 12; wv) AppleWebKit/537.36 Chrome/114.0.0.0 Mobile Safari/537.36' },
+  });
+  try {
+    const rect = { left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600 };
+    const element = (role: string) => ({
+      role, rect, overflow: 'hidden', overflowX: 'hidden', overflowY: 'hidden',
+      transform: 'none', position: 'absolute', clipPath: 'none',
+      clientWidth: 400, clientHeight: 600, pixelWidth: 800, pixelHeight: 1200,
+    });
+    recordAndroidPdfCanvasBoundsSample({
+      captureDurationMs: 1.7,
+      pages: [{
+        pageNumber: 9,
+        geometry: {
+          stage: 'during', scrollActive: true, scrollDirection: 'down',
+          scrollTop: 320, scrollLeft: 0, scrollViewport: rect, effectiveClip: rect,
+          elements: [
+            element('page-slot'), element('page-wrapper'), element('canvas-wrapper'),
+            element('canvas'), element('tile-canvas-1'), element('scroll-viewport'),
+          ],
+          outsidePageSlot: { left: 0, top: 0, right: 2, bottom: 0 },
+          outsidePageWrapper: { left: 0, top: 0, right: 0, bottom: 0 },
+          outsideEffectiveClip: { left: 0, top: 0, right: 0, bottom: 0 },
+          additionalCanvasOverflows: [{
+            role: 'tile-canvas-1',
+            outsidePageSlot: { left: 0, top: 0, right: 0, bottom: 0 },
+            outsidePageWrapper: { left: 0, top: 0, right: 0, bottom: 0 },
+            outsideEffectiveClip: { left: 0, top: 0, right: 3, bottom: 0 },
+          }],
+          clipPathPresent: false,
+        },
+      }],
+    });
+    assert.equal(storage.writes, 0, 'geometry samples should batch writes until the flush timer');
+    const samples = readAndroidPdfCanvasBoundsSamples();
+    assert.equal(storage.writes, 1);
+    assert.equal(samples.length, 1);
+    assert.equal(samples[0]?.pages[0]?.pageNumber, 9);
+    assert.equal(samples[0]?.pages[0]?.geometry.stage, 'during');
+    assert.equal(samples[0]?.pages[0]?.geometry.outsidePageSlot?.right, 2);
+    assert.equal(samples[0]?.pages[0]?.geometry.elements.find((item) => item.role === 'canvas')?.pixelWidth, 800);
+    assert.equal(samples[0]?.pages[0]?.geometry.additionalCanvasOverflows?.[0]?.outsideEffectiveClip.right, 3);
+    assert.equal(storage.getItem(ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY)?.includes('pageNumber'), true);
+    assert.equal(JSON.stringify(samples).includes('documentId'), false);
+
+    const runtime: PdfRuntimeInfo = {
+      appRuntime: 'tauri-android', appVersion: '1.0.0', os: 'Android 12',
+      engine: 'Chromium', engineVersion: '114.0.0.0', pdfjsVersion: '6.4.299',
+      nativeUint8ArrayToHex: false, effectiveUint8ArrayToHex: true, uint8ArrayToHexWorks: true,
+      nativeMapGetOrInsertComputed: false, effectiveMapGetOrInsertComputed: true, mapGetOrInsertComputedWorks: true,
+    };
+    const report = pdfRuntimeReport(runtime);
+    assert.equal(report.androidCanvasBounds?.length, 1);
+    assert.equal(report.androidCanvasBounds?.[0]?.pages[0]?.geometry.scrollDirection, 'down');
+    assert.equal(report.dataPolicy.includes('page/canvas bounds'), true);
+    clearAndroidPdfCanvasBoundsSamples();
+    assert.equal(readAndroidPdfCanvasBoundsSamples().length, 0);
+  } finally {
+    if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
   }
 });
 
@@ -199,7 +280,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     });
     assert.equal(report.androidPageRenders?.length, 11);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
-    assert.equal(report.version, 5);
+    assert.equal(report.version, 6);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
     assert.equal(report.performance?.frameTimingByQuality.balanced?.fps, balancedSample.fps);
     assert.equal(report.performance?.frameTimingByQuality.economy?.fps, economySample.fps);

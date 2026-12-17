@@ -8,6 +8,7 @@ For Android builds in this workspace:
 - Tauri's Android build may invoke Vite without the app's required `PORT` and `BASE_PATH`; set them in the build command.
 - Check `rustup toolchain list` before native Cargo validation; this workspace may have no default Rust toolchain, causing Cargo metadata/check commands to stop before compiling.
 - Rust commands may fail with `cannot allocate memory in static TLS block` before compilation because the Replit `LD_AUDIT` hooks conflict with rustup; run them with `env -u LD_AUDIT -u REPLIT_LD_AUDIT RUSTUP_TOOLCHAIN=stable`.
+- The Replit `rust-stable` module provides `rustc`/`cargo` but not `rustup`; the Tauri Android build script needs `rustup` to install its pinned toolchain and Android target.
 - System `unzip -t` can reject a valid Gradle APK because of extra fields in native `.so` ZIP entries. Validate archive contents with Python `zipfile.testzip()`, then verify its signature and package metadata with Android `apksigner` and `aapt`.
 - Name each new APK with its build date and the next sequential revision suffix (`R1`, `R2`, and so on); preserve earlier APKs instead of reusing their names.
 - If an APK is too large for the workspace file card, distribute it inside a separate compressed ZIP and verify the extracted APK hash; never recompress or replace the APK itself.
@@ -16,6 +17,8 @@ For Android builds in this workspace:
 
 **Why:** Rustup can terminate during startup on this Replit image when the injected audit libraries initialize static TLS; unsetting those two environment variables lets compiler checks reach the project code.
 
+**Why:** The available Rust language module does not include the `rustup` command, but this project's Android build script installs Rust 1.90 and `aarch64-linux-android` through rustup.
+
 **Why:** The user asked for date-plus-revision APK names because repeated builds on one date were difficult to distinguish.
 
 **Why:** Workspace file-card uploads can reject large APKs, while compressing a wrapper archive preserves the installable APK bytes.
@@ -23,3 +26,5 @@ For Android builds in this workspace:
 **How to apply:** Prefer the project's Android build script and its Python ZIP check; do not treat `unzip -t` alone as evidence that a Gradle-produced APK is corrupt. For each APK, choose the next unused `R` suffix and keep prior outputs intact. If delivery requires an outer archive, verify its contents and SHA-256 against the original APK.
 
 **How to apply:** Prefix Rustup/Cargo validation commands with the environment workaround only when the static-TLS startup error appears; do not change app code to compensate.
+
+**How to apply:** Before running the Tauri Android build, confirm `rustup` is present; if only `rustc` and `cargo` are installed, install the `rustup` system package before retrying.

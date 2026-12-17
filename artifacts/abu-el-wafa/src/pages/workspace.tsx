@@ -39,6 +39,7 @@ import { QuickControlCenter } from '@/components/quick-control-center';
 import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { WorkspaceEdgeZones } from '@/components/workspace-edge-zones';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
+import { PdfBookModeStage } from '@/components/pdf-book-mode-stage';
 import { PageNumberInput } from '@/components/page-number-input';
 import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
 import { PdfTextSelectionLayer } from '@/components/pdf-text-selection-layer';
@@ -248,6 +249,7 @@ import {
   DEFAULT_PAGE_SETTINGS, normalizePageRotation, normalizePageSettings, pageRotationForPage, PAGE_ROTATION_LONG_PRESS_MS, readDefaultPageSettings, readDocumentPageSettings, rotateAllPageRotations, rotatedPageBounds, saveDefaultPageSettings, saveDocumentPageSettings, withPageRotation,
   type PageSettings,
 } from '@/lib/page-settings';
+import { pdfBookPageWindow } from '@/lib/pdf-book-mode';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
 import { normalizeToolbarPosition } from '@/lib/toolbar-position';
 import { scientificLibraryHref, SCIENTIFIC_LIBRARY_SHORTCUT_KEY } from '@/lib/scientific-library-navigation';
@@ -5363,9 +5365,17 @@ function Workspace({
   }, [pdf, meta?.kind, page, reportSize]);
 
   /* ---------- layout ---------- */
-  const activeTurnMode = layer === 'board' || isPdfFullscreen ? 'continuous' : pageSettings.turnMode;
+  const isPdfBookMode = androidAutoInputRouting
+    && layer === 'page'
+    && meta?.kind === 'pdf'
+    && pageSettings.androidPdfBookMode;
+  const isPdfBookModeRef = useRef(isPdfBookMode);
+  isPdfBookModeRef.current = isPdfBookMode;
+  const activeTurnMode = isPdfBookMode
+    ? 'book'
+    : layer === 'board' || isPdfFullscreen ? 'continuous' : pageSettings.turnMode;
   continuousPdfMotionRef.current = layer === 'page' && meta?.kind === 'pdf' && activeTurnMode === 'continuous';
-  const activeNavigationStep = layer === 'board' || isPdfFullscreen ? 1 : pageSettings.navigationStep;
+  const activeNavigationStep = isPdfBookMode || layer === 'board' || isPdfFullscreen ? 1 : pageSettings.navigationStep;
   const layoutSizes = useMemo(
     () => layer === 'board'
       ? whiteboardPages.map(({ width, height }) => ({ w: width, h: height }))
@@ -5444,15 +5454,41 @@ function Workspace({
     const renderScales = pages.map((_, index) => pptxViewportFits?.[index].renderScale ?? zoom);
     const tops = Array.from({ length: layoutSizes.length }, () => 0);
     const lefts = Array.from({ length: layoutSizes.length }, () => 0);
-    const spread = layer === 'page' && pageSettings.turnMode === 'spread';
-    const horizontal = layer === 'board'
+    const spread = layer === 'page' && pageSettings.turnMode === 'spread' && !isPdfBookMode;
+    const horizontal = isPdfBookMode ? false : layer === 'board'
       ? whiteboardDisplay.scrollAxis === 'horizontal'
       : !spread && (
         pageSettings.scrollDirection === 'horizontal' ||
         (pageSettings.scrollDirection === 'auto' && meta?.kind !== 'pptx' && pages[0].w > pages[0].h)
       );
     let maxW = 0, maxPtW = 0, total = 0, totalWidth = 0;
-    if (isPdfFullscreen && pages.length) {
+    if (isPdfBookMode && pages.length) {
+      const window = pdfBookPageWindow(page, pages.length);
+      const stagePages = window.pageNumbers.map((pageNumber) => pageNumber - 1);
+      const stageWidth = Math.max(1, ...stagePages.map((index) => ws[index] ?? 1));
+      const stageHeight = Math.max(1, ...stagePages.map((index) => hs[index] ?? 1));
+      const stageTop = Math.max(0, Math.round((Math.max(box.h, stageHeight) - stageHeight) / 2));
+      const stageLeft = Math.max(0, Math.round((Math.max(box.w, stageWidth) - stageWidth) / 2));
+      tops.fill(stageTop);
+      lefts.fill(stageLeft);
+      const currentIndex = Math.max(0, Math.min(pages.length - 1, page - 1));
+      return {
+        tops,
+        lefts,
+        hs,
+        ws,
+        scaleXs,
+        scaleYs,
+        renderScales,
+        total: Math.max(box.h, stageHeight),
+        totalWidth: Math.max(box.w, stageWidth),
+        maxW: stageWidth,
+        maxPtW: Math.max(1, ...stagePages.map((index) => pages[index]?.w ?? 1)),
+        averagePageHeight: hs[currentIndex] ?? stageHeight,
+        horizontal: false,
+      };
+    }
+    if (isPdfFullscreen && !isPdfBookMode && pages.length) {
       const index = Math.max(0, Math.min(pages.length - 1, fullscreenFitReferencePage.current - 1));
       const displayMode: PdfDisplayFit = fit === 'width' || fit === 'page' || fit === 'fill' || fit === 'stretch'
         ? fit : 'manual';
@@ -5573,7 +5609,7 @@ function Workspace({
       totalWidth: fullViewportPptxSlide ? box.w : horizontal || activeTurnMode === 'spread' ? totalWidth : totalWidth + 2 * freeSideRoom,
       maxW, maxPtW, averagePageHeight, horizontal,
     };
-  }, [freeSideRoom, layoutSizes, zoom, fit, isPdfFullscreen, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, miniWhiteboardHeightByPage, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
+  }, [freeSideRoom, layoutSizes, zoom, fit, isPdfFullscreen, isPdfBookMode, page, pagePad, bottomPad, pageSettings.rotation, pageSettings.rotationByPage, pageSettings.turnMode, pageSettings.scrollDirection, layer, meta?.kind, miniWhiteboardHeightByPage, whiteboardDisplay.orientation, whiteboardDisplay.paperSize, whiteboardDisplay.customDimensions, whiteboardDisplay.template, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.displayMode, whiteboardDisplay.scrollAxis, whiteboardBackground, whiteboardCustomColor, whiteboardLineSpacing, whiteboardLineColor, whiteboardLineOpacity, whiteboardPages, box.w, box.h]);
 
   // Sideways panning only helps once the page is wider than the reader. With
   // fit-width, or any zoom that still fills the width, the leftover strip is just
@@ -5680,7 +5716,7 @@ function Workspace({
       setScrollAxis(whiteboardDisplay.scrollAxis);
       return;
     }
-    if (isPdfFullscreen) {
+    if (isPdfFullscreen || isPdfBookMode) {
       setScrollAxis('vertical');
       return;
     }
@@ -5700,7 +5736,7 @@ function Workspace({
     if (!size) { setScrollAxis('vertical'); return; }
     const bounds = rotatedPageBounds(size.w, size.h, pageRotationForPage(pageSettings, 1));
     setScrollAxis(bounds.w > bounds.h ? 'horizontal' : 'vertical');
-  }, [layer, isPdfFullscreen, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, pageSettings.rotationByPage, sizes, setScrollAxis, meta?.kind]);
+  }, [layer, isPdfFullscreen, isPdfBookMode, whiteboardDisplay.scrollAxis, pageSettings.scrollDirection, pageSettings.turnMode, pageSettings.rotation, pageSettings.rotationByPage, sizes, setScrollAxis, meta?.kind]);
 
   /* ---------- container size + fit ---------- */
   useEffect(() => {
@@ -5754,7 +5790,7 @@ function Workspace({
         : null;
       const fitWidthBasis = fitWidthReferenceWidth({
         layer,
-        spread: pageSettings.turnMode === 'spread',
+        spread: pageSettings.turnMode === 'spread' && !isPdfBookModeRef.current,
         horizontal: layout?.horizontal ?? false,
         maxPtW,
         referencePageWidth: widthRefBounds?.w ?? 0,
@@ -6266,6 +6302,20 @@ function Workspace({
   const onScroll = useCallback(() => {
     const el = containerRef.current;
     const Lo = layoutRef.current;
+    if (isPdfBookMode) {
+      if (el) {
+        viewDataRef.current = {
+          ...viewDataRef.current,
+          page,
+          scrollTop: el.scrollTop,
+          scrollLeft: el.scrollLeft,
+          anchorPage: page,
+          anchorOffset: 0,
+        };
+      }
+      scheduleViewSave();
+      return;
+    }
     const fixedResizeViewport = miniWhiteboardResizeViewportRef.current;
     if (el && fixedResizeViewport && miniWhiteboardResizeActive) {
       el.scrollTop = fixedResizeViewport.top;
@@ -6348,7 +6398,7 @@ function Workspace({
         };
       }
     });
-  }, [androidAutoInputRouting, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, performanceSettings.frameTiming, recordAndroidPdfScrollWork, sampleAndroidPdfScroll, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
+  }, [androidAutoInputRouting, isPdfBookMode, isPdfFullscreen, layer, meta?.kind, measure, miniWhiteboardResizeActive, page, performanceSettings.frameTiming, recordAndroidPdfScrollWork, sampleAndroidPdfScroll, scheduleViewSave, syncVisibleRangeOnScroll, updatePdfRenderMotion]);
   useEffect(() => () => cancelAnimationFrame(rafId.current), []);
   useEffect(() => () => {
     if (androidPdfScrollTraceFlushTimerRef.current !== null) {
@@ -6929,6 +6979,24 @@ function Workspace({
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
     const next = Math.min(Math.max(1, Math.floor(n)), Lo?.tops.length ?? pageCount);
+    if (isPdfBookMode) {
+      navigationPageRef.current = next;
+      pendingLayoutPage.current = null;
+      setPage(next);
+      setPageInput(String(next));
+      if (el) {
+        viewDataRef.current = {
+          ...viewDataRef.current,
+          page: next,
+          scrollTop: el.scrollTop,
+          scrollLeft: el.scrollLeft,
+          anchorPage: next,
+          anchorOffset: 0,
+        };
+      }
+      rememberLayerView({ page: next });
+      return;
+    }
     if (androidAutoInputRouting && meta?.kind === 'pdf' && next !== page) {
       pageJumpPreviewTargetRef.current = next;
       setPageJumpPreview(next);
@@ -7089,7 +7157,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [androidAutoInputRouting, applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfFullscreen, measure, meta?.kind, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
+  }, [androidAutoInputRouting, applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfBookMode, isPdfFullscreen, measure, meta?.kind, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     onWorkspaceWhiteboardChange?.(pane, nextLayer === 'board');
@@ -9457,6 +9525,218 @@ function Workspace({
   const frameTo = Math.min(pageCount - 1, rl + 2);
   const slots: number[] = [];
   if (layout && meta) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
+  const bookWindow = isPdfBookMode ? pdfBookPageWindow(page, pageCount) : { pageNumbers: [], initialIndex: 0 };
+  const bookStageWidth = isPdfBookMode && layout
+    ? Math.max(1, ...bookWindow.pageNumbers.map((pageNumber) => layout.ws[pageNumber - 1] ?? 1))
+    : 1;
+  const bookStageHeight = isPdfBookMode && layout
+    ? Math.max(1, ...bookWindow.pageNumbers.map((pageNumber) => layout.hs[pageNumber - 1] ?? 1))
+    : 1;
+  const renderPageSlot = (i: number, inBookMode = false) => {
+    if (!layout || !meta) return null;
+    const n = i + 1;
+    const pageIsVisible = inBookMode ? n === page : i >= range.vf && i <= range.vl;
+    const isContinuousPdf = layer === 'page' && meta.kind === 'pdf' && activeTurnMode === 'continuous';
+    const fitModeNeighbors = expandedPdfPageWindowRef.current
+      && layer === 'page'
+      && meta.kind === 'pdf';
+    const slotRenderPriority = fitModeNeighbors
+      ? fitModePageRenderPriority(
+        n,
+        page,
+        scrollDirectionRef.current,
+        adaptivePrefetchAheadRef.current,
+      )
+      : pdfPageRenderPriority(
+        n,
+        page,
+        pageIsVisible,
+        isContinuousPdf,
+      );
+    const slotMotionPreviewPriority = isContinuousPdf
+      ? pdfPageMotionPreviewPriority(n, page, pageIsVisible)
+      : slotRenderPriority;
+    const k = annotationKeyFor(layer, n);
+    const live = inBookMode ? bookWindow.pageNumbers.includes(n) : i >= rf && i <= rl;
+    const objs = cache.current.get(k);
+    const sz = layoutSizes![i];
+    const pageRotation = layer === 'board' ? 0 : pageRotationForPage(pageSettings, n);
+    const boardInfo = whiteboardPages[n - 1] ?? DEFAULT_BOARD_INFO;
+    const boardAppearance = stableBoardAppearance(defaultBoardAppearance, boardInfo);
+    const sourcePdfPage = layer === 'board'
+      ? sourcePageForBoardPage(sourceReferences, n, sourcePdfPageCount)
+      : null;
+    const miniExtensionsForPage = layer === 'page' && meta.kind === 'pdf'
+      ? miniWhiteboardExtensionsByPage.get(n) ?? EMPTY_MINI_WHITEBOARD_EXTENSIONS
+      : EMPTY_MINI_WHITEBOARD_EXTENSIONS;
+    const selectedSlotKey = sel.key === k || miniExtensionsForPage.some(
+      (extension) => miniWhiteboardInkStorageKey(docId, extension.id) === sel.key,
+    ) ? sel.ids : EMPTY;
+    const bookSlotTop = inBookMode ? Math.max(0, Math.round((bookStageHeight - layout.hs[i]) / 2)) : layout.tops[i];
+    const bookSlotLeft = inBookMode ? Math.max(0, Math.round((bookStageWidth - layout.ws[i]) / 2)) : null;
+    return (
+      <PageSlot
+        key={`${docId}-${layer}-${n}`}
+        docId={docId}
+        renderPriority={slotRenderPriority}
+        motionPreviewPriority={slotMotionPreviewPriority}
+        pageJumpPreview={!inBookMode && androidAutoInputRouting && pageJumpPreview === n}
+        landscapePageCache={landscapePageCacheMode
+          && (layout.renderScales[i] ?? zoom) <= 2.5}
+        onPageRendered={onPageRendered}
+        teacherSelectionMode={layer === 'page' && meta.kind === 'pdf' && n === page ? teacherSelectionMode : null}
+        onTeacherSelectionComplete={finishTeacherSelection}
+        onTeacherSelectionCancel={cancelTeacherSelection}
+        windowsDesktopInput={windowsDesktopInput}
+        n={n}
+        annK={k}
+        renderMaxDpr={renderMaxDpr}
+        top={bookSlotTop}
+        left={inBookMode
+          ? bookSlotLeft ?? 0
+          : Math.round(isPdfFullscreen
+            ? layout.lefts[i]
+            : layout.horizontal || activeTurnMode === 'spread'
+              ? (innerW - layout.maxW) / 2 + layout.lefts[i]
+              : (innerW - layout.ws[i]) / 2)}
+        cssW={layout.ws[i]}
+        cssH={layout.hs[i]}
+        rotation={pageRotation}
+        snap={!inBookMode && activeTurnMode !== 'continuous' && !hasExpandedMiniWhiteboard}
+        bookMode={inBookMode}
+        pageW={sz.w}
+        pageH={sz.h}
+        zoom={meta.kind === 'pptx' ? layout.renderScales[i] : layer === 'page' ? Math.sqrt(layout.scaleXs[i] * layout.scaleYs[i]) : zoom}
+        sideRoom={inBookMode || fullViewportPptxSlide || layout.horizontal || activeTurnMode === 'spread' || pageRotation !== 0 ? 0 : freeSideRoom}
+        annotationScaleX={layer === 'page' && (pageRotation === 90 || pageRotation === 270) ? layout.scaleYs[i] : layout.scaleXs[i]}
+        annotationScaleY={layer === 'page' && (pageRotation === 90 || pageRotation === 270) ? layout.scaleXs[i] : layout.scaleYs[i]}
+        pdfRenderScale={meta.kind === 'pdf' ? layout.renderScales[i] : undefined}
+        fullBleed={fullViewportPptxSlide}
+        layer={layer}
+        kind={meta.kind}
+        imageNote={!!meta.imageNote}
+        imageNoteUrl={meta.imageNote && meta.scientificDiagramEditor !== 'vector' ? imageNoteUrl : null}
+        scientificDiagramEditor={meta.scientificDiagramEditor}
+        onExportScientificDiagram={exportScientificDiagramCopy}
+        onRestoreScientificDiagram={restoreScientificDiagramOriginal}
+        fullscreen={isFs}
+        paper={meta.scientificDiagramEditor === 'vector' ? 'plain' : meta.paper ?? 'grid'}
+        boardBackground={boardAppearance.background}
+        boardCustomColor={boardAppearance.customColor}
+        boardTemplate={boardAppearance.template}
+        boardSplitAxis={boardAppearance.splitAxis ?? 'vertical'}
+        boardSplitRatio={boardAppearance.splitRatio ?? 0.5}
+        boardLineSpacing={boardAppearance.lineSpacing}
+        boardLineColor={boardAppearance.lineColor}
+        boardLineOpacity={boardAppearance.lineOpacity ?? 68}
+        boardLineScale={layout.hs[i] / Math.max(1, whiteboardPageSize(boardAppearance.orientation, { width: sz.w, height: sz.h }, boardAppearance.paperSize, boardAppearance.customDimensions).height)}
+        sourcePage={sourcePdfPage}
+        sourcePageWidth={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.w : undefined}
+        sourcePageHeight={sourcePdfPage ? sizes?.[sourcePdfPage - 1]?.h : undefined}
+        pdf={pdf}
+        translatorSelectionActive={translatorSelectionActive && n === page && layer === 'page' && meta.kind === 'pdf'}
+        translatorForceOcr={translatorForceOcr}
+        onTranslatorUseDictionary={(text, source) => {
+          handleTranslatorTextSelected(text, source);
+          setTranslatorSelectionActive(false);
+          setTranslatorForceOcr(false);
+          setTranslatorOpen(true);
+        }}
+        onTranslatorUseGoogle={(text, source) => {
+          handleTranslatorTextSelected(text, source);
+          setTranslatorSelectionActive(false);
+          setTranslatorForceOcr(false);
+          void openExternalTranslator(text);
+        }}
+        onTranslatorStop={() => {
+          setTranslatorSelectionActive(false);
+          setTranslatorForceOcr(false);
+        }}
+        pptxRenderer={pptxRenderer}
+        pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
+        pptxTransitionId={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.id : null}
+        onPptxTransitionComplete={completePptxTransition}
+        pptxAnnotationsVisible={pptxAnnotationsVisible}
+        live={live}
+        current={n === page}
+        overlay={overlay}
+        objects={objs}
+        overlayObjs={layer === 'board' && overlay && sourcePdfPage
+          ? cache.current.get(annotationKeyFor('page', sourcePdfPage))
+          : undefined}
+        tool={prefs.tool}
+        persistentSelectionMode={persistentSelectionMode}
+        temporarySelectionReturnStyle={temporarySelectionReturnStyle}
+        onTemporarySelectionReturnStyleChange={setTemporarySelectionReturnStyle}
+        inputMode={inputMode}
+        androidAutoInputRouting={androidAutoInputRouting}
+        androidFingerWritingEnabled={androidFingerWritingEnabled}
+        androidFingerOnlyEnabled={androidFingerOnlyEnabled}
+        onAndroidInputSourceChange={activateAndroidInputSource}
+        eraserMode={prefs.eraserMode}
+        eraserOnlyHighlighter={prefs.eraserOnlyHighlighter}
+        eraserSensitivity={prefs.eraserSensitivity}
+        eraserPressureEnabled={prefs.eraserPressureEnabled}
+        pressureCapability={activePressureCapability}
+        presenter={presenterOn}
+        penSettings={effectivePenSettings}
+        drawingProfile={drawingProfile}
+        shapeOpacity={prefs.shapeOpacity}
+        shapeToolSettings={shapeToolSettings}
+        onSetShapeDefault={setShapeStyleAsDefault}
+        textOpacity={prefs.textOpacity}
+        highlightBehindInk={highlightBehindInk}
+        smartShapeSettings={smartShapeSettings}
+        onPressureCapability={setPressureCapability}
+        onPressureReport={reportPressureInput}
+        brush={prefs.brush}
+        brushPresetId={activeBrushPresetId}
+        color={activeColor}
+        width={strokeWidth}
+        highlightOpacity={prefs.highlightOpacity}
+        textSize={textSize}
+        selected={selectedSlotKey}
+        selectedKey={sel.key}
+        onCommit={commit}
+        onSelect={onSelect}
+        onToolChange={setAnnotationTool}
+        onError={setRenderError}
+        onSize={reportSize}
+        boardLabel={layer === 'board'
+          ? sourcePdfPage == null
+            ? t(`سبورة الصفحة ${n} · غير مرتبطة بصفحة PDF`, `Board page ${n} · unlinked from PDF`)
+            : t(`سبورة الصفحة ${n} · صفحة PDF ${sourcePdfPage}`, `Board page ${n} · PDF page ${sourcePdfPage}`)
+          : t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
+        geometryTools={n === page && layer === 'page' && meta.kind === 'pdf' ? geometryTools : null}
+        onGeometryChange={updateGeometryTools}
+        onGeometryCommit={commitGeometryObject}
+        canPasteSelection={(layer === 'board' || (meta.kind === 'pdf' && layer === 'page'))
+          && hasAnnotationClipboard
+          && annotationClipboardRef.current?.documentId === docId}
+        onCopySelection={copyAnnotationSelection}
+        onPasteSelection={pasteSelectionOnPage}
+        onMoveSelectionAcrossPages={moveSelectionAcrossPdfPages}
+        miniExtensions={miniExtensionsForPage}
+        miniExtensionInk={miniExtensionInkByPage.get(n) ?? EMPTY_MINI_WHITEBOARD_INK}
+        miniPlacementActive={miniWhiteboardPlacementActive && layer === 'page' && meta.kind === 'pdf'}
+        miniPlacementHint={t(
+          'اسحب داخل الصفحة لتحديد موضع المساحة وارتفاعها؛ اللمسة وحدها لا تضيف شيئًا',
+          'Drag on the page to choose the space position and height; a tap alone adds nothing',
+        )}
+        miniPreset={miniWhiteboardPreset}
+        onMiniWhiteboardCreate={createMiniWhiteboard}
+        onMiniWhiteboardResize={resizeMiniWhiteboard}
+        onMiniWhiteboardResizeStart={beginMiniWhiteboardResize}
+        onMiniWhiteboardResizeEnd={endMiniWhiteboardResize}
+      />
+    );
+  };
+  const bookPageContents = isPdfBookMode && layout && meta?.kind === 'pdf'
+    ? bookWindow.pageNumbers.map((pageNumber) => ({
+      pageNumber,
+      content: renderPageSlot(pageNumber - 1, true),
+    }))
+    : [];
   const canUndo = undoStack.current.length > 0;
   const canRedo = redoStack.current.length > 0;
   const currentObjs = cache.current.get(currentKey) ?? [];
@@ -10592,6 +10872,10 @@ function Workspace({
             allowNonPrimaryPen: windowsDesktopInput,
             zoomAtPoint: zoomAtPickedPoint,
           })) return;
+          const bookFlipGesture = isPdfBookMode
+            && event.target instanceof Element
+            && event.target.closest('[data-book-flip-zone]');
+          if (bookFlipGesture) return;
           beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
@@ -10602,12 +10886,14 @@ function Workspace({
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           onPointerMoveCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+            if (isPdfBookMode && event.target instanceof Element && event.target.closest('[data-book-flip-zone]')) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) {
               pointerHandlers.onPointerMoveCapture(event);
             }
           }}
           onPointerUpCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+            if (isPdfBookMode && event.target instanceof Element && event.target.closest('[data-book-flip-zone]')) return;
             finishPptxTouchSwipe(event);
             if (isMiniWhiteboardDirectManipulationTarget(event.target)) return;
             if (presenterOn) stopPress(event);
@@ -10615,11 +10901,13 @@ function Workspace({
           }}
           onPointerCancelCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+            if (isPdfBookMode && event.target instanceof Element && event.target.closest('[data-book-flip-zone]')) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           onLostPointerCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+            if (isPdfBookMode && event.target instanceof Element && event.target.closest('[data-book-flip-zone]')) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
@@ -10633,7 +10921,7 @@ function Workspace({
             overflowAnchor: miniWhiteboardResizeActive ? 'none' : undefined,
             scrollBehavior: miniWhiteboardResizeActive ? 'auto' : undefined,
             cursor: surfaceCursor,
-            scrollSnapType: miniWhiteboardResizeActive || hasExpandedMiniWhiteboard || isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous'
+            scrollSnapType: miniWhiteboardResizeActive || hasExpandedMiniWhiteboard || isPdfFullscreen || meta?.kind === 'pptx' || activeTurnMode === 'continuous' || activeTurnMode === 'book'
               ? 'none'
               : `${layout?.horizontal ? 'x' : 'y'} mandatory`,
           }}
@@ -10653,7 +10941,22 @@ function Workspace({
             </div>
           ) : (
             <div dir="ltr" className="relative" style={{ height: layout.total, width: innerW }}>
-              {slots.map((i) => {
+              {isPdfBookMode && meta.kind === 'pdf' && (
+                <PdfBookModeStage
+                  documentId={docId}
+                  currentPage={page}
+                  pageCount={pageCount}
+                  width={bookStageWidth}
+                  height={bookStageHeight}
+                  pages={bookPageContents}
+                  onPageChange={goPage}
+                  pageLabel={(currentPage, totalPages) => t(
+                    `تقليب كتاب PDF، الصفحة ${currentPage} من ${totalPages}`,
+                    `PDF book mode, page ${currentPage} of ${totalPages}`,
+                  )}
+                />
+              )}
+              {!isPdfBookMode && slots.map((i) => {
                 const n = i + 1;
                 const pageIsVisible = i >= range.vf && i <= range.vl;
                 const isContinuousPdf = layer === 'page' && meta!.kind === 'pdf' && activeTurnMode === 'continuous';
@@ -11310,6 +11613,7 @@ function Workspace({
             if (
               effective.scrollDirection !== pageSettings.scrollDirection ||
               effective.turnMode !== pageSettings.turnMode ||
+              effective.androidPdfBookMode !== pageSettings.androidPdfBookMode ||
               rotationChanged
             ) pendingLayoutPage.current = page - 1;
             setPageSettings(effective);
@@ -11322,11 +11626,11 @@ function Workspace({
           onQuickAction={(action) => {
             if (action === 'single') {
               pendingLayoutPage.current = page - 1;
-              setPageSettings({ ...pageSettings, turnMode: 'single' });
+              setPageSettings({ ...pageSettings, turnMode: 'single', androidPdfBookMode: false });
               applyFitMode('page');
             } else if (action === 'spread') {
               pendingLayoutPage.current = page - 1;
-              setPageSettings({ ...pageSettings, turnMode: 'spread' });
+              setPageSettings({ ...pageSettings, turnMode: 'spread', androidPdfBookMode: false });
               applyFitMode('width');
             }
             else if (action === 'rotate') {
@@ -11341,6 +11645,7 @@ function Workspace({
             setPageSettings(defaults);
             applyFitMode(defaults.fitMode);
           }}
+          allowAndroidBookMode={androidAutoInputRouting && meta?.kind === 'pdf'}
           onSaveDefault={() => {
             saveDefaultPageSettings(pageSettings);
             toast({ title: t('تم حفظ الإعدادات الافتراضية للمستندات الجديدة', 'Saved as defaults for new documents') });
@@ -11608,7 +11913,7 @@ interface SlotProps {
   fullscreen: boolean; renderMaxDpr: number;
   n: number; annK: string; top: number; left: number; cssW: number; cssH: number; pageW: number; pageH: number; zoom: number;
   annotationScaleX: number; annotationScaleY: number; pdfRenderScale?: number; sideRoom?: number; fullBleed?: boolean;
-  rotation: PageSettings['rotation']; snap: boolean;
+  rotation: PageSettings['rotation']; snap: boolean; bookMode?: boolean;
   layer: Layer; kind: DocMeta['kind']; imageNote: boolean; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
   onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
@@ -11664,6 +11969,18 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   const hasMiniExtensions = p.kind === 'pdf' && p.layer === 'page' && miniFlow.extensions.length > 0;
   const sourceCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const extendedCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [bookSnapshotUrl, setBookSnapshotUrl] = useState<string | null>(null);
+  const [bookSnapshotImageReady, setBookSnapshotImageReady] = useState(false);
+  const bookSnapshotUrlRef = useRef<string | null>(null);
+  const bookSnapshotAllowedRef = useRef(false);
+  const bookSnapshotKeyRef = useRef('');
+  const bookSnapshotRequestedKeyRef = useRef('');
+  const bookSnapshotGenerationRef = useRef(0);
+  const bookSnapshotUsesCompositeRef = useRef(hasMiniExtensions);
+  bookSnapshotUsesCompositeRef.current = hasMiniExtensions;
+  const bookSnapshotKey = `${p.docId}:${p.n}:${p.pdfRenderScale ?? p.zoom}:${p.rotation}:${p.cssW}x${p.cssH}:${hasMiniExtensions ? 'composite' : 'page'}`;
+  bookSnapshotAllowedRef.current = p.bookMode === true && p.current;
+  bookSnapshotKeyRef.current = bookSnapshotKey;
   const [sourceCanvasRevision, setSourceCanvasRevision] = useState(0);
   const [extendedCanvasReady, setExtendedCanvasReady] = useState(false);
   const [placementDrag, setPlacementDrag] = useState<{ startY: number; currentY: number } | null>(null);
@@ -11690,9 +12007,53 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     MINI_WHITEBOARD_MAX_HEIGHT,
     Math.max(MINI_WHITEBOARD_INITIAL_MIN_HEIGHT, placementDistance),
   );
+  const captureBookSnapshot = useCallback((canvas: HTMLCanvasElement, key: string, force = false) => {
+    if (!bookSnapshotAllowedRef.current || bookSnapshotRequestedKeyRef.current === key
+      && !force || canvas.width <= 0 || canvas.height <= 0) return;
+    bookSnapshotRequestedKeyRef.current = key;
+    const generation = ++bookSnapshotGenerationRef.current;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      if (generation !== bookSnapshotGenerationRef.current
+        || !bookSnapshotAllowedRef.current
+        || key !== bookSnapshotKeyRef.current) return;
+      const nextUrl = URL.createObjectURL(blob);
+      const previousUrl = bookSnapshotUrlRef.current;
+      bookSnapshotUrlRef.current = nextUrl;
+      setBookSnapshotImageReady(false);
+      setBookSnapshotUrl(nextUrl);
+      if (previousUrl) URL.revokeObjectURL(previousUrl);
+    }, 'image/webp', 0.84);
+  }, []);
+
   const onPdfCanvasRendered = useCallback((_pageNumber: number, canvas: HTMLCanvasElement) => {
     sourceCanvasRef.current = canvas;
     setSourceCanvasRevision((revision) => revision + 1);
+    if (bookSnapshotAllowedRef.current && !bookSnapshotUsesCompositeRef.current) {
+      captureBookSnapshot(canvas, bookSnapshotKeyRef.current);
+    }
+  }, [captureBookSnapshot]);
+
+  useEffect(() => {
+    if (p.bookMode && p.current) {
+      if (!hasMiniExtensions && sourceCanvasRef.current) captureBookSnapshot(sourceCanvasRef.current, bookSnapshotKey);
+      return;
+    }
+    bookSnapshotAllowedRef.current = false;
+    bookSnapshotGenerationRef.current += 1;
+    bookSnapshotRequestedKeyRef.current = '';
+    const previousUrl = bookSnapshotUrlRef.current;
+    bookSnapshotUrlRef.current = null;
+    if (previousUrl) URL.revokeObjectURL(previousUrl);
+    setBookSnapshotImageReady(false);
+    setBookSnapshotUrl(null);
+  }, [captureBookSnapshot, bookSnapshotKey, hasMiniExtensions, p.bookMode, p.current]);
+
+  useEffect(() => () => {
+    bookSnapshotGenerationRef.current += 1;
+    const previousUrl = bookSnapshotUrlRef.current;
+    bookSnapshotUrlRef.current = null;
+    if (previousUrl) URL.revokeObjectURL(previousUrl);
   }, []);
 
   useLayoutEffect(() => {
@@ -11708,6 +12069,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       target.height = composed.height;
       context.drawImage(composed, 0, 0);
       setExtendedCanvasReady(true);
+      if (p.bookMode && p.current) captureBookSnapshot(target, bookSnapshotKey, true);
     } catch {
       // Keep the last completed composite visible if a replacement cannot be composed.
     } finally {
@@ -11716,7 +12078,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         composed.height = 0;
       }
     }
-  }, [hasMiniExtensions, miniFlow, p.pageH, sourceCanvasRevision]);
+  }, [bookSnapshotKey, captureBookSnapshot, hasMiniExtensions, miniFlow, p.bookMode, p.current, p.pageH, sourceCanvasRevision]);
 
   const placementPoint = (event: React.PointerEvent<SVGSVGElement>) => {
     const matrix = event.currentTarget.getScreenCTM();
@@ -11828,10 +12190,35 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
           } : undefined}
         >
           <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} motionPreviewPriority={p.motionPreviewPriority} pageJumpPreview={p.pageJumpPreview} maxDpr={p.renderMaxDpr} landscapePageCache={p.landscapePageCache} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
+          {p.bookMode && p.current && !hasMiniExtensions && bookSnapshotUrl && (
+            <img
+              data-book-page-snapshot
+              src={bookSnapshotUrl}
+              alt=""
+              draggable={false}
+              decoding="async"
+              onLoad={() => setBookSnapshotImageReady(true)}
+              onError={() => setBookSnapshotImageReady(false)}
+              className="pointer-events-none absolute inset-0 size-full object-fill opacity-0"
+            />
+          )}
         </div>
         {hasMiniExtensions && <>
           <canvas ref={extendedCanvasRef} data-testid={`canvas-pdf-extended-${p.n}`}
             className="absolute inset-0 size-full bg-white" style={{ opacity: extendedCanvasReady ? 1 : 0 }} aria-hidden />
+          {p.bookMode && p.current && bookSnapshotUrl && (
+            <img
+              data-book-page-snapshot
+              data-book-snapshot-composite
+              src={bookSnapshotUrl}
+              alt=""
+              draggable={false}
+              decoding="async"
+              onLoad={() => setBookSnapshotImageReady(true)}
+              onError={() => setBookSnapshotImageReady(false)}
+              className="pointer-events-none absolute inset-0 z-[1] size-full object-fill opacity-0"
+            />
+          )}
           {extendedCanvasReady && miniFlow.extensions.map((extension) => (
             <div key={extension.id} data-testid={`mini-whiteboard-extension-${extension.id}`}
               className="mini-whiteboard-extension-enter absolute left-0 z-[2] overflow-hidden border-y border-[hsl(var(--petrol)/0.25)] shadow-sm"
@@ -11940,6 +12327,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   );
   const softenAndroidFullscreenPdfEdge = p.kind === 'pdf'
     && p.fullscreen
+    && !p.bookMode
     && isAndroidTauriRuntime();
 
   return (
@@ -11947,6 +12335,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       data-testid={`page-slot-${p.n}`}
       data-page={p.n}
       data-current-page={p.current ? 'true' : undefined}
+      data-book-snapshot-ready={p.bookMode && p.current && bookSnapshotImageReady ? 'true' : undefined}
+      data-book-snapshot-composite={p.bookMode && p.current && hasMiniExtensions && bookSnapshotUrl ? 'true' : undefined}
       data-document-id={p.docId}
       data-document-kind={p.kind}
       data-page-layer={p.layer}
@@ -11954,11 +12344,13 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       data-page-rotation={p.rotation}
       aria-label={`${p.layer === 'board' ? 'سبورة' : 'صفحة'} ${p.n}`}
       className={cn('absolute',
-        p.fullBleed
+        p.bookMode
+          ? 'overflow-hidden rounded-none shadow-none'
+          : p.fullBleed
           ? 'overflow-hidden'
           : 'rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
         p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
-        p.current && !p.fullBleed && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
+        p.current && !p.bookMode && !p.fullBleed && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(var(--petrol)/0.7)]')}
       style={{
         top: Math.round(p.top),
         left: Math.round(p.left),

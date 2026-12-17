@@ -4,9 +4,11 @@ import type { PerformanceSettings } from './performance-settings';
 
 export const PDF_RUNTIME_DIAGNOSTICS_KEY = 'aew:pdf-runtime-diagnostics';
 export const ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY = 'aew:android-pdf-page-render-diagnostics';
+export const ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY = 'aew:android-pdf-canvas-bounds-diagnostics';
 const CHANGE_EVENT = 'aew:pdf-runtime-diagnostics-changed';
 const MAX_EVENTS = 12;
 const MAX_ANDROID_PAGE_RENDER_EVENTS = 120;
+const MAX_ANDROID_PDF_CANVAS_BOUNDS_SAMPLES = 60;
 const ANDROID_PAGE_RENDER_FLUSH_DELAY_MS = 180;
 
 export interface PdfRuntimeInfo {
@@ -28,6 +30,72 @@ export interface PdfRuntimeReportPerformance {
   settings: PerformanceSettings;
   frameTimingByQuality: FrameTimingByQuality;
   pdfTimings: PdfDiagnostics;
+}
+
+export interface PdfCanvasBoundsRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+export interface PdfCanvasBoundsElement {
+  role: string;
+  rect: PdfCanvasBoundsRect;
+  overflow: string;
+  overflowX: string;
+  overflowY: string;
+  transform: string;
+  position: string;
+  clipPath: string;
+  clientWidth?: number;
+  clientHeight?: number;
+  pixelWidth?: number;
+  pixelHeight?: number;
+}
+
+export interface PdfCanvasBoundsOverflow {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface PdfCanvasBoundsAdditionalCanvas {
+  role: string;
+  outsidePageSlot: PdfCanvasBoundsOverflow;
+  outsidePageWrapper: PdfCanvasBoundsOverflow;
+  outsideEffectiveClip: PdfCanvasBoundsOverflow;
+}
+
+export interface PdfCanvasBoundsGeometry {
+  stage: 'before' | 'during' | 'after';
+  scrollActive: boolean;
+  scrollDirection?: 'up' | 'down' | 'left' | 'right' | 'mixed';
+  scrollTop: number;
+  scrollLeft: number;
+  scrollViewport: PdfCanvasBoundsRect;
+  effectiveClip?: PdfCanvasBoundsRect;
+  elements: PdfCanvasBoundsElement[];
+  outsidePageSlot?: PdfCanvasBoundsOverflow;
+  outsidePageWrapper?: PdfCanvasBoundsOverflow;
+  outsideEffectiveClip?: PdfCanvasBoundsOverflow;
+  additionalCanvasOverflows?: PdfCanvasBoundsAdditionalCanvas[];
+  clipPathPresent: boolean;
+}
+
+export interface AndroidPdfCanvasBoundsPageSample {
+  pageNumber: number;
+  geometry: PdfCanvasBoundsGeometry;
+}
+
+export interface AndroidPdfCanvasBoundsSample {
+  occurredAt: string;
+  monotonicMs: number;
+  captureDurationMs?: number;
+  pages: AndroidPdfCanvasBoundsPageSample[];
 }
 
 export type AndroidPdfPageRenderPhase =
@@ -258,6 +326,104 @@ export function recordPdfRuntimeEvent(event: Omit<PdfRuntimeEvent, 'occurredAt' 
   }
 }
 
+function normalizePdfCanvasBoundsRect(value: unknown): PdfCanvasBoundsRect | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const candidate = value as Partial<PdfCanvasBoundsRect>;
+  const keys = ['left', 'top', 'right', 'bottom', 'width', 'height'] as const;
+  const rect = {} as PdfCanvasBoundsRect;
+  for (const key of keys) {
+    if (!Number.isFinite(candidate[key])) return undefined;
+    rect[key] = Math.max(-100_000, Math.min(100_000, Math.round(Number(candidate[key]) * 10) / 10));
+  }
+  if (rect.width < 0 || rect.height < 0) return undefined;
+  return rect;
+}
+
+function normalizePdfCanvasBoundsGeometry(value: unknown): PdfCanvasBoundsGeometry | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const item = value as Partial<PdfCanvasBoundsGeometry>;
+  if (!['before', 'during', 'after'].includes(String(item.stage))
+    || typeof item.scrollActive !== 'boolean'
+    || !Number.isFinite(item.scrollTop)
+    || !Number.isFinite(item.scrollLeft)
+    || typeof item.clipPathPresent !== 'boolean'
+    || !Array.isArray(item.elements)) return undefined;
+  const scrollViewport = normalizePdfCanvasBoundsRect(item.scrollViewport);
+  if (!scrollViewport) return undefined;
+  const allowedDirections = ['up', 'down', 'left', 'right', 'mixed'];
+  const normalizeOverflow = (candidate: unknown): PdfCanvasBoundsOverflow | undefined => {
+    if (!candidate || typeof candidate !== 'object') return undefined;
+    const overflow = candidate as Partial<PdfCanvasBoundsOverflow>;
+    if (!['left', 'top', 'right', 'bottom'].every((key) => Number.isFinite(overflow[key as keyof PdfCanvasBoundsOverflow]))) {
+      return undefined;
+    }
+    return {
+      left: Math.max(0, Math.min(100_000, Math.round(Number(overflow.left) * 10) / 10)),
+      top: Math.max(0, Math.min(100_000, Math.round(Number(overflow.top) * 10) / 10)),
+      right: Math.max(0, Math.min(100_000, Math.round(Number(overflow.right) * 10) / 10)),
+      bottom: Math.max(0, Math.min(100_000, Math.round(Number(overflow.bottom) * 10) / 10)),
+    };
+  };
+  const elements = item.elements.slice(0, 16).flatMap((candidate): PdfCanvasBoundsElement[] => {
+    if (!candidate || typeof candidate !== 'object') return [];
+    const element = candidate as Partial<PdfCanvasBoundsElement>;
+    const rect = normalizePdfCanvasBoundsRect(element.rect);
+    if (!rect || typeof element.role !== 'string'
+      || !/^(page-slot|page-wrapper|canvas-wrapper|canvas|scroll-viewport|clip-ancestor-\d{1,2}|tile-canvas-\d{1,2}|aux-canvas-\d{1,2})$/.test(element.role)) return [];
+    const cssValue = (candidate: unknown, fallback = '') => typeof candidate === 'string'
+      ? candidate.slice(0, 180) : fallback;
+    const dimension = (candidate: unknown) => Number.isFinite(candidate)
+      ? Math.max(0, Math.min(100_000, Math.round(Number(candidate)))) : undefined;
+    return [{
+      role: element.role,
+      rect,
+      overflow: cssValue(element.overflow, 'visible'),
+      overflowX: cssValue(element.overflowX, 'visible'),
+      overflowY: cssValue(element.overflowY, 'visible'),
+      transform: cssValue(element.transform, 'none'),
+      position: cssValue(element.position, 'static'),
+      clipPath: cssValue(element.clipPath, 'none'),
+      ...(dimension(element.clientWidth) != null ? { clientWidth: dimension(element.clientWidth) } : {}),
+      ...(dimension(element.clientHeight) != null ? { clientHeight: dimension(element.clientHeight) } : {}),
+      ...(dimension(element.pixelWidth) != null ? { pixelWidth: dimension(element.pixelWidth) } : {}),
+      ...(dimension(element.pixelHeight) != null ? { pixelHeight: dimension(element.pixelHeight) } : {}),
+    }];
+  });
+  if (!elements.some((element) => element.role === 'page-slot')
+    || !elements.some((element) => element.role === 'page-wrapper')) return undefined;
+  const effectiveClip = item.effectiveClip == null ? undefined : normalizePdfCanvasBoundsRect(item.effectiveClip);
+  const additionalCanvasOverflows = Array.isArray(item.additionalCanvasOverflows)
+    ? item.additionalCanvasOverflows.slice(0, 8).flatMap((candidate): PdfCanvasBoundsAdditionalCanvas[] => {
+      if (!candidate || typeof candidate !== 'object') return [];
+      const additionalCanvas = candidate as Partial<PdfCanvasBoundsAdditionalCanvas>;
+      if (typeof additionalCanvas.role !== 'string'
+        || !/^(tile-canvas-\d{1,2}|aux-canvas-\d{1,2})$/.test(additionalCanvas.role)) return [];
+      const outsidePageSlot = normalizeOverflow(additionalCanvas.outsidePageSlot);
+      const outsidePageWrapper = normalizeOverflow(additionalCanvas.outsidePageWrapper);
+      const outsideEffectiveClip = normalizeOverflow(additionalCanvas.outsideEffectiveClip);
+      return outsidePageSlot && outsidePageWrapper && outsideEffectiveClip
+        ? [{ role: additionalCanvas.role, outsidePageSlot, outsidePageWrapper, outsideEffectiveClip }]
+        : [];
+    })
+    : [];
+  return {
+    stage: item.stage as PdfCanvasBoundsGeometry['stage'],
+    scrollActive: item.scrollActive,
+    ...(allowedDirections.includes(String(item.scrollDirection))
+      ? { scrollDirection: item.scrollDirection as PdfCanvasBoundsGeometry['scrollDirection'] } : {}),
+    scrollTop: Math.max(0, Math.min(1_000_000_000, Math.round(Number(item.scrollTop) * 10) / 10)),
+    scrollLeft: Math.max(0, Math.min(1_000_000_000, Math.round(Number(item.scrollLeft) * 10) / 10)),
+    scrollViewport,
+    ...(effectiveClip ? { effectiveClip } : {}),
+    elements,
+    ...(normalizeOverflow(item.outsidePageSlot) ? { outsidePageSlot: normalizeOverflow(item.outsidePageSlot) } : {}),
+    ...(normalizeOverflow(item.outsidePageWrapper) ? { outsidePageWrapper: normalizeOverflow(item.outsidePageWrapper) } : {}),
+    ...(normalizeOverflow(item.outsideEffectiveClip) ? { outsideEffectiveClip: normalizeOverflow(item.outsideEffectiveClip) } : {}),
+    ...(additionalCanvasOverflows.length ? { additionalCanvasOverflows } : {}),
+    clipPathPresent: item.clipPathPresent,
+  };
+}
+
 function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRenderEvent | null {
   if (!value || typeof value !== 'object') return null;
   const item = value as Partial<AndroidPdfPageRenderEvent>;
@@ -424,6 +590,28 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   };
 }
 
+function normalizeAndroidPdfCanvasBoundsSample(value: unknown): AndroidPdfCanvasBoundsSample | null {
+  if (!value || typeof value !== 'object') return null;
+  const item = value as Partial<AndroidPdfCanvasBoundsSample>;
+  if (!Array.isArray(item.pages) || !Number.isFinite(item.monotonicMs) || Number(item.monotonicMs) < 0) return null;
+  const pages = item.pages.slice(0, 4).flatMap((candidate): AndroidPdfCanvasBoundsPageSample[] => {
+    if (!candidate || typeof candidate !== 'object') return [];
+    const page = candidate as Partial<AndroidPdfCanvasBoundsPageSample>;
+    const geometry = normalizePdfCanvasBoundsGeometry(page.geometry);
+    if (!Number.isInteger(page.pageNumber) || Number(page.pageNumber) < 1 || !geometry) return [];
+    return [{ pageNumber: Math.min(1_000_000, Math.floor(Number(page.pageNumber))), geometry }];
+  });
+  if (!pages.length) return null;
+  return {
+    occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)
+      ? item.occurredAt : new Date().toISOString(),
+    monotonicMs: Math.min(86_400_000, Math.round(Number(item.monotonicMs) * 10) / 10),
+    ...(Number.isFinite(item.captureDurationMs) && Number(item.captureDurationMs) >= 0
+      ? { captureDurationMs: Math.min(10_000, Math.round(Number(item.captureDurationMs) * 10) / 10) } : {}),
+    pages,
+  };
+}
+
 function readStoredAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '[]');
@@ -437,8 +625,23 @@ function readStoredAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
   }
 }
 
+function readStoredAndroidPdfCanvasBoundsSamples(): AndroidPdfCanvasBoundsSample[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      const sample = normalizeAndroidPdfCanvasBoundsSample(item);
+      return sample ? [sample] : [];
+    }).slice(-MAX_ANDROID_PDF_CANVAS_BOUNDS_SAMPLES);
+  } catch {
+    return [];
+  }
+}
+
 let pendingAndroidPageRenderEvents: AndroidPdfPageRenderEvent[] = [];
 let androidPageRenderFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingAndroidPdfCanvasBoundsSamples: AndroidPdfCanvasBoundsSample[] = [];
+let androidPdfCanvasBoundsFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function flushAndroidPdfPageRenderEvents() {
   if (androidPageRenderFlushTimer !== null) clearTimeout(androidPageRenderFlushTimer);
@@ -455,16 +658,77 @@ function flushAndroidPdfPageRenderEvents() {
   }
 }
 
+export function flushAndroidPdfCanvasBoundsSamples() {
+  if (androidPdfCanvasBoundsFlushTimer !== null) clearTimeout(androidPdfCanvasBoundsFlushTimer);
+  androidPdfCanvasBoundsFlushTimer = null;
+  if (!pendingAndroidPdfCanvasBoundsSamples.length) return;
+  const pending = pendingAndroidPdfCanvasBoundsSamples;
+  pendingAndroidPdfCanvasBoundsSamples = [];
+  try {
+    const samples = [...readStoredAndroidPdfCanvasBoundsSamples(), ...pending]
+      .slice(-MAX_ANDROID_PDF_CANVAS_BOUNDS_SAMPLES);
+    localStorage.setItem(ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY, JSON.stringify(samples));
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGE_EVENT));
+  } catch {
+    // Optional geometry traces must not affect PDF rendering or saved documents.
+  }
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flushAndroidPdfPageRenderEvents);
+  window.addEventListener('pagehide', flushAndroidPdfCanvasBoundsSamples);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushAndroidPdfPageRenderEvents();
+    if (document.visibilityState === 'hidden') {
+      flushAndroidPdfPageRenderEvents();
+      flushAndroidPdfCanvasBoundsSamples();
+    }
   });
 }
 
 export function readAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
   flushAndroidPdfPageRenderEvents();
   return readStoredAndroidPdfPageRenderEvents();
+}
+
+export function readAndroidPdfCanvasBoundsSamples(): AndroidPdfCanvasBoundsSample[] {
+  flushAndroidPdfCanvasBoundsSamples();
+  return readStoredAndroidPdfCanvasBoundsSamples();
+}
+
+export function recordAndroidPdfCanvasBoundsSample(
+  sample: Omit<AndroidPdfCanvasBoundsSample, 'occurredAt' | 'monotonicMs'>
+    & Partial<Pick<AndroidPdfCanvasBoundsSample, 'occurredAt' | 'monotonicMs'>>,
+) {
+  if (!isAndroidTauriRuntime()) return;
+  try {
+    const normalized = normalizeAndroidPdfCanvasBoundsSample({
+      ...sample,
+      occurredAt: sample.occurredAt ?? new Date().toISOString(),
+      monotonicMs: sample.monotonicMs ?? performance.now(),
+    });
+    if (!normalized) return;
+    pendingAndroidPdfCanvasBoundsSamples.push(normalized);
+    if (pendingAndroidPdfCanvasBoundsSamples.length > MAX_ANDROID_PDF_CANVAS_BOUNDS_SAMPLES) {
+      pendingAndroidPdfCanvasBoundsSamples.splice(
+        0,
+        pendingAndroidPdfCanvasBoundsSamples.length - MAX_ANDROID_PDF_CANVAS_BOUNDS_SAMPLES,
+      );
+    }
+  } catch {
+    // Diagnostics are optional and must never block PDF rendering.
+  }
+}
+
+export function clearAndroidPdfCanvasBoundsSamples() {
+  pendingAndroidPdfCanvasBoundsSamples = [];
+  if (androidPdfCanvasBoundsFlushTimer !== null) clearTimeout(androidPdfCanvasBoundsFlushTimer);
+  androidPdfCanvasBoundsFlushTimer = null;
+  try {
+    localStorage.removeItem(ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY);
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(CHANGE_EVENT));
+  } catch {
+    // Clearing optional geometry diagnostics must not affect PDF use.
+  }
 }
 
 export function recordAndroidPdfPageRenderEvent(
@@ -574,14 +838,17 @@ export function subscribePdfRuntimeDiagnostics(listener: () => void) {
 export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: PdfRuntimeReportPerformance) {
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: performanceSnapshot ? 5 : 1,
+    version: performanceSnapshot ? 6 : 1,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 5 adds bounded input, queue, range, and virtualization timing summaries.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 6 adds bounded page/canvas bounds and CSS clipping geometry samples.',
     runtime,
     ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),
     ...(runtime.appRuntime === 'tauri-android'
-      ? { androidPageRenders: readAndroidPdfPageRenderEvents() }
+      ? {
+        androidPageRenders: readAndroidPdfPageRenderEvents(),
+        androidCanvasBounds: readAndroidPdfCanvasBoundsSamples(),
+      }
       : {}),
   };
 }

@@ -1,0 +1,59 @@
+.pdf-book-mode-stage {
+  contain: layout paint;
+  isolation: isolate;
+  background: #fff;
+}
+
+.pdf-book-flipbook {
+  position: relative;
+  z-index: 1;
+}
+
+.pdf-book-loading-page {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+}
+
+.pdf-book-leaf {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #fff;
+  backface-visibility: hidden;
+}
+
+[data-book-page-snapshot] {
+  z-index: 1;
+}
+
+[data-stf-clone] [data-book-page-snapshot] {
+  opacity: 1 !important;
+}
+
+[data-stf-clone] [data-book-snapshot-composite="true"] [data-testid^="mini-whiteboard-extension"] {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.pdf-book-edge-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 20;
+  width: clamp(28px, 6vw, 56px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: transparent;
+}
+
+.pdf-book-edge-zone-left {
+  left: 0;
+}
+
+.pdf-book-edge-zone-right {
+  right: 0;
+}

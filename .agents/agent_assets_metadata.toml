@@ -434,3 +434,17 @@ mtime_ms = 1797438803370
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/24025eda-85b9-4e5b-be8e-0c293741198b/887d1a3f-4472-4aa4-a665-0695f5644d9e"
 storage_version_token = "1797438812980780"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "6_7P04EvbwhchYQnaygtv"
+uri = "file://generated-artifacts/android/Abu-El-Wafa-Studio-Android-20261217-R1.apk.zip"
+type = "unspecified"
+title = "APK Android لتجربة Book Mode"
+description = "حزمة ZIP تحتوي APK ARM64 موقّعًا بتوقيع debug. أُنجح فحص الأرشيف والتوقيع؛ بعد فك الضغط، بصمة APK SHA-256 هي a3557e5002ae5fc2bca20a3804f75f8c5d1caadaa073840f87517c73d6e6f2c1."
+logical_id = "2263d82f-5621-47e6-9b45-41267273369b"
+content_hash = "sha256:f25ff6db498e1ed83fcc7e3f4a6f70c9370e9c23f314e31b47a9db76cf516bae"
+size = 92367042
+mtime_ms = 1797467505302
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/2263d82f-5621-47e6-9b45-41267273369b/7ed121e7-fad4-4bf7-b729-8a72216bf60c"
+storage_version_token = "1797467594372547"
+content_type = "application/octet-stream"

@@ -3,6 +3,8 @@ import { readJSON, writeJSON } from './settings';
 export type PageSettings = {
   scrollDirection: 'vertical' | 'horizontal' | 'auto';
   turnMode: 'continuous' | 'single' | 'page' | 'spread';
+  /** Android-only PDF view preference; other platforms keep using turnMode unchanged. */
+  androidPdfBookMode: boolean;
   pageNumberPosition: 'top' | 'bottom' | 'hidden';
   pageSelection: boolean;
   insertPage: 'end' | 'after-current';
@@ -20,6 +22,7 @@ export type PageSettings = {
 export const DEFAULT_PAGE_SETTINGS: PageSettings = {
   scrollDirection: 'auto',
   turnMode: 'continuous',
+  androidPdfBookMode: false,
   pageNumberPosition: 'bottom',
   pageSelection: false,
   insertPage: 'end',
@@ -112,6 +115,7 @@ export function normalizePageSettings(value: unknown): PageSettings {
       ? 'vertical'
       : requestedScrollDirection,
     turnMode,
+    androidPdfBookMode: saved.androidPdfBookMode === true,
     pageNumberPosition: saved.pageNumberPosition === 'top' || saved.pageNumberPosition === 'hidden' ? saved.pageNumberPosition : 'bottom',
     pageSelection: saved.pageSelection === true,
     insertPage: saved.insertPage === 'after-current' ? 'after-current' : 'end',

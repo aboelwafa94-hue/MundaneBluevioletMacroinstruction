@@ -10,7 +10,7 @@ import { isHorizontalPageScrollDisabled, type PageSettings } from '@/lib/page-se
 type QuickAction = 'single' | 'spread' | 'rotate' | 'fit' | 'reset';
 
 export function PageSettingsPanel({
-  open, onOpenChange, settings, onChange, onQuickAction, onReset, onSaveDefault,
+  open, onOpenChange, settings, onChange, onQuickAction, onReset, onSaveDefault, allowAndroidBookMode = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -19,10 +19,12 @@ export function PageSettingsPanel({
   onQuickAction: (action: QuickAction) => void;
   onReset: () => void;
   onSaveDefault: () => void;
+  allowAndroidBookMode?: boolean;
 }) {
   const { t } = useSettings();
   const [confirmReset, setConfirmReset] = useState(false);
   const [rotationDraft, setRotationDraft] = useState(settings.rotation);
+  const selectedTurnMode = allowAndroidBookMode && settings.androidPdfBookMode ? 'book' : settings.turnMode;
   useEffect(() => setRotationDraft(settings.rotation), [settings.rotation]);
   const patch = <K extends keyof PageSettings>(key: K, value: PageSettings[K]) => onChange({ ...settings, [key]: value });
   const label = (ar: string, en: string) => t(ar, en);
@@ -87,10 +89,30 @@ export function PageSettingsPanel({
                   {select(t('اتجاه التمرير', 'Scroll direction'), settings.scrollDirection,
                     (value) => patch('scrollDirection', value as PageSettings['scrollDirection']),
                     [['vertical', 'رأسي', 'Vertical'], ['horizontal', 'أفقي', 'Horizontal', isHorizontalPageScrollDisabled(settings.turnMode)], ['auto', 'تلقائي حسب شكل الصفحة', 'Automatic by page shape']], 'select-page-scroll-direction')}
-                  {select(t('طريقة تقليب الصفحات', 'Page turn mode'), settings.turnMode,
-                    (value) => patch('turnMode', value as PageSettings['turnMode']),
-                    [['continuous', 'تمرير متصل', 'Continuous'], ['single', 'صفحة واحدة', 'Single page'], ['page', 'صفحة بصفحة', 'Page by page'], ['spread', 'صفحتان متقابلتان', 'Two-page spread']], 'select-page-turn-mode')}
-                  {settings.turnMode === 'spread' && <p role="note" data-testid="page-settings-spread-scroll-note"
+                  {select(t('طريقة تقليب الصفحات', 'Page turn mode'), selectedTurnMode,
+                    (value) => {
+                      if (allowAndroidBookMode && value === 'book') {
+                        onChange({ ...settings, androidPdfBookMode: true });
+                        return;
+                      }
+                      onChange({
+                        ...settings,
+                        androidPdfBookMode: false,
+                        turnMode: value as PageSettings['turnMode'],
+                      });
+                    },
+                    [
+                      ['continuous', 'تمرير متصل', 'Continuous'],
+                      ['single', 'صفحة واحدة', 'Single page'],
+                      ['page', 'صفحة بصفحة', 'Page by page'],
+                      ['spread', 'صفحتان متقابلتان', 'Two-page spread'],
+                      ...(allowAndroidBookMode ? [['book', 'تقليب كتاب واقعي', 'Realistic book curl'] as [string, string, string]] : []),
+                    ], 'select-page-turn-mode')}
+                  {selectedTurnMode === 'book' && <p role="note" data-testid="page-settings-book-mode-note"
+                    className="rounded-xl border border-[hsl(var(--gold)/.45)] bg-[hsl(var(--gold)/.12)] px-4 py-3 text-xs leading-relaxed text-slate-700">
+                    {t('اسحب الصفحة من الحافة بالقلم أو الإصبع. تبقى أدوات الكتابة والتعليق متاحة داخل الصفحة.', 'Drag from a page edge with the pen or finger. Writing and annotation tools remain available inside the page.')}
+                  </p>}
+                  {selectedTurnMode === 'spread' && <p role="note" data-testid="page-settings-spread-scroll-note"
                     className="rounded-xl border border-[hsl(var(--gold)/.45)] bg-[hsl(var(--gold)/.12)] px-4 py-3 text-xs leading-relaxed text-slate-700">
                     {t('وضع الصفحتين يرتب الأزواج في صفوف رأسية؛ لذلك التمرير الأفقي غير متاح هنا.', 'Two-page spread is arranged in vertical rows, so horizontal scrolling is unavailable in this mode.')}
                   </p>}

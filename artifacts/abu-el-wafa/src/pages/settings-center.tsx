@@ -51,9 +51,14 @@ import {
 } from '@/lib/edge-zone-settings';
 import { getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import {
-  clearAndroidPdfPageRenderEvents, pdfRuntimeReport, readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
-  readAndroidPdfPageRenderEvents, subscribePdfRuntimeDiagnostics, type PdfRuntimeEvent,
+  clearAndroidPdfCanvasBoundsSamples, clearAndroidPdfPageRenderEvents, pdfRuntimeReport,
+  readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
+  readAndroidPdfPageRenderEvents, readAndroidPdfCanvasBoundsSamples, subscribePdfRuntimeDiagnostics, type PdfRuntimeEvent,
 } from '@/lib/pdf-runtime-diagnostics';
+import {
+  isPdfCanvasBoundsCaptureEnabled, PDF_CANVAS_BOUNDS_CAPTURE_CHANGED,
+  setPdfCanvasBoundsCaptureEnabled,
+} from '@/lib/pdf-canvas-bounds-capture';
 import { inspectAndPreserveInvalidColors, normalizeStoredColor } from '@/lib/color-safety.js';
 import { normalizeToolPreferences, type ToolPreferences } from '@/lib/tool-preferences';
 import {
@@ -578,7 +583,7 @@ function MiniPage({ x, y, width, height, active = false }: {
 }
 
 function PageFlowPreview({ variant, title, description, testId }: {
-  variant: 'vertical' | 'horizontal' | 'auto' | 'single' | 'page' | 'spread';
+  variant: 'vertical' | 'horizontal' | 'auto' | 'single' | 'page' | 'spread' | 'book';
   title: string;
   description: string;
   testId: string;
@@ -610,6 +615,11 @@ function PageFlowPreview({ variant, title, description, testId }: {
         {variant === 'spread' && <>
           <MiniPage x={13} y={9} width={36} height={39} active />
           <MiniPage x={51} y={9} width={36} height={39} active />
+        </>}
+        {variant === 'book' && <>
+          <MiniPage x={31} y={4} width={38} height={48} active />
+          <path d="M56 4h13v14c-6-2-10-7-13-14Z" fill="hsl(var(--gold) / 0.28)" stroke="hsl(var(--gold))" strokeWidth="1.5" />
+          <path d="M57 5c4 6 8 10 12 12" fill="none" stroke="hsl(var(--petrol))" strokeWidth="1.4" />
         </>}
       </svg>
       <span className="min-w-0">
@@ -931,6 +941,7 @@ export default function SettingsCenterPage() {
   const [performance, setPerformance] = useState<PerformanceSettings>(readPerformanceSettings);
   const [frameTimingQuality, setFrameTimingQuality] = useState<RenderQuality>(() => readPerformanceSettings().renderQuality);
   const [frameTimingSelection, setFrameTimingSelection] = useState(() => readFrameTimingForQuality(frameTimingQuality));
+  const [canvasBoundsCaptureEnabled, setCanvasBoundsCaptureEnabled] = useState(isPdfCanvasBoundsCaptureEnabled);
   const frameTimingSummary = frameTimingSelection.summary;
   const frameTimingSourceLabel = frameTimingSummary
     ? [
@@ -945,6 +956,7 @@ export default function SettingsCenterPage() {
   const [pdfDiagnostics, setPdfDiagnostics] = useState(() => readPdfDiagnostics());
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<PdfRuntimeEvent[]>(() => readPdfRuntimeEvents());
   const androidPageRenderEvents = isAndroidTauri ? readAndroidPdfPageRenderEvents() : [];
+  const androidCanvasBoundsSamples = isAndroidTauri ? readAndroidPdfCanvasBoundsSamples() : [];
   const [isolatedPdfTest, setIsolatedPdfTest] = useState<IsolatedPdfTest | null>(null);
   const [pdfRuntimeReportText, setPdfRuntimeReportText] = useState<string | null>(null);
   const [inputMode, setInputMode] = useState<InputMode>(() => {
@@ -1036,6 +1048,11 @@ export default function SettingsCenterPage() {
     window.addEventListener(FRAME_TIMING_UPDATED_EVENT, refreshFrameTiming);
     return () => window.removeEventListener(FRAME_TIMING_UPDATED_EVENT, refreshFrameTiming);
   }, [frameTimingQuality]);
+  useEffect(() => {
+    const refreshCaptureToggle = () => setCanvasBoundsCaptureEnabled(isPdfCanvasBoundsCaptureEnabled());
+    window.addEventListener(PDF_CANVAS_BOUNDS_CAPTURE_CHANGED, refreshCaptureToggle);
+    return () => window.removeEventListener(PDF_CANVAS_BOUNDS_CAPTURE_CHANGED, refreshCaptureToggle);
+  }, []);
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
   useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
@@ -2308,26 +2325,38 @@ export default function SettingsCenterPage() {
               <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(220px,300px)] sm:items-center">
                 <SelectField testId="select-default-page-turn-mode"
                   label={t('طريقة تقليب الصفحات', 'Page turning mode')}
-                  value={defaultPageSettings.turnMode}
-                  onChange={(value) => updateDefaultPageSettings({ turnMode: value as PageSettings['turnMode'] })}
+                  value={isAndroidTauri && defaultPageSettings.androidPdfBookMode ? 'book' : defaultPageSettings.turnMode}
+                  onChange={(value) => value === 'book'
+                    ? updateDefaultPageSettings({ androidPdfBookMode: true })
+                    : updateDefaultPageSettings({
+                      androidPdfBookMode: false,
+                      turnMode: value as PageSettings['turnMode'],
+                    })}
                   options={[
                     { value: 'continuous', label: t('تمرير متصل', 'Continuous') },
                     { value: 'single', label: t('صفحة واحدة', 'Single page') },
                     { value: 'page', label: t('صفحة بصفحة', 'Page by page') },
                     { value: 'spread', label: t('صفحتان متقابلتان', 'Two-page spread') },
+                    ...(isAndroidTauri ? [{ value: 'book', label: t('تقليب كتاب واقعي', 'Realistic book curl') }] : []),
                   ]} />
                 <PageFlowPreview testId="preview-default-page-turn-mode"
-                  variant={defaultPageSettings.turnMode === 'continuous'
-                    ? defaultPageSettings.scrollDirection
-                    : defaultPageSettings.turnMode}
-                  title={defaultPageSettings.turnMode === 'continuous'
+                  variant={isAndroidTauri && defaultPageSettings.androidPdfBookMode
+                    ? 'book'
+                    : defaultPageSettings.turnMode === 'continuous'
+                      ? defaultPageSettings.scrollDirection
+                      : defaultPageSettings.turnMode}
+                  title={isAndroidTauri && defaultPageSettings.androidPdfBookMode
+                    ? t('تقليب كتاب واقعي', 'Realistic book curl')
+                    : defaultPageSettings.turnMode === 'continuous'
                     ? t('عرض متتابع', 'Continuous sequence')
                     : defaultPageSettings.turnMode === 'single'
                       ? t('صفحة واحدة', 'One page')
                       : defaultPageSettings.turnMode === 'page'
                         ? t('تنقل صفحة بصفحة', 'Step through pages')
                         : t('صفحتان متقابلتان', 'Two-page spread')}
-                  description={defaultPageSettings.turnMode === 'continuous'
+                  description={isAndroidTauri && defaultPageSettings.androidPdfBookMode
+                    ? t('تُسحب الورقة وتلتف مع إظهار الصفحة التالية من أسفلها.', 'The leaf curls under the finger and reveals the next page underneath.')
+                    : defaultPageSettings.turnMode === 'continuous'
                     ? t('تبقى الصفحات المتجاورة ظاهرة في اتجاه التمرير المحدد.', 'Neighboring pages remain visible along the selected scroll direction.')
                     : defaultPageSettings.turnMode === 'single'
                       ? t('تظهر صفحة واحدة في مساحة العرض.', 'One page is shown in the viewing area.')
@@ -3516,6 +3545,27 @@ export default function SettingsCenterPage() {
               description="يُطبَّق عند فتح المستند. Android يجمع 30 ثانية، ويربط Touch/Pointer والقلم بالإطارات والمهام الطويلة؛ أقل من 600 إطار لا يصلح للمقارنة."
               checked={performance.frameTiming}
               onChange={(frameTiming) => { setPerformance((current) => ({ ...current, frameTiming })); markSaved(); }} />
+            {isAndroidTauri && (
+              <div className="mt-3 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.05)] p-3">
+                <ToggleField testId="toggle-pdf-canvas-bounds-capture"
+                  label="تشخيص حدود Canvas للصفحات"
+                  description="قياس مؤقت قبل السحب وأثناءه وبعده كل 160ms تقريبًا. يسجل حدود الصفحة وCanvas الأساسية والـCanvases الإضافية وسلسلة القص وخصائص CSS فقط، ولا يغير الرسم."
+                  checked={canvasBoundsCaptureEnabled}
+                  onChange={(enabled) => {
+                    setCanvasBoundsCaptureEnabled(enabled);
+                    setPdfCanvasBoundsCaptureEnabled(enabled);
+                  }} />
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>عينات الحدود المحفوظة محليًا: {androidCanvasBoundsSamples.length}{canvasBoundsCaptureEnabled ? ' · التسجيل مفعّل لهذه الجلسة' : ''}</span>
+                  <button type="button" data-testid="button-clear-pdf-canvas-bounds"
+                    disabled={androidCanvasBoundsSamples.length === 0}
+                    onClick={() => clearAndroidPdfCanvasBoundsSamples()}
+                    className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-secondary disabled:opacity-50">
+                    مسح قياسات الحدود
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 الوضع النشط الآن: {performance.renderQuality === 'balanced' ? 'توازن أعلى' : 'ذاكرة أقل'}.
@@ -3713,6 +3763,7 @@ export default function SettingsCenterPage() {
               <span className="text-xs text-muted-foreground">
                 آخر أحداث محلية: {runtimeDiagnostics.length}
                 {isAndroidTauri ? ` · أحداث سجل الصفحات: ${androidPageRenderEvents.length}` : ''}
+                {isAndroidTauri ? ` · عينات حدود Canvas: ${androidCanvasBoundsSamples.length}` : ''}
                 {' · لا تُسجل أسماء الملفات أو محتواها.'}
               </span>
               <div className="flex flex-wrap gap-2">

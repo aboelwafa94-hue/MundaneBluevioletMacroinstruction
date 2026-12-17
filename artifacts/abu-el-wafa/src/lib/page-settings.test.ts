@@ -85,6 +85,17 @@ test('custom rotation is normalized and layout bounds keep the full rotated page
   assert.ok(Math.abs(bounds.w - (100 * Math.cos(70 * Math.PI / 180) + 200 * Math.sin(70 * Math.PI / 180))) < 1e-9);
 });
 
+test('Android PDF book mode is stored separately without changing the platform-neutral turn mode', () => {
+  const bookMode = normalizePageSettings({
+    ...DEFAULT_PAGE_SETTINGS,
+    turnMode: 'spread',
+    androidPdfBookMode: true,
+  });
+  assert.equal(bookMode.androidPdfBookMode, true);
+  assert.equal(bookMode.turnMode, 'spread');
+  assert.equal(normalizePageSettings({ turnMode: 'page' }).androidPdfBookMode, false);
+});
+
 test('page rotation stays independent on tap and long rotation advances every page by the same delta', () => {
   const pageOne = withPageRotation(DEFAULT_PAGE_SETTINGS, 1, 90);
   const pageTwo = withPageRotation(pageOne, 2, 180);
