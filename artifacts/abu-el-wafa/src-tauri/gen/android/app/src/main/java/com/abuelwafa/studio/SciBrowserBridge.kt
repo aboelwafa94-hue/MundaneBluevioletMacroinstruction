@@ -25,7 +25,7 @@ import java.io.RandomAccessFile
  */
 class SciBrowserBridge(private val context: Context, private val webView: WebView) {
   @JavascriptInterface
-  fun open(url: String?, focusedPanel: Boolean) {
+  fun open(url: String?, focusedPanel: Boolean, width: Int, height: Int, x: Int, y: Int) {
     if (!trusted()) return
     val target = url?.takeIf { it.isNotBlank() }
     if (target != null) {
@@ -35,6 +35,7 @@ class SciBrowserBridge(private val context: Context, private val webView: WebVie
     }
     val intent = Intent(context, SciBrowserActivity::class.java)
     intent.putExtra(SciBrowserActivity.EXTRA_FOCUSED_PANEL, focusedPanel)
+    putPanelBounds(intent, width, height, x, y)
     if (target != null) {
       intent.putExtra(SciBrowserActivity.EXTRA_URL, target)
     }
@@ -42,7 +43,7 @@ class SciBrowserBridge(private val context: Context, private val webView: WebVie
   }
 
   @JavascriptInterface
-  fun openAssistant(url: String?, focusedPanel: Boolean): Boolean {
+  fun openAssistant(url: String?, focusedPanel: Boolean, width: Int, height: Int, x: Int, y: Int): Boolean {
     if (!trusted()) return false
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
       Toast.makeText(context, "حفظ جلسات المواقع يحتاج Android 9 أو أحدث.", Toast.LENGTH_LONG).show()
@@ -56,6 +57,7 @@ class SciBrowserBridge(private val context: Context, private val webView: WebVie
       putExtra(SciBrowserActivity.EXTRA_URL, target)
       putExtra(SciBrowserActivity.EXTRA_FOCUSED_PANEL, focusedPanel)
       putExtra(SciBrowserActivity.EXTRA_ASSISTANT_PANEL, true)
+      putPanelBounds(this, width, height, x, y)
     }
     return try {
       context.startActivity(intent)
@@ -63,6 +65,13 @@ class SciBrowserBridge(private val context: Context, private val webView: WebVie
     } catch (_: Exception) {
       false
     }
+  }
+
+  private fun putPanelBounds(intent: Intent, width: Int, height: Int, x: Int, y: Int) {
+    if (width > 0) intent.putExtra(SciBrowserActivity.EXTRA_PANEL_WIDTH, width)
+    if (height > 0) intent.putExtra(SciBrowserActivity.EXTRA_PANEL_HEIGHT, height)
+    if (x >= 0) intent.putExtra(SciBrowserActivity.EXTRA_PANEL_X, x)
+    if (y >= 0) intent.putExtra(SciBrowserActivity.EXTRA_PANEL_Y, y)
   }
 
   @JavascriptInterface

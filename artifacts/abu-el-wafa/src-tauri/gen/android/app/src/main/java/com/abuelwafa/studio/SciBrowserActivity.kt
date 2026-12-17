@@ -51,13 +51,13 @@ open class SciBrowserActivity : AppCompatActivity() {
   private lateinit var forwardButton: Button
   private var focusedPanel = false
   private var assistantPanel = false
-  private var assistantMinimized = false
-  private var panelBar: LinearLayout? = null
-  private var panelBubble: TextView? = null
   private var resizeHandle: TextView? = null
   private var panelRoot: LinearLayout? = null
   private var panelWidth = 0
   private var panelHeight = 0
+  private var panelPositioned = false
+  private var panelX = 0
+  private var panelY = 0
 
   private fun configureWebViewProfile() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
@@ -84,6 +84,11 @@ open class SciBrowserActivity : AppCompatActivity() {
     }
     focusedPanel = intent?.getBooleanExtra(EXTRA_FOCUSED_PANEL, false) == true
     assistantPanel = intent?.getBooleanExtra(EXTRA_ASSISTANT_PANEL, false) == true
+    panelWidth = intent?.getIntExtra(EXTRA_PANEL_WIDTH, -1) ?: -1
+    panelHeight = intent?.getIntExtra(EXTRA_PANEL_HEIGHT, -1) ?: -1
+    panelX = intent?.getIntExtra(EXTRA_PANEL_X, -1) ?: -1
+    panelY = intent?.getIntExtra(EXTRA_PANEL_Y, -1) ?: -1
+    panelPositioned = panelX >= 0 && panelY >= 0
     if (focusedPanel) setTheme(R.style.ChatGPTPanelTheme)
     super.onCreate(savedInstanceState)
     window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -105,9 +110,18 @@ open class SciBrowserActivity : AppCompatActivity() {
     forwardButton = barButton("‹", "للأمام") { if (web.canGoForward()) web.goForward() }
     val reload = barButton("↻", "تحديث") { web.reload() }
     val home = barButton("⌂", "الرئيسية") { web.loadUrl(HOME_URL) }
-    val close = barButton("✕", "رجوع للتطبيق") { finish() }
-    val minimize = barButton("—", "تصغير إلى فقاعة المساعد") { minimizeAssistantPanel() }.apply {
+    val close = barButton("✕", "رجوع للتطبيق") { closePanelAndFinish() }
+    val minimize = barButton("—", if (assistantPanel) "تصغير المساعد إلى فقاعة فوق الملف" else "تصغير المتصفح إلى فقاعة فوق الملف") { minimizePanel() }.apply {
       minimumWidth = dp(48)
+    }
+    val moveHandle = TextView(this).apply {
+      text = "⠿"
+      textSize = 20f
+      gravity = Gravity.CENTER
+      setTextColor(Color.LTGRAY)
+      contentDescription = "حرّك النافذة العائمة"
+      visibility = if (focusedPanel) View.VISIBLE else View.GONE
+      setOnTouchListener(panelMoveTouchListener())
     }
     urlField = EditText(this).apply {
       setSingleLine()
@@ -125,7 +139,8 @@ open class SciBrowserActivity : AppCompatActivity() {
       }
     }
     bar.addView(close)
-    if (assistantPanel) bar.addView(minimize)
+    if (focusedPanel) bar.addView(minimize)
+    if (focusedPanel) bar.addView(moveHandle, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
     bar.addView(backButton)
     if (!focusedPanel) bar.addView(forwardButton)
     bar.addView(reload)
@@ -143,21 +158,6 @@ open class SciBrowserActivity : AppCompatActivity() {
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val content = FrameLayout(this)
     content.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    val bubble = TextView(this).apply {
-      text = "AI"
-      textSize = 13f
-      setTextColor(Color.WHITE)
-      gravity = Gravity.CENTER
-      visibility = View.GONE
-      contentDescription = "استعادة المساعد"
-      background = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(Color.rgb(23, 111, 122))
-        setStroke(dp(2), Color.rgb(241, 197, 107))
-      }
-      setOnClickListener { restoreAssistantPanel() }
-    }
-    content.addView(bubble, FrameLayout.LayoutParams(dp(60), dp(60), Gravity.CENTER))
     val resize = TextView(this).apply {
       text = "◢"
       textSize = 18f
@@ -173,14 +173,12 @@ open class SciBrowserActivity : AppCompatActivity() {
     root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     setContentView(root)
     panelRoot = root
-    panelBar = bar
-    panelBubble = bubble
     resizeHandle = resize
     if (focusedPanel) configureFocusedPanelWindow()
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        if (web.canGoBack()) web.goBack() else finish()
+        if (web.canGoBack()) web.goBack() else closePanelAndFinish()
       }
     })
 
@@ -192,8 +190,12 @@ open class SciBrowserActivity : AppCompatActivity() {
     val metrics = resources.displayMetrics
     val maxWidth = metrics.widthPixels.coerceAtLeast(1)
     val maxHeight = metrics.heightPixels.coerceAtLeast(1)
-    panelWidth = (metrics.widthPixels * 0.9f).toInt().coerceIn(minOf(dp(320), maxWidth), maxWidth)
-    panelHeight = (metrics.heightPixels * 0.82f).toInt().coerceIn(minOf(dp(380), maxHeight), maxHeight)
+    panelWidth = (if (panelWidth > 0) panelWidth else (metrics.widthPixels * 0.9f).toInt())
+      .coerceIn(minOf(dp(320), maxWidth), maxWidth)
+    panelHeight = (if (panelHeight > 0) panelHeight else (metrics.heightPixels * 0.82f).toInt())
+      .coerceIn(minOf(dp(380), maxHeight), maxHeight)
+    panelX = panelX.coerceIn(0, (maxWidth - panelWidth).coerceAtLeast(0))
+    panelY = panelY.coerceIn(0, (maxHeight - panelHeight).coerceAtLeast(0))
     panelRoot?.background = GradientDrawable().apply {
       setColor(Color.rgb(17, 24, 39))
       cornerRadius = dp(18).toFloat()
@@ -201,58 +203,81 @@ open class SciBrowserActivity : AppCompatActivity() {
     }
     panelRoot?.clipToOutline = true
     window.setBackgroundDrawableResource(android.R.color.transparent)
-    setFinishOnTouchOutside(true)
+    setFinishOnTouchOutside(false)
     window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
-    window.setDimAmount(0.24f)
-    window.setGravity(Gravity.CENTER)
-    window.setLayout(panelWidth, panelHeight)
-  }
-
-  private fun minimizeAssistantPanel() {
-    if (!assistantPanel || assistantMinimized) return
-    assistantMinimized = true
-    panelBar?.visibility = View.GONE
-    progress.visibility = View.GONE
-    web.visibility = View.GONE
-    resizeHandle?.visibility = View.GONE
-    panelRoot?.background = GradientDrawable().apply {
-      shape = GradientDrawable.OVAL
-      setColor(Color.rgb(17, 24, 39))
-      setStroke(dp(2), Color.rgb(23, 111, 122))
-    }
-    panelBubble?.visibility = View.VISIBLE
+    window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
     window.setDimAmount(0f)
-    val params = window.attributes
-    params.width = dp(68)
-    params.height = dp(68)
-    params.gravity = Gravity.RIGHT or Gravity.CENTER_VERTICAL
-    params.x = dp(10)
-    params.y = 0
-    window.attributes = params
-  }
-
-  private fun restoreAssistantPanel() {
-    if (!assistantPanel || !assistantMinimized) return
-    assistantMinimized = false
-    panelBar?.visibility = View.VISIBLE
-    progress.visibility = if (progress.progress in 1..99) View.VISIBLE else View.GONE
-    web.visibility = View.VISIBLE
-    resizeHandle?.visibility = View.VISIBLE
-    panelRoot?.background = GradientDrawable().apply {
-      setColor(Color.rgb(17, 24, 39))
-      cornerRadius = dp(18).toFloat()
-      setStroke(dp(1), Color.rgb(63, 82, 98))
-    }
-    panelBubble?.visibility = View.GONE
-    window.setDimAmount(0.24f)
-    window.setGravity(Gravity.CENTER)
     val params = window.attributes
     params.width = panelWidth
     params.height = panelHeight
-    params.gravity = Gravity.CENTER
-    params.x = 0
-    params.y = 0
+    params.gravity = if (panelPositioned) Gravity.TOP or Gravity.LEFT else Gravity.CENTER
+    params.x = if (panelPositioned) panelX else 0
+    params.y = if (panelPositioned) panelY else 0
     window.attributes = params
+  }
+
+  private fun minimizePanel() {
+    if (!focusedPanel) return
+    dispatchPanelState("minimized")
+    finish()
+  }
+
+  private fun closePanelAndFinish() {
+    if (focusedPanel) dispatchPanelState("closed")
+    finish()
+  }
+
+  private fun dispatchPanelState(state: String) {
+    val metrics = resources.displayMetrics
+    val actualX = if (panelPositioned) panelX else ((metrics.widthPixels - panelWidth) / 2).coerceAtLeast(0)
+    val actualY = if (panelPositioned) panelY else ((metrics.heightPixels - panelHeight) / 2).coerceAtLeast(0)
+    val action = when {
+      assistantPanel && state == "minimized" -> ACTION_ASSISTANT_MINIMIZED
+      assistantPanel -> ACTION_ASSISTANT_CLOSED
+      state == "minimized" -> ACTION_BROWSER_MINIMIZED
+      else -> ACTION_BROWSER_CLOSED
+    }
+    sendBroadcast(android.content.Intent(action).setPackage(packageName).apply {
+      putExtra(EXTRA_PANEL_URL, web.url)
+      putExtra(EXTRA_PANEL_WIDTH, panelWidth)
+      putExtra(EXTRA_PANEL_HEIGHT, panelHeight)
+      putExtra(EXTRA_PANEL_X, actualX)
+      putExtra(EXTRA_PANEL_Y, actualY)
+    })
+  }
+
+  private fun panelMoveTouchListener(): View.OnTouchListener {
+    var startX = 0f
+    var startY = 0f
+    var originX = 0
+    var originY = 0
+    return View.OnTouchListener { _, event ->
+      if (!focusedPanel) return@OnTouchListener false
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+          val metrics = resources.displayMetrics
+          startX = event.rawX
+          startY = event.rawY
+          originX = if (panelPositioned) panelX else ((metrics.widthPixels - panelWidth) / 2).coerceAtLeast(0)
+          originY = if (panelPositioned) panelY else ((metrics.heightPixels - panelHeight) / 2).coerceAtLeast(0)
+          true
+        }
+        MotionEvent.ACTION_MOVE -> {
+          val metrics = resources.displayMetrics
+          panelX = (originX + (event.rawX - startX).toInt()).coerceIn(0, (metrics.widthPixels - panelWidth).coerceAtLeast(0))
+          panelY = (originY + (event.rawY - startY).toInt()).coerceIn(0, (metrics.heightPixels - panelHeight).coerceAtLeast(0))
+          panelPositioned = true
+          val params = window.attributes
+          params.gravity = Gravity.TOP or Gravity.LEFT
+          params.x = panelX
+          params.y = panelY
+          window.attributes = params
+          true
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+        else -> false
+      }
+    }
   }
 
   private fun panelResizeTouchListener(): View.OnTouchListener {
@@ -261,7 +286,7 @@ open class SciBrowserActivity : AppCompatActivity() {
     var startWidth = 0
     var startHeight = 0
     return View.OnTouchListener { _, event ->
-      if (!focusedPanel || assistantMinimized) return@OnTouchListener false
+      if (!focusedPanel) return@OnTouchListener false
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           startX = event.rawX
@@ -289,7 +314,7 @@ open class SciBrowserActivity : AppCompatActivity() {
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (focusedPanel && event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-      if (assistantPanel && !assistantMinimized) minimizeAssistantPanel() else finish()
+      if (assistantPanel) minimizePanel()
       return true
     }
     return super.onTouchEvent(event)
@@ -462,6 +487,15 @@ open class SciBrowserActivity : AppCompatActivity() {
     const val EXTRA_FOCUSED_PANEL = "focused-panel"
     const val EXTRA_ASSISTANT_PANEL = "assistant-panel"
     const val EXTRA_CLEAR_ASSISTANT_DATA = "clear-assistant-site-data"
+    const val EXTRA_PANEL_WIDTH = "panel-width"
+    const val EXTRA_PANEL_HEIGHT = "panel-height"
+    const val EXTRA_PANEL_X = "panel-x"
+    const val EXTRA_PANEL_Y = "panel-y"
+    const val EXTRA_PANEL_URL = "panel-url"
+    const val ACTION_ASSISTANT_MINIMIZED = "com.abuelwafa.studio.ASSISTANT_PANEL_MINIMIZED"
+    const val ACTION_ASSISTANT_CLOSED = "com.abuelwafa.studio.ASSISTANT_PANEL_CLOSED"
+    const val ACTION_BROWSER_MINIMIZED = "com.abuelwafa.studio.BROWSER_PANEL_MINIMIZED"
+    const val ACTION_BROWSER_CLOSED = "com.abuelwafa.studio.BROWSER_PANEL_CLOSED"
     const val HOME_URL = "https://www.google.com/"
     const val SEARCH_URL = "https://www.google.com/search?q="
     const val MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024

@@ -59,6 +59,7 @@ import { MiniWhiteboardControls, type MiniWhiteboardPresetDraft } from '@/compon
 import { WhiteboardExportDialog, type WhiteboardExportFormat } from '@/components/whiteboard-export-dialog';
 import { PdfAnnotationExportDialog } from '@/components/pdf-annotation-export-dialog';
 import { AiAssistantPicker } from '@/components/ai-assistant-picker';
+import { SitePanelBubbles } from '@/components/site-panel-bubbles';
 import { GeometryToolDrawToggle, GeometryToolOverlay, GeometryToolPanel, type GeometryToolState } from '@/components/geometry-tools';
 import { canLockGeometryTool, geometryLockChange } from '@/lib/geometry-tools.mjs';
 import { ExamQuestionDialog, TeacherToolsMenu, type ExamQuestionDraft, type TeacherAction } from '@/components/teacher-tools';
@@ -84,9 +85,9 @@ import {
 } from '@/lib/pptx-rendering';
 import { downloadLocalFile } from '@/lib/local-file-download';
 import { safePptxDownloadName } from '@/lib/pptx-file-policy.mjs';
-import { openAiAssistantSite } from '@/lib/ai-assistant-launcher';
+import { openAiAssistantSite, restoreAiAssistantSite } from '@/lib/ai-assistant-launcher';
 import { enabledAiAssistantSites, readAiAssistantSettings, type AiAssistantSite } from '@/lib/ai-assistant-sites';
-import { openScientificBrowser, scientificBrowserAvailable } from '@/lib/scientific-browser-launch';
+import { openScientificBrowser, restoreScientificBrowserPanel, scientificBrowserAvailable } from '@/lib/scientific-browser-launch';
 import {
   DEFAULT_TRANSLATION_SITE_URL, TRANSLATION_SITE_URL_ERROR_TEXT, TRANSLATION_SITE_URL_KEY,
   validateTranslationSiteUrl,
@@ -2538,6 +2539,9 @@ function Workspace({
 }) {
   const [workspaceLocation, navigate] = useLocation();
   const [assistantMinimized, setAssistantMinimized] = useState(false);
+  const [assistantRestore, setAssistantRestore] = useState<{ url?: string; width?: number; height?: number; x?: number; y?: number }>({});
+  const [browserMinimized, setBrowserMinimized] = useState(false);
+  const [browserRestore, setBrowserRestore] = useState<{ url?: string; width?: number; height?: number; x?: number; y?: number }>({});
   const [assistantPickerOpen, setAssistantPickerOpen] = useState(false);
   const persistViewRef = useRef<((force?: boolean, fullscreenOverride?: boolean) => void) | null>(null);
   const browserWorkspaceLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -2553,16 +2557,46 @@ function Workspace({
     if (!isTauri() || !shortcutOwner) return;
     let active = true;
     const unlisten: Array<() => void> = [];
-    void listen('assistant-panel-minimized', () => setAssistantMinimized(true)).then((stop) => {
+    const updateAssistant = (detail: { url?: string; width?: number; height?: number; x?: number; y?: number } = {}) => {
+      setAssistantRestore((previous) => ({ ...previous, ...detail, url: detail.url ?? previous.url }));
+      setAssistantMinimized(true);
+    };
+    const updateBrowser = (detail: { url?: string; width?: number; height?: number; x?: number; y?: number } = {}) => {
+      setBrowserRestore((previous) => ({ ...previous, ...detail, url: detail.url ?? previous.url }));
+      setBrowserMinimized(true);
+    };
+    const onAssistantMinimized = (event: Event) =>
+      updateAssistant((event as CustomEvent<{ url?: string; width?: number; height?: number; x?: number; y?: number }>).detail);
+    const onBrowserMinimized = (event: Event) =>
+      updateBrowser((event as CustomEvent<{ url?: string; width?: number; height?: number; x?: number; y?: number }>).detail);
+    const onAssistantClosed = () => setAssistantMinimized(false);
+    const onBrowserClosed = () => setBrowserMinimized(false);
+    window.addEventListener('aew:assistant-panel-minimized', onAssistantMinimized);
+    window.addEventListener('aew:browser-panel-minimized', onBrowserMinimized);
+    window.addEventListener('aew:assistant-panel-closed', onAssistantClosed);
+    window.addEventListener('aew:browser-panel-closed', onBrowserClosed);
+    void listen('assistant-panel-minimized', (event) => updateAssistant(event.payload as typeof assistantRestore)).then((stop) => {
       if (active) unlisten.push(stop);
       else stop();
     }).catch(() => undefined);
-    void listen('assistant-panel-closed', () => setAssistantMinimized(false)).then((stop) => {
+    void listen('assistant-panel-closed', onAssistantClosed).then((stop) => {
+      if (active) unlisten.push(stop);
+      else stop();
+    }).catch(() => undefined);
+    void listen('browser-panel-minimized', (event) => updateBrowser(event.payload as typeof browserRestore)).then((stop) => {
+      if (active) unlisten.push(stop);
+      else stop();
+    }).catch(() => undefined);
+    void listen('browser-panel-closed', onBrowserClosed).then((stop) => {
       if (active) unlisten.push(stop);
       else stop();
     }).catch(() => undefined);
     return () => {
       active = false;
+      window.removeEventListener('aew:assistant-panel-minimized', onAssistantMinimized);
+      window.removeEventListener('aew:browser-panel-minimized', onBrowserMinimized);
+      window.removeEventListener('aew:assistant-panel-closed', onAssistantClosed);
+      window.removeEventListener('aew:browser-panel-closed', onBrowserClosed);
       unlisten.forEach((stop) => stop());
     };
   }, [shortcutOwner]);
@@ -9840,6 +9874,8 @@ function Workspace({
       return;
     }
     const destinationUrl = validatedUrl.url;
+    setBrowserRestore((previous) => ({ ...previous, url: destinationUrl }));
+    setBrowserMinimized(false);
     let popup: Window | null = null;
     let nativeOpen: Promise<'opened' | 'unsupported' | 'failed'> | null = null;
     if (scientificBrowserAvailable()) {
@@ -9918,6 +9954,7 @@ function Workspace({
   const directActionSet = new Set(directActionItems);
   const overflowActionItems = toolbarActionIds.filter((item) => !directActionSet.has(item));
   const launchAssistantSite = async (site: AiAssistantSite) => {
+    setAssistantRestore((previous) => ({ ...previous, url: site.url }));
     const result = await openAiAssistantSite(site);
     if (result === 'opened') {
       setAssistantMinimized(false);
@@ -9930,6 +9967,22 @@ function Workspace({
         : t('المتصفح الداخلي غير متاح على هذا الجهاز.', 'The in-app browser is unavailable on this device.'),
       variant: 'destructive',
     });
+  };
+  const restoreAssistantBubble = async () => {
+    const result = await restoreAiAssistantSite(assistantRestore.url, assistantRestore);
+    if (result === 'opened') {
+      setAssistantMinimized(false);
+      return;
+    }
+    toast({ title: t('تعذر استعادة المساعد.', 'Could not restore the assistant.'), variant: 'destructive' });
+  };
+  const restoreBrowserBubble = async () => {
+    const result = await restoreScientificBrowserPanel(browserRestore.url, false, browserRestore);
+    if (result === 'opened') {
+      setBrowserMinimized(false);
+      return;
+    }
+    toast({ title: t('تعذر استعادة المتصفح.', 'Could not restore the browser.'), variant: 'destructive' });
   };
   const launchAssistantShortcut = () => {
     const sites = enabledAiAssistantSites(readAiAssistantSettings());
@@ -11918,12 +11971,10 @@ function Workspace({
             )}
           </div>
         )}
-        {assistantMinimized && <button type="button" data-testid="assistant-floating-bubble"
-          aria-label="استعادة المساعد" title="استعادة المساعد"
-          onClick={launchAssistantShortcut}
-          className="fixed right-3 top-1/2 z-[160] grid size-14 -translate-y-1/2 place-items-center rounded-full border border-[hsl(var(--petrol)/0.7)] bg-[hsl(221_46%_7%/0.94)] text-[hsl(var(--petrol))] shadow-xl backdrop-blur">
-          <Sparkles className="size-6" />
-        </button>}
+        <SitePanelBubbles bubbles={[
+          { kind: 'assistant', visible: assistantMinimized, onOpen: () => { void restoreAssistantBubble(); } },
+          { kind: 'browser', visible: browserMinimized, onOpen: () => { void restoreBrowserBubble(); } },
+        ]} />
       </div>
     </div>
   );

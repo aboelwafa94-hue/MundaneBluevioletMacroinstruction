@@ -5,8 +5,8 @@ export type StagedDownload = { fileName: string; size: number };
 
 /** The Android-only bridge exposed by MainActivity to the app's own local pages. */
 export type AndroidSciBrowserBridge = {
-  open(url: string | null, focusedPanel: boolean): void;
-  openAssistant(url: string | null, focusedPanel: boolean): boolean;
+  open(url: string | null, focusedPanel: boolean, width: number, height: number, x: number, y: number): void;
+  openAssistant(url: string | null, focusedPanel: boolean, width: number, height: number, x: number, y: number): boolean;
   clearAssistantWebsiteData(): boolean;
   assistantWebsiteStorageSupported(): boolean;
   listStaged(): string;

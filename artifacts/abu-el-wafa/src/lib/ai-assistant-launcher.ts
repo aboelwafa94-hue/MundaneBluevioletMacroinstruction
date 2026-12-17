@@ -1,6 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { androidBridge, scientificBrowserPlatform } from '@/lib/staged-downloads';
-import { openScientificBrowser } from '@/lib/scientific-browser-launch';
+import { openScientificBrowser, restoreScientificBrowserPanel } from '@/lib/scientific-browser-launch';
 import { validateAiAssistantUrl, type AiAssistantSite } from '@/lib/ai-assistant-sites';
 
 export type AiAssistantOpenResult = 'opened' | 'blocked' | 'unsupported' | 'failed';
@@ -33,6 +33,14 @@ export async function openAiAssistantSite(
     return opened;
   }
   return openAiAssistantWebTab(result.url, openWindow) ? 'opened' : 'blocked';
+}
+
+export function restoreAiAssistantSite(
+  url: string | undefined,
+  panelBounds?: { width?: number; height?: number; x?: number; y?: number },
+): Promise<AiAssistantOpenResult> {
+  if (!url) return Promise.resolve('failed');
+  return restoreScientificBrowserPanel(url, true, panelBounds);
 }
 
 export async function clearAiAssistantSiteData(): Promise<void> {
