@@ -112,6 +112,7 @@ export type AndroidPdfPageRenderPhase =
   | 'preview-decoded'
   | 'preview-decode-failed'
   | 'preview-painted'
+  | 'quality-recovery'
   | 'frame-stall'
   | 'started'
   | 'rendered'
@@ -225,6 +226,94 @@ export interface AndroidPdfPageRenderEvent {
   penStalls?: number;
   longTaskCount?: number;
   workStartMonotonicMs?: number;
+  qualityStartMonotonicMs?: number;
+  qualityReadyMonotonicMs?: number;
+}
+
+type AndroidPdfQualityRecoveryProbe = {
+  scope: string;
+  pageNumber: number;
+  scale: number;
+  scrollStartedAtMs: number;
+  scrollEndedAtMs: number;
+  motionProfile: 'slow' | 'fast' | 'mixed';
+};
+
+let androidPdfQualityRecoveryProbe: AndroidPdfQualityRecoveryProbe | null = null;
+const androidPdfQualityReadyAt = new Map<string, { atMs: number; cacheHit: boolean }>();
+
+function androidPdfQualityKey(scope: string, pageNumber: number, scale: number) {
+  return `${scope}\u0000${pageNumber}\u0000${Math.round(scale * 1000) / 1000}`;
+}
+
+function finishAndroidPdfQualityRecovery(
+  probe: AndroidPdfQualityRecoveryProbe,
+  readyAtMs: number,
+  cacheHit: boolean,
+) {
+  recordAndroidPdfPageRenderEvent({
+    pageNumber: probe.pageNumber,
+    phase: 'quality-recovery',
+    durationMs: Math.max(0, readyAtMs - probe.scrollEndedAtMs),
+    qualityStartMonotonicMs: probe.scrollEndedAtMs,
+    qualityReadyMonotonicMs: readyAtMs,
+    motionProfile: probe.motionProfile,
+    cacheHit,
+  });
+  androidPdfQualityRecoveryProbe = null;
+}
+
+/** Cancel a pending measurement when another scroll burst begins. */
+export function cancelAndroidPdfQualityRecoveryProbe(scope: string) {
+  if (androidPdfQualityRecoveryProbe?.scope === scope) {
+    androidPdfQualityRecoveryProbe = null;
+  }
+}
+
+/** Start a local-only timer from the last scroll event to a full-quality paint. */
+export function startAndroidPdfQualityRecoveryProbe(input: AndroidPdfQualityRecoveryProbe) {
+  if (!isAndroidTauriRuntime()
+    || !input.scope
+    || !Number.isInteger(input.pageNumber) || input.pageNumber < 1
+    || !Number.isFinite(input.scale) || input.scale <= 0
+    || !Number.isFinite(input.scrollStartedAtMs)
+    || !Number.isFinite(input.scrollEndedAtMs)) return;
+
+  androidPdfQualityRecoveryProbe = { ...input };
+  const ready = androidPdfQualityReadyAt.get(androidPdfQualityKey(input.scope, input.pageNumber, input.scale));
+  if (ready && ready.atMs >= input.scrollStartedAtMs) {
+    finishAndroidPdfQualityRecovery(androidPdfQualityRecoveryProbe, ready.atMs, ready.cacheHit);
+  }
+}
+
+/** Called after a full-resolution raster or valid full-raster cache hit is painted. */
+export function noteAndroidPdfFullQualityReady(
+  scope: string,
+  pageNumber: number,
+  scale: number,
+  cacheHit: boolean,
+  readyAtMs = typeof performance !== 'undefined' ? performance.now() : 0,
+) {
+  if (!isAndroidTauriRuntime()
+    || !scope
+    || !Number.isInteger(pageNumber) || pageNumber < 1
+    || !Number.isFinite(scale) || scale <= 0
+    || !Number.isFinite(readyAtMs)) return;
+
+  const key = androidPdfQualityKey(scope, pageNumber, scale);
+  androidPdfQualityReadyAt.delete(key);
+  androidPdfQualityReadyAt.set(key, { atMs: readyAtMs, cacheHit });
+  while (androidPdfQualityReadyAt.size > 256) {
+    const oldestKey = androidPdfQualityReadyAt.keys().next().value;
+    if (oldestKey == null) break;
+    androidPdfQualityReadyAt.delete(oldestKey);
+  }
+
+  const probe = androidPdfQualityRecoveryProbe;
+  if (!probe || probe.scope !== scope || probe.pageNumber !== pageNumber
+    || Math.abs(probe.scale - scale) > 0.001
+    || readyAtMs < probe.scrollStartedAtMs) return;
+  finishAndroidPdfQualityRecovery(probe, readyAtMs, cacheHit);
 }
 
 export function isAndroidTauriRuntime(environment?: { tauri: boolean; userAgent: string }) {
@@ -432,7 +521,7 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     'active-page', 'page-canvas-mounted', 'canvas-cleared', 'blank-placeholder',
     'scroll-summary', 'virtualization-check', 'main-thread-longtask',
     'geometry-change', 'placeholder-painted', 'preview-read',
-    'preview-decoded', 'preview-decode-failed', 'preview-painted', 'frame-stall',
+    'preview-decoded', 'preview-decode-failed', 'preview-painted', 'quality-recovery', 'frame-stall',
     'started', 'rendered', 'failed', 'cancelled',
   ];
   const scaleIsValid = item.scale == null
@@ -470,6 +559,8 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   const optionalSpeed = (number: unknown) => Number.isFinite(number)
     ? Math.max(0, Math.min(10_000, Math.round(Number(number) * 1000) / 1000))
     : undefined;
+  const optionalMonotonicTime = (number: unknown) => Number.isFinite(number) && Number(number) >= 0
+    ? Math.min(1_000_000_000_000, Math.round(Number(number) * 10) / 10) : undefined;
   return {
     occurredAt: typeof item.occurredAt === 'string' && /^\d{4}-\d\d-\d\dT/.test(item.occurredAt)
       ? item.occurredAt : new Date().toISOString(),
@@ -587,6 +678,10 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(bounded(item.longTaskCount, 100_000) != null ? { longTaskCount: bounded(item.longTaskCount, 100_000) } : {}),
     ...(Number.isFinite(item.workStartMonotonicMs) && Number(item.workStartMonotonicMs) >= 0
       ? { workStartMonotonicMs: Math.min(86_400_000, Math.round(Number(item.workStartMonotonicMs) * 10) / 10) } : {}),
+    ...(optionalMonotonicTime(item.qualityStartMonotonicMs) != null
+      ? { qualityStartMonotonicMs: optionalMonotonicTime(item.qualityStartMonotonicMs) } : {}),
+    ...(optionalMonotonicTime(item.qualityReadyMonotonicMs) != null
+      ? { qualityReadyMonotonicMs: optionalMonotonicTime(item.qualityReadyMonotonicMs) } : {}),
   };
 }
 
@@ -756,6 +851,8 @@ export function recordAndroidPdfPageRenderEvent(
 
 export function clearAndroidPdfPageRenderEvents() {
   pendingAndroidPageRenderEvents = [];
+  androidPdfQualityRecoveryProbe = null;
+  androidPdfQualityReadyAt.clear();
   if (androidPageRenderFlushTimer !== null) clearTimeout(androidPageRenderFlushTimer);
   androidPageRenderFlushTimer = null;
   try {
