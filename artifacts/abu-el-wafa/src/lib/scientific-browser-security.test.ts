@@ -23,7 +23,7 @@ test('no capability grants anything to remote URLs', () => {
 test('browser tab webviews (sci-tab-N) match no capability by window or webview label', () => {
   for (const { name, json } of capabilities) {
     const patterns = [...((json.windows as string[] | undefined) ?? []), ...((json.webviews as string[] | undefined) ?? [])];
-    for (const label of ['sci-tab-1', 'sci-tab-42']) {
+    for (const label of ['sci-tab-1', 'sci-tab-42', 'assistant-site-view']) {
       assert.equal(patterns.some((pattern) => globMatches(pattern, label)), false, `${name} matches ${label}`);
     }
   }
@@ -51,6 +51,14 @@ test('rust side keeps the isolation rules and the browser is closed with the app
   assert.match(rust, /WebviewUrl::External/);
   assert.match(rust, /join\("assistant-site-data"\)/);
   assert.match(rust, /\.data_directory\(data_directory\)/);
+  assert.match(rust, /fn open_assistant_panel/);
+  assert.match(rust, /WindowBuilder::new\(app, ASSISTANT_WINDOW_LABEL\)/);
+  assert.match(rust, /WebviewBuilder::new\(ASSISTANT_WEBVIEW_LABEL, WebviewUrl::External\(url\.clone\(\)\)\)/);
+  assert.match(rust, /\.on_download\(\|_webview, _event\| false\)/);
+  assert.match(rust, /window\.is_minimized\(\)/);
+  assert.match(rust, /"assistant-panel-minimized"/);
+  assert.match(rust, /"browser-panel-minimized"/);
+  assert.match(rust, /browser_restore\(app: AppHandle, assistant: Option<bool>\)/);
   assert.match(rust, /clear_all_browsing_data\(\)/);
   assert.match(rust, /persistent_site_data && first_url\.scheme\(\) != "https"/);
   assert.equal(/WebviewUrl::App/.test(rust.split('fn create_tab')[1]?.split('fn handle_download')[0] ?? ''), false, 'tabs never load app pages');
@@ -58,7 +66,7 @@ test('rust side keeps the isolation rules and the browser is closed with the app
   const lib = read('src-tauri/src/lib.rs');
   const exit = lib.slice(lib.indexOf('fn exit_whole_app'), lib.indexOf('fn app_close_flushed'));
   assert.match(exit, /scientific_browser::close_all\(app\)/);
-  for (const command of ['browser_open', 'browser_close', 'browser_clear_assistant_website_data', 'browser_minimize', 'browser_tab_open', 'browser_tab_activate', 'browser_tab_close', 'browser_tab_navigate', 'browser_tab_action', 'browser_download_approve', 'browser_download_decline', 'browser_read_download', 'browser_discard_download', 'browser_snapshot', 'browser_list_downloads']) {
+  for (const command of ['browser_open', 'browser_close', 'browser_clear_assistant_website_data', 'browser_minimize', 'browser_restore', 'browser_tab_open', 'browser_tab_activate', 'browser_tab_close', 'browser_tab_navigate', 'browser_tab_action', 'browser_download_approve', 'browser_download_decline', 'browser_read_download', 'browser_discard_download', 'browser_snapshot', 'browser_list_downloads']) {
     assert.ok(lib.includes(`scientific_browser::${command},`), `${command} is registered`);
   }
 });

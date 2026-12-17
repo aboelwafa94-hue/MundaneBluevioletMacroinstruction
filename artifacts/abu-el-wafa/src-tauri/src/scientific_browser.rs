@@ -27,6 +27,8 @@ mod platform {
 
   pub const WINDOW_LABEL: &str = "sci-browser";
   pub const UI_LABEL: &str = "sci-browser-ui";
+  const ASSISTANT_WINDOW_LABEL: &str = "assistant-floating";
+  const ASSISTANT_WEBVIEW_LABEL: &str = "assistant-site-view";
   const TAB_PREFIX: &str = "sci-tab-";
   const MAX_TABS: usize = 8;
   const TOOLBAR_LOGICAL_HEIGHT: f64 = 96.0;
@@ -49,6 +51,7 @@ mod platform {
     focused_panel: bool,
     assistant_mode: bool,
     assistant_minimized: bool,
+    browser_minimized: bool,
   }
 
   #[derive(Clone)]
@@ -93,6 +96,12 @@ mod platform {
   struct PresentationEvent {
     focused_panel: bool,
     assistant_panel: bool,
+  }
+
+  #[derive(Clone, Serialize)]
+  #[serde(rename_all = "camelCase")]
+  struct SitePanelEvent {
+    url: Option<String>,
   }
 
   /// Returns the runtime lock. `State` is only a temporary handle, so the
@@ -203,6 +212,18 @@ mod platform {
     std::thread::spawn(move || layout(&app));
   }
 
+  fn assistant_layout(app: &AppHandle) {
+    let Some(window) = app.get_window(ASSISTANT_WINDOW_LABEL) else { return };
+    let (Ok(size), Some(webview)) = (window.inner_size(), app.get_webview(ASSISTANT_WEBVIEW_LABEL)) else { return };
+    let _ = webview.set_position(PhysicalPosition::new(0, 0));
+    let _ = webview.set_size(PhysicalSize::new(size.width.max(1), size.height.max(1)));
+  }
+
+  fn spawn_assistant_layout(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || assistant_layout(&app));
+  }
+
   fn create_tab(app: &AppHandle, url: Url, persistent_site_data: bool) -> Result<String, String> {
     let window = app.get_window(WINDOW_LABEL).ok_or("browser-not-open")?;
     let assistant_data_directory = if persistent_site_data {
@@ -285,6 +306,111 @@ mod platform {
     Ok(label)
   }
 
+  /// Assistant sites use their own always-on-top window and persistent WebView profile,
+  /// independently of the tabbed scientific browser.
+  fn open_assistant_panel(app: &AppHandle, url: Url) -> Result<(), String> {
+    if let Some(window) = app.get_window(ASSISTANT_WINDOW_LABEL) {
+      if let Some(webview) = app.get_webview(ASSISTANT_WEBVIEW_LABEL) {
+        let matches_host = webview.url().ok()
+          .and_then(|current| current.host_str().map(str::to_ascii_lowercase))
+          .zip(url.host_str().map(str::to_ascii_lowercase))
+          .is_some_and(|(current, requested)| current == requested);
+        if !matches_host {
+          webview.navigate(url).map_err(|error| error.to_string())?;
+        }
+      }
+      state(app).assistant_minimized = false;
+      let _ = window.unminimize();
+      window.show().map_err(|error| error.to_string())?;
+      window.set_always_on_top(true).map_err(|error| error.to_string())?;
+      window.set_focus().map_err(|error| error.to_string())?;
+      let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-closed", ());
+      return Ok(());
+    }
+
+    let window = WindowBuilder::new(app, ASSISTANT_WINDOW_LABEL)
+      .title("مساعد الذكاء الاصطناعي · Abu El Wafa Studio")
+      .inner_size(940.0, 760.0)
+      .min_inner_size(420.0, 480.0)
+      .resizable(true)
+      .center()
+      .always_on_top(true)
+      .build()
+      .map_err(|error| error.to_string())?;
+    let size = window.inner_size().map_err(|error| error.to_string())?;
+    let data_directory = assistant_site_data_dir(app)?;
+    let builder = WebviewBuilder::new(ASSISTANT_WEBVIEW_LABEL, WebviewUrl::External(url.clone()))
+      .data_directory(data_directory)
+      .devtools(false)
+      .disable_drag_drop_handler()
+      .on_navigation(|target| is_allowed_url(target) && target.scheme() == "https")
+      .on_download(|_webview, _event| false)
+      .on_new_window(|_target, _features| NewWindowResponse::Deny);
+    if let Err(error) = window.add_child(
+      builder,
+      PhysicalPosition::new(0, 0),
+      PhysicalSize::new(size.width.max(1), size.height.max(1)),
+    ) {
+      let _ = window.destroy();
+      return Err(error.to_string());
+    }
+
+    let event_app = app.clone();
+    let layout_app = app.clone();
+    window.on_window_event(move |event| match event {
+      WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => spawn_assistant_layout(&layout_app),
+      WindowEvent::Focused(true) => {
+        let was_minimized = {
+          let mut guard = state(&event_app);
+          let was_minimized = guard.assistant_minimized;
+          guard.assistant_minimized = false;
+          was_minimized
+        };
+        if was_minimized {
+          let _ = event_app.emit_to(EventTarget::webview("main"), "assistant-panel-closed", ());
+        }
+      }
+      WindowEvent::Focused(false) => {
+        let app = event_app.clone();
+        std::thread::spawn(move || {
+          std::thread::sleep(std::time::Duration::from_millis(40));
+          let minimized = app.get_window(ASSISTANT_WINDOW_LABEL)
+            .and_then(|window| window.is_minimized().ok())
+            .unwrap_or(false);
+          if !minimized {
+            return;
+          }
+          let should_emit = {
+            let mut guard = state(&app);
+            if guard.assistant_minimized {
+              false
+            } else {
+              guard.assistant_minimized = true;
+              true
+            }
+          };
+          if should_emit {
+            let url = app.get_webview(ASSISTANT_WEBVIEW_LABEL)
+              .and_then(|webview| webview.url().ok())
+              .map(|url| url.to_string());
+            if let Some(window) = app.get_window(ASSISTANT_WINDOW_LABEL) {
+              let _ = window.hide();
+            }
+            let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-minimized", SitePanelEvent { url });
+          }
+        });
+      }
+      WindowEvent::Destroyed => {
+        state(&event_app).assistant_minimized = false;
+        let _ = event_app.emit_to(EventTarget::webview("main"), "assistant-panel-closed", ());
+      }
+      _ => {}
+    });
+    state(app).assistant_minimized = false;
+    let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-closed", ());
+    Ok(())
+  }
+
   fn handle_download(app: &AppHandle, tab: &str, event: DownloadEvent<'_>) -> bool {
     match event {
       DownloadEvent::Requested { url, destination } => {
@@ -348,7 +474,14 @@ mod platform {
       return Err("blocked-url".into());
     }
     let assistant_mode = focused_panel && persistent_site_data;
+    if assistant_mode {
+      return open_assistant_panel(&app, first_url);
+    }
     if let Some(window) = app.get_window(WINDOW_LABEL) {
+      let (previous_assistant_mode, previous_focused_panel) = {
+        let guard = state(&app);
+        (guard.assistant_mode, guard.focused_panel)
+      };
       let active_matches_host = {
         let guard = state(&app);
         guard.active.as_ref().is_some_and(|label| {
@@ -366,10 +499,15 @@ mod platform {
         guard.focused_panel = focused_panel;
         guard.assistant_mode = assistant_mode;
         guard.assistant_minimized = false;
+        guard.browser_minimized = false;
       }
+      let _ = window.set_always_on_top(focused_panel);
       emit_ui(&app, "sci-browser-presentation", PresentationEvent { focused_panel, assistant_panel: assistant_mode });
-      if assistant_mode {
+      if previous_assistant_mode || assistant_mode {
         let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-closed", ());
+      }
+      if (previous_focused_panel && !previous_assistant_mode) || (focused_panel && !assistant_mode) {
+        let _ = app.emit_to(EventTarget::webview("main"), "browser-panel-closed", ());
       }
       if focused_panel && !active_matches_host {
         let id = create_tab(&app, first_url.clone(), persistent_site_data)?;
@@ -387,6 +525,7 @@ mod platform {
       guard.focused_panel = focused_panel;
       guard.assistant_mode = assistant_mode;
       guard.assistant_minimized = false;
+      guard.browser_minimized = false;
     }
     let window = WindowBuilder::new(&app, WINDOW_LABEL)
       .title(if focused_panel { "صفحة داخلية · Abu El Wafa Studio" } else { "المتصفح العلمي · Abu El Wafa Studio" })
@@ -394,6 +533,7 @@ mod platform {
       .min_inner_size(420.0, 480.0)
       .resizable(true)
       .center()
+      .always_on_top(focused_panel)
       .build()
       .map_err(|e| e.to_string())?;
     let size = window.inner_size().map_err(|e| e.to_string())?;
@@ -409,24 +549,37 @@ mod platform {
     window.on_window_event(move |event| match event {
       WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => spawn_layout(&resize_app),
       WindowEvent::Focused(false) => {
-        let minimize_assistant = {
-          let mut guard = state(&blur_app);
-          if guard.assistant_mode && !guard.assistant_minimized {
-            guard.assistant_minimized = true;
-            true
-          } else {
-            false
+        let app = blur_app.clone();
+        std::thread::spawn(move || {
+          std::thread::sleep(std::time::Duration::from_millis(40));
+          if !app.get_window(WINDOW_LABEL)
+            .and_then(|window| window.is_minimized().ok())
+            .unwrap_or(false)
+          {
+            return;
           }
-        };
-        if minimize_assistant {
-          let app = blur_app.clone();
-          std::thread::spawn(move || {
-            if let Some(window) = app.get_window(WINDOW_LABEL) {
-              let _ = window.hide();
+          let (event, active) = {
+            let mut guard = state(&app);
+            if guard.assistant_mode && !guard.assistant_minimized {
+              guard.assistant_minimized = true;
+              (Some("assistant-panel-minimized"), guard.active.clone())
+            } else if guard.focused_panel && !guard.browser_minimized {
+              guard.browser_minimized = true;
+              (Some("browser-panel-minimized"), guard.active.clone())
+            } else {
+              (None, None)
             }
-            let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-minimized", ());
-          });
-        }
+          };
+          let Some(event) = event else { return };
+          let url = active
+            .and_then(|label| app.get_webview(&label))
+            .and_then(|webview| webview.url().ok())
+            .map(|url| url.to_string());
+          if let Some(window) = app.get_window(WINDOW_LABEL) {
+            let _ = window.hide();
+          }
+          let _ = app.emit_to(EventTarget::webview("main"), event, SitePanelEvent { url });
+        });
       }
       WindowEvent::Destroyed => {
         let mut guard = state(&resize_app);
@@ -443,21 +596,31 @@ mod platform {
   /// Closes the browser window and every tab. Safe to call when it is not open. Staged downloads stay so
   /// the library can still offer to import them; they are removed on app exit (`close_all`).
   fn close_window(app: &AppHandle) {
-    let assistant_mode = state(app).assistant_mode;
+    let (assistant_mode, focused_panel) = {
+      let guard = state(app);
+      (guard.assistant_mode, guard.focused_panel)
+    };
     if let Some(window) = app.get_window(WINDOW_LABEL) {
       let _ = window.destroy();
     }
     let mut guard = state(app);
+    let assistant_minimized = guard.assistant_minimized;
     *guard = RuntimeState::default();
+    guard.assistant_minimized = assistant_minimized;
     drop(guard);
     if assistant_mode {
       let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-closed", ());
+    } else if focused_panel {
+      let _ = app.emit_to(EventTarget::webview("main"), "browser-panel-closed", ());
     }
   }
 
   /// App exit: close the browser and delete anything still staged.
   pub fn close_all(app: &AppHandle) {
     close_window(app);
+    if let Some(window) = app.get_window(ASSISTANT_WINDOW_LABEL) {
+      let _ = window.destroy();
+    }
     if let Ok(dir) = download_dir(app) {
       let _ = std::fs::remove_dir_all(&dir);
     }
@@ -469,6 +632,13 @@ mod platform {
   }
 
   pub async fn browser_clear_assistant_website_data(app: AppHandle) -> Result<(), String> {
+    if let Some(webview) = app.get_webview(ASSISTANT_WEBVIEW_LABEL) {
+      webview.clear_all_browsing_data().map_err(|error| error.to_string())?;
+      if let Some(window) = app.get_window(ASSISTANT_WINDOW_LABEL) {
+        let _ = window.destroy();
+      }
+      return Ok(());
+    }
     let persistent_tab = {
       let guard = state(&app);
       guard.assistant_tabs.first().cloned()
@@ -510,13 +680,49 @@ mod platform {
 
   pub async fn browser_minimize(app: AppHandle) -> Result<(), String> {
     let window = app.get_window(WINDOW_LABEL).ok_or("browser-not-open")?;
-    if state(&app).assistant_mode {
-      state(&app).assistant_minimized = true;
+    let (assistant_mode, focused_panel, active) = {
+      let mut guard = state(&app);
+      if guard.assistant_mode {
+        guard.assistant_minimized = true;
+      } else if guard.focused_panel {
+        guard.browser_minimized = true;
+      }
+      (guard.assistant_mode, guard.focused_panel, guard.active.clone())
+    };
+    if assistant_mode || focused_panel {
       window.hide().map_err(|e| e.to_string())?;
-      let _ = app.emit_to(EventTarget::webview("main"), "assistant-panel-minimized", ());
+      let url = active
+        .and_then(|label| app.get_webview(&label))
+        .and_then(|webview| webview.url().ok())
+        .map(|url| url.to_string());
+      let event = if assistant_mode { "assistant-panel-minimized" } else { "browser-panel-minimized" };
+      let _ = app.emit_to(EventTarget::webview("main"), event, SitePanelEvent { url });
     } else {
       window.minimize().map_err(|e| e.to_string())?;
     }
+    Ok(())
+  }
+
+  pub async fn browser_restore(app: AppHandle, assistant: Option<bool>) -> Result<(), String> {
+    if assistant.unwrap_or(false) {
+      let window = app.get_window(ASSISTANT_WINDOW_LABEL).ok_or("assistant-not-open")?;
+      state(&app).assistant_minimized = false;
+      let _ = window.unminimize();
+      window.show().map_err(|e| e.to_string())?;
+      window.set_always_on_top(true).map_err(|e| e.to_string())?;
+      window.set_focus().map_err(|e| e.to_string())?;
+      return Ok(());
+    }
+    let window = app.get_window(WINDOW_LABEL).ok_or("browser-not-open")?;
+    {
+      let mut guard = state(&app);
+      guard.assistant_minimized = false;
+      guard.browser_minimized = false;
+    }
+    let _ = window.unminimize();
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())?;
+    layout(&app);
     Ok(())
   }
 
@@ -716,6 +922,7 @@ mod platform {
   pub async fn browser_open(_app: AppHandle, _url: Option<String>, _focused_panel: Option<bool>, _persistent_site_data: Option<bool>) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_close(_app: AppHandle) -> Result<(), String> { Ok(()) }
   pub async fn browser_minimize(_app: AppHandle) -> Result<(), String> { Err(NO.into()) }
+  pub async fn browser_restore(_app: AppHandle, _assistant: Option<bool>) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_tab_open(_app: AppHandle, _url: Option<String>) -> Result<String, String> { Err(NO.into()) }
   pub async fn browser_tab_activate(_app: AppHandle, _id: String) -> Result<(), String> { Err(NO.into()) }
   pub async fn browser_tab_close(_app: AppHandle, _id: String) -> Result<(), String> { Err(NO.into()) }
@@ -756,6 +963,8 @@ pub async fn browser_close(app: AppHandle) -> Result<(), String> { platform::bro
 pub async fn browser_clear_assistant_website_data(app: AppHandle) -> Result<(), String> { platform::browser_clear_assistant_website_data(app).await }
 #[tauri::command]
 pub async fn browser_minimize(app: AppHandle) -> Result<(), String> { platform::browser_minimize(app).await }
+#[tauri::command]
+pub async fn browser_restore(app: AppHandle, assistant: Option<bool>) -> Result<(), String> { platform::browser_restore(app, assistant).await }
 #[tauri::command]
 pub async fn browser_tab_open(app: AppHandle, url: Option<String>) -> Result<String, String> { platform::browser_tab_open(app, url).await }
 #[tauri::command]

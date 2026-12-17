@@ -56,7 +56,7 @@ export async function restoreScientificBrowserPanel(
   const platform = scientificBrowserPlatform();
   if (platform === 'windows') {
     try {
-      await invoke('browser_restore');
+      await invoke('browser_restore', { assistant });
       return 'opened';
     } catch {
       return 'failed';

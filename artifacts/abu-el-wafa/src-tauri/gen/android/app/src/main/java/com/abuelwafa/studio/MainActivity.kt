@@ -33,10 +33,14 @@ class MainActivity : TauriActivity() {
   private var penReceiver: BroadcastReceiver? = null
   private var lastBodyDoubleTapAt = 0L
   private var penDeviceListener: InputManager.InputDeviceListener? = null
+  private var sitePanelReceiver: BroadcastReceiver? = null
+  private val pendingSitePanelScripts = mutableListOf<String>()
+  private var mainActivityResumed = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    registerSitePanelReceiver()
     hideStatusBarUntilSwiped()
     window.decorView.post { hideStatusBarUntilSwiped() }
     startPenDebug()
@@ -73,7 +77,14 @@ class MainActivity : TauriActivity() {
 
   override fun onResume() {
     super.onResume()
+    mainActivityResumed = true
     hideStatusBarUntilSwiped()
+    flushPendingSitePanelScripts()
+  }
+
+  override fun onPause() {
+    mainActivityResumed = false
+    super.onPause()
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -88,11 +99,67 @@ class MainActivity : TauriActivity() {
 
   override fun onDestroy() {
     unregisterPenReceiver()
+    sitePanelReceiver?.let { runCatching { unregisterReceiver(it) } }
+    sitePanelReceiver = null
     penDeviceListener?.let {
       (getSystemService(Context.INPUT_SERVICE) as? InputManager)?.unregisterInputDeviceListener(it)
     }
     penDeviceListener = null
     super.onDestroy()
+  }
+
+  private fun registerSitePanelReceiver() {
+    if (sitePanelReceiver != null) return
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        intent ?: return
+        val eventName = when (intent.action) {
+          SciBrowserActivity.ACTION_ASSISTANT_MINIMIZED -> "aew:assistant-panel-minimized"
+          SciBrowserActivity.ACTION_ASSISTANT_CLOSED -> "aew:assistant-panel-closed"
+          SciBrowserActivity.ACTION_BROWSER_MINIMIZED -> "aew:browser-panel-minimized"
+          SciBrowserActivity.ACTION_BROWSER_CLOSED -> "aew:browser-panel-closed"
+          else -> return
+        }
+        val detail = JSONObject()
+          .put("url", intent.getStringExtra(SciBrowserActivity.EXTRA_PANEL_URL))
+          .put("width", intent.getIntExtra(SciBrowserActivity.EXTRA_PANEL_WIDTH, -1))
+          .put("height", intent.getIntExtra(SciBrowserActivity.EXTRA_PANEL_HEIGHT, -1))
+          .put("x", intent.getIntExtra(SciBrowserActivity.EXTRA_PANEL_X, -1))
+          .put("y", intent.getIntExtra(SciBrowserActivity.EXTRA_PANEL_Y, -1))
+        val script = "window.dispatchEvent(new CustomEvent(${JSONObject.quote(eventName)}, { detail: $detail }));"
+        deliverSitePanelScript(script)
+      }
+    }
+    val filter = IntentFilter().apply {
+      addAction(SciBrowserActivity.ACTION_ASSISTANT_MINIMIZED)
+      addAction(SciBrowserActivity.ACTION_ASSISTANT_CLOSED)
+      addAction(SciBrowserActivity.ACTION_BROWSER_MINIMIZED)
+      addAction(SciBrowserActivity.ACTION_BROWSER_CLOSED)
+    }
+    runCatching {
+      if (Build.VERSION.SDK_INT >= 33) {
+        registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+      } else {
+        @Suppress("DEPRECATION")
+        registerReceiver(receiver, filter)
+      }
+      sitePanelReceiver = receiver
+    }.onFailure { Log.w("AEW_BROWSER", "could not register panel receiver: ${it.javaClass.simpleName}") }
+  }
+
+  private fun deliverSitePanelScript(script: String) {
+    if (!mainActivityResumed) {
+      pendingSitePanelScripts.add(script)
+      return
+    }
+    window.decorView.post { findWebView(window.decorView)?.evaluateJavascript(script, null) }
+  }
+
+  private fun flushPendingSitePanelScripts() {
+    if (pendingSitePanelScripts.isEmpty()) return
+    val scripts = pendingSitePanelScripts.toList()
+    pendingSitePanelScripts.clear()
+    scripts.forEach(::deliverSitePanelScript)
   }
 
   // ---- Pen debug logger (read-only; never consumes or changes any event) ----

@@ -17,28 +17,34 @@ test('scientific and assistant browsers use isolated non-exported processes', ()
   assert.match(assistantActivity, /class AssistantBrowserActivity : SciBrowserActivity/);
 });
 
-test('assistant websites open in a resizable in-app panel with a restore bubble', () => {
-  assert.match(bridge, /fun openAssistant\(url: String\?, focusedPanel: Boolean\): Boolean/);
+test('assistant websites use a non-dimming floating panel and return to the PDF bubble on minimize', () => {
+  assert.match(bridge, /fun openAssistant\(url: String\?, focusedPanel: Boolean, width: Int, height: Int, x: Int, y: Int\): Boolean/);
   assert.match(bridge, /EXTRA_ASSISTANT_PANEL, true/);
   assert.match(bridge, /uri\.scheme\?\.lowercase\(\) != "https"/);
-  assert.match(activity, /setTheme\(R\.style\.ChatGPTPanelTheme\)/);
-  assert.match(activity, /setFinishOnTouchOutside\(true\)/);
+  assert.match(activity, /setTheme\(R\.style\.FloatingWebPanelTheme\)/);
+  assert.match(activity, /setFinishOnTouchOutside\(false\)/);
   assert.match(activity, /MotionEvent\.ACTION_OUTSIDE/);
   assert.match(activity, /panelResizeTouchListener/);
-  assert.match(activity, /minimizeAssistantPanel/);
-  assert.match(activity, /restoreAssistantPanel/);
-  assert.match(theme, /name="ChatGPTPanelTheme"[\s\S]*windowIsFloating[\s\S]*windowDimEnabled/);
+  assert.match(activity, /panelMoveTouchListener/);
+  assert.match(activity, /dispatchPanelState\("minimized"\)[\s\S]*finish\(\)/);
+  assert.match(activity, /ACTION_ASSISTANT_MINIMIZED/);
+  assert.match(main, /aew:assistant-panel-minimized/);
+  assert.match(theme, /name="FloatingWebPanelTheme"[\s\S]*windowIsFloating[\s\S]*backgroundDimEnabled">false/);
+  assert.match(theme, /backgroundDimAmount">0/);
+  assert.match(activity, /window\.setDimAmount\(0f\)/);
 });
 
 test('focused website panels hide the address field and remain closable and resizable', () => {
-  assert.match(bridge, /fun open\(url: String\?, focusedPanel: Boolean\)/);
+  assert.match(bridge, /fun open\(url: String\?, focusedPanel: Boolean, width: Int, height: Int, x: Int, y: Int\)/);
   assert.match(bridge, /EXTRA_FOCUSED_PANEL, focusedPanel/);
   assert.match(activity, /if \(!focusedPanel\) \{\s*bar\.addView\(home\)/);
   assert.match(activity, /urlField\.visibility = View\.GONE/);
   assert.match(activity, /if \(focusedPanel\) configureFocusedPanelWindow\(\)/);
-  assert.match(activity, /val close = barButton\("✕", "رجوع للتطبيق"\) \{ finish\(\) \}/);
-  assert.match(activity, /if \(!focusedPanel \|\| assistantMinimized\)/);
-  assert.match(activity, /else finish\(\)/);
+  assert.match(activity, /val close = barButton\("✕", "رجوع للتطبيق"\) \{ closePanelAndFinish\(\) \}/);
+  assert.match(activity, /if \(!focusedPanel\) return@OnTouchListener false/);
+  assert.match(activity, /ACTION_BROWSER_MINIMIZED/);
+  assert.match(main, /aew:browser-panel-minimized/);
+  assert.match(bridge, /fun open\(url: String\?, focusedPanel: Boolean, width: Int, height: Int, x: Int, y: Int\)/);
 });
 
 test('browser pages have no JavaScript bridge and keep login data only in the assistant profile', () => {

@@ -896,6 +896,7 @@ pub fn run() {
     scientific_browser::browser_close,
     scientific_browser::browser_clear_assistant_website_data,
     scientific_browser::browser_minimize,
+    scientific_browser::browser_restore,
     scientific_browser::browser_tab_open,
     scientific_browser::browser_tab_activate,
     scientific_browser::browser_tab_close,

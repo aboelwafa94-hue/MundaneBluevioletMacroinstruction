@@ -51,7 +51,6 @@ open class SciBrowserActivity : AppCompatActivity() {
   private lateinit var forwardButton: Button
   private var focusedPanel = false
   private var assistantPanel = false
-  private var resizeHandle: TextView? = null
   private var panelRoot: LinearLayout? = null
   private var panelWidth = 0
   private var panelHeight = 0
@@ -89,7 +88,7 @@ open class SciBrowserActivity : AppCompatActivity() {
     panelX = intent?.getIntExtra(EXTRA_PANEL_X, -1) ?: -1
     panelY = intent?.getIntExtra(EXTRA_PANEL_Y, -1) ?: -1
     panelPositioned = panelX >= 0 && panelY >= 0
-    if (focusedPanel) setTheme(R.style.ChatGPTPanelTheme)
+    if (focusedPanel) setTheme(R.style.FloatingWebPanelTheme)
     super.onCreate(savedInstanceState)
     window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
 
@@ -173,7 +172,6 @@ open class SciBrowserActivity : AppCompatActivity() {
     root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     setContentView(root)
     panelRoot = root
-    resizeHandle = resize
     if (focusedPanel) configureFocusedPanelWindow()
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

@@ -22,6 +22,8 @@ test('web assistant links open in a new tab without an opener', () => {
 test('native assistants use an isolated persistent HTTPS browser profile', () => {
   const launcher = read('src/lib/ai-assistant-launcher.ts');
   const launch = read('src/lib/scientific-browser-launch.ts');
+  const bubbles = read('src/components/site-panel-bubbles.tsx');
+  const workspace = read('src/pages/workspace.tsx');
   const rust = read('src-tauri/src/scientific_browser.rs');
   const cleaner = read('assistant-profile-cleaner.html');
   assert.match(launcher, /persistentSiteData: true/);
@@ -30,6 +32,13 @@ test('native assistants use an isolated persistent HTTPS browser profile', () =>
   assert.match(rust, /\.data_directory\(data_directory\)/);
   assert.match(rust, /persistent_site_data && first_url\.scheme\(\) != "https"/);
   assert.match(rust, /browser_clear_assistant_website_data/);
+  assert.match(launcher, /restoreAiAssistantSite/);
+  assert.match(launch, /restoreScientificBrowserPanel/);
+  assert.match(launch, /invoke\('browser_restore', \{ assistant \}\)/);
+  assert.match(bubbles, /onPointerDown/);
+  assert.match(bubbles, /localStorage\.setItem\(STORAGE_KEY/);
+  assert.match(workspace, /aew:browser-panel-minimized/);
+  assert.match(workspace, /restoreBrowserBubble/);
   assert.match(rust, /clear_all_browsing_data\(\)/);
   assert.match(rust, /assistant-profile-cleaner\.html/);
   assert.equal(/<script\b/i.test(cleaner), false, 'the cleaner profile page must not run application code');

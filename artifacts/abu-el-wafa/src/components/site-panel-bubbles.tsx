@@ -3,7 +3,7 @@ import { Globe2, Sparkles } from 'lucide-react';
 
 type PanelKind = 'assistant' | 'browser';
 type Point = { x: number; y: number };
-type DragState = { pointerId: number; startX: number; startY: number; origin: Point; moved: boolean };
+type DragState = { pointerId: number; startX: number; startY: number; origin: Point; point: Point; moved: boolean };
 type PanelBubble = { kind: PanelKind; visible: boolean; onOpen: () => void };
 
 const SIZE = 52;
@@ -47,12 +47,12 @@ export function SitePanelBubbles({ bubbles }: { bubbles: PanelBubble[] }) {
     return () => window.removeEventListener('resize', resize);
   }, []);
 
-  const defaultPoint = (kind: PanelKind, index: number) => clamp({
+  const defaultPoint = (index: number) => clamp({
     x: viewport.width - SIZE - MARGIN,
     y: Math.max(MARGIN, Math.round(viewport.height * 0.46) + index * (SIZE + 10) - SIZE / 2),
   }, viewport.width, viewport.height);
   const pointFor = (kind: PanelKind, index: number) =>
-    clamp(drag?.kind === kind ? drag.point : positions[kind] ?? defaultPoint(kind, index), viewport.width, viewport.height);
+    clamp(drag?.kind === kind ? drag.point : positions[kind] ?? defaultPoint(index), viewport.width, viewport.height);
 
   const startDrag = (kind: PanelKind, event: ReactPointerEvent<HTMLButtonElement>, origin: Point) => {
     if (event.button > 0) return;
@@ -60,7 +60,7 @@ export function SitePanelBubbles({ bubbles }: { bubbles: PanelBubble[] }) {
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
-      kind, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin, moved: false,
+      kind, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, origin, point: origin, moved: false,
     };
   };
   const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
@@ -71,14 +71,15 @@ export function SitePanelBubbles({ bubbles }: { bubbles: PanelBubble[] }) {
     if (!current.moved && Math.hypot(dx, dy) < 7) return;
     current.moved = true;
     const point = clamp({ x: current.origin.x + dx, y: current.origin.y + dy }, viewport.width, viewport.height);
+    current.point = point;
     setDrag({ kind: current.kind, point });
   };
   const finishDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const current = dragRef.current;
     if (!current || current.pointerId !== event.pointerId) return;
     dragRef.current = null;
-    if (!current.moved || !drag) return;
-    const next = clamp(drag.kind === current.kind ? drag.point : current.origin, viewport.width, viewport.height);
+    if (!current.moved) return;
+    const next = clamp(current.point, viewport.width, viewport.height);
     setPositions((previous) => {
       const updated = { ...previous, [current.kind]: next };
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(updated)); } catch { /* Position persistence is optional. */ }

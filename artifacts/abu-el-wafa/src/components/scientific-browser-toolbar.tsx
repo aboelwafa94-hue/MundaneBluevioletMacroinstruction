@@ -153,7 +153,9 @@ export function ScientificBrowserToolbar() {
         <button type="button" data-testid="button-browser-reload" className={buttonClass} title="تحديث" aria-label="تحديث" disabled={!active} onClick={() => act('reload')}><RotateCw className={`${navIcon} ${active?.loading ? 'animate-spin' : ''}`} strokeWidth={2.4} /></button>
         {!focusedPanel && <button type="button" data-testid="button-browser-home" className={buttonClass} title="الصفحة الرئيسية" aria-label="الصفحة الرئيسية" disabled={!active} onClick={() => act('home')}><Home className={navIcon} strokeWidth={2.4} /></button>}
         <button type="button" data-testid="button-browser-minimize" className={buttonClass}
-          title={assistantPanel ? 'تصغير إلى فقاعة المساعد' : 'تصغير المتصفح'} aria-label={assistantPanel ? 'تصغير إلى فقاعة المساعد' : 'تصغير المتصفح'} onClick={() => void run('browser_minimize')}>
+          title={assistantPanel ? 'تصغير المساعد إلى فقاعة' : focusedPanel ? 'تصغير الصفحة العائمة إلى فقاعة' : 'تصغير المتصفح'}
+          aria-label={assistantPanel ? 'تصغير المساعد إلى فقاعة' : focusedPanel ? 'تصغير الصفحة العائمة إلى فقاعة' : 'تصغير المتصفح'}
+          onClick={() => void run('browser_minimize')}>
           <Minimize2 className={navIcon} />
         </button>
         {!focusedPanel && <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={submit}>
