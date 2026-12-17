@@ -9586,6 +9586,60 @@ function Workspace({
   const { onPointerDownCapture: handleSurfacePointerDownCapture, ...surfaceHandlersWithoutPointerDownCapture } = surfaceHandlers;
   const surfaceCursor = presenterOn ? (dotVisible ? 'none' : 'default') : inputMode === 'scroll' ? 'grab' : undefined;
 
+  const openExternalTranslator = useCallback(async (value?: string) => {
+    const text = value?.trim() || translatorQuery.trim() || translatorSelectedText.trim();
+    if (!text) return;
+    const configuredUrl = readJSON<unknown>(TRANSLATION_SITE_URL_KEY, DEFAULT_TRANSLATION_SITE_URL);
+    const validatedUrl = validateTranslationSiteUrl(configuredUrl);
+    if (!validatedUrl.ok) {
+      toast({
+        title: t('تعذر فتح موقع الترجمة', 'Could not open translation website'),
+        description: t(...TRANSLATION_SITE_URL_ERROR_TEXT[validatedUrl.error]),
+        variant: 'destructive',
+      });
+      return;
+    }
+    const destinationUrl = validatedUrl.url;
+    setBrowserRestore((previous) => ({ ...previous, url: destinationUrl }));
+    setBrowserMinimized(false);
+    let popup: Window | null = null;
+    let nativeOpen: Promise<'opened' | 'unsupported' | 'failed'> | null = null;
+    if (scientificBrowserAvailable()) {
+      nativeOpen = openScientificBrowser(destinationUrl, { focusedPanel: true });
+    } else {
+      popup = window.open(destinationUrl, '_blank');
+      if (popup) popup.opener = null;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast({ title: t('تم نسخ النص. الصقه في موقع الترجمة.', 'Text copied. Paste it into the translation website.') });
+    } catch {
+      window.prompt(t('انسخ النص ثم الصقه في موقع الترجمة', 'Copy the text, then paste it into the translation website'), text);
+    }
+    if (nativeOpen) {
+      const result = await nativeOpen;
+      if (result !== 'opened') toast({ title: t('تعذر فتح المتصفح الداخلي.', 'Could not open the in-app browser.'), variant: 'destructive' });
+    } else if (!popup) {
+      toast({ title: t('حُظر فتح علامة تبويب جديدة. اسمح بالنوافذ المنبثقة للموقع.', 'The new tab was blocked. Allow pop-ups for this site.'), variant: 'destructive' });
+    }
+  }, [t, toast, translatorQuery, translatorSelectedText]);
+  const useDictionaryFromPage = useCallback((text: string, source: 'pdf-text' | 'ocr') => {
+    handleTranslatorTextSelected(text, source);
+    setTranslatorSelectionActive(false);
+    setTranslatorForceOcr(false);
+    setTranslatorOpen(true);
+  }, [handleTranslatorTextSelected]);
+  const useExternalTranslatorFromPage = useCallback((text: string, source: 'pdf-text' | 'ocr') => {
+    handleTranslatorTextSelected(text, source);
+    setTranslatorSelectionActive(false);
+    setTranslatorForceOcr(false);
+    void openExternalTranslator(text);
+  }, [handleTranslatorTextSelected, openExternalTranslator]);
+  const stopTranslatorSelectionFromPage = useCallback(() => {
+    setTranslatorSelectionActive(false);
+    setTranslatorForceOcr(false);
+  }, []);
+
   /* ---------- render ---------- */
   if (loadError) {
     return (
@@ -9729,22 +9783,9 @@ function Workspace({
         pdf={pdf}
         translatorSelectionActive={translatorSelectionActive && n === page && layer === 'page' && meta.kind === 'pdf'}
         translatorForceOcr={translatorForceOcr}
-        onTranslatorUseDictionary={(text, source) => {
-          handleTranslatorTextSelected(text, source);
-          setTranslatorSelectionActive(false);
-          setTranslatorForceOcr(false);
-          setTranslatorOpen(true);
-        }}
-        onTranslatorUseGoogle={(text, source) => {
-          handleTranslatorTextSelected(text, source);
-          setTranslatorSelectionActive(false);
-          setTranslatorForceOcr(false);
-          void openExternalTranslator(text);
-        }}
-        onTranslatorStop={() => {
-          setTranslatorSelectionActive(false);
-          setTranslatorForceOcr(false);
-        }}
+        onTranslatorUseDictionary={useDictionaryFromPage}
+        onTranslatorUseGoogle={useExternalTranslatorFromPage}
+        onTranslatorStop={stopTranslatorSelectionFromPage}
         pptxRenderer={pptxRenderer}
         pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
         pptxTransitionId={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.id : null}
@@ -9875,43 +9916,6 @@ function Workspace({
       toast({ title: t('تم نسخ النص.', 'Text copied.') });
     } catch {
       window.prompt(t('انسخ النص من الحقل التالي', 'Copy the text below'), text);
-    }
-  };
-  const openExternalTranslator = async (value?: string) => {
-    const text = value?.trim() || translatorQuery.trim() || translatorSelectedText.trim();
-    if (!text) return;
-    const configuredUrl = readJSON<unknown>(TRANSLATION_SITE_URL_KEY, DEFAULT_TRANSLATION_SITE_URL);
-    const validatedUrl = validateTranslationSiteUrl(configuredUrl);
-    if (!validatedUrl.ok) {
-      toast({
-        title: t('تعذر فتح موقع الترجمة', 'Could not open translation website'),
-        description: t(...TRANSLATION_SITE_URL_ERROR_TEXT[validatedUrl.error]),
-        variant: 'destructive',
-      });
-      return;
-    }
-    const destinationUrl = validatedUrl.url;
-    setBrowserRestore((previous) => ({ ...previous, url: destinationUrl }));
-    setBrowserMinimized(false);
-    let popup: Window | null = null;
-    let nativeOpen: Promise<'opened' | 'unsupported' | 'failed'> | null = null;
-    if (scientificBrowserAvailable()) {
-      nativeOpen = openScientificBrowser(destinationUrl, { focusedPanel: true });
-    } else {
-      popup = window.open(destinationUrl, '_blank');
-      if (popup) popup.opener = null;
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      toast({ title: t('تم نسخ النص. الصقه في موقع الترجمة.', 'Text copied. Paste it into the translation website.') });
-    } catch {
-      window.prompt(t('انسخ النص ثم الصقه في موقع الترجمة', 'Copy the text, then paste it into the translation website'), text);
-    }
-    if (nativeOpen) {
-      const result = await nativeOpen;
-      if (result !== 'opened') toast({ title: t('تعذر فتح المتصفح الداخلي.', 'Could not open the in-app browser.'), variant: 'destructive' });
-    } else if (!popup) {
-      toast({ title: t('حُظر فتح علامة تبويب جديدة. اسمح بالنوافذ المنبثقة للموقع.', 'The new tab was blocked. Allow pop-ups for this site.'), variant: 'destructive' });
     }
   };
   const saveTranslatorEntry = (draft: { id?: string; source: string; sourceLanguage: 'ar' | 'en'; meanings: string[] }) => {
@@ -11164,22 +11168,9 @@ function Workspace({
                     pdf={pdf}
                     translatorSelectionActive={translatorSelectionActive && n === page && layer === 'page' && meta!.kind === 'pdf'}
                     translatorForceOcr={translatorForceOcr}
-                    onTranslatorUseDictionary={(text, source) => {
-                      handleTranslatorTextSelected(text, source);
-                      setTranslatorSelectionActive(false);
-                      setTranslatorForceOcr(false);
-                      setTranslatorOpen(true);
-                    }}
-                    onTranslatorUseGoogle={(text, source) => {
-                      handleTranslatorTextSelected(text, source);
-                      setTranslatorSelectionActive(false);
-                      setTranslatorForceOcr(false);
-                      void openExternalTranslator(text);
-                    }}
-                    onTranslatorStop={() => {
-                      setTranslatorSelectionActive(false);
-                      setTranslatorForceOcr(false);
-                    }}
+                    onTranslatorUseDictionary={useDictionaryFromPage}
+                    onTranslatorUseGoogle={useExternalTranslatorFromPage}
+                    onTranslatorStop={stopTranslatorSelectionFromPage}
                     pptxRenderer={pptxRenderer}
                     pptxTransitionFromPage={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.fromPage : null}
                     pptxTransitionId={pptxTransitionRequest?.toPage === n ? pptxTransitionRequest.id : null}

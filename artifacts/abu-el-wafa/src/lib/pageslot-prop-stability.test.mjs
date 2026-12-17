@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const src = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+const annotationSrc = readFileSync(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
 
 // PageSlot is memo() without a custom comparator: a single unstable prop
 // re-renders every visible page on each scroll-driven Workspace commit.
@@ -14,6 +15,12 @@ test('PageSlot receives stable callback props instead of inline arrows', () => {
   assert.match(src, /const pasteSelectionOnPage = useCallback\(\(pageNumber: number\) => \{ void pasteAnnotationClipboard\(pageNumber\); \}, \[pasteAnnotationClipboard\]\);/);
   assert.doesNotMatch(src, /onTeacherSelectionCancel=\{\(\) =>/, 'inline arrow props defeat memo');
   assert.doesNotMatch(src, /onPasteSelection=\{\(pageNumber\) =>/, 'inline arrow props defeat memo');
+  for (const name of ['onTranslatorUseDictionary', 'onTranslatorUseGoogle', 'onTranslatorStop']) {
+    assert.doesNotMatch(src, new RegExp(`${name}=\\{\\([^}]*=>`), `${name} must not be an inline callback`);
+  }
+  assert.match(src, /onTranslatorUseDictionary=\{useDictionaryFromPage\}/);
+  assert.match(src, /onTranslatorUseGoogle=\{useExternalTranslatorFromPage\}/);
+  assert.match(src, /onTranslatorStop=\{stopTranslatorSelectionFromPage\}/);
 });
 
 test('board appearance objects keep identity across renders', () => {
@@ -41,4 +48,9 @@ test('callbacks passed to PageSlot do not depend on the live page state', () => 
     const deps = segment.slice(segment.lastIndexOf('['), segment.lastIndexOf(']') + 1);
     assert.ok(!/(^|[\s,])page([,\s\]])/.test(deps), `${name} must not depend on page`);
   }
+});
+
+test('annotation callbacks keep saved shapes memoized during preview updates', () => {
+  assert.match(annotationSrc, /const commitObjects = useCallback\(/, 'commitObjects must keep its reference during draft renders');
+  assert.match(annotationSrc, /const onExamChoice = useCallback\(/, 'AnnShape must not receive a new exam callback on each draft frame');
 });

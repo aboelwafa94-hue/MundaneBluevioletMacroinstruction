@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import { lazy, memo, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowUp, BringToFront, ClipboardPaste, Copy, CopyPlus, Crop, Download, Eye, EyeOff,
   FileText, GripVertical, Layers, MoreVertical, Ratio, RotateCcw, RotateCw, SendToBack, Trash2, Ungroup, X,
@@ -697,7 +697,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const { t } = useSettings();
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
-  const commitObjects = (next: AnnObj[]) => {
+  const commitObjects = useCallback((next: AnnObj[]) => {
     const existingIds = new Set(objectsRef.current.map((object) => object.id));
     const prepared = scientificDiagramEditor
       ? next.map((object) => !existingIds.has(object.id) && !object.diagramLayer
@@ -707,7 +707,7 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
     const recoverable = restoreHandwritingSourcesForDeletedText(objectsRef.current, prepared);
     objectsRef.current = recoverable;
     onCommit(recoverable);
-  };
+  }, [onCommit, scientificDiagramEditor]);
   const svgRef = useRef<SVGSVGElement>(null);
   const inputSourceChangeRef = useRef(onAndroidInputSourceChange);
   inputSourceChangeRef.current = onAndroidInputSourceChange;
@@ -1040,11 +1040,11 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     commitObjects(objectsRef.current.filter((object) => object.id !== selectedTeacher.id));
     onSelect([]);
   };
-  const onExamChoice = (id: string, index: number) => {
+  const onExamChoice = useCallback((id: string, index: number) => {
     commitObjects(objectsRef.current.map((object) => object.id === id && object.type === 'exam-question'
       ? { ...object, selectedIndex: index }
       : object));
-  };
+  }, [commitObjects]);
   const toggleOriginalSolution = () => {
     const covers = objectsRef.current.filter((object): object is SolutionCoverObj => object.type === 'solution-cover');
     if (!covers.length) return;
