@@ -3,6 +3,52 @@ export type PdfBookPageWindow = {
   initialIndex: number;
 };
 
+export type PdfBookSwipeDirection = 'next' | 'prev';
+
+export function resolvePdfBookSwipeDirection({
+  deltaX,
+  deltaY,
+  elapsedMs,
+  swipeDistancePx,
+  readingDirection,
+}: {
+  deltaX: number;
+  deltaY: number;
+  elapsedMs: number;
+  swipeDistancePx: number;
+  readingDirection: 'ltr' | 'rtl';
+}): PdfBookSwipeDirection | null {
+  if (
+    !Number.isFinite(deltaX)
+    || !Number.isFinite(deltaY)
+    || !Number.isFinite(elapsedMs)
+    || !Number.isFinite(swipeDistancePx)
+    || swipeDistancePx < 0
+    || Math.abs(deltaX) <= swipeDistancePx
+    || Math.abs(deltaY) >= swipeDistancePx * 2
+    || elapsedMs >= 250
+  ) return null;
+
+  if (deltaX > 0) return readingDirection === 'rtl' ? 'next' : 'prev';
+  return readingDirection === 'rtl' ? 'prev' : 'next';
+}
+
+export function isPdfBookEdgeGestureAllowed(
+  pointerType: string,
+  edgeDistancePx: number,
+  penEdgeWidthPx: number,
+  alreadyActive = false,
+) {
+  if (alreadyActive) return true;
+  if (pointerType === 'touch') return true;
+  return pointerType === 'pen'
+    && Number.isFinite(edgeDistancePx)
+    && Number.isFinite(penEdgeWidthPx)
+    && edgeDistancePx >= 0
+    && penEdgeWidthPx >= 0
+    && edgeDistancePx <= penEdgeWidthPx;
+}
+
 /**
  * Keep only the current PDF page and the immediate pages on either side.
  * The current page remains the active leaf at document boundaries.

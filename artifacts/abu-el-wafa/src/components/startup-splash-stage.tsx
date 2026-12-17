@@ -164,6 +164,11 @@ export function StartupSplashStage({
             <img src={portraitUrl} alt="" draggable={false} style={portraitImageStyle}
               onError={() => setFailedPortraitUrl(portraitUrl ?? null)} />
           )}
+          {failedPortraitUrl === portraitUrl && (
+            <span className="aew-startup-stage__image-error" role="status">
+              {language === 'ar' ? 'تعذر عرض الصورة. اختر ملف صورة صالحًا.' : 'Image could not be displayed. Choose a valid image file.'}
+            </span>
+          )}
           <span className="aew-startup-stage__portrait-overlay" style={{ backgroundColor: portrait.overlayColor, opacity: portrait.overlayOpacity / 100 }} />
           {selected && <span className="aew-startup-stage__selection-tag">{labels[id][language]}</span>}
         </div>

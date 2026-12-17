@@ -73,6 +73,7 @@ interface Ctx extends Settings {
   saveThemeWallpaper: (theme: ThemeWallpaper, blob: Blob) => Promise<void>;
   clearThemeWallpaper: (theme: ThemeWallpaper) => Promise<void>;
   startupPortraitUrl: string | null;
+  startupImagesLoaded: boolean;
   saveStartupPortrait: (blob: Blob) => Promise<void>;
   clearStartupPortrait: () => Promise<void>;
   startupBackgroundUrl: string | null;
@@ -269,6 +270,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [startupBackgroundUrl, setStartupBackgroundUrl] = useState<string | null>(null);
   const startupBackgroundUrlRef = useRef<string | null>(null);
   const startupBackgroundRequestRef = useRef(0);
+  const [startupImagesLoaded, setStartupImagesLoaded] = useState(false);
   const replaceWallpaperUrl = useCallback((theme: AppTheme, nextUrl: string | null) => {
     const previousUrl = wallpaperUrlsRef.current[theme];
     if (previousUrl && previousUrl !== nextUrl) URL.revokeObjectURL(previousUrl);
@@ -293,17 +295,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     startupPortraitUrlRef.current = nextUrl;
     setStartupPortraitUrl(nextUrl);
   }, []);
-  useEffect(() => {
-    const requestId = ++startupPortraitRequestRef.current;
-    void getStartupPortrait().then((blob) => {
-      if (requestId === startupPortraitRequestRef.current && blob) {
-        replaceStartupPortraitUrl(URL.createObjectURL(blob));
-      }
-    }).catch(() => {
-      // A missing or unavailable custom portrait must not delay startup.
-    });
-    return () => { startupPortraitRequestRef.current += 1; };
-  }, [replaceStartupPortraitUrl]);
   const replaceStartupBackgroundUrl = useCallback((nextUrl: string | null) => {
     const previousUrl = startupBackgroundUrlRef.current;
     if (previousUrl && previousUrl !== nextUrl) URL.revokeObjectURL(previousUrl);
@@ -311,16 +302,29 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setStartupBackgroundUrl(nextUrl);
   }, []);
   useEffect(() => {
-    const requestId = ++startupBackgroundRequestRef.current;
-    void getStartupBackground().then((blob) => {
-      if (requestId === startupBackgroundRequestRef.current && blob) {
-        replaceStartupBackgroundUrl(URL.createObjectURL(blob));
+    const portraitRequestId = ++startupPortraitRequestRef.current;
+    const backgroundRequestId = ++startupBackgroundRequestRef.current;
+    let alive = true;
+    void Promise.all([
+      getStartupPortrait().catch(() => undefined),
+      getStartupBackground().catch(() => undefined),
+    ]).then(([portrait, background]) => {
+      if (!alive) return;
+      if (portraitRequestId === startupPortraitRequestRef.current && portrait) {
+        replaceStartupPortraitUrl(URL.createObjectURL(portrait));
       }
-    }).catch(() => {
-      // A missing or unavailable custom background must not delay startup.
+      if (backgroundRequestId === startupBackgroundRequestRef.current && background) {
+        replaceStartupBackgroundUrl(URL.createObjectURL(background));
+      }
+    }).finally(() => {
+      if (alive) setStartupImagesLoaded(true);
     });
-    return () => { startupBackgroundRequestRef.current += 1; };
-  }, [replaceStartupBackgroundUrl]);
+    return () => {
+      alive = false;
+      startupPortraitRequestRef.current += 1;
+      startupBackgroundRequestRef.current += 1;
+    };
+  }, [replaceStartupBackgroundUrl, replaceStartupPortraitUrl]);
   useEffect(() => () => {
     for (const url of Object.values(wallpaperUrlsRef.current)) if (url) URL.revokeObjectURL(url);
     if (startupPortraitUrlRef.current) URL.revokeObjectURL(startupPortraitUrlRef.current);
@@ -508,7 +512,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     ...s, setLanguage, setEnglish, setBoardBackground, setValue, t,
     previewThemePaletteId, previewThemePalette, applyThemePalette,
     themeWallpaperUrls, saveThemeWallpaper: persistThemeWallpaper, clearThemeWallpaper: removeThemeWallpaper,
-    startupPortraitUrl, saveStartupPortrait: persistStartupPortrait, clearStartupPortrait: removeStartupPortrait,
+    startupPortraitUrl, startupImagesLoaded, saveStartupPortrait: persistStartupPortrait, clearStartupPortrait: removeStartupPortrait,
     startupBackgroundUrl, saveStartupBackground: persistStartupBackground, clearStartupBackground: removeStartupBackground,
   }}>{children}</SettingsCtx.Provider>;
 }

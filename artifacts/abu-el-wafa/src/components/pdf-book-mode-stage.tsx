@@ -1,5 +1,6 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import type { BookSnapshot, FlipBookHandle, FlippingState, Point } from '@gullabs/react-flipbook';
+import { FlipCorner, type BookSnapshot, type FlipBookHandle, type FlippingState, type Point } from '@gullabs/react-flipbook';
+import { isPdfBookEdgeGestureAllowed, resolvePdfBookSwipeDirection } from '@/lib/pdf-book-mode';
 import './pdf-book-mode-stage.css';
 
 const HTMLFlipBook = lazy(() => import('@gullabs/react-flipbook').then((module) => ({ default: module.default })));
@@ -19,6 +20,38 @@ function PdfBookPageLeaf({ pageNumber }: { pageNumber: number }) {
 
 const NO_POINTER_INPUT: readonly ('mouse' | 'touch' | 'pen')[] = [];
 const MIN_DRAG_DISTANCE = 6;
+const PEN_EDGE_WIDTH_MIN_PX = 28;
+const PEN_EDGE_WIDTH_MAX_PX = 56;
+
+type BookFlipPointerEvent = Pick<PointerEvent, 'target' | 'pointerId' | 'pointerType' | 'clientX'>;
+
+export function isPdfBookFlipGestureEvent(event: BookFlipPointerEvent) {
+  if (!(event.target instanceof Element)) return false;
+  const stage = event.target.closest<HTMLElement>('[data-testid="pdf-book-mode-stage"]');
+  if (!stage) return false;
+  const activePointer = stage.dataset.bookFlipActivePointer;
+  if (activePointer === String(event.pointerId)) return true;
+
+  const zone = event.target.closest<HTMLElement>('[data-book-flip-zone]');
+  if (!zone) return false;
+  if (event.pointerType === 'touch') return true;
+
+  const bounds = stage.getBoundingClientRect();
+  const scaleX = stage.offsetWidth > 0 && bounds.width > 0 ? bounds.width / stage.offsetWidth : 1;
+  const localX = (event.clientX - bounds.left) / scaleX;
+  const edgeDistance = zone.dataset.bookFlipZone === 'left'
+    ? localX
+    : stage.offsetWidth - localX;
+  const originalPenEdgeWidth = Math.max(
+    PEN_EDGE_WIDTH_MIN_PX,
+    Math.min(PEN_EDGE_WIDTH_MAX_PX, window.innerWidth * 0.06),
+  );
+  return isPdfBookEdgeGestureAllowed(
+    event.pointerType,
+    edgeDistance,
+    originalPenEdgeWidth,
+  );
+}
 
 export function PdfBookModeStage({
   documentId,
@@ -45,6 +78,7 @@ export function PdfBookModeStage({
     pointerId: number;
     start: Point;
     latest: Point;
+    startedAt: number;
   } | null>(null);
   const pendingPageRef = useRef<number | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
@@ -102,6 +136,7 @@ export function PdfBookModeStage({
     const active = activePointerRef.current;
     if (active) bookRef.current?.pageFlip()?.userStop(active.latest, true);
     activePointerRef.current = null;
+    if (hostRef.current) delete hostRef.current.dataset.bookFlipActivePointer;
     bookRef.current?.cancelTurn();
   }, []);
 
@@ -120,18 +155,22 @@ export function PdfBookModeStage({
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
     if (!event.isPrimary || (event.pointerType === 'pen' && event.button !== 0)) return;
-    const readyPage = hostRef.current?.querySelector('[data-current-page="true"][data-book-snapshot-ready="true"]');
-    if (!readyPage) return;
+    if (!isPdfBookFlipGestureEvent(event.nativeEvent)) return;
+    const host = hostRef.current;
+    const readyPage = host?.querySelector('[data-current-page="true"][data-book-snapshot-ready="true"]');
+    if (!host || !readyPage) return;
     const point = eventPoint(event);
     const engine = bookRef.current?.pageFlip();
     if (!point || !engine?.isReady() || activePointerRef.current) return;
 
     event.preventDefault();
     event.stopPropagation();
+    host.dataset.bookFlipActivePointer = String(event.pointerId);
     activePointerRef.current = {
       pointerId: event.pointerId,
       start: point,
       latest: point,
+      startedAt: performance.now(),
     };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -160,13 +199,32 @@ export function PdfBookModeStage({
     const handle = bookRef.current;
     const engine = handle?.pageFlip();
     activePointerRef.current = null;
+    if (hostRef.current?.dataset.bookFlipActivePointer === String(event.pointerId)) {
+      delete hostRef.current.dataset.bookFlipActivePointer;
+    }
     event.preventDefault();
     event.stopPropagation();
 
     const moved = Math.hypot(point.x - gesture.start.x, point.y - gesture.start.y) >= MIN_DRAG_DISTANCE;
+    const settings = engine?.getSettings();
+    const swipeDirection = !cancelled && moved && settings
+      ? resolvePdfBookSwipeDirection({
+          deltaX: point.x - gesture.start.x,
+          deltaY: point.y - gesture.start.y,
+          elapsedMs: performance.now() - gesture.startedAt,
+          swipeDistancePx: settings.swipeDistance,
+          readingDirection: settings.readingDirection,
+        })
+      : null;
     if (cancelled) {
       engine?.userStop(point, true);
       handle?.cancelTurn();
+    } else if (swipeDirection && engine && handle) {
+      const bookHeight = hostRef.current?.clientHeight ?? 0;
+      const corner = point.y >= bookHeight / 2 ? FlipCorner.BOTTOM : FlipCorner.TOP;
+      if (swipeDirection === 'prev') handle.flipPrev(corner);
+      else handle.flipNext(corner);
+      engine.userStop(point, true);
     } else if (moved) {
       engine?.userStop(point, false);
     } else {

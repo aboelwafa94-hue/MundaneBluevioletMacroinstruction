@@ -137,6 +137,7 @@ import { normalizeHexColor, readableForeground } from '@/lib/theme-appearance';
 import {
   createDefaultStartupSplashDesign, normalizeStartupSplashDesign, type StartupSplashDesign,
 } from '@/lib/startup-splash-design';
+import { createStartupImagePreviewUrl, isSupportedStartupImage } from '@/lib/startup-image-file';
 import {
   isHorizontalPageScrollDisabled, normalizePageSettings,
   readDefaultPageSettings, saveDefaultPageSettings, type PageSettings,
@@ -1136,6 +1137,17 @@ export default function SettingsCenterPage() {
     setValue(key, value);
     markSaved();
   };
+  const resetThemeColors = () => {
+    settingsApi.previewThemePalette(null);
+    updateSetting('themeSurfaceColors', DEFAULT_SETTINGS.themeSurfaceColors);
+    updateSetting('themePaletteId', null);
+    updateSetting('accent', DEFAULT_SETTINGS.accent);
+    updateSetting('customAccentColor', DEFAULT_SETTINGS.customAccentColor);
+    toast({
+      title: 'تمت استعادة ألوان الواجهة الافتراضية',
+      description: 'بقيت صور الخلفية والمجموعات المحفوظة كما هي.',
+    });
+  };
   const saveWallpaperFile = async (theme: AppTheme, file: File) => {
     const acceptedTypes = ['image/png', 'image/jpeg', 'image/webp'];
     if (!acceptedTypes.includes(file.type)) {
@@ -1189,22 +1201,12 @@ export default function SettingsCenterPage() {
   }, [startupPortraitPreviewUrl]);
 
   const stageStartupImageFile = async (file: File, kind: 'background' | 'portrait') => {
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    if (!isSupportedStartupImage(file)) {
       toast({ title: 'صيغة صورة غير مدعومة', description: 'اختر صورة PNG أو JPG أو WebP.', variant: 'destructive' });
       return;
     }
-    if (file.size > 6 * 1024 * 1024) {
-      toast({ title: 'الصورة أكبر من الحد المسموح', description: 'الحد الأقصى لصورة شاشة البداية 6 ميجابايت.', variant: 'destructive' });
-      return;
-    }
     try {
-      if (typeof createImageBitmap === 'function') {
-        const bitmap = await createImageBitmap(file);
-        const pixelCount = bitmap.width * bitmap.height;
-        bitmap.close();
-        if (pixelCount > 24_000_000) throw new Error('أبعاد الصورة كبيرة جدًا. اختر صورة أصغر من 24 ميجابكسل.');
-      }
-      const previewUrl = URL.createObjectURL(file);
+      const previewUrl = await createStartupImagePreviewUrl(file);
       if (kind === 'background') {
         setPendingStartupBackground(file);
         setStartupBackgroundPreviewUrl(previewUrl);
@@ -1960,7 +1962,7 @@ export default function SettingsCenterPage() {
         const startupEditorBackgroundUrl = startupBackgroundCleared
           ? null
           : startupBackgroundPreviewUrl ?? settingsApi.startupBackgroundUrl;
-        const defaultPortraitUrl = `${import.meta.env.BASE_URL}branding/portrait-crop.webp`;
+        const defaultPortraitUrl = `${import.meta.env.BASE_URL}branding/startup-main.jpg`;
         const startupEditorPortraitUrl = startupPortraitCleared
           ? defaultPortraitUrl
           : startupPortraitPreviewUrl ?? settingsApi.startupPortraitUrl ?? defaultPortraitUrl;
@@ -2091,6 +2093,15 @@ export default function SettingsCenterPage() {
                   </div>
                 </section>
               ))}
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
+              <p className="max-w-2xl text-xs text-muted-foreground">
+                يعيد ألوان الوضعين الفاتح والداكن ولون الواجهة إلى الافتراضي، دون حذف صور الخلفية أو مجموعات الألوان المحفوظة.
+              </p>
+              <button type="button" data-testid="button-reset-theme-colors" onClick={resetThemeColors}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium text-foreground hover:bg-secondary">
+                <RotateCcw className="size-3.5" />استعادة الألوان الافتراضية
+              </button>
             </div>
           </SettingCard>
           <SettingCard id="theme-wallpapers" title="صورة خلفية التطبيق" collapsible persistExpanded

@@ -390,7 +390,7 @@ export function StartupScreenEditor({
               onChange={(angle) => setBackground({ angle })} />}
             {draft.background.kind === 'image' && (
               <div className="aew-startup-editor__upload-row">
-                <UploadButton testId="input-startup-background" accept="image/png,image/jpeg,image/webp"
+                <UploadButton testId="input-startup-background" accept="image/*,.png,.jpg,.jpeg,.webp"
                   label={copy(language, backgroundUrl ? 'تغيير صورة الخلفية' : 'اختيار صورة للخلفية', backgroundUrl ? 'Replace background image' : 'Choose background image')}
                   onChange={onUploadBackground} disabled={fileDisabled} icon />
                 {backgroundUrl && <button type="button" data-testid="button-clear-startup-background" className="aew-startup-editor__quiet-button"
@@ -426,10 +426,13 @@ export function StartupScreenEditor({
 
           {selectedPortrait && (
             <section className="aew-startup-editor__control-section">
-              <h4>{copy(language, 'الصورة الشخصية', 'Portrait')}</h4>
+              <h4>{copy(language, 'الصورة الرئيسية لشاشة البداية', 'Main startup image')}</h4>
+              <p className="text-[11px] text-muted-foreground">
+                {copy(language, 'تظهر هذه الصورة عند فتح التطبيق، ويمكنك استبدالها وضبط موضعها لاحقًا.', 'This image appears when the app opens. You can replace and reposition it later.')}
+              </p>
               <div className="aew-startup-editor__upload-row">
-                <UploadButton testId="input-startup-portrait" accept="image/png,image/jpeg,image/webp"
-                  label={copy(language, portraitUrl ? 'تغيير الصورة' : 'اختيار صورة', portraitUrl ? 'Replace portrait' : 'Choose portrait')}
+                <UploadButton testId="input-startup-portrait" accept="image/*,.png,.jpg,.jpeg,.webp"
+                  label={copy(language, portraitUrl ? 'تغيير الصورة الرئيسية' : 'اختيار الصورة الرئيسية', portraitUrl ? 'Replace main image' : 'Choose main image')}
                   onChange={onUploadPortrait} disabled={fileDisabled} icon />
                 <button type="button" data-testid="button-restore-startup-portrait" className="aew-startup-editor__quiet-button"
                   onClick={onRestorePortrait} disabled={saving}>{copy(language, 'استعادة الأصلية', 'Restore original')}</button>

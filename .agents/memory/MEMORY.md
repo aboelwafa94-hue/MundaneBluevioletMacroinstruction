@@ -24,7 +24,7 @@
 - [Workspace bottom controls](workspace-bottom-controls.md) — keep fullscreen docks independent and hide only the duplicate input-mode button in split panes.
 - [Geometry-tool ink drawing](geometry-tool-ink-drawing.md) — ruler and protractor guides must expose a clear pen-drawing action, not only render as visual overlays.
 - [Subagent merge verification](subagent-merge-verification.md) — after delegated changes, inspect file contents and HEAD before inferring uncommitted edits were lost.
-- [Visual customization scope](visual-customization-scope.md) — theme wallpapers stay local and out of PDF/whiteboard; icon refresh must preserve behavior and layout.
+- [Visual customization scope](visual-customization-scope.md) — theme images stay local; startup photo remains the editable opening image, separate from PDF and annotation colors.
 - [Cross-tab scroll test harness](cross-tab-scroll-test-harness.md) — dispatch wheel events in the reader tab, foreground it for smooth animation, and close it before shared-layout checks.
 - [Windows installer downloads](windows-installer-downloads.md) — stage Tauri's checksum-verified NSIS tools in the local cache; Windows runners repeatedly timed out on GitHub release assets.
 - [Android 17 local-network permission](android-17-local-network.md) — targetSdk 37 needs a manifest declaration and just-in-time runtime grant before local LAN access.

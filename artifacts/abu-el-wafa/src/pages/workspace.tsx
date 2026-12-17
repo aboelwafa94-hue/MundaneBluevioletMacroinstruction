@@ -42,7 +42,7 @@ import { QuickControlCenter } from '@/components/quick-control-center';
 import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { WorkspaceEdgeZones } from '@/components/workspace-edge-zones';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
-import { PdfBookModeStage } from '@/components/pdf-book-mode-stage';
+import { isPdfBookFlipGestureEvent, PdfBookModeStage } from '@/components/pdf-book-mode-stage';
 import { PageNumberInput } from '@/components/page-number-input';
 import { PdfPageScrubber } from '@/components/pdf-page-scrubber';
 import { PdfTextSelectionLayer } from '@/components/pdf-text-selection-layer';
@@ -10984,9 +10984,7 @@ function Workspace({
             allowNonPrimaryPen: windowsDesktopInput,
             zoomAtPoint: zoomAtPickedPoint,
           })) return;
-          const bookFlipGesture = isPdfBookMode
-            && event.target instanceof Element
-            && event.target.closest('[data-book-flip-zone]');
+          const bookFlipGesture = isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent);
           if (bookFlipGesture) return;
           beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
@@ -10998,14 +10996,14 @@ function Workspace({
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           onPointerMoveCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
-            if (isPdfBookMode && event.target instanceof Element && event.target.closest('[data-book-flip-zone]')) return;
+            if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) {
               pointerHandlers.onPointerMoveCapture(event);
             }
           }}
           onPointerUpCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
-            if (isPdfBookMode && event.target instanceof Element && event.target.closest('[data-book-flip-zone]')) return;
+            if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             finishPptxTouchSwipe(event);
             if (isMiniWhiteboardDirectManipulationTarget(event.target)) return;
             if (presenterOn) stopPress(event);
@@ -11013,13 +11011,13 @@ function Workspace({
           }}
           onPointerCancelCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
-            if (isPdfBookMode && event.target instanceof Element && event.target.closest('[data-book-flip-zone]')) return;
+            if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           onLostPointerCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
-            if (isPdfBookMode && event.target instanceof Element && event.target.closest('[data-book-flip-zone]')) return;
+            if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}

@@ -8,7 +8,7 @@ const SPLASH_FADE_DURATION = 260;
 
 export function StartupSplash() {
   const {
-    language, startupSplashDesign, startupPortraitUrl, startupBackgroundUrl,
+    language, startupSplashDesign, startupPortraitUrl, startupBackgroundUrl, startupImagesLoaded,
   } = useSettings();
   const [visible, setVisible] = useState(true);
   const [leaving, setLeaving] = useState(false);
@@ -17,7 +17,11 @@ export function StartupSplash() {
     if (!visible) return;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const directLink = window.location.pathname !== '/' && window.location.pathname !== '/index.html';
-    const duration = reducedMotion ? 100 : directLink ? 240 : SPLASH_DURATION;
+    const duration = reducedMotion
+      ? 100
+      : startupImagesLoaded
+        ? directLink ? 240 : SPLASH_DURATION
+        : directLink ? 800 : 1800;
     const fadeDuration = reducedMotion ? 0 : directLink ? 180 : SPLASH_FADE_DURATION;
     const timer = window.setTimeout(() => setLeaving(true), duration);
     const finishTimer = window.setTimeout(() => setVisible(false), duration + fadeDuration);
@@ -25,7 +29,7 @@ export function StartupSplash() {
       window.clearTimeout(timer);
       window.clearTimeout(finishTimer);
     };
-  }, [visible]);
+  }, [visible, startupImagesLoaded]);
 
   if (!visible) return null;
 
@@ -38,7 +42,7 @@ export function StartupSplash() {
       <StartupSplashStage
         design={startupSplashDesign}
         backgroundUrl={startupBackgroundUrl}
-        portraitUrl={startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/portrait-crop.webp`}
+        portraitUrl={startupPortraitUrl ?? `${import.meta.env.BASE_URL}branding/startup-main.jpg`}
         language={language === 'ar' ? 'ar' : 'en'}
         mode="fullscreen"
         loading={!leaving}
