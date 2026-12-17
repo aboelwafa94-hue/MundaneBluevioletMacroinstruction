@@ -1,6 +1,8 @@
 import {
   SCREEN_TOUCH_GESTURE_ACTIONS,
   TACT_GESTURE_ACTIONS,
+  TACT_GESTURE_MOVE_TOLERANCE_PX,
+  TACT_TEMPORARY_TOOL_ACTIONS,
   type TactGestureAction,
 } from './tact-input-shortcuts';
 
@@ -19,6 +21,10 @@ export interface AndroidInputPreferences {
   };
   /** Double-tap on the pen BODY (Huawei M-Pencil key 718 / BUTTON_DOUBLE_PRESSED), reported by the native layer. */
   penBodyDoubleTap: {
+    enabled: boolean;
+    action: TactGestureAction;
+  };
+  fingerLongPress: {
     enabled: boolean;
     action: TactGestureAction;
   };
@@ -135,6 +141,7 @@ export const DEFAULT_ANDROID_INPUT_PREFERENCES: AndroidInputPreferences = {
     windowMs: 300,
   },
   penBodyDoubleTap: { enabled: true, action: 'togglePenEraser' },
+  fingerLongPress: { enabled: false, action: 'togglePenEraser' },
   multiTouchGestures: {
     oneFingerDoubleTap: { enabled: false, action: 'undo' },
     oneFingerTripleTap: { enabled: false, action: 'redo' },
@@ -257,6 +264,9 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
   const rawBody = source.penBodyDoubleTap && typeof source.penBodyDoubleTap === 'object'
     ? source.penBodyDoubleTap as Record<string, unknown>
     : {};
+  const rawFingerLongPress = source.fingerLongPress && typeof source.fingerLongPress === 'object'
+    ? source.fingerLongPress as Record<string, unknown>
+    : {};
   return {
     fingerWritingEnabled: fingerOnlyEnabled || source.fingerWritingEnabled === true,
     fingerOnlyEnabled,
@@ -275,11 +285,47 @@ export function normalizeAndroidInputPreferences(value: unknown): AndroidInputPr
         ? rawBody.action as TactGestureAction
         : DEFAULT_ANDROID_INPUT_PREFERENCES.penBodyDoubleTap.action,
     },
+    fingerLongPress: {
+      enabled: rawFingerLongPress.enabled === true,
+      action: typeof rawFingerLongPress.action === 'string'
+        && TACT_TEMPORARY_TOOL_ACTIONS.includes(rawFingerLongPress.action as TactGestureAction)
+        ? rawFingerLongPress.action as TactGestureAction
+        : DEFAULT_ANDROID_INPUT_PREFERENCES.fingerLongPress.action,
+    },
     multiTouchGestures: normalizeScreenTouchGestureSettings(
       rawGestures,
       DEFAULT_ANDROID_INPUT_PREFERENCES.multiTouchGestures,
     ),
   };
+}
+
+export function shouldRecognizeAndroidFingerLongPress(input: {
+  enabled: boolean;
+  fingerWritingEnabled: boolean;
+  fingerOnlyEnabled: boolean;
+  mode: 'scroll' | 'write';
+  pointerType: string;
+  isPrimary: boolean;
+  stylusContactActive: boolean;
+  contactCount: number;
+  rejectedByInputGuard: boolean;
+  elapsedMs: number;
+  durationMs: number;
+  movementPx: number;
+}): boolean {
+  return input.enabled
+    && (input.fingerWritingEnabled || input.fingerOnlyEnabled)
+    && input.mode === 'write'
+    && input.pointerType === 'touch'
+    && input.isPrimary
+    && !input.stylusContactActive
+    && input.contactCount === 1
+    && !input.rejectedByInputGuard
+    && Number.isFinite(input.elapsedMs)
+    && Number.isFinite(input.durationMs)
+    && input.elapsedMs >= input.durationMs
+    && Number.isFinite(input.movementPx)
+    && input.movementPx <= TACT_GESTURE_MOVE_TOLERANCE_PX;
 }
 
 export function shouldRecognizeAndroidMultiTouchTap(sample: AndroidMultiTouchTapSample): boolean {

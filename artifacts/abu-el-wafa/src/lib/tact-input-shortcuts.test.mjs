@@ -124,7 +124,7 @@ test('temporary tool long press in SCROLL mode restores the selected tool after 
     inputMode.indexOf("const action = gestureSettingsRef.current.longPress.action;"),
     inputMode.indexOf('}, settings.longPressMs);'),
   );
-  assert.match(longPressAction, /isTemporaryTactToolAction\(action\)[\s\S]*?gestureActionRef\.current\?\.\(action, true\)/);
+  assert.match(longPressAction, /isTemporaryTactToolAction\(action\)[\s\S]*?gestureActionRef\.current\?\.\(\s*action,\s*true,/);
   const finishPointer = inputMode.indexOf('const finishPointer =');
   const finishCandidateStart = inputMode.indexOf(
     'const candidate = gestureCandidate.current;\n    if (candidate?.id === e.pointerId)',

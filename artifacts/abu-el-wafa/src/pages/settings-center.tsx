@@ -90,7 +90,7 @@ import {
   type SmartShapeSettings,
 } from '@/lib/smart-shape-settings';
 import {
-  resetInputModeButtonPosition, SCREEN_TOUCH_GESTURE_ACTIONS, TACT_GESTURE_ACTIONS,
+  resetInputModeButtonPosition, SCREEN_TOUCH_GESTURE_ACTIONS, TACT_GESTURE_ACTIONS, TACT_TEMPORARY_TOOL_ACTIONS,
 } from '@/lib/tact-input-shortcuts';
 import { useTactInputShortcutSettings } from '@/lib/tact-input-shortcuts-store';
 import { ModeButtonPositionSettings, TactInputShortcutsSettings } from '@/components/tact-input-shortcuts-settings';
@@ -1097,6 +1097,7 @@ export default function SettingsCenterPage() {
     fingerWritingEnabled?: boolean;
     penDoubleTap?: Partial<AndroidInputPreferences['penDoubleTap']>;
     penBodyDoubleTap?: Partial<AndroidInputPreferences['penBodyDoubleTap']>;
+    fingerLongPress?: Partial<AndroidInputPreferences['fingerLongPress']>;
     multiTouchGestures?: ScreenTouchGesturePatch;
   }) => {
     const next = normalizeAndroidInputPreferences({
@@ -1104,6 +1105,7 @@ export default function SettingsCenterPage() {
       ...patch,
       penDoubleTap: { ...androidInputPreferences.penDoubleTap, ...patch.penDoubleTap },
       penBodyDoubleTap: { ...androidInputPreferences.penBodyDoubleTap, ...patch.penBodyDoubleTap },
+      fingerLongPress: { ...androidInputPreferences.fingerLongPress, ...patch.fingerLongPress },
       multiTouchGestures: mergeScreenTouchGestureSettings(
         androidInputPreferences.multiTouchGestures,
         patch.multiTouchGestures ?? {},
@@ -3287,6 +3289,42 @@ export default function SettingsCenterPage() {
                     <button type="button" data-testid="button-open-pen-debug" onClick={() => navigate('/pen-debug')} className="text-xs text-muted-foreground underline underline-offset-2">
                       {t('تشخيص القلم (للمطور)', 'Pen debug (advanced)')}
                     </button>
+                  </div>
+                </SettingCard>
+              )}
+              {isAndroidTauri && (
+                <SettingCard
+                  id="android-finger-long-press"
+                  title={t('الضغط المطوّل بالإصبع', 'Finger long press')}
+                  description={t('اختصار مستقل للإصبع في وضع الكتابة. يستخدم مدة الضغط الحالية ولا يغيّر إعداد اختصار القلم.', 'An independent finger shortcut in write mode. It uses the current hold duration and does not change the pen shortcut setting.')}
+                >
+                  <div className="space-y-3">
+                    <ToggleField
+                      testId="toggle-android-finger-long-press"
+                      label={t('تفعيل الاختصار', 'Enable shortcut')}
+                      description={t('يُلغى عند تحرك الإصبع أو بدء لمس متعدد أو إلغاء الإدخال.', 'Cancels if the finger moves, a multi-touch gesture starts, or input is cancelled.')}
+                      checked={androidInputPreferences.fingerLongPress.enabled}
+                      onChange={(enabled) => updateAndroidInputPreferences({ fingerLongPress: { enabled } })}
+                    />
+                    <label className="grid gap-1.5 text-sm">
+                      <span>{t('الأداة المؤقتة أثناء الضغط', 'Temporary tool while held')}</span>
+                      <select
+                        data-testid="select-android-finger-long-press-action"
+                        value={androidInputPreferences.fingerLongPress.action}
+                        onChange={(event) => updateAndroidInputPreferences({
+                          fingerLongPress: { action: event.target.value as AndroidInputPreferences['fingerLongPress']['action'] },
+                        })}
+                        disabled={!androidInputPreferences.fingerLongPress.enabled}
+                        className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
+                      >
+                        {TACT_GESTURE_ACTIONS
+                          .filter((action) => TACT_TEMPORARY_TOOL_ACTIONS.includes(action.id))
+                          .map((action) => <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>)}
+                      </select>
+                    </label>
+                    <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
+                      {t('يعود الإصبع إلى أداته الأساسية عند رفعه. هذا الإعداد لا يضيف تصنيفًا لراحة اليد؛ يظل الرفض معتمدًا على مسار Android الحالي.', 'The finger returns to its base tool on release. This setting adds no palm classifier; rejection remains on the existing Android path.')}
+                    </p>
                   </div>
                 </SettingCard>
               )}

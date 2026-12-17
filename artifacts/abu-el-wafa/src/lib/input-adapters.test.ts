@@ -20,6 +20,7 @@ import {
   advanceAndroidMultiTouchTapSequence, androidInputModeFromPreferences, getAndroidMultiTouchGestureAction, nextAndroidInputMode, normalizeAndroidInputPreferences, readAndroidInputPreferences,
   normalizeWindowsScreenTouchGestures, readWindowsScreenTouchGestures, writeWindowsScreenTouchGestures,
   replayBufferedAndroidPenMoves, shouldAllowAndroidSingleFingerShortcut, shouldDeferAndroidStylusGuardRelease, shouldRecognizeAndroidPenDoubleTap, shouldStartAndroidPenStroke, writeAndroidInputPreferences,
+  shouldRecognizeAndroidFingerLongPress,
   shouldJoinAndroidMultiTouchTapSequence, shouldJoinAndroidTwoFingerTapSequence, shouldRecognizeAndroidMultiTouchTap,
   settleAndroidMultiTouchTapSequence,
 } from './android-input-preferences';
@@ -251,6 +252,11 @@ test('Android input preferences persist safely and clamp the pen shortcut settin
   });
   assert.equal(selected.fingerOnlyEnabled, false);
   assert.equal(selected.penDoubleTap.windowMs, 500);
+  assert.deepEqual(selected.fingerLongPress, DEFAULT_ANDROID_INPUT_PREFERENCES.fingerLongPress);
+  assert.deepEqual(
+    normalizeAndroidInputPreferences({ fingerLongPress: { enabled: true, action: 'undo' } }).fingerLongPress,
+    { enabled: true, action: 'togglePenEraser' },
+  );
   writeAndroidInputPreferences(storage, selected);
   assert.equal(values.has(ANDROID_INPUT_PREFERENCES_KEY), true);
   assert.deepEqual(readAndroidInputPreferences(storage), selected);
@@ -258,6 +264,34 @@ test('Android input preferences persist safely and clamp the pen shortcut settin
   const fingerOnly = normalizeAndroidInputPreferences({ fingerOnlyEnabled: true });
   assert.equal(fingerOnly.fingerWritingEnabled, true);
   assert.equal(androidInputModeFromPreferences(fingerOnly), 'finger-only');
+});
+
+test('finger long press requires one eligible, still touch in Android write mode', () => {
+  const contact = {
+    enabled: true,
+    fingerWritingEnabled: true,
+    fingerOnlyEnabled: false,
+    mode: 'write' as const,
+    pointerType: 'touch',
+    isPrimary: true,
+    stylusContactActive: false,
+    contactCount: 1,
+    rejectedByInputGuard: false,
+    elapsedMs: 650,
+    durationMs: 650,
+    movementPx: 8,
+  };
+  assert.equal(shouldRecognizeAndroidFingerLongPress(contact), true);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, enabled: false }), false);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, fingerWritingEnabled: false, fingerOnlyEnabled: true }), true);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, pointerType: 'pen' }), false);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, isPrimary: false }), false);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, stylusContactActive: true }), false);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, contactCount: 2 }), false);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, rejectedByInputGuard: true }), false);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, elapsedMs: 649 }), false);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, movementPx: 8.1 }), false);
+  assert.equal(shouldRecognizeAndroidFingerLongPress({ ...contact, mode: 'scroll' }), false);
 });
 
 test('Android multi-finger shortcuts default to undo, redo, and fit page and persist independently', () => {

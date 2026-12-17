@@ -2969,7 +2969,7 @@ function Workspace({
   activeScrollSettingsRef.current = activeScrollSettings;
   const [tactInputShortcuts] = useTactInputShortcutSettings();
   const tactGestureActionRef = useRef<
-    (action: TactGestureAction, temporary?: boolean) => void | (() => void)
+    (action: TactGestureAction, temporary?: boolean, source?: AndroidInputSource) => void | (() => void)
   >(() => undefined);
   const [modeButtonPosition, setModeButtonPosition] = useState(() => readInputModeButtonPosition(
     typeof window === 'undefined' ? null : window.localStorage,
@@ -3117,7 +3117,7 @@ function Workspace({
     pageSettings.dragResistance,
     pageSettings.freeMoving,
     tactInputShortcuts,
-    (action, temporary) => tactGestureActionRef.current(action, temporary),
+    (action, temporary, source) => tactGestureActionRef.current(action, temporary, source),
     shortcutOwner,
     layer === 'board' ? whiteboardDisplay.scrollAxis : undefined,
     updateWhiteboardAxis,
@@ -4239,11 +4239,16 @@ function Workspace({
     setShapeToolSettings((current) => normalizeShapeToolSettings({ defaultStyle: style, tools: {} }, current));
   };
   const toolSelectionPairRef = useRef<ToolSelectionPair<Tool>>({ current: prefs.tool, previous: null });
+  const androidToolSelectionPairsRef = useRef<Record<AndroidInputSource, ToolSelectionPair<Tool>>>({
+    stylus: { current: prefs.tool, previous: null },
+    finger: { current: prefs.tool, previous: null },
+  });
   const observedToolRef = useRef(prefs.tool);
   const temporaryTactToolRef = useRef<{
     tool: Tool;
     shape: ShapeTool;
     pair: ToolSelectionPair<Tool>;
+    source?: AndroidInputSource;
   } | null>(null);
   useEffect(() => {
     if (observedToolRef.current === prefs.tool) return;
@@ -4252,8 +4257,13 @@ function Workspace({
       return;
     }
     toolSelectionPairRef.current = selectToolPair(toolSelectionPairRef.current, prefs.tool);
+    if (androidAutoInputRouting) {
+      androidToolSelectionPairsRef.current[activeAndroidInputSourceRef.current] = {
+        ...toolSelectionPairRef.current,
+      };
+    }
     observedToolRef.current = prefs.tool;
-  }, [prefs.tool]);
+  }, [androidAutoInputRouting, prefs.tool]);
   const [tb, setTb] = useState<ToolbarState>(() => {
     const saved = readJSON<Partial<ToolbarState>>(TB_KEY, {});
     return { ...DEFAULT_TOOLBAR, ...saved, ...normalizeToolbarPosition(saved) };
@@ -4330,6 +4340,7 @@ function Workspace({
     const cached = androidInputProfilesRef.current;
     if (!cached || cached.surfaceId !== toolSurface || androidProfileReadySurface !== toolSurface) return;
     const currentSource = activeAndroidInputSourceRef.current;
+    androidToolSelectionPairsRef.current[currentSource] = { ...toolSelectionPairRef.current };
     const current = normalizeAndroidToolProfile(
       currentAndroidToolProfileRef.current,
       currentAndroidToolProfileRef.current,
@@ -4340,6 +4351,11 @@ function Workspace({
     profiles = replaceAndroidInputProfile(profiles, source, next);
     androidInputProfilesRef.current = { surfaceId: toolSurface, profiles };
     writeAndroidInputProfiles(window.localStorage, toolSurface, profiles);
+    const targetPair = androidToolSelectionPairsRef.current[source];
+    toolSelectionPairRef.current = targetPair.current === next.prefs.tool
+      ? { ...targetPair }
+      : selectToolPair(targetPair, next.prefs.tool);
+    observedToolRef.current = next.prefs.tool;
     const apply = () => {
       activeAndroidInputSourceRef.current = source;
       setActiveAndroidInputSource(source);
@@ -4419,6 +4435,12 @@ function Workspace({
         version: stored.version,
         profiles: { stylus, finger },
       };
+      androidToolSelectionPairsRef.current = {
+        stylus: { current: stylus.prefs.tool, previous: null },
+        finger: { current: finger.prefs.tool, previous: null },
+      };
+      toolSelectionPairRef.current = { ...androidToolSelectionPairsRef.current.stylus };
+      observedToolRef.current = stylus.prefs.tool;
       androidInputProfilesRef.current = { surfaceId: toolSurface, profiles };
       activeAndroidInputSourceRef.current = 'stylus';
       setActiveAndroidInputSource('stylus');
@@ -8856,6 +8878,11 @@ function Workspace({
     }
     if (prefs.tool !== tool) {
       toolSelectionPairRef.current = selectToolPair(toolSelectionPairRef.current, tool);
+      if (androidAutoInputRouting) {
+        androidToolSelectionPairsRef.current[activeAndroidInputSourceRef.current] = {
+          ...toolSelectionPairRef.current,
+        };
+      }
       observedToolRef.current = tool;
     }
     setPrefs((p) => {
@@ -8878,13 +8905,23 @@ function Workspace({
       };
     });
     if (tool !== 'select') setSel({ key: '', ids: [] });
-  }, [inputMode, presenterOn, prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode]);
+  }, [androidAutoInputRouting, inputMode, presenterOn, prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode]);
   const setAnnotationTool = useCallback(
     (tool: Tool) => setTool(tool, tool === 'select'),
     [setTool],
   );
-  tactGestureActionRef.current = (action, temporary = false) => {
+  tactGestureActionRef.current = (action, temporary = false, source) => {
     if (!shortcutOwner) return;
+    if (androidAutoInputRouting && source && source !== activeAndroidInputSourceRef.current) {
+      if ((source === 'stylus' && androidFingerOnlyEnabled) || temporary) return;
+      if (temporaryTactToolRef.current?.source) return;
+      activateAndroidInputSource(source, true);
+      if (source !== activeAndroidInputSourceRef.current) return;
+      tactGestureActionRef.current(action, temporary, source);
+      return;
+    }
+    if (androidAutoInputRouting && source === 'finger'
+      && !androidFingerWritingEnabled && !androidFingerOnlyEnabled) return;
     if (temporary) {
       const originalTool = prefs.tool;
       const originalShape = prefs.shape;
@@ -8893,6 +8930,7 @@ function Workspace({
         tool: originalTool,
         shape: originalShape,
         pair: pairBeforeTemporaryOverride,
+        source: androidAutoInputRouting ? source : undefined,
       };
       const alternateTool: Tool = action === 'eraser'
         ? 'eraser'
@@ -8912,6 +8950,10 @@ function Workspace({
         observedToolRef.current = originalTool;
         setPrefs((current) => ({ ...current, tool: originalTool, shape: originalShape }));
         toolSelectionPairRef.current = temporaryOverride?.pair ?? pairBeforeTemporaryOverride;
+        const restoredSource = temporaryOverride?.source;
+        if (androidAutoInputRouting && restoredSource) {
+          androidToolSelectionPairsRef.current[restoredSource] = { ...toolSelectionPairRef.current };
+        }
       };
     }
     switch (action) {
