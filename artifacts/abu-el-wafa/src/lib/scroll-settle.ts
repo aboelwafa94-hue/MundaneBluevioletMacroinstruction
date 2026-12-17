@@ -8,6 +8,8 @@
  */
 export const SCROLL_SETTLE_IDLE_MS = 140;
 export const SCROLL_SETTLE_MAX_WAIT_MS = 520;
+/** Android may resume the visible quality raster slightly sooner after confirmed release. */
+export const ANDROID_FULL_RENDER_RESUME_IDLE_MS = 100;
 
 export type ReaderMotionState = 'drag' | 'fling' | 'scroll' | null;
 

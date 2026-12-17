@@ -1,7 +1,10 @@
 import { edgeTuckSide, tuckedLeft, EDGE_TUCK_IDLE_MS } from '@/lib/edge-tuck';
 import { freeSideRoomPx } from '@/lib/free-side-room';
 import { isUsablePageSize, lookaheadPages, mergeLookaheadTargets, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, shouldApplyMeasurement, shouldPauseLookahead, type CachedPageSize } from '@/lib/page-size-cache';
-import { nextAndroidDragRenderActive, nextFlingRenderActive, SCROLL_SETTLE_IDLE_MS, scrollIdleFor } from '@/lib/scroll-settle';
+import {
+  ANDROID_FULL_RENDER_RESUME_IDLE_MS, nextAndroidDragRenderActive, nextFlingRenderActive,
+  SCROLL_SETTLE_IDLE_MS, scrollIdleFor,
+} from '@/lib/scroll-settle';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
@@ -4025,6 +4028,9 @@ function Workspace({
 
     // A still finger is not motion. Resume quality rendering after the surface
     // has been idle long enough, even if pointer-up has not happened yet.
+    const renderResumeDelayMs = androidAutoInputRouting
+      ? ANDROID_FULL_RENDER_RESUME_IDLE_MS
+      : SCROLL_SETTLE_IDLE_MS;
     renderHoldReleaseTimerRef.current = window.setTimeout(() => {
       renderHoldReleaseTimerRef.current = null;
       scrollMotionRenderHoldRef.current = false;
@@ -4052,7 +4058,7 @@ function Workspace({
         ));
       }
       setPdfRenderHold(false);
-    }, SCROLL_SETTLE_IDLE_MS);
+    }, renderResumeDelayMs);
   }, [androidAutoInputRouting, docId, layer, meta?.kind, meta?.pageCount]);
   renderMotionUpdateRef.current = updatePdfRenderMotion;
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);

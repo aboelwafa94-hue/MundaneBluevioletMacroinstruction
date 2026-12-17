@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  nextAndroidDragRenderActive, nextFlingRenderActive, SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
+  ANDROID_FULL_RENDER_RESUME_IDLE_MS, nextAndroidDragRenderActive, nextFlingRenderActive,
+  SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
   shouldDeferVisiblePageRaster, shouldUseRenderedPageCache,
 } from './scroll-settle.ts';
 
@@ -12,6 +13,11 @@ test('a still reader rasterises a waiting page at its base delay', () => {
   noteScrollActivity(1000);
   assert.equal(deferredRenderDelay(1000 + SCROLL_SETTLE_IDLE_MS, 120), 120);
   assert.equal(deferredRenderDelay(5000, 30), 30);
+});
+
+test('Android resumes settled full-quality rendering sooner without changing the shared settle window', () => {
+  assert.equal(ANDROID_FULL_RENDER_RESUME_IDLE_MS, 100);
+  assert.equal(SCROLL_SETTLE_IDLE_MS, 140, 'shared preview and background-render timing stays unchanged');
 });
 
 test('a moving reader holds the raster until the surface settles, capped', () => {

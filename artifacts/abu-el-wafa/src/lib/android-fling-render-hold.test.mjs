@@ -89,7 +89,8 @@ test('the PDF render-release timer waits for Android drag or fling completion', 
   const releaseTimer = body.indexOf('renderHoldReleaseTimerRef.current = window.setTimeout');
   assert.ok(motionGuard >= 0 && releaseTimer > motionGuard,
     'scroll silence during a live drag or fling must not start raster release');
-  assert.match(body, /SCROLL_SETTLE_IDLE_MS\);\s*\}, \[androidAutoInputRouting/);
+  assert.match(body, /const renderResumeDelayMs = androidAutoInputRouting\s*\?\s*ANDROID_FULL_RENDER_RESUME_IDLE_MS\s*:\s*SCROLL_SETTLE_IDLE_MS/);
+  assert.match(body, /\}, renderResumeDelayMs\);\s*\}, \[androidAutoInputRouting/);
 });
 
 test('Android glide coalesces duplicate visible-range work into its frame measurement', () => {
