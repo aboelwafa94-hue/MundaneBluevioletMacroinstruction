@@ -360,18 +360,18 @@ class MainActivity : TauriActivity() {
     }
     val maskedAction = MotionEvent.actionToString(event.actionMasked)
 
-    Log.i(
-      PALM_DIAGNOSTICS_TAG,
-      "seq=$sequence receivedUptimeMs=$receivedUptime eventTimeMs=${event.eventTime} " +
-        "downTimeMs=${event.downTime} sdk=${Build.VERSION.SDK_INT} route=$route " +
-        "action=${MotionEvent.actionToString(event.action)} actionMasked=$maskedAction " +
-        "actionIndex=${event.actionIndex} source=0x${event.source.toString(16)} " +
-        "deviceId=${event.deviceId} pointerCount=${event.pointerCount} " +
-        "flags=0x${event.flags.toString(16)} " +
-        "canceledFlag=$canceledFlag classification=${classification ?: "unavailable"} " +
-        "buttonState=${event.buttonState} metaState=${event.metaState} " +
-        "historySize=${event.historySize} $correlation pointers=[$pointers]"
-    )
+    val diagnostic = "seq=$sequence receivedUptimeMs=$receivedUptime eventTimeMs=${event.eventTime} " +
+      "downTimeMs=${event.downTime} sdk=${Build.VERSION.SDK_INT} route=$route " +
+      "action=${MotionEvent.actionToString(event.action)} actionMasked=$maskedAction " +
+      "actionIndex=${event.actionIndex} source=0x${event.source.toString(16)} " +
+      "deviceId=${event.deviceId} pointerCount=${event.pointerCount} " +
+      "flags=0x${event.flags.toString(16)} " +
+      "canceledFlag=$canceledFlag classification=${classification ?: "unavailable"} " +
+      "buttonState=${event.buttonState} metaState=${event.metaState} " +
+      "historySize=${event.historySize} $correlation pointers=[$pointers]"
+    Log.i(PALM_DIAGNOSTICS_TAG, diagnostic)
+    // Keep this low-rate, read-only trace available in the existing copyable debug page.
+    penLog("PALM_DIAG", diagnostic)
   }
 
   private fun shouldLogEvent(route: String, event: MotionEvent, now: Long): Boolean {

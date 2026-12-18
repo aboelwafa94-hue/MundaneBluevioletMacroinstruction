@@ -67,8 +67,8 @@ export default function PenDebugPage() {
       </div>
       <p className="rounded-lg border border-border bg-card p-3 text-sm leading-relaxed">
         {t(
-          'اضغط مرتين على جسم القلم 3 مرات، ثم اضغط/اعصر زر القلم إن وجد، ثم اضغط نسخ وأرسل النص.',
-          'Double-tap the pen body 3 times, then press/squeeze the pen button if it has one, then tap Copy and send the text.',
+          'امسح السجل، اكتب بالقلم، ثم ارفع السن مع إبقاء راحة اليد ملامسة للشاشة وحرّكها مرة. لتشخيص جسم القلم، اضغط عليه مرتين. انسخ السجل وأرسله؛ تفاصيل MotionEvent الأصلية تظهر في نسخة Android التشخيصية فقط.',
+          'Clear the log, write with the pen, then lift its tip while keeping your palm on the screen and move it once. To diagnose the pen body, double-tap it. Copy and send the log; native MotionEvent details appear only in an Android diagnostic build.',
         )}
       </p>
       <div className="flex gap-2">

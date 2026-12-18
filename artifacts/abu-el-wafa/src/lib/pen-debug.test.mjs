@@ -18,6 +18,8 @@ test('native pen logger records keys, buttons, devices and the Huawei double-pre
   assert.match(kotlin, /override fun dispatchGenericMotionEvent\(event: MotionEvent\): Boolean \{\s+logPenMotion\(event\)/);
   assert.match(kotlin, /window\.__aewPenLog/);
   assert.match(kotlin, /aew:pen-native/);
+  assert.match(kotlin, /penLog\(\"PALM_DIAG\", diagnostic\)/, 'native touch diagnostics must be available from the copyable page');
+  assert.match(kotlin, /canceledFlag=\$canceledFlag classification=/, 'native flags and classification must stay visible');
 });
 
 test('Pen debug page is routed, reachable from Android settings, and can copy the log', () => {
@@ -27,4 +29,6 @@ test('Pen debug page is routed, reachable from Android settings, and can copy th
   assert.match(page, /navigator\.clipboard\.writeText/);
   assert.match(page, /aew:pen-native/);
   assert.match(page, /__aewPenLog/);
+  assert.match(page, /إبقاء راحة اليد ملامسة للشاشة/, 'the test instructions should reproduce palm contact after pen-up');
+  assert.match(page, /نسخة Android التشخيصية فقط/, 'native event diagnostics are debug-build-only');
 });
