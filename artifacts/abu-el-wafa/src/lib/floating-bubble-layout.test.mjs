@@ -126,6 +126,21 @@ test('fullscreen keeps essential controls fixed and folds secondary actions into
   assert.match(workspace, /grid size-10 shrink-0 touch-manipulation place-items-center/);
 });
 
+test('fullscreen utility buttons keep touch targets while using compact theme-aware surfaces', async () => {
+  const [workspace, styles] = await Promise.all([
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../index.css', import.meta.url), 'utf8'),
+  ]);
+  assert.match(workspace, /data-testid="button-workspace-open-mode-menu"[\s\S]*?grid size-10/);
+  assert.match(workspace, /data-testid="button-fullscreen-toggle-pinned"[\s\S]*?grid size-10/);
+  assert.match(workspace, /data-testid="button-fullscreen-utility-menu"[\s\S]*?grid size-10/);
+  assert.match(workspace, /data-testid="button-fullscreen-back-library"[\s\S]*?grid size-10/);
+  assert.match(styles, /\[data-testid="fullscreen-top-utility-controls"\] button::before,[\s\S]*?inset: 5px/);
+  assert.match(styles, /background-color: hsl\(var\(--background\) \/ \.72\)/);
+  assert.match(styles, /color: hsl\(var\(--foreground\)\) !important/);
+  assert.match(styles, /data-fullscreen-top-merged="true"\]\) \[data-testid="fullscreen-top-utility-controls"\] button::before,[\s\S]*?display: none/);
+});
+
 test('ungrouped bubbles are separated and clamped even near a screen edge', () => {
   const [first, second] = separateFloatingBubblePositions(
     { x: 8, y: 100 },
