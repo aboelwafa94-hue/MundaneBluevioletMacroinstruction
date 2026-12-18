@@ -647,7 +647,7 @@ export interface FloatingToolbarProps {
   currentPage: number; totalPages: number; onNextPage: () => void; onPrevPage: () => void;
   onHideToolbar: () => void;
 }
-type Fly = 'pen' | 'pencil' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | 'utility' | 'quickColors' | null;
+type Fly = 'pen' | 'pencil' | 'shape' | 'color' | 'width' | 'dock' | 'highlight' | 'eraser' | 'pointer' | 'utility' | 'quickColors' | 'brushes' | null;
 const PRESENTER_STYLE_OPTIONS: Array<{ value: PointerStyle; ar: string; en: string }> = [
   { value: 'laser', ar: 'نقطة ليزر', en: 'Laser dot' },
   { value: 'laser-line', ar: 'خط ليزر', en: 'Laser line' },
@@ -1754,6 +1754,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const quickSizeIndexes = p.tool === 'pen' || p.tool === 'pencil' || p.tool === 'highlight' ? [0, 1, 2] : [0, 1, 3];
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
+  const MarkerIcon = BRUSH_META.marker.icon;
   const barPenIconId = p.brush === 'fountain' ? 'fountain' : 'pen';
   const floatingBarIcon = (id: string, fallback: ReactNode) => {
     if (p.presentation.floatingBarIconStyle !== 'modern3d') return fallback;
@@ -2087,29 +2088,90 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'highlight' && <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}><DrawingToolOptionsPanel p={p} profileKind="highlight" onClose={() => setFly(null)} /></Flyout>}
         </div>
-        {installedStudioPresets.length > 0 && (
-          <div data-testid="toolbar-installed-brushes" role="group" aria-label={t('أقلامي المضافة', 'My added brushes')}
-            className={cn('flex shrink-0 items-center gap-0.5', verticalScroll && 'flex-col')}>
-            {installedStudioPresets.map((preset) => {
-              const profileId: DrawingProfileId = preset.family === 'pencil' ? 'pencil'
-                : preset.family === 'marker' ? 'marker'
-                  : preset.family === 'brush' ? 'brush' : 'pen';
-              const profile = p.drawingProfiles[profileId];
-              return (
-                <TBtn key={preset.id} side={tipSide} testId={`tool-brush-studio-${preset.id}`}
-                  label={t(preset.nameAr, preset.nameEn)}
-                  active={p.activeBrushPresetId === preset.id}
-                  onClick={() => { setFly(null); p.onUseBrushStudioPreset(preset); }}>
-                  <svg viewBox="0 0 80 30" className="size-7 overflow-visible" aria-hidden="true">
-                    <AnnShape o={{ id: `toolbar-brush-${preset.id}`, type: 'pen', brush: preset.baseBrush,
-                      brushPresetId: preset.id, color: profile.color, width: Math.max(1.2, profile.width * 0.82),
-                      opacity: profile.opacity / 100, roundness: 100, points: SAMPLE }} />
-                  </svg>
-                </TBtn>
-              );
-            })}
-          </div>
-        )}
+        <div className="relative shrink-0">
+          <TBtn side={tipSide} testId="tool-my-brushes" label={t('أقلامي وخطوطي', 'My pens and strokes')}
+            active={!!p.activeBrushPresetId} expanded={fly === 'brushes'} onClick={() => toggle('brushes')}>
+            <BrushIcon className="size-[18px] toolbar-scalable-icon" />
+          </TBtn>
+          {fly === 'brushes' && (
+            <Flyout theme={toolbarTheme} style={flyPos} label={t('أقلامي وخطوطي', 'My pens and strokes')}
+              anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}>
+              <section data-testid="toolbar-core-drawing-tools" className="mb-2 space-y-1.5">
+                <h4 className="text-[11px] font-semibold text-muted-foreground">{t('الأدوات الأساسية', 'Core tools')}</h4>
+                <div className="grid grid-cols-2 gap-1">
+                  <button type="button" data-testid="brush-quick-tool-pen" aria-pressed={p.tool === 'pen'}
+                    onClick={() => { p.onTool('pen'); setFly(null); }}
+                    className={cn('flex min-h-10 items-center gap-2 rounded-md border px-2 text-start text-[11px]',
+                      p.tool === 'pen' ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.1)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+                    <BrushIcon className="size-4 shrink-0" />{t('قلم حبر', 'Ink pen')}
+                  </button>
+                  <button type="button" data-testid="brush-quick-tool-pencil" aria-pressed={p.tool === 'pencil'}
+                    onClick={() => { p.onTool('pencil'); setFly(null); }}
+                    className={cn('flex min-h-10 items-center gap-2 rounded-md border px-2 text-start text-[11px]',
+                      p.tool === 'pencil' ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.1)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+                    <Pencil className="size-4 shrink-0" />{t('قلم رصاص', 'Pencil')}
+                  </button>
+                  <button type="button" data-testid="brush-quick-tool-marker"
+                    aria-pressed={p.tool === 'highlight' && p.drawingProfiles.highlight.highlightVariant === 'marker'}
+                    onClick={() => { p.onDrawingProfileChange('highlight', { highlightVariant: 'marker' }); p.onTool('highlight'); setFly(null); }}
+                    className={cn('flex min-h-10 items-center gap-2 rounded-md border px-2 text-start text-[11px]',
+                      p.tool === 'highlight' && p.drawingProfiles.highlight.highlightVariant === 'marker'
+                        ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.1)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+                    <MarkerIcon className="size-4 shrink-0" />{t('ماركر', 'Marker')}
+                  </button>
+                  <button type="button" data-testid="brush-quick-tool-highlighter"
+                    aria-pressed={p.tool === 'highlight' && p.drawingProfiles.highlight.highlightVariant !== 'marker'}
+                    onClick={() => { p.onDrawingProfileChange('highlight', { highlightVariant: 'highlighter' }); p.onTool('highlight'); setFly(null); }}
+                    className={cn('flex min-h-10 items-center gap-2 rounded-md border px-2 text-start text-[11px]',
+                      p.tool === 'highlight' && p.drawingProfiles.highlight.highlightVariant !== 'marker'
+                        ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.1)] text-foreground' : 'border-border text-muted-foreground hover:bg-secondary')}>
+                    <Highlighter className="size-4 shrink-0" />{t('هايلايتر', 'Highlighter')}
+                  </button>
+                </div>
+              </section>
+              {installedStudioPresets.length > 0 ? (
+                <section data-testid="toolbar-installed-brushes" role="group" aria-label={t('أقلامي وخطوطي المحفوظة', 'Saved pens and strokes')}
+                  className="space-y-1.5 border-t border-border/70 pt-2">
+                  <h4 className="text-[11px] font-semibold text-muted-foreground">{t('الخطوط المحفوظة وأسماؤها', 'Saved strokes and names')}</h4>
+                  <div className="grid max-h-[min(48dvh,380px)] grid-cols-2 gap-1.5 overflow-y-auto p-1">
+                  {installedStudioPresets.map((preset) => {
+                    const profileId: DrawingProfileId = preset.family === 'pencil' ? 'pencil'
+                      : preset.family === 'marker' ? 'marker'
+                        : preset.family === 'brush' ? 'brush' : 'pen';
+                    const profile = p.drawingProfiles[profileId];
+                    return (
+                      <button key={preset.id} type="button" data-testid={`tool-brush-studio-${preset.id}`}
+                        aria-pressed={p.activeBrushPresetId === preset.id}
+                        title={t(preset.nameAr, preset.nameEn)}
+                        onClick={() => { p.onUseBrushStudioPreset(preset); setFly(null); }}
+                        className={cn('flex min-h-12 min-w-0 flex-col items-stretch justify-center gap-0.5 rounded-md border px-2 py-1 text-start transition-colors',
+                          p.activeBrushPresetId === preset.id
+                            ? 'border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.1)] text-foreground'
+                            : 'border-border text-muted-foreground hover:bg-secondary hover:text-foreground')}>
+                        <svg viewBox="0 0 80 30" className="h-5 w-full overflow-visible" aria-hidden="true">
+                          <AnnShape o={{ id: `toolbar-brush-${preset.id}`, type: 'pen', brush: preset.baseBrush,
+                            brushPresetId: preset.id, color: profile.color, width: Math.max(1.2, profile.width * 0.82),
+                            opacity: profile.opacity / 100, roundness: 100, points: SAMPLE }} />
+                        </svg>
+                        <span className="w-full break-words whitespace-normal text-[10px] leading-tight">{t(preset.nameAr, preset.nameEn)}</span>
+                      </button>
+                    );
+                  })}
+                  </div>
+                </section>
+              ) : (
+                <div className="space-y-2 p-1">
+                  <p className="text-xs text-muted-foreground">{t('لا توجد أقلام مضافة بعد.', 'No brushes have been added yet.')}</p>
+                  <button type="button" data-testid="button-open-brush-studio-empty-toolbar"
+                    onClick={() => { setFly(null); p.onOpenBrushStudio('all'); }}
+                    className="min-h-9 w-full rounded-md border border-[hsl(var(--gold)/.55)] bg-[hsl(var(--gold)/.12)] px-2 text-xs font-semibold text-foreground hover:bg-[hsl(var(--gold)/.2)]">
+                    {t('إضافة أقلام وخطوط', 'Add pens and strokes')}
+                  </button>
+                </div>
+              )}
+            </Flyout>
+          )}
+        </div>
         <div className={cn('relative flex items-center', !barToolVisible('eraser') && 'hidden')} style={{ order: barOrder.indexOf('eraser') + 1 }}>
           <TBtn side={tipSide} testId="tool-eraser" label={p.tool === 'eraser'
             ? t('ممحاة · المس مرة أخرى للإعدادات', 'Eraser · tap again for settings')

@@ -58,6 +58,17 @@ test('page navigation, zoom, and quick controls remain functional as optional Fl
   assert.match(workspace, /quickControlCenterProps=\{\{/);
 });
 
+test('installed brush samples open in a named chooser instead of crowding out the main tools', () => {
+  assert.match(floatingToolbar, /testId="tool-my-brushes"[\s\S]*?label=\{t\('أقلامي وخطوطي'/);
+  assert.match(floatingToolbar, /fly === 'brushes' && \([\s\S]*?data-testid="toolbar-core-drawing-tools"[\s\S]*?data-testid="toolbar-installed-brushes"[\s\S]*?installedStudioPresets\.map/);
+  assert.match(floatingToolbar, /tool-brush-studio-\$\{preset\.id\}[\s\S]*?p\.onUseBrushStudioPreset\(preset\); setFly\(null\)/);
+  assert.match(floatingToolbar, /t\(preset\.nameAr, preset\.nameEn\)/);
+  assert.match(floatingToolbar, /data-testid="brush-quick-tool-marker"[\s\S]*?highlightVariant: 'marker'/);
+  assert.match(floatingToolbar, /data-testid="brush-quick-tool-highlighter"[\s\S]*?highlightVariant: 'highlighter'/);
+  assert.match(floatingToolbar, /testId="tool-pencil"/);
+  assert.match(floatingToolbar, /testId="tool-highlight"/);
+});
+
 test('normal-mode fullscreen stays beside workspace modes while PowerPoint actions keep their own control', () => {
   const pptxButton = workspace.match(/data-testid="button-pptx-actions"[\s\S]*?className="([^"]+)"/);
   const fullscreenButton = workspace.match(/data-testid="button-workspace-fullscreen-toggle"[\s\S]*?className="([^"]+)"/);
