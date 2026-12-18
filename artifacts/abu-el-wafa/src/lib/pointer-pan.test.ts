@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   accumulatePointerPanDelta, applyPointerPan, carryFlingSpeed, clampFlingPosition, drainPointerPanDelta,
-  didTwoFingerGestureChangeZoom, flingAxisVelocity, isPointerFlingActive, pointerPanGain,
+  didAndroidTwoFingerPanCrossSlop, didTwoFingerGestureChangeZoom, flingAxisVelocity, isPointerFlingActive, pointerPanGain,
   pointerFlingStep, pointerFlingVelocityAfterRelease, shouldStartPointerFling, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS,
   ANDROID_TOUCH_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
@@ -92,6 +92,13 @@ test('two-finger movement distinguishes a real pinch from small spacing noise', 
   assert.equal(didTwoFingerGestureChangeZoom(180, 183), false);
   assert.equal(didTwoFingerGestureChangeZoom(180, 185), true);
   assert.equal(didTwoFingerGestureChangeZoom(180, 174), true);
+});
+
+test('Android two-finger pan ignores touch placement jitter until the center moves deliberately', () => {
+  assert.equal(didAndroidTwoFingerPanCrossSlop(100, 100, 105, 104), false);
+  assert.equal(didAndroidTwoFingerPanCrossSlop(100, 100, 108, 100), true);
+  assert.equal(didAndroidTwoFingerPanCrossSlop(100, 100, 100, 92), true);
+  assert.equal(didAndroidTwoFingerPanCrossSlop(100, 100, Number.NaN, 100), false);
 });
 
 test('immediate finger updates preserve exact fractional distance at 1:1', () => {

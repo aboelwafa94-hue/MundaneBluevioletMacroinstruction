@@ -5,7 +5,7 @@ import {
 } from '@/lib/scroll-settings';
 import {
   accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
-  didTwoFingerGestureChangeZoom, pointerFlingVelocityAfterRelease,
+  didAndroidTwoFingerPanCrossSlop, didTwoFingerGestureChangeZoom, pointerFlingVelocityAfterRelease,
   pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
   shouldUseAndroidTwoFingerPanMomentum, shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
@@ -124,6 +124,8 @@ type AndroidTwoFingerPan = {
   ids: [number, number];
   surface: HTMLDivElement;
   startDistance: number;
+  startCenter: { x: number; y: number };
+  panStarted: boolean;
   pinchChanged: boolean;
   samples: PointerPanSample[];
   snapType: string | null;
@@ -593,7 +595,7 @@ export function useInputMode(
     if (other) {
       const center = { x: (clientX + other.x) / 2, y: (clientY + other.y) / 2 };
       const previousCenter = pinchCenter.current;
-      if (previousCenter) {
+      if (previousCenter && active.panStarted) {
         const lockHorizontal = horizontalPanLockedRef?.current === true;
         const deltaX = lockHorizontal ? 0 : previousCenter.x - center.x;
         const deltaY = previousCenter.y - center.y;
@@ -622,7 +624,7 @@ export function useInputMode(
     }
     androidTwoFingerPan.current = null;
     let flingStarted = false;
-    if (eventType === 'pointerup' && touches.current.size === 2 && !active.pinchChanged) {
+    if (eventType === 'pointerup' && touches.current.size === 2 && active.panStarted && !active.pinchChanged) {
       const velocity = pointerPanVelocityFromSamples(active.samples, at);
       if (velocity) {
         flingStarted = startMomentumPan(
@@ -1270,12 +1272,13 @@ export function useInputMode(
         const [secondId, second] = pair[1];
         const startedAt = performance.now();
         const startDistance = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
+        const startCenter = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 };
         pinchIds.current = [firstId, secondId];
         blockedTouches.current.add(firstId);
         blockedTouches.current.add(secondId);
         setPinchZoomActive(true);
         pinchDistance.current = startDistance;
-        pinchCenter.current = { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2, at: startedAt };
+        pinchCenter.current = { ...startCenter, at: startedAt };
         clearAndroidTwoFingerPan();
         if (shouldUseAndroidTwoFingerPanMomentum({
           androidAutoRouting,
@@ -1290,6 +1293,8 @@ export function useInputMode(
             ids: [firstId, secondId],
             surface: e.currentTarget,
             startDistance,
+            startCenter,
+            panStarted: false,
             pinchChanged: false,
             samples: [{ at: startedAt, x: 0, y: 0 }],
             snapType,
@@ -1573,23 +1578,31 @@ export function useInputMode(
                 && ids.every((id) => active.ids.includes(id));
               if (tracksThisPair && active) {
                 active.pinchChanged ||= didTwoFingerGestureChangeZoom(active.startDistance, distance);
-                const surface = active.surface;
-                const lockHorizontal = horizontalPanLockedRef?.current === true;
-                const beforeX = surface.scrollLeft;
-                const beforeY = surface.scrollTop;
-                const bounds = {
-                  maxX: Math.max(0, surface.scrollWidth - surface.clientWidth),
-                  maxY: Math.max(0, surface.scrollHeight - surface.clientHeight),
-                };
-                const nextX = clampFlingPosition(beforeX + (lockHorizontal ? 0 : dx), bounds.maxX);
-                const nextY = clampFlingPosition(beforeY + dy, bounds.maxY);
-                applyPointerPan(surface, dx, dy, 1, lockHorizontal, bounds);
-                active.samples = pushPointerPanSample(
-                  active.samples,
-                  now,
-                  nextX - beforeX,
-                  nextY - beforeY,
-                );
+                if (!active.panStarted && didAndroidTwoFingerPanCrossSlop(
+                  active.startCenter.x, active.startCenter.y, center.x, center.y,
+                )) {
+                  active.panStarted = true;
+                  active.samples = [{ at: now, x: 0, y: 0 }];
+                }
+                if (active.panStarted) {
+                  const surface = active.surface;
+                  const lockHorizontal = horizontalPanLockedRef?.current === true;
+                  const beforeX = surface.scrollLeft;
+                  const beforeY = surface.scrollTop;
+                  const bounds = {
+                    maxX: Math.max(0, surface.scrollWidth - surface.clientWidth),
+                    maxY: Math.max(0, surface.scrollHeight - surface.clientHeight),
+                  };
+                  const nextX = clampFlingPosition(beforeX + (lockHorizontal ? 0 : dx), bounds.maxX);
+                  const nextY = clampFlingPosition(beforeY + dy, bounds.maxY);
+                  applyPointerPan(surface, dx, dy, 1, lockHorizontal, bounds);
+                  active.samples = pushPointerPanSample(
+                    active.samples,
+                    now,
+                    nextX - beforeX,
+                    nextY - beforeY,
+                  );
+                }
               } else {
                 const elapsed = now - previousCenter.at;
                 const settings = scrollSettingsRef.current;

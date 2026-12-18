@@ -132,6 +132,18 @@ export function didTwoFingerGestureChangeZoom(startDistance: number, currentDist
   return Math.abs(currentDistance - startDistance) > Math.max(4, startDistance * 0.02);
 }
 
+/** Ignore contact-placement jitter before Android starts translating a two-finger pan. */
+export const ANDROID_TWO_FINGER_PAN_START_SLOP_PX = 8;
+export function didAndroidTwoFingerPanCrossSlop(
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number,
+): boolean {
+  if (![startX, startY, currentX, currentY].every(Number.isFinite)) return false;
+  return Math.hypot(currentX - startX, currentY - startY) >= ANDROID_TWO_FINGER_PAN_START_SLOP_PX;
+}
+
 /** Keep ordinary pointer checks, with the Windows Wacom pen-tip fallback. */
 export function canStartPointerPan(input: {
   pointerType: string;

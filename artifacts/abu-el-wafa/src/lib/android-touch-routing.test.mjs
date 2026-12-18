@@ -81,6 +81,9 @@ test('two-finger Android gestures cancel finger ink but cannot interrupt active 
   assert.match(inputMode, /contact\.target\.dispatchEvent\(new PointerEvent\('pointercancel'/);
   assert.match(annotation, /const cancelPointer = \(e: React\.PointerEvent<SVGSVGElement>\) => \{[\s\S]*?draftRef\.current = null;[\s\S]*?setDraft\(null\)/);
   assert.match(inputMode, /setPinchZoomActive\(true\)/);
+  assert.match(inputMode, /if \(!active\.panStarted && didAndroidTwoFingerPanCrossSlop\([\s\S]*?active\.startCenter\.x[\s\S]*?center\.x[\s\S]*?active\.samples = \[\{ at: now, x: 0, y: 0 \}\]/);
+  assert.match(inputMode, /if \(active\.panStarted\) \{[\s\S]*?applyPointerPan\(surface, dx, dy, 1/);
+  assert.match(inputMode, /touches\.current\.size === 2 && active\.panStarted && !active\.pinchChanged/);
 });
 
 test('pen input keeps every coalesced sample and batches SVG draft renders by frame', () => {
