@@ -34,6 +34,25 @@ test('assistant websites use a non-dimming floating panel and return to the PDF 
   assert.match(activity, /window\.setDimAmount\(0f\)/);
 });
 
+test('focused Android assistant and translation panels share titled two-corner resizing', () => {
+  assert.match(activity, /text = if \(assistantPanel\) "مساعد الذكاء الاصطناعي" else "موقع الترجمة"/);
+  assert.match(activity, /panelResizeTouchListener\(anchorRight = true\)/);
+  assert.match(activity, /panelResizeTouchListener\(anchorRight = false\)/);
+  assert.match(activity, /Gravity\.BOTTOM or Gravity\.RIGHT/);
+  assert.match(activity, /Gravity\.BOTTOM or Gravity\.LEFT/);
+  assert.match(activity, /startWidth \+ \(event\.rawX - startX\)\.toInt\(\)/);
+  assert.match(activity, /startWidth - \(event\.rawX - startX\)\.toInt\(\)/);
+  assert.match(activity, /panelX = if \(anchorRight\) startXPosition else \(fixedRight - panelWidth\)/);
+});
+
+test('Windows focused translation and assistant windows are both natively resizable', () => {
+  const rust = readFileSync(new URL('../../src-tauri/src/scientific_browser.rs', import.meta.url), 'utf8');
+  assert.match(rust, /\.title\(if focused_panel \{ "موقع الترجمة/);
+  assert.match(rust, /fn open_assistant_panel[\s\S]*?\.resizable\(true\)/);
+  assert.match(rust, /\.title\(if focused_panel[\s\S]*?\.resizable\(true\)/);
+  assert.match(rust, /pub async fn browser_minimize[\s\S]*?assistant-panel-minimized[\s\S]*?browser-panel-minimized/);
+});
+
 test('focused website panels hide the address field and remain closable and resizable', () => {
   assert.match(bridge, /fun open\(url: String\?, focusedPanel: Boolean, width: Int, height: Int, x: Int, y: Int\)/);
   assert.match(bridge, /EXTRA_FOCUSED_PANEL, focusedPanel/);

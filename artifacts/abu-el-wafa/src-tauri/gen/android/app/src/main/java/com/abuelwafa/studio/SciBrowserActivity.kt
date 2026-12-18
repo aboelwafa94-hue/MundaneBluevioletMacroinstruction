@@ -113,6 +113,9 @@ open class SciBrowserActivity : AppCompatActivity() {
     val minimize = barButton("—", if (assistantPanel) "تصغير المساعد إلى فقاعة فوق الملف" else "تصغير المتصفح إلى فقاعة فوق الملف") { minimizePanel() }.apply {
       minimumWidth = dp(48)
     }
+    if (focusedPanel) {
+      listOf(close, minimize, backButton, reload).forEach { it.minimumWidth = dp(44) }
+    }
     val moveHandle = TextView(this).apply {
       text = "⠿"
       textSize = 20f
@@ -121,6 +124,17 @@ open class SciBrowserActivity : AppCompatActivity() {
       contentDescription = "حرّك النافذة العائمة"
       visibility = if (focusedPanel) View.VISIBLE else View.GONE
       setOnTouchListener(panelMoveTouchListener())
+    }
+    val panelTitle = TextView(this).apply {
+      text = if (assistantPanel) "مساعد الذكاء الاصطناعي" else "موقع الترجمة"
+      textSize = 13f
+      maxLines = 1
+      ellipsize = android.text.TextUtils.TruncateAt.END
+      gravity = Gravity.CENTER_VERTICAL
+      setPadding(dp(8), 0, dp(8), 0)
+      setTextColor(Color.WHITE)
+      contentDescription = text
+      visibility = if (focusedPanel) View.VISIBLE else View.GONE
     }
     urlField = EditText(this).apply {
       setSingleLine()
@@ -140,6 +154,7 @@ open class SciBrowserActivity : AppCompatActivity() {
     bar.addView(close)
     if (focusedPanel) bar.addView(minimize)
     if (focusedPanel) bar.addView(moveHandle, LinearLayout.LayoutParams(dp(36), ViewGroup.LayoutParams.MATCH_PARENT))
+    if (focusedPanel) bar.addView(panelTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
     bar.addView(backButton)
     if (!focusedPanel) bar.addView(forwardButton)
     bar.addView(reload)
@@ -157,16 +172,26 @@ open class SciBrowserActivity : AppCompatActivity() {
     val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     val content = FrameLayout(this)
     content.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    val resize = TextView(this).apply {
+    val resizeRight = TextView(this).apply {
       text = "◢"
       textSize = 18f
       gravity = Gravity.CENTER
       setTextColor(Color.LTGRAY)
-      contentDescription = "غيّر عرض وارتفاع الصفحة"
+      contentDescription = "غيّر عرض وارتفاع النافذة من اليمين"
       visibility = if (focusedPanel) View.VISIBLE else View.GONE
-      setOnTouchListener(panelResizeTouchListener())
+      setOnTouchListener(panelResizeTouchListener(anchorRight = true))
     }
-    content.addView(resize, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.RIGHT))
+    val resizeLeft = TextView(this).apply {
+      text = "◣"
+      textSize = 18f
+      gravity = Gravity.CENTER
+      setTextColor(Color.LTGRAY)
+      contentDescription = "غيّر عرض وارتفاع النافذة من اليسار"
+      visibility = if (focusedPanel) View.VISIBLE else View.GONE
+      setOnTouchListener(panelResizeTouchListener(anchorRight = false))
+    }
+    content.addView(resizeRight, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.BOTTOM or Gravity.RIGHT))
+    content.addView(resizeLeft, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.BOTTOM or Gravity.LEFT))
     root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 8))
     root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -278,28 +303,48 @@ open class SciBrowserActivity : AppCompatActivity() {
     }
   }
 
-  private fun panelResizeTouchListener(): View.OnTouchListener {
+  private fun panelResizeTouchListener(anchorRight: Boolean): View.OnTouchListener {
     var startX = 0f
     var startY = 0f
     var startWidth = 0
     var startHeight = 0
+    var startXPosition = 0
+    var startYPosition = 0
     return View.OnTouchListener { _, event ->
       if (!focusedPanel) return@OnTouchListener false
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
+          val metrics = resources.displayMetrics
           startX = event.rawX
           startY = event.rawY
           startWidth = panelWidth
           startHeight = panelHeight
+          startXPosition = if (panelPositioned) panelX else ((metrics.widthPixels - panelWidth) / 2).coerceAtLeast(0)
+          startYPosition = if (panelPositioned) panelY else ((metrics.heightPixels - panelHeight) / 2).coerceAtLeast(0)
           true
         }
         MotionEvent.ACTION_MOVE -> {
           val metrics = resources.displayMetrics
-          val maxWidth = (metrics.widthPixels * 0.97f).toInt()
-          val maxHeight = (metrics.heightPixels * 0.94f).toInt()
-          panelWidth = (startWidth + (event.rawX - startX).toInt()).coerceIn(minOf(dp(320), maxWidth), maxWidth)
+          val fixedRight = startXPosition + startWidth
+          val widthRoom = if (anchorRight) metrics.widthPixels - startXPosition else fixedRight
+          val maxWidth = minOf((metrics.widthPixels * 0.97f).toInt(), widthRoom).coerceAtLeast(1)
+          val requestedWidth = if (anchorRight) {
+            startWidth + (event.rawX - startX).toInt()
+          } else {
+            startWidth - (event.rawX - startX).toInt()
+          }
+          panelWidth = requestedWidth.coerceIn(minOf(dp(320), maxWidth), maxWidth)
+          panelX = if (anchorRight) startXPosition else (fixedRight - panelWidth).coerceIn(0, metrics.widthPixels - panelWidth)
+          val maxHeight = minOf((metrics.heightPixels * 0.94f).toInt(), metrics.heightPixels - startYPosition).coerceAtLeast(1)
           panelHeight = (startHeight + (event.rawY - startY).toInt()).coerceIn(minOf(dp(380), maxHeight), maxHeight)
+          panelY = startYPosition
+          panelPositioned = true
           window.setLayout(panelWidth, panelHeight)
+          val params = window.attributes
+          params.gravity = Gravity.TOP or Gravity.LEFT
+          params.x = panelX
+          params.y = panelY
+          window.attributes = params
           true
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true

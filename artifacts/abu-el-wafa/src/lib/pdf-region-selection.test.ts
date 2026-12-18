@@ -23,7 +23,8 @@ test('PDF selection uses a drawn region and falls back to OCR on that region onl
 test('selection hides the translator sheet and restores it only for dictionary lookup', () => {
   const workspace = readSource('src/pages/workspace.tsx');
   assert.match(workspace, /onStartSelection=\{\(\) => \{\s*setTranslatorOpen\(false\);\s*setTranslatorSelectionActive\(true\)/);
-  assert.match(workspace, /onTranslatorUseDictionary=\{\(text, source\) => \{\s*handleTranslatorTextSelected\(text, source\);\s*setTranslatorSelectionActive\(false\);\s*setTranslatorForceOcr\(false\);\s*setTranslatorOpen\(true\)/);
+  assert.match(workspace, /const useDictionaryFromPage = useCallback\(\(text: string, source: 'pdf-text' \| 'ocr'\) => \{\s*handleTranslatorTextSelected\(text, source\);\s*setTranslatorSelectionActive\(false\);\s*setTranslatorForceOcr\(false\);\s*setTranslatorOpen\(true\)/);
+  assert.match(workspace, /onTranslatorUseDictionary=\{useDictionaryFromPage\}/);
   assert.match(workspace, /case 'ocr-selection': startOcrSelection\(\); break/);
   assert.match(workspace, /const startOcrSelection = useCallback\(\(\) => \{\s*if \(meta\?\.kind !== 'pdf' \|\| layer !== 'page'\) return;\s*setTranslatorOpen\(false\);\s*setTranslatorSelectionActive\(true\);\s*setTranslatorForceOcr\(true\)/);
   assert.match(workspace, /translatorForceOcr=\{translatorForceOcr\}/);

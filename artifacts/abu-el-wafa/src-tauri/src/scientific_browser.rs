@@ -528,7 +528,7 @@ mod platform {
       guard.browser_minimized = false;
     }
     let window = WindowBuilder::new(&app, WINDOW_LABEL)
-      .title(if focused_panel { "صفحة داخلية · Abu El Wafa Studio" } else { "المتصفح العلمي · Abu El Wafa Studio" })
+      .title(if focused_panel { "موقع الترجمة · Abu El Wafa Studio" } else { "المتصفح العلمي · Abu El Wafa Studio" })
       .inner_size(if focused_panel { 940.0 } else { 1180.0 }, if focused_panel { 760.0 } else { 780.0 })
       .min_inner_size(420.0, 480.0)
       .resizable(true)

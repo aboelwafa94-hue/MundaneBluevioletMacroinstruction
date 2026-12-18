@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { Globe2, Sparkles } from 'lucide-react';
+import { Languages, Sparkles } from 'lucide-react';
 
 type PanelKind = 'assistant' | 'browser';
 type Point = { x: number; y: number };
@@ -96,8 +96,8 @@ export function SitePanelBubbles({ bubbles }: { bubbles: PanelBubble[] }) {
         const index = bubbles.filter((item) => item.visible).findIndex((item) => item.kind === bubble.kind);
         const point = pointFor(bubble.kind, index);
         const assistant = bubble.kind === 'assistant';
-        const label = assistant ? 'المساعد' : 'المتصفح';
-        const Icon = assistant ? Sparkles : Globe2;
+        const label = assistant ? 'المساعد الذكي' : 'الترجمة';
+        const Icon = assistant ? Sparkles : Languages;
         return (
           <button
             key={bubble.kind}

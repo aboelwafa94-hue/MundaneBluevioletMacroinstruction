@@ -36,6 +36,7 @@ test('native assistants use an isolated persistent HTTPS browser profile', () =>
   assert.match(launch, /restoreScientificBrowserPanel/);
   assert.match(launch, /invoke\('browser_restore', \{ assistant \}\)/);
   assert.match(bubbles, /onPointerDown/);
+  assert.match(bubbles, /const label = assistant \? 'المساعد الذكي' : 'الترجمة'/);
   assert.match(bubbles, /localStorage\.setItem\(STORAGE_KEY/);
   assert.match(workspace, /aew:browser-panel-minimized/);
   assert.match(workspace, /restoreBrowserBubble/);
