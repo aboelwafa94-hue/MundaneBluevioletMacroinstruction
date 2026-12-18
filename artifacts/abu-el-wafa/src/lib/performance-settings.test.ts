@@ -58,6 +58,11 @@ test('render sharpness caps at the device ratio and the quality ceiling', () => 
   assert.equal(renderMaxDprForQuality('economy', 2.4), 1.5);
   assert.equal(renderMaxDprForQuality('balanced', 2.4), 2);
   assert.equal(renderMaxDprForQuality('balanced', 1), 1);
+  assert.equal(renderMaxDprForQuality('balanced', 2.4, true), 2.4,
+    'Android balanced quality may use the screen pixel ratio up to 2.5');
+  assert.equal(renderMaxDprForQuality('balanced', 3, true), 2.5);
+  assert.equal(renderMaxDprForQuality('balanced', 3, false), 2,
+    'Windows and web keep the existing rendering ceiling');
   assert.equal(renderMaxDprForQuality('economy', 1.3), 1.3);
   assert.equal(renderMaxDprForQuality('balanced', Number.NaN), 1);
   assert.equal(renderMaxDprForQuality('balanced', 0), 1);

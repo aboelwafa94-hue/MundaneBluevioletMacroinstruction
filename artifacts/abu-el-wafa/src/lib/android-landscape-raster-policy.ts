@@ -1,5 +1,8 @@
+import { ANDROID_PDF_CACHE_MAX_BYTES } from './pdf-memory-budget';
+
 export const ANDROID_LANDSCAPE_FULL_PAGE_ZOOM_LIMIT = 2.5;
 export const ANDROID_BASE_FULL_PAGE_PIXEL_LIMIT = 6_000_000;
+export const ANDROID_HIGH_MEMORY_PAGE_PIXEL_LIMIT = 9_000_000;
 export const ANDROID_LANDSCAPE_MAX_FULL_PAGE_PIXELS = 24_000_000;
 export const ANDROID_LANDSCAPE_CACHE_PAGE_TARGET = 4;
 
@@ -27,9 +30,12 @@ export function androidPdfRasterPixelLimit(input: {
   cacheBudgetBytes: number;
 }): number {
   if (!input.androidRuntime) return ANDROID_BASE_FULL_PAGE_PIXEL_LIMIT;
+  const pagePixelFloor = input.cacheBudgetBytes >= ANDROID_PDF_CACHE_MAX_BYTES
+    ? ANDROID_HIGH_MEMORY_PAGE_PIXEL_LIMIT
+    : ANDROID_BASE_FULL_PAGE_PIXEL_LIMIT;
   if (!input.landscape || !Number.isFinite(input.scale)
     || input.scale > ANDROID_LANDSCAPE_FULL_PAGE_ZOOM_LIMIT) {
-    return ANDROID_BASE_FULL_PAGE_PIXEL_LIMIT;
+    return pagePixelFloor;
   }
   return androidLandscapeFullPagePixelLimit(input.cacheBudgetBytes);
 }

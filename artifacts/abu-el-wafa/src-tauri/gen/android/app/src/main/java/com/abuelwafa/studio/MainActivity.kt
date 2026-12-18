@@ -18,6 +18,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -36,10 +38,13 @@ class MainActivity : TauriActivity() {
   private var sitePanelReceiver: BroadcastReceiver? = null
   private val pendingSitePanelScripts = mutableListOf<String>()
   private var mainActivityResumed = false
+  private var mainActivityStarted = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    requestPeakRefreshRate()
+    restoreKeepScreenOnPreference()
     registerSitePanelReceiver()
     hideStatusBarUntilSwiped()
     window.decorView.post { hideStatusBarUntilSwiped() }
@@ -73,13 +78,79 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     webView.addJavascriptInterface(SciBrowserBridge(this, webView), "AewSciBrowser")
+    webView.addJavascriptInterface(KeepScreenOnBridge(), "AewKeepScreenOn")
+  }
+
+  override fun onStart() {
+    super.onStart()
+    mainActivityStarted = true
+    restoreKeepScreenOnPreference()
+  }
+
+  override fun onStop() {
+    mainActivityStarted = false
+    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    super.onStop()
   }
 
   override fun onResume() {
     super.onResume()
     mainActivityResumed = true
+    requestPeakRefreshRate()
     hideStatusBarUntilSwiped()
     flushPendingSitePanelScripts()
+  }
+
+  /**
+   * Ask Android for the highest display mode available up to 144Hz. The OS can
+   * still choose a lower rate for battery, thermal, or user-setting reasons.
+   */
+  private fun requestPeakRefreshRate() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+    val activeDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      display
+    } else {
+      @Suppress("DEPRECATION")
+      windowManager.defaultDisplay
+    } ?: return
+    val preferredMode = activeDisplay.supportedModes
+      .filter { it.refreshRate <= MAX_REQUESTED_REFRESH_RATE }
+      .maxByOrNull { it.refreshRate } ?: return
+    val attributes = window.attributes
+    if (kotlin.math.abs(attributes.preferredRefreshRate - preferredMode.refreshRate) < 0.5f) return
+    attributes.preferredRefreshRate = preferredMode.refreshRate
+    window.attributes = attributes
+    if (isDebugBuild()) {
+      Log.i(
+        DISPLAY_PERFORMANCE_TAG,
+        "refresh requested=${preferredMode.refreshRate}Hz active=${activeDisplay.refreshRate}Hz"
+      )
+    }
+  }
+
+  private fun restoreKeepScreenOnPreference() {
+    val enabled = getSharedPreferences(KEEP_SCREEN_ON_PREFERENCES, MODE_PRIVATE)
+      .getBoolean(KEEP_SCREEN_ON_ENABLED, false)
+    applyKeepScreenOn(enabled, persist = false)
+  }
+
+  private fun applyKeepScreenOn(enabled: Boolean, persist: Boolean) {
+    if (persist) {
+      val preferences = getSharedPreferences(KEEP_SCREEN_ON_PREFERENCES, MODE_PRIVATE)
+      if (preferences.getBoolean(KEEP_SCREEN_ON_ENABLED, false) != enabled) {
+        preferences.edit().putBoolean(KEEP_SCREEN_ON_ENABLED, enabled).apply()
+      }
+    }
+    if (persist && !mainActivityStarted) return
+    val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+    if (enabled) window.addFlags(flag) else window.clearFlags(flag)
+  }
+
+  private inner class KeepScreenOnBridge {
+    @JavascriptInterface
+    fun setEnabled(enabled: Boolean) {
+      runOnUiThread { applyKeepScreenOn(enabled, persist = true) }
+    }
   }
 
   override fun onPause() {
@@ -548,6 +619,10 @@ class MainActivity : TauriActivity() {
 
   companion object {
     private const val PALM_DIAGNOSTICS_TAG = "AEW_PALM_DIAG"
+    private const val DISPLAY_PERFORMANCE_TAG = "AEW_DISPLAY"
+    private const val MAX_REQUESTED_REFRESH_RATE = 144f
+    private const val KEEP_SCREEN_ON_PREFERENCES = "aew_display_preferences"
+    private const val KEEP_SCREEN_ON_ENABLED = "keep_screen_on"
     private const val SAMPLE_INTERVAL_MS = 100L
     private const val CORRELATION_WINDOW_MS = 1000L
     private val MOTION_AXES = listOf(

@@ -38,6 +38,9 @@ import {
   defaultPerformanceSettingsForRuntime, readPerformanceSettings, writePerformanceSettings, type PerformanceSettings, type RenderQuality,
 } from '@/lib/performance-settings';
 import {
+  readAndroidKeepScreenOnPreference, saveAndroidKeepScreenOnPreference,
+} from '@/lib/android-keep-screen-on';
+import {
   clearFrameTiming, FRAME_TIMING_UPDATED_EVENT, MIN_COMPARABLE_FRAME_COUNT, readFrameTimingByQuality, readFrameTimingForQuality,
 } from '@/lib/frame-timing';
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
@@ -940,6 +943,7 @@ export default function SettingsCenterPage() {
   const [libraryDensity, setLibraryDensity] = useState<LibraryDensity>(() =>
     normalizeLibraryDensity(readJSON<{ density?: unknown }>(LIBRARY_KEY, {}).density));
   const [performance, setPerformance] = useState<PerformanceSettings>(readPerformanceSettings);
+  const [keepScreenOn, setKeepScreenOn] = useState(readAndroidKeepScreenOnPreference);
   const [frameTimingQuality, setFrameTimingQuality] = useState<RenderQuality>(() => readPerformanceSettings().renderQuality);
   const [frameTimingSelection, setFrameTimingSelection] = useState(() => readFrameTimingForQuality(frameTimingQuality));
   const [canvasBoundsCaptureEnabled, setCanvasBoundsCaptureEnabled] = useState(isPdfCanvasBoundsCaptureEnabled);
@@ -1865,6 +1869,21 @@ export default function SettingsCenterPage() {
               options={[{ value: 'library', label: t('المكتبة', 'Library') }, { value: 'last-document', label: t('آخر مستند', 'Last document') }]} />
             <p className="mt-2 text-xs text-muted-foreground">{t('عند اختيار «آخر مستند»، تحفظ المكتبة آخر مستند فُتح وتعيد فتحه في بداية الجلسة التالية.', 'When selected, the app reopens the last document in the next session.')}</p>
           </SettingCard>
+          {isAndroidTauri && (
+            <SettingCard id="keep-screen-on" title={t('سكون الشاشة', 'Screen sleep')}>
+              <ToggleField
+                testId="toggle-keep-screen-on"
+                label={t('إبقاء الشاشة نشطة', 'Keep screen on')}
+                description={t('منع الشاشة من السكون أثناء استخدام التطبيق', 'Prevent the screen from sleeping while using the app')}
+                checked={keepScreenOn}
+                onChange={(enabled) => {
+                  setKeepScreenOn(enabled);
+                  saveAndroidKeepScreenOnPreference(enabled);
+                  markSaved();
+                }}
+              />
+            </SettingCard>
+          )}
           <SettingCard id="circuit-lab-shortcut" title={t('اختصار مختبر الدوائر', 'Circuit lab shortcut')}>
             <ToggleField testId="toggle-circuit-lab-shortcut" label={t('إظهار اختصار مختبر الدوائر بجانب تبويبات المستندات', 'Show the circuit lab shortcut next to the document tabs')} checked={circuitShortcutShown} onChange={updateCircuitShortcutShown} />
           </SettingCard>
@@ -3573,7 +3592,7 @@ export default function SettingsCenterPage() {
       );
       case 'performance': return (
         <div className="space-y-3">
-          <SettingCard id="render-quality" title="جودة العرض واستخدام الذاكرة" description="يبدأ Android بتوازن أعلى؛ Windows والمتصفح يحتفظان بإعداداتهما الافتراضية.">
+          <SettingCard id="render-quality" title="جودة العرض واستخدام الذاكرة" description="على Android يطلب التطبيق أعلى معدل شاشة متاح حتى 144Hz، وتوازن أعلى يدعم كثافة رسم حتى 2.5× على الأجهزة المناسبة؛ قد يقيّد النظام المعدل حسب الطاقة والحرارة. Windows والمتصفح لا يتغيران.">
             <ChoiceButtons value={performance.renderQuality} testPrefix="render-quality" onChange={(renderQuality) => {
               const quality = renderQuality as PerformanceSettings['renderQuality'];
               setPerformance((current) => ({ ...current, renderQuality: quality }));

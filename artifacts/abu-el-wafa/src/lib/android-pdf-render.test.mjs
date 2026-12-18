@@ -11,6 +11,15 @@ const annotationLayer = readFileSync(new URL('../components/annotation-layer.tsx
 const renderCache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.url), 'utf8');
 const memoryMonitor = readFileSync(new URL('./pdf-memory-monitor.ts', import.meta.url), 'utf8');
 const nativeMemory = readFileSync(new URL('../../src-tauri/src/android_memory.rs', import.meta.url), 'utf8');
+const mainActivity = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/MainActivity.kt', import.meta.url), 'utf8');
+
+test('Android requests the highest supported display refresh rate up to 144Hz', () => {
+  assert.match(mainActivity, /MAX_REQUESTED_REFRESH_RATE = 144f/);
+  assert.match(mainActivity, /activeDisplay\.supportedModes[\s\S]*?it\.refreshRate <= MAX_REQUESTED_REFRESH_RATE[\s\S]*?maxByOrNull \{ it\.refreshRate \}/);
+  assert.match(mainActivity, /attributes\.preferredRefreshRate = preferredMode\.refreshRate/);
+  assert.match(mainActivity, /requestPeakRefreshRate\(\)/);
+  assert.match(mainActivity, /Build\.VERSION\.SDK_INT >= Build\.VERSION_CODES\.R[\s\S]*?windowManager\.defaultDisplay/);
+});
 
 test('Android reuses full rasters during slow motion and after fast motion settles', () => {
   // Rasterising into the visible canvas wipes it for the whole render, which is the
@@ -20,6 +29,7 @@ test('Android reuses full rasters during slow motion and after fast motion settl
   assert.match(pdfCanvas, /const maxPixels = androidDiagnosticsEnabled\s*\?\s*pageRasterPixelLimit\s*:\s*MAX_PIXELS/);
   assert.match(pdfCanvas, /androidPdfRasterPixelLimit\(\{/);
   assert.match(pdfCanvas, /ANDROID_MAX_PIXELS = 6_000_000/);
+  assert.match(pdfCanvas, /MAX_DPR = isAndroidTauriRuntime\(\) \? 2\.5 : 2/);
   assert.match(pdfCanvas, /MAX_BITMAP_CACHE_BYTES = 384 \* 1024 \* 1024/);
   assert.match(pdfCanvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = ANDROID_PDF_CACHE_MAX_BYTES/);
   assert.match(pdfCanvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);

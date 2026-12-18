@@ -80,8 +80,8 @@ test('custom activation area and swipe distance apply only to Android touch', ()
   assert.deepEqual(workspaceEdgeSwipeTuning(DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, true), {
     activationWidth: 36, triggerDistance: 28, horizontalDominance: 1.15,
   });
-  const unchanged = { activationWidth: 36, triggerDistance: 38, horizontalDominance: 1.25 };
-  assert.deepEqual(workspaceEdgeSwipeTuning(tuned, false), unchanged, 'Windows, desktop touch, and pen retain the existing thresholds');
+  const crossPlatform = { activationWidth: 36, triggerDistance: 30, horizontalDominance: 1.15 };
+  assert.deepEqual(workspaceEdgeSwipeTuning(tuned, false), crossPlatform, 'Windows and web use a reachable, less strict swipe threshold');
 });
 
 test('Android activation width is measured inward from either edge and stays inside the safe hit area', () => {
@@ -348,12 +348,13 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(edgeZones, /data-testid=\{`workspace-edge-swipe-\$\{edge\}`\}/);
   assert.match(edgeZones, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
   assert.match(edgeZones, /const edges: Array<\{ edge: WorkspaceFileDrawerEdge; action: WorkspaceFileDrawerAction; label: string \}> = \[\s*\{ edge: 'left'[\s\S]*?\{ edge: 'right'/);
-  assert.match(edgeZones, /pointer-events-auto absolute z-\[80\] touch-pan-y bg-transparent/);
-  assert.match(edgeZones, /android \? 'left-0' : 'left-5'/, 'Android left-edge swipe target starts at the screen edge');
-  assert.match(edgeZones, /android \? 'right-7' : 'right-5'/, 'Right edge and non-Android positions remain unchanged');
+  assert.match(edgeZones, /pointer-events-auto absolute z-\[50\] touch-pan-y bg-transparent/);
+  assert.match(edgeZones, /const swipePosition = isLeft \? 'left-0' : 'right-0'/, 'both swipe targets begin at the actual screen edge on every platform');
   assert.match(edgeZones, /height: resolveEdgeHandleHeight\(handleLengthPercent\)/);
   assert.match(edgeZones, /height: `\$\{settings\.lengthPct\}%`/);
   assert.match(workspace, /<WorkspaceEdgeZones[\s\S]*?onBegin=\{beginEdgeGesture\}/);
+  assert.match(workspace, /setPointerCapture\(event\.pointerId\)[\s\S]*?Workspace-level pointer handlers continue tracking if capture is unavailable/);
+  assert.match(workspace, /if \(edgeGesture\.current\?\.pointerId === event\.pointerId\) \{\s*moveEdgeGesture\(event\)/);
   assert.match(settings, /SettingCard id="workspace-edge-zone" title="حجم وموضع السحب والمقبض الجانبي"/);
   assert.match(settings, /slider-workspace-edge-handle-length/);
   assert.match(settings, /slider-edge-zone-length/);
@@ -411,5 +412,5 @@ test('whiteboard view does not wait for a document canvas and stable viewport si
   assert.match(workspace, /const updateBox = \(\) => \{\s*(?:if \(splitDividerDraggingRef\.current \|\| splitResizeAwaitingFitRef\.current\) return;\s*)?const w = el\.clientWidth;\s*const h = el\.clientHeight;\s*setBox\(\(current\) => current\.w === w && current\.h === h \? current : \{ w, h \}\);\s*\};\s*const ro = new ResizeObserver\(updateBox\)/);
   assert.match(workspace, /const noteRuleSpacing = Math\.max\(1, Math\.round\(\(p\.paper === 'lined' \? 26 : 18\) \* p\.zoom\)\)/);
   assert.match(workspace, /const boardRuleSpacing = Math\.max\(8, Math\.round\(p\.boardLineSpacing \* p\.boardLineScale\)\)/);
-  assert.match(workspace, /top: Math\.round\(p\.top\), left: Math\.round\(p\.left\)/);
+  assert.match(workspace, /top: Math\.round\(p\.top\),\s*left: Math\.round\(p\.left\)/);
 });

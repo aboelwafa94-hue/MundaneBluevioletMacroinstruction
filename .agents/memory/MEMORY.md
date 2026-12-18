@@ -33,6 +33,7 @@
 - [Radial tool settings access](radial-tool-settings-access.md) — preserve both arcs, independent lists, and non-overlapping pointer targets.
 - [Radial laser migration](radial-laser-migration.md) — migrate the legacy laser shortcut once; preserve its removal after the new settings revision is saved.
 - [Native build approval](native-build-approval.md) — do not build Android APKs or Windows installers unless the user explicitly asks for that build.
+- [Android keep-screen-on setting](android-keep-screen-on.md) — use an Android foreground window flag with persisted state; keep it isolated from Windows, PDF rendering, drawing, and performance behavior.
 - [Motion without input delay](motion-performance.md) — keep motion on controls and panels; never animate PDF/whiteboard canvases or ink strokes, and respect reduced motion.
 - [PDF swipe acceleration](pdf-swipe-acceleration.md) — keep Android finger tracking 1:1; use momentum for long travel and preserve the custom pen/palm/pinch route.
 - [PPTX touch gestures](pptx-touch-gesture-routing.md) — single-touch slide swipes must preserve multi-touch zoom and keep Android stylus writing out of navigation.

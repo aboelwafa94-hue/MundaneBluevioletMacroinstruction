@@ -52,7 +52,7 @@ test('Android yields visible cache-miss previews during motion and prioritizes c
   assert.match(canvas, /isAppScrollRenderHeld\(\)\s*&&\s*shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\), kind\)/);
   assert.match(renderScheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*if \(kind === 'motion-preview'\) return priority > 1 \|\| isAppInteractionRenderHeld\(\);\s*return true;/);
   assert.match(canvas, /if \(androidDiagnosticsEnabled && isAppScrollRenderHeld\(\) && !pageJumpPreviewRef\.current\) \{\s*retryAfterHoldRef\.current = true;\s*return;\s*\}/);
-  assert.match(canvas, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&& isAppScrollRenderHeld\(\)\s*&& motionPreviewPriorityRef\.current <= 1/);
+  assert.match(canvas, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&& \(motionRequested \|\| isAppScrollRenderHeld\(\)\)\s*&& motionPreviewPriorityRef\.current <= 1/);
   assert.match(canvas, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*pageJumpPreviewRef\.current\s*\|\|\s*\(isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current <= 1/);
   assert.match(canvas, /cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
@@ -101,8 +101,8 @@ test('Android glide coalesces duplicate visible-range work into its frame measur
   const start = workspace.indexOf('const onScroll = useCallback(() => {');
   const end = workspace.indexOf('useEffect(() => () => cancelAnimationFrame(rafId.current)', start);
   const body = workspace.slice(start, end);
-  assert.match(body, /if \(!androidAutoInputRouting \|\| !androidFlingRenderHoldRef\.current\) \{\s*const rangeSyncStartedAt = .*?;\s*syncVisibleRangeOnScroll\(\);/,
-    'Android fling skips the duplicate immediate range calculation');
+  assert.match(body, /shouldSyncVisibleRangeImmediately\(\s*androidAutoInputRouting,\s*androidDragRenderHoldRef\.current,\s*androidFlingRenderHoldRef\.current,\s*\)\) \{\s*const rangeSyncStartedAt = .*?;\s*syncVisibleRangeOnScroll\(\);/,
+    'Android drag and fling skip duplicate immediate range calculations');
   assert.match(body, /if \(rafId\.current\) return;\s*rafId\.current = requestAnimationFrame\(\(\) => \{\s*rafId\.current = 0;\s*const frameMeasureStartedAt = .*?;\s*measure\(\);/,
     'the coalesced frame measurement still updates the visible page window');
 });

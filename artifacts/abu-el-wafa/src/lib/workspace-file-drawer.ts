@@ -61,7 +61,7 @@ export function normalizeWorkspaceFileDrawerSettings(value: unknown): WorkspaceF
 
 export function workspaceEdgeSwipeTuning(settings: WorkspaceFileDrawerSettings, androidTouch: boolean) {
   if (!androidTouch) {
-    return { activationWidth: 36, triggerDistance: 38, horizontalDominance: 1.25 };
+    return { activationWidth: 36, triggerDistance: 30, horizontalDominance: 1.15 };
   }
   return {
     activationWidth: settings.androidTouchZone === 'narrow' ? 18 : settings.androidTouchZone === 'balanced' ? 27 : 36,

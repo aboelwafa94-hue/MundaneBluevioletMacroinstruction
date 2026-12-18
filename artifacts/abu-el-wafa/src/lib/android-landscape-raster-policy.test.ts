@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ANDROID_BASE_FULL_PAGE_PIXEL_LIMIT,
+  ANDROID_HIGH_MEMORY_PAGE_PIXEL_LIMIT,
   ANDROID_LANDSCAPE_FULL_PAGE_ZOOM_LIMIT,
   androidLandscapeFullPagePixelLimit,
   androidPdfRasterPixelLimit,
@@ -33,7 +34,7 @@ test('full-page raster eligibility covers fit and zoom through 250 percent only 
   }), false);
 });
 
-test('non-landscape and high-zoom rasters keep the existing bounded pixel limit', () => {
+test('Android uses the 2K pixel budget only with the full high-memory cache', () => {
   assert.equal(androidPdfRasterPixelLimit({
     androidRuntime: false,
     landscape: true,
@@ -46,6 +47,18 @@ test('non-landscape and high-zoom rasters keep the existing bounded pixel limit'
     scale: 2,
     cacheBudgetBytes: 256 * MIB,
   }), ANDROID_BASE_FULL_PAGE_PIXEL_LIMIT);
+  assert.equal(androidPdfRasterPixelLimit({
+    androidRuntime: true,
+    landscape: false,
+    scale: 2,
+    cacheBudgetBytes: 512 * MIB,
+  }), ANDROID_HIGH_MEMORY_PAGE_PIXEL_LIMIT);
+  assert.equal(androidPdfRasterPixelLimit({
+    androidRuntime: true,
+    landscape: true,
+    scale: 2.5,
+    cacheBudgetBytes: 512 * MIB,
+  }), 24_000_000, 'landscape keeps its existing memory-aware full-page ceiling');
   assert.equal(androidPdfRasterPixelLimit({
     androidRuntime: true,
     landscape: true,

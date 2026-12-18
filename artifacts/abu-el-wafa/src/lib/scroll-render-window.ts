@@ -4,6 +4,9 @@ export interface RenderWindowPadding { back: number; fwd: number }
 export const BASE_RENDER_PADDING = 1;
 export const MAX_RENDER_AHEAD = 5;
 export const ANDROID_MOTION_PREVIEW_PADDING: RenderWindowPadding = { back: 1, fwd: 1 };
+/** Motion previews preserve page detail without allocating full-resolution rasters. */
+export const ANDROID_MOTION_PREVIEW_MAX_WIDTH = 480;
+export const ANDROID_MOTION_PREVIEW_MAX_PIXELS = 460_800;
 /** Enter fast scroll mode at or above this speed (px/ms). */
 export const FAST_SCROLL_SPEED = 0.8;
 /** Leave fast scroll mode below this speed to prevent quality flicker. */
@@ -55,6 +58,25 @@ export const NO_RENDER_PADDING: RenderWindowPadding = { back: 0, fwd: 0 };
 /** Keep the continuous Android preview window stable throughout active motion. */
 export function androidMotionRenderPadding(continuousPdfMotion: boolean): RenderWindowPadding {
   return continuousPdfMotion ? ANDROID_MOTION_PREVIEW_PADDING : NO_RENDER_PADDING;
+}
+
+/** Bounded raster scale for visible Android pages while finger/fling motion is active. */
+export function androidMotionPreviewScale(pageWidth: number, pageHeight: number): number | null {
+  if (![pageWidth, pageHeight].every(Number.isFinite) || pageWidth <= 0 || pageHeight <= 0) return null;
+  return Math.min(
+    1,
+    ANDROID_MOTION_PREVIEW_MAX_WIDTH / pageWidth,
+    Math.sqrt(ANDROID_MOTION_PREVIEW_MAX_PIXELS / (pageWidth * pageHeight)),
+  );
+}
+
+/** Avoid duplicate synchronous page-range work; the frame measurement still runs. */
+export function shouldSyncVisibleRangeImmediately(
+  androidAutoRouting: boolean,
+  androidDragHeld: boolean,
+  androidFlingHeld: boolean,
+): boolean {
+  return !androidAutoRouting || (!androidDragHeld && !androidFlingHeld);
 }
 
 /** The "pre-render nearby pages" toggle: off trims the window to the visible range. */

@@ -57,12 +57,17 @@ export function normalizePerformanceSettings(
 
 /**
  * Raster sharpness cap per quality mode: never above the device's own pixel
- * ratio, so low-DPR screens do not render oversized bitmaps, and high-DPR
- * tablets get up to 1.5x (economy) or 2x (balanced).
+ * ratio, so low-DPR screens do not render oversized bitmaps. Balanced Android
+ * devices can use up to 2.5x; other balanced screens remain capped at 2x.
  */
-export function renderMaxDprForQuality(quality: RenderQuality, devicePixelRatio: number): number {
+export function renderMaxDprForQuality(
+  quality: RenderQuality,
+  devicePixelRatio: number,
+  androidApp = isAndroidTauriRuntime(),
+): number {
   const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
-  return Math.min(dpr, quality === 'balanced' ? 2 : 1.5);
+  const qualityLimit = quality === 'balanced' ? (androidApp ? 2.5 : 2) : 1.5;
+  return Math.min(dpr, qualityLimit);
 }
 
 export function readPerformanceSettings(): PerformanceSettings {

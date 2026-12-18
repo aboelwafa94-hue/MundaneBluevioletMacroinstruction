@@ -3,8 +3,10 @@ name: Workspace drawer input priority
 description: Stacking order between workspace drawers and edge-swipe targets.
 ---
 
-When either file drawer is open, it must sit above workspace edge-swipe hit areas; otherwise an edge target can capture pointer-down before a visible book card or drag handle.
+Keep workspace toolbar buttons above edge-swipe hit areas so users can open a drawer reliably. When either file drawer is open, it must sit above both layers; otherwise an edge target can capture pointer-down before a visible book card or drag handle.
 
-**Why:** The library drawer already followed this stacking rule, but the open-documents drawer was below the edge targets, which could intercept drags near the screen edge.
+Place both swipe strips against the actual screen boundary, and make the settings preview use that same geometry; an inset strip misses gestures that begin at the edge.
 
-**How to apply:** Keep both open drawers above the edge targets, while leaving the transparent edge zones active when drawers are closed. Verify whole-card drags and edge swipes separately.
+**Why:** Edge hit areas previously interfered with visible controls near the edge, making the file sidebar harder to open; drawers also need to receive input before edge gestures once open.
+
+**How to apply:** Keep toolbar click targets above the edge zones and both open drawers above the zones; leave transparent edge zones active when drawers are closed. Verify toolbar open/close, whole-card drags, and edge swipes separately.

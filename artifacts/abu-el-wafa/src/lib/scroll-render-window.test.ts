@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, fitModePageRenderPriority,
+  ANDROID_MOTION_PREVIEW_MAX_PIXELS, ANDROID_MOTION_PREVIEW_MAX_WIDTH,
+  BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionPreviewScale, androidMotionRenderPadding,
+  fitModePageRenderPriority,
   isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors,
-  renderWindowPadding, settledPreviewRenderPriority, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
+  renderWindowPadding, settledPreviewRenderPriority, shouldGeneratePdfQuickPreview, shouldSyncVisibleRangeImmediately,
+  smoothScrollSpeed,
 } from './scroll-render-window';
 
 const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
@@ -118,6 +121,28 @@ test('continuous PDF motion keeps a stable one-page preview window on each side'
     'measurement must not clear the preview window while motion is active');
   assert.match(measure, /:\s*renderWindowForNeighbors\(/,
     'the existing non-Android render-window path must stay unchanged');
+});
+
+test('Android motion previews retain detail under a bounded pixel budget', () => {
+  const a4Scale = androidMotionPreviewScale(595, 842);
+  assert.ok(a4Scale && a4Scale > 160 / 595, 'motion previews exceed the persisted 160px thumbnail');
+  const tallPageScale = androidMotionPreviewScale(300, 10_000);
+  assert.ok(tallPageScale);
+  assert.ok(Math.floor(300 * tallPageScale) <= ANDROID_MOTION_PREVIEW_MAX_WIDTH);
+  assert.ok(Math.floor(300 * tallPageScale) * Math.floor(10_000 * tallPageScale) <= ANDROID_MOTION_PREVIEW_MAX_PIXELS);
+  assert.equal(androidMotionPreviewScale(0, 842), null);
+  assert.match(canvas, /visibleMotionPreview \? ANDROID_MOTION_PREVIEW_MAX_WIDTH : undefined/,
+    'the higher-resolution motion image is kept in the bounded memory cache');
+  assert.match(canvas, /const canUpgradeMotionPreview = visibleMotionPreview[\s\S]*?paintedFrameRef\.current === 'preview'/,
+    'a cached 160px thumbnail can be replaced by the motion-quality preview');
+});
+
+test('Android motion coalesces visible-range work to one display-frame measurement', () => {
+  assert.equal(shouldSyncVisibleRangeImmediately(true, true, false), false, 'finger drag uses the coalesced frame measurement');
+  assert.equal(shouldSyncVisibleRangeImmediately(true, false, true), false, 'released glide uses the coalesced frame measurement');
+  assert.equal(shouldSyncVisibleRangeImmediately(true, false, false), true, 'idle Android scrolling remains immediate');
+  assert.equal(shouldSyncVisibleRangeImmediately(false, true, true), true, 'web and Windows retain their existing behavior');
+  assert.match(workspace, /shouldSyncVisibleRangeImmediately\(\s*androidAutoInputRouting,\s*androidDragRenderHoldRef\.current,\s*androidFlingRenderHoldRef\.current,/);
 });
 
 test('Android scroll settling waits for active contact release before resuming background work', () => {

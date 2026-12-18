@@ -34,13 +34,13 @@ test('mini preview geometry: fullscreen has no header and a taller swipe area th
   assert.equal(full.header, 0);
   assert.ok(normal.header > 0);
   assert.ok(full.left.h > normal.left.h);
-  assert.equal(normal.left.x, 28 / 1000);
-  assert.equal(normal.right.x, 1 - 48 / 1000);
+  assert.equal(normal.left.x, 0);
+  assert.equal(normal.right.x, 1 - 20 / 1000);
   assert.equal(normal.left.w, 20 / 1000);
   const desktop = resolveEdgeZoneFrame(1000, 800, false, s, EDGE_ZONE_DESKTOP_SIDE_INSET_PX);
-  assert.equal(desktop.left.x, 20 / 1000);
-  assert.equal(desktop.right.x, 1 - 40 / 1000);
-  assert.equal(EDGE_ZONE_SIDE_INSET_PX, 28);
+  assert.equal(desktop.left.x, 0);
+  assert.equal(desktop.right.x, 1 - 20 / 1000);
+  assert.equal(EDGE_ZONE_SIDE_INSET_PX, 0);
 });
 
 test('mini preview is always shown in the card and dims disabled edges', () => {

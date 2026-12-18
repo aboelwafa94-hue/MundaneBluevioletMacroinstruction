@@ -34,11 +34,11 @@ test('Android canvas starts empty and uses explicit painted state for placeholde
     'Android must not inherit the browser canvas default size of 300 by 150');
   assert.match(body, /androidRuntime\s*\?\s*paintedFrameRef\.current !== 'empty'/,
     'Android cache lookup must not mistake intrinsic canvas dimensions for rendered pixels');
-  const previewStart = src.indexOf('const quickPreview = async () => {');
+  const previewStart = src.indexOf('const quickPreview = async (motionRequested = false) => {');
   const previewEnd = src.indexOf('    // During Android motion, fill visible cache misses', previewStart);
   const previewBody = src.slice(previewStart, previewEnd);
-  assert.match(previewBody, /androidDiagnosticsEnabled\s*\?\s*paintedFrameRef\.current !== 'empty'/,
-    'Android preview generation must be allowed for a newly mounted canvas');
+  assert.match(previewBody, /androidDiagnosticsEnabled\s*\?\s*paintedFrameRef\.current !== 'empty' && !canUpgradeMotionPreview/,
+    'Android preview generation must be allowed for a new canvas or to improve a cached thumbnail');
 });
 
 test('PDF pages without cached pixels keep a white fallback behind the target page', () => {
@@ -112,25 +112,25 @@ test('thumbnail work uses the shared cache budget and queued priority ordering',
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);
 });
 
-test('Android motion renders tiny previews for visible cache misses and defers full rasters', () => {
+test('Android motion renders bounded detailed previews for visible cache misses and defers full rasters', () => {
   assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled[\s\S]*?isAppScrollRenderHeld\(\)[\s\S]*?motionPreviewPriorityRef\.current <= 1[\s\S]*?shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
   assert.match(src, /const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef\.current;/);
   assert.match(src, /const visibleMotionPreview = androidDiagnosticsEnabled[\s\S]*?motionPreviewPriorityRef\.current <= 1[\s\S]*?!isAppInteractionRenderHeld\(\)[\s\S]*?!isAppPinchZoomActive\(\);/);
   assert.match(src, /const allowMotionPreview = directPageJumpPreview \|\| visibleMotionPreview;/);
   assert.match(src, /if \(androidDiagnosticsEnabled && isAppScrollRenderHeld\(\) && !allowMotionPreview\) return;/);
-  assert.match(src, /const requestVisibleMotionPreview = \(\) => \{[\s\S]*?motionPreviewPriorityRef\.current > 1[\s\S]*?void quickPreview\(\);/);
+  assert.match(src, /const requestVisibleMotionPreview = \(\) => \{[\s\S]*?motionPreviewPriorityRef\.current > 1[\s\S]*?void quickPreview\(true\);/);
   assert.match(src, /if \(androidRuntime && isAppScrollRenderHeld\(\) && motionPreviewPriority <= 1\) \{\s*motionPreviewRequestRef\.current\?\.\(\);/);
   assert.match(src, /pageJumpPreviewRef\.current \? 'page-jump' : 'full'/);
   assert.doesNotMatch(src, /motionPreviewCanvasRef|motionOverlayReady|fastMotionPreview/,
     'fast motion must not put a downsampled overlay over an already sharp page');
   assert.doesNotMatch(src, /drawImage\(current, 0, 0, target\.width, target\.height\)/,
     'a full page raster must not be copied into a low-resolution motion layer');
-  const previewStart = src.indexOf('const quickPreview = async () => {');
+  const previewStart = src.indexOf('const quickPreview = async (motionRequested = false) => {');
   const previewEnd = src.indexOf('    // During Android motion, fill visible cache misses', previewStart);
   const previewBody = src.slice(previewStart, previewEnd);
   assert.match(previewBody, /previewTask\.onContinue =[\s\S]*?schedulePdfRenderContinuation/,
-    'low-resolution preview rendering must yield through presented frames during motion');
+    'bounded preview rendering must yield through presented frames during motion');
   assert.match(previewBody, /source: visibleMotionPreview \? 'motion-preview' : 'generated-preview'/,
     'runtime diagnostics must identify an on-demand motion preview');
   assert.match(previewBody, /motionActive: androidDiagnosticsEnabled\s*&&\s*scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS/,
@@ -168,14 +168,14 @@ test('PDF page fallback is white while browser loading treatment stays separate'
 });
 
 test('a successfully painted quick preview is visible before the full raster finishes', () => {
-  const start = src.indexOf('const quickPreview = async () => {');
+  const start = src.indexOf('const quickPreview = async (motionRequested = false) => {');
   const end = src.indexOf('    // During Android motion, fill visible cache misses', start);
   const body = src.slice(start, end);
   assert.match(body, /context\.drawImage\(small, 0, 0\);[\s\S]*?setBusy\(false\);/);
 });
 
 test('a preview claims one render slot and releases that same slot once', () => {
-  const start = src.indexOf('const quickPreview = async () => {');
+  const start = src.indexOf('const quickPreview = async (motionRequested = false) => {');
   const end = src.indexOf('    // During Android motion, fill visible cache misses', start);
   assert.ok(start >= 0 && end > start, 'quick preview body must be present');
   const body = src.slice(start, end);

@@ -92,10 +92,10 @@ export function resolveEdgeZonePreviewBox(settings: EdgeZoneSettings): { widthPx
 
 /** Height of the workspace header (h-10), present in normal mode and hidden in fullscreen. */
 export const WORKSPACE_HEADER_HEIGHT_PX = 40;
-/** Distance of the swipe strip from the screen side edge (1.75rem). */
-export const EDGE_ZONE_SIDE_INSET_PX = 28;
-/** Desktop and browser workspace inset retained from the original edge zone. */
-export const EDGE_ZONE_DESKTOP_SIDE_INSET_PX = 20;
+/** Swipe strips start at the screen edge so a gesture begun at the edge is received. */
+export const EDGE_ZONE_SIDE_INSET_PX = 0;
+/** Desktop and browser strips also start at the screen edge. */
+export const EDGE_ZONE_DESKTOP_SIDE_INSET_PX = 0;
 
 export type EdgeZoneFrameRect = { x: number; y: number; w: number; h: number };
 

@@ -17,12 +17,11 @@ test('workspace scroller opts out of overscroll glow and scroll chaining', () =>
 });
 
 
-// Edge hit targets stay visually transparent on every platform to avoid
-// repaint shimmer over the changing PDF page.
-test('edge-swipe zones remain transparent and keep the platform-specific inset', () => {
+// Edge hit targets stay visually transparent and start at the physical screen
+// boundary so a swipe begun at the edge can reach them on every platform.
+test('edge-swipe zones remain transparent and use shared edge geometry', () => {
   const edgeZones = readFileSync(new URL('../components/workspace-edge-zones.tsx', import.meta.url), 'utf8');
-  assert.match(edgeZones, /android \? 'left-7' : 'left-5'/);
-  assert.match(edgeZones, /android \? 'right-7' : 'right-5'/);
+  assert.match(edgeZones, /const swipePosition = isLeft \? 'left-0' : 'right-0'/);
   assert.match(edgeZones, /bg-transparent/);
   assert.doesNotMatch(edgeZones, /bg-gradient/);
 });

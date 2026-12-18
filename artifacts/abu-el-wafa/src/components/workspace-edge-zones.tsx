@@ -18,7 +18,6 @@ type WorkspaceEdgeZonesProps = {
   rightLabel: string;
   handleLengthPercent: number;
   settings: EdgeZoneSettings;
-  android: boolean;
   onBegin: (edge: WorkspaceFileDrawerEdge, event: EdgePointerEvent, handle: boolean) => void;
   onMove: (event: EdgePointerEvent) => void;
   onEnd: (event: EdgePointerEvent) => void;
@@ -38,7 +37,6 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
   rightLabel,
   handleLengthPercent,
   settings,
-  android,
   onBegin,
   onMove,
   onEnd,
@@ -61,9 +59,7 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
       {edges.map(({ edge, action, label }) => {
         if (action === 'none') return null;
         const isLeft = edge === 'left';
-        const swipePosition = isLeft
-          ? (android ? 'left-0' : 'left-5')
-          : (android ? 'right-7' : 'right-5');
+        const swipePosition = isLeft ? 'left-0' : 'right-0';
 
         if (mode === 'edge') {
           return (
@@ -75,13 +71,14 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
               onPointerMove={onMove}
               onPointerUp={onEnd}
               onPointerCancel={onEnd}
+              onLostPointerCapture={onEnd}
               style={{
                 width: settings.widthPx,
                 height: `${settings.lengthPct}%`,
                 top: `${zoneBox.topPct}%`,
                 transform: 'translateY(-50%)',
               }}
-              className={cn('pointer-events-auto absolute z-[80] touch-pan-y bg-transparent', swipePosition)}
+              className={cn('pointer-events-auto absolute z-[50] touch-pan-y bg-transparent', swipePosition)}
             />
           );
         }
@@ -97,6 +94,7 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
             onPointerMove={onMove}
             onPointerUp={onEnd}
             onPointerCancel={onEnd}
+            onLostPointerCapture={onEnd}
             onClick={() => onHandleClick(edge)}
             style={{
               width: Math.max(44, settings.widthPx),
@@ -104,7 +102,7 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
               top: `${handleTop}%`,
               transform: 'translateY(-50%)',
             }}
-            className={cn('pointer-events-auto absolute z-[80] touch-none border-0 bg-transparent p-0 shadow-none',
+            className={cn('pointer-events-auto absolute z-[50] touch-none border-0 bg-transparent p-0 shadow-none',
               isLeft ? 'left-0' : 'right-0')}
           >
             <span

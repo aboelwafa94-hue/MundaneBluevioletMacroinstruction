@@ -14,7 +14,7 @@ import { ExamClock } from '@/components/exam-clock';
 import { WorkspaceLibraryPicker } from '@/pages/library';
 import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, ScanText,
-  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap,
+  Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap, Sun,
 } from 'lucide-react';
 import { getPdfLiveCanvasBytes, getPdfRenderQueueSnapshot, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
 import {
@@ -124,6 +124,10 @@ import {
   QUICK_COLOR_OPACITIES_KEY, QUICK_COLORS_KEY, type QuickColorOpacities,
 } from '@/lib/quick-colors';
 import {
+  ANDROID_KEEP_SCREEN_ON_CHANGED_EVENT, readAndroidKeepScreenOnPreference,
+  saveAndroidKeepScreenOnPreference,
+} from '@/lib/android-keep-screen-on';
+import {
   closestQuickWidth, defaultDrawingToolSettings, DRAWING_TOOL_SETTINGS_KEY, normalizeDrawingToolSettings, replaceQuickWidthSlot,
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
 } from '@/lib/drawing-tool-settings';
@@ -173,7 +177,7 @@ import { selectToolPair, toggleLastSelectedTool, toggleToolPair, type ToolSelect
 import { createAnnotatedImageCopy, createWhiteboardExport, type WhiteboardExportPage } from '@/lib/whiteboard-export';
 import { parseScientificSvg } from '@/lib/scientific-diagram-editor';
 import { rasterizePdfPage } from '@/lib/whiteboard-page-import';
-import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, fitModePageRenderPriority, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
+import { BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, fitModePageRenderPriority, isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, renderWindowForNeighbors, renderWindowPadding, shouldSyncVisibleRangeImmediately, smoothScrollSpeed, type RenderWindowPadding } from '@/lib/scroll-render-window';
 import {
   adaptivePagePadding, pdfRasterRetentionPages, fitModeRenderPadding, nextAdaptivePrefetchAhead,
   type PdfRenderPressure,
@@ -1507,7 +1511,11 @@ export default function WorkspaceRoute() {
       if (!isWithinWorkspaceEdgeSwipeZone(edge, event.clientX, bounds.left, bounds.right, activationWidth)) return;
     }
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Workspace-level pointer handlers continue tracking if capture is unavailable.
+    }
     edgeGesture.current = { edge, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false, handle, pointerType: event.pointerType };
   }, [androidEdgeGestures, fileDrawerSettings]);
   const moveEdgeGesture = useCallback((event: ReactPointerEvent<HTMLElement>) => {
@@ -2258,9 +2266,22 @@ export default function WorkspaceRoute() {
     />}
     <div
       ref={bodyRef}
-      onPointerMove={(event) => { moveFloatingDrag(event); moveFloatingResize(event); }}
-      onPointerUp={finishFloatingGesture}
-      onPointerCancel={finishFloatingGesture}
+      onPointerMove={(event) => {
+        if (edgeGesture.current?.pointerId === event.pointerId) {
+          moveEdgeGesture(event);
+          if (edgeGesture.current?.moved) return;
+        }
+        moveFloatingDrag(event);
+        moveFloatingResize(event);
+      }}
+      onPointerUp={(event) => {
+        if (edgeGesture.current?.pointerId === event.pointerId) endEdgeGesture(event);
+        finishFloatingGesture();
+      }}
+      onPointerCancel={(event) => {
+        if (edgeGesture.current?.pointerId === event.pointerId) endEdgeGesture(event);
+        finishFloatingGesture();
+      }}
       className="relative min-h-0 flex-1 overflow-hidden"
     >
       <WorkspaceEdgeZones
@@ -2272,7 +2293,6 @@ export default function WorkspaceRoute() {
         rightLabel={getEdgeActionLabel(fileDrawerSettings.rightAction)}
         handleLengthPercent={fileDrawerSettings.handleLengthPercent}
         settings={edgeZoneSettings}
-        android={androidEdgeGestures}
         onBegin={beginEdgeGesture}
         onMove={moveEdgeGesture}
         onEnd={endEdgeGesture}
@@ -3259,7 +3279,15 @@ function Workspace({
   const activePressureCapability: PressureCapability =
     devicePressureInputReports[inputDeviceProfile]?.pen?.status === 'variable' ? 'available' : 'undetected';
   const [filesOpen, setFilesOpen] = useState(false);
-  const [filesPanelSide, setFilesPanelSide] = useState<'end' | WorkspaceFileDrawerEdge>('end');
+  const [filesPanelSide, setFilesPanelSide] = useState<'end' | WorkspaceFileDrawerEdge>(
+    () => androidAutoInputRouting ? 'right' : 'end',
+  );
+  const [keepScreenOnEnabled, setKeepScreenOnEnabled] = useState(readAndroidKeepScreenOnPreference);
+  useEffect(() => {
+    const syncKeepScreenOn = () => setKeepScreenOnEnabled(readAndroidKeepScreenOnPreference());
+    window.addEventListener(ANDROID_KEEP_SCREEN_ON_CHANGED_EVENT, syncKeepScreenOn);
+    return () => window.removeEventListener(ANDROID_KEEP_SCREEN_ON_CHANGED_EVENT, syncKeepScreenOn);
+  }, []);
   const libraryFilePointerDrag = useRef<WorkspaceFileCardPointerDrag | null>(null);
   const suppressFileOpenClick = useRef(false);
   useEffect(() => {
@@ -6442,10 +6470,14 @@ function Workspace({
       viewDataRef.current.scrollTop = el.scrollTop;
       viewDataRef.current.scrollLeft = el.scrollLeft;
     }
-    // Android's released-finger glide already schedules one frame-coalesced
-    // measure(). Avoid calculating the visible range a second time per scroll
-    // event while it runs; the frame measurement still mounts pages in time.
-    if (!androidAutoInputRouting || !androidFlingRenderHoldRef.current) {
+    // Android drag/fling already schedules a frame-coalesced measure. Avoid
+    // calculating visible pages again for every input-generated scroll event;
+    // the display-frame measurement still updates the visible range in time.
+    if (shouldSyncVisibleRangeImmediately(
+      androidAutoInputRouting,
+      androidDragRenderHoldRef.current,
+      androidFlingRenderHoldRef.current,
+    )) {
       const rangeSyncStartedAt = performanceSettings.frameTiming ? performance.now() : 0;
       syncVisibleRangeOnScroll();
       if (performanceSettings.frameTiming) {
@@ -11465,7 +11497,7 @@ function Workspace({
             <div className="flex items-center gap-2 p-3 border-b border-border">
               <FolderOpen className="size-4 text-[hsl(var(--gold))]" />
               <h2 className="font-semibold text-sm flex-1">{t('ملفات المكتبة', 'Library files')}</h2>
-              <button type="button" data-testid="button-close-files-sidebar" aria-label={t('إغلاق قائمة الملفات', 'Close file list')} onClick={() => setFilesOpen(false)} className="size-8 grid place-items-center rounded-lg hover:bg-secondary"><X className="size-4" /></button>
+              <button type="button" data-testid="button-close-files-sidebar" aria-label={t('إغلاق قائمة الملفات', 'Close file list')} onClick={() => setFilesOpen(false)} className="grid size-11 shrink-0 touch-manipulation place-items-center rounded-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]"><X className="size-4" /></button>
             </div>
             <label className="p-3 pb-2">
               <span className="sr-only">{t('ابحث في الملفات', 'Search files')}</span>
@@ -11511,6 +11543,32 @@ function Workspace({
               </div>
             </div>
             {!isFs && <button type="button" data-testid="button-sidebar-library" onClick={() => navigate('/')} className="m-3 mt-1 h-9 rounded-lg bg-secondary text-sm hover:bg-secondary/80">{t('فتح المكتبة كاملة', 'Open full library')}</button>}
+            {androidAutoInputRouting && (
+              <button
+                type="button"
+                data-testid="sidebar-toggle-keep-screen-on"
+                aria-pressed={keepScreenOnEnabled}
+                aria-label={t('إبقاء الشاشة نشطة', 'Keep screen on')}
+                title={t('إبقاء الشاشة نشطة أثناء استخدام التطبيق', 'Keep screen on while using the app')}
+                onClick={() => {
+                  const enabled = !keepScreenOnEnabled;
+                  setKeepScreenOnEnabled(enabled);
+                  saveAndroidKeepScreenOnPreference(enabled);
+                }}
+                className={cn(
+                  'mx-3 mb-3 mt-1 flex min-h-11 shrink-0 touch-manipulation items-center gap-2 rounded-lg border px-2.5 text-start text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]',
+                  keepScreenOnEnabled
+                    ? 'border-[hsl(var(--gold)/.55)] bg-[hsl(var(--gold)/.12)] text-foreground'
+                    : 'border-border/70 text-muted-foreground hover:bg-secondary hover:text-foreground',
+                )}
+              >
+                <Sun aria-hidden="true" className={cn('size-4 shrink-0', keepScreenOnEnabled && 'text-[hsl(var(--gold))]')} />
+                <span className="min-w-0 flex-1 leading-4">{t('إبقاء الشاشة نشطة', 'Keep screen on')}</span>
+                <span aria-hidden="true" className="shrink-0 rounded-full bg-background/70 px-1.5 py-0.5 text-[9px]">
+                  {keepScreenOnEnabled ? t('نشط', 'On') : t('متوقف', 'Off')}
+                </span>
+              </button>
+            )}
         </aside>
 
         {meta && shortcutOwner && (

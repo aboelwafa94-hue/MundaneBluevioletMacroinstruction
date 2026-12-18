@@ -26,6 +26,11 @@ import { StartupSplash } from '@/components/startup-splash';
 import { StartupAdviceNotice } from '@/components/advice-startup-notice';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
 import { isWindowsDesktopRuntime, readSystemControlBarSettings } from '@/lib/system-control-bar';
+import {
+  ANDROID_KEEP_SCREEN_ON_CHANGED_EVENT, readAndroidKeepScreenOnPreference,
+  syncAndroidKeepScreenOnPreference,
+} from '@/lib/android-keep-screen-on';
+import { isAndroidTauriRuntime } from '@/lib/pdf-runtime-diagnostics';
 
 const AdviceLibraryPage = lazy(() => import('@/pages/advice-library'));
 
@@ -86,6 +91,21 @@ function AndroidIncomingPdfBridge() {
   return null;
 }
 
+function AndroidKeepScreenOnSync() {
+  useEffect(() => {
+    if (!isAndroidTauriRuntime()) return;
+    const synchronize = () => syncAndroidKeepScreenOnPreference(readAndroidKeepScreenOnPreference());
+    synchronize();
+    window.addEventListener(ANDROID_KEEP_SCREEN_ON_CHANGED_EVENT, synchronize);
+    document.addEventListener('visibilitychange', synchronize);
+    return () => {
+      window.removeEventListener(ANDROID_KEEP_SCREEN_ON_CHANGED_EVENT, synchronize);
+      document.removeEventListener('visibilitychange', synchronize);
+    };
+  }, []);
+  return null;
+}
+
 function Router() {
   return (
     <RoutedErrorBoundary>
@@ -126,6 +146,7 @@ function RoutedApplication() {
               <SystemControlBarStartup />
               <SystemControlBarAutoFold />
               <AndroidIncomingPdfBridge />
+              <AndroidKeepScreenOnSync />
               <NumericEntryKeypad />
               <AutoBackupRunner />
               <NativeCloseFlush />

@@ -22,8 +22,12 @@ test('rendered previews persist and reload without changing the PDF source', () 
   assert.match(canvas, /persistPdfPreviewCanvas\(\{/);
   assert.match(canvas, /readPdfPreviewDiskEntry\(docId, pageNumber, rotation\)/);
   assert.match(canvas, /createImageBitmap\(stored\.blob\)/);
-  assert.match(canvas, /isAndroidTauriRuntime\(\) \? PDF_DISK_PREVIEW_MAX_WIDTH : THUMB_MAX_WIDTH/);
-  assert.match(canvas, /androidDiagnosticsEnabled \? PDF_DISK_PREVIEW_MAX_WIDTH : THUMB_MAX_WIDTH/);
+  assert.match(canvas, /memoryMaxWidth\s*\?\?\s*\(isAndroidTauriRuntime\(\) \? PDF_DISK_PREVIEW_MAX_WIDTH : THUMB_MAX_WIDTH\)/,
+    'ordinary previews retain the existing memory-size limit');
+  assert.match(canvas, /visibleMotionPreview \? ANDROID_MOTION_PREVIEW_MAX_WIDTH : undefined/,
+    'only visible motion previews may use a larger in-memory thumbnail');
+  assert.match(storage, /PDF_DISK_PREVIEW_MAX_WIDTH = 160/,
+    'the persisted offline preview format stays unchanged');
   assert.match(storage, /canvas\.toBlob\(\(value\) => resolve\(value\), 'image\/webp', 0\.72\)/);
   assert.doesNotMatch(storage, /putBlob\(|saveAnnotationBatch\(|deleteBlob\(/);
 });
