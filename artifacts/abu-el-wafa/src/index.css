@@ -1245,6 +1245,15 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   scrollbar-width: none;
   cursor: grab;
 }
+.toolbar-surface.toolbar-pan-gesture-surface {
+  touch-action: none;
+  cursor: grab;
+}
+.toolbar-surface.toolbar-pan-gesture-surface[data-toolbar-panning="true"] {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
 .toolbar-horizontal-scroll > * { flex-shrink: 0; }
 .toolbar-horizontal-scroll:focus-visible {
   outline: 2px solid hsl(var(--gold) / .85);

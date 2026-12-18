@@ -1,4 +1,4 @@
-- [Toolbar docking layout](toolbar-docking-layout.md) — edge-docked Floating Bar reserves overlapping reader space; floating remains overlay, with its existing collapse and scroll behavior.
+- [Toolbar docking layout](toolbar-docking-layout.md) — preserve dock behavior and allow deliberate scrolling from anywhere inside the Floating Bar without stealing taps.
 - [TACT pen input](tact-pen-input.md) — pressure is only used when variable pen data is truly reported; otherwise ink remains uniform.
 - [Temporary tool isolation](temporary-tool-pair-isolation.md) — long-press tool overrides must restore on release/cancel and never alter the user's last-two-tools toggle pair.
 - [Windows Wacom pen dragging](windows-wacom-pen-drag.md) — tolerate pen-tip button-state quirks for Windows drags without relaxing touch safeguards.

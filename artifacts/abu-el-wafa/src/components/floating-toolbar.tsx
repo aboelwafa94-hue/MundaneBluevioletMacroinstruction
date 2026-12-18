@@ -1285,12 +1285,14 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
   const onToolbarScrollPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     suppressToolbarClickRef.current = false;
+    const viewport = scrollViewportRef.current;
+    if (!viewport) return;
     const target = event.target;
     const element = target instanceof Element ? target : null;
     const isScrollHandle = Boolean(element?.closest('[data-toolbar-scroll-handle]'));
     // Swatches are draggable to reorder the palette with a mouse; touch and pen swipes that start on one must still scroll the bar.
     if (event.pointerType === 'mouse' && element?.closest('[data-floating-bar-color-index]')) return;
-    if (element?.closest('.toolbar-horizontal-fixed-grip, .toolbar-horizontal-fixed-mode')) return;
+    if (element?.closest('.toolbar-horizontal-fixed-grip')) return;
     const isInteractiveTarget = !isScrollHandle && Boolean(element
       ?.closest('button, input, select, textarea, a, [role="button"], [contenteditable="true"]'));
     if (!shouldStartToolbarPan({
@@ -1304,8 +1306,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       allowNonPrimaryPen: allowWindowsPenFallback,
     })) return;
     const canScroll = verticalScroll
-      ? event.currentTarget.scrollHeight > event.currentTarget.clientHeight + 1
-      : event.currentTarget.scrollWidth > event.currentTarget.clientWidth + 1;
+      ? viewport.scrollHeight > viewport.clientHeight + 1
+      : viewport.scrollWidth > viewport.clientWidth + 1;
     if (!canScroll) return;
     toolbarPanRef.current = {
       pointerId: event.pointerId,
@@ -1313,15 +1315,17 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       axis: verticalScroll ? 'y' : 'x',
       startX: event.clientX,
       startY: event.clientY,
-      startScrollLeft: event.currentTarget.scrollLeft,
-      startScrollTop: event.currentTarget.scrollTop,
-      direction: getComputedStyle(event.currentTarget).direction === 'rtl' ? 'rtl' : 'ltr',
+      startScrollLeft: viewport.scrollLeft,
+      startScrollTop: viewport.scrollTop,
+      direction: getComputedStyle(viewport).direction === 'rtl' ? 'rtl' : 'ltr',
       dragging: false,
     };
   };
   const onToolbarScrollPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const pan = toolbarPanRef.current;
     if (!pan || pan.pointerId !== event.pointerId) return;
+    const viewport = scrollViewportRef.current;
+    if (!viewport) return;
     const delta = pan.axis === 'y' ? event.clientY - pan.startY : event.clientX - pan.startX;
     // A pen tap carries a few px of jitter, so the pen needs a wider dead zone than a mouse
     // or a tap stops selecting tools and pans instead.
@@ -1334,7 +1338,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     }
     if (!isDragging) return;
     if (pan.axis === 'y') {
-      event.currentTarget.scrollTop = Math.max(0, pan.startScrollTop - delta);
+      viewport.scrollTop = Math.max(0, pan.startScrollTop - delta);
     } else {
       const next = toolbarPanPosition({
         startX: pan.startX,
@@ -1344,7 +1348,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         threshold: dragThreshold,
         alreadyDragging: pan.dragging,
       });
-      event.currentTarget.scrollLeft = next.scrollLeft;
+      viewport.scrollLeft = next.scrollLeft;
     }
     event.preventDefault();
   };
@@ -1937,6 +1941,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-testid="floating-bar-surface"
         className={cn(
         'toolbar-surface toolbar-surface-frame relative flex items-center gap-1 p-1 rounded-xl border border-[hsl(218_30%_22%/0.8)]',
+        compactScroll && 'toolbar-pan-gesture-surface',
         'shadow-[0_8px_24px_-10px_hsl(222_60%_2%/0.72),inset_0_1px_0_hsl(40_30%_92%/0.05)]',
         verticalScroll ? 'toolbar-vertical-shell flex-col flex-nowrap justify-start'
           : 'toolbar-horizontal-shell flex-row flex-nowrap',
@@ -1957,6 +1962,12 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
         data-toolbar-scrollable={compactScroll}
         data-toolbar-panning={toolbarPanning}
+        onPointerDown={onToolbarScrollPointerDown}
+        onPointerMove={onToolbarScrollPointerMove}
+        onPointerUp={stopToolbarScrollPointer}
+        onPointerCancel={stopToolbarScrollPointer}
+        onLostPointerCapture={stopToolbarScrollPointer}
+        onClickCapture={suppressToolbarClick}
         data-toolbar-visible-count={compactScroll ? p.presentation.barVisibleCount : undefined}
         style={{
           '--toolbar-surface-opacity': toolbarOpacity / 100,
@@ -2027,12 +2038,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           aria-label={verticalScroll
             ? t('أدوات التعليق القابلة للتمرير رأسيًا', 'Vertically scrollable annotation tools')
             : t('أدوات التعليق القابلة للتمرير أفقيًا', 'Horizontally scrollable annotation tools')}
-          onPointerDown={onToolbarScrollPointerDown}
-          onPointerMove={onToolbarScrollPointerMove}
-          onPointerUp={stopToolbarScrollPointer}
-          onPointerCancel={stopToolbarScrollPointer}
-          onLostPointerCapture={stopToolbarScrollPointer}
-          onClickCapture={suppressToolbarClick}
           onKeyDown={onToolbarScrollKeyDown}
           className={cn(
             'toolbar-tools-viewport toolbar-compact flex min-w-0 min-h-0',

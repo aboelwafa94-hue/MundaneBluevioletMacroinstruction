@@ -21,6 +21,8 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   assert.match(component, /viewport\.scrollLeft = 0;\s*\}, \[floatingBarScrollStartKey, horizontalScroll, p\.state\.collapsed\]\)/);
   assert.match(component, /onPointerDown=\{onToolbarScrollPointerDown\}/);
   assert.match(component, /const isScrollHandle = Boolean\(element\?\.closest\('\[data-toolbar-scroll-handle\]'\)\)/);
+  assert.match(component, /data-testid="floating-bar-surface"[\s\S]*?onPointerDown=\{onToolbarScrollPointerDown\}[\s\S]*?onClickCapture=\{suppressToolbarClick\}/);
+  assert.match(component, /const viewport = scrollViewportRef\.current;\s*if \(!viewport\) return;[\s\S]*?viewport\.scrollWidth > viewport\.clientWidth/);
   assert.match(component, /const onWheel = \(event: WheelEvent\) => \{/);
   assert.match(component, /getComputedStyle\(viewport\)\.direction === 'rtl'/);
   assert.match(component, /const maxScroll = Math\.max\(0, viewport\.scrollWidth - viewport\.clientWidth\);\s*const endPosition = isRtl \? -maxScroll : maxScroll/);
@@ -31,6 +33,7 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   assert.match(component, /floating-toolbar-root[^"]*absolute/);
   assert.match(component, /toolbar-action relative shrink-0 size-8/);
   assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*overflow-x:\s*auto/s);
+  assert.match(css, /\.toolbar-surface\.toolbar-pan-gesture-surface\s*\{[^}]*touch-action:\s*none/s);
   assert.match(css, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll\s*\{[^}]*overflow-y:\s*auto;[^}]*touch-action:\s*pan-y/s);
   assert.match(css, /touch-action:\s*none/);
   assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*scrollbar-width:\s*none/s);
