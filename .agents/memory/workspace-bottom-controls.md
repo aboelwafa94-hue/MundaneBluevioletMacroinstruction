@@ -1,6 +1,6 @@
 ---
-name: Workspace bottom controls
-description: Keep fullscreen controls consolidated and avoid duplicate input-mode buttons in split panes.
+name: Fullscreen workspace controls
+description: Preserve fullscreen dock and top utility control behavior across platforms.
 ---
 
 In fullscreen, combine the page navigation/zoom dock and WRITE/SCROLL status into one floating overlay bar anchored at the far left; it must never reserve reader space. When collapsed, show only the Whiteboard, calculator, page-settings buttons, and the small reveal handle, preserving the three-stage collapse cycle. At collapse level 0, the bottom-left toggle is only a chevron: no square, circle, border, or background; retain its large touch target. The colored dock surface appears when expanded. The independent bottom-right PDF controls also float over the page and cycle through fully collapsed, page counter only, all zoom controls plus the page counter, then fully collapsed; preserve icon size while keeping touch targets at least 56px. Adjust the left dock's background alpha only; do not fade its icons.
@@ -14,3 +14,9 @@ In side-by-side split and compare modes, hide only the quick input-mode button i
 **Why:** The user approved hiding the duplicate bottom shortcut only in split mode; they still need the active pane's floating toggle to switch pen/touch behavior.
 
 **How to apply:** If revising split-pane status controls, preserve the pen/touch setting and active-pane shortcut; do not globally hide the input control or change single-pane behavior.
+
+For the fullscreen top-left utility buttons and the top-right back button, keep the 40px touch targets while using smaller 16px icons and a softer translucent background. Keep the icons fully opaque and high-contrast.
+
+**Why:** The user asked for a more balanced appearance across Android, Windows, and web without making the controls harder to reach.
+
+**How to apply:** Adjust icon and surface styling independently; do not shrink the buttons or fade their glyphs.

@@ -21,7 +21,7 @@
 - [Annotation eraser safety](annotation-eraser-safety.md) — keep erasure page-scoped and recoverable; annotated PDF exports are separate copies and never modify source PDFs.
 - [Solution-cover reveal](solution-cover-reveal.md) — keep a persistent edge handle for quarter-step vertical reveals; eye toggles full reveal/cover, deletion stays separate, and ink is untouched.
 - [IndexedDB across rollbacks](indexeddb-rollback.md) — app code can be older than a user's persisted database; open the current version without deleting or downgrading data.
-- [Workspace bottom controls](workspace-bottom-controls.md) — keep fullscreen docks independent and hide only the duplicate input-mode button in split panes.
+- [Fullscreen workspace controls](workspace-bottom-controls.md) — preserve dock behavior and 40px top-button hit areas; soften backgrounds without fading icons.
 - [Geometry-tool ink drawing](geometry-tool-ink-drawing.md) — ruler and protractor guides must expose a clear pen-drawing action, not only render as visual overlays.
 - [Subagent merge verification](subagent-merge-verification.md) — after delegated changes, inspect file contents and HEAD before inferring uncommitted edits were lost.
 - [Visual customization scope](visual-customization-scope.md) — theme images stay local; startup photo remains the editable opening image, separate from PDF and annotation colors.
