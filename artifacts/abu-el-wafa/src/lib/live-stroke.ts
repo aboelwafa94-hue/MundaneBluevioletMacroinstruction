@@ -9,9 +9,21 @@ const MIN_INCREMENTAL_POINTS = 12;
 export interface CapCircle { cx: number; cy: number; r: number }
 
 /** End-cap (and dot) circles for a pressure stroke. Shared by PenStroke and the live layer. */
-export function variableStrokeCapCircles(o: StrokeObj, dotFloor = false): CapCircle[] {
+export function variableStrokeCapCircles(
+  o: StrokeObj,
+  dotFloor = false,
+  visualTailPoints: readonly number[] = [],
+  visualTailWidths: readonly number[] = [],
+): CapCircle[] {
   if ((o.roundness ?? 100) < 50 || !o.points.length) return [];
-  const pointCount = Math.floor(o.points.length / 2);
+  const storedPointCount = Math.floor(o.points.length / 2);
+  const pointCount = storedPointCount + Math.floor(visualTailPoints.length / 2);
+  const coordinate = (index: number, axis: 0 | 1) => index < storedPointCount
+    ? o.points[index * 2 + axis]!
+    : visualTailPoints[(index - storedPointCount) * 2 + axis]!;
+  const widthFactor = (index: number) => index < (o.widths?.length ?? 0)
+    ? o.widths?.[index] ?? 1
+    : visualTailWidths[index - (o.widths?.length ?? 0)] ?? o.widths?.at(-1) ?? 1;
   const boundaries = [0, ...(o.breaks ?? []), pointCount];
   const capIndexes = new Set<number>();
   const dotIndexes = new Set<number>();
@@ -20,14 +32,18 @@ export function variableStrokeCapCircles(o: StrokeObj, dotFloor = false): CapCir
     const end = Math.max(start, boundaries[i + 1]! - 1);
     capIndexes.add(start);
     capIndexes.add(end);
-    if (dotFloor && isDotSegment(o.points.slice(start * 2, (end + 1) * 2), o.width)) {
+    const segmentPoints = visualTailPoints.length
+      ? Array.from({ length: (end - start + 1) * 2 }, (_, index) =>
+        coordinate(start + Math.floor(index / 2), index % 2 as 0 | 1))
+      : o.points.slice(start * 2, (end + 1) * 2);
+    if (dotFloor && isDotSegment(segmentPoints, o.width)) {
       for (let k = start; k <= end; k++) dotIndexes.add(k);
     }
   }
   return [...capIndexes].map((index) => {
-    const factor = o.widths?.[index] ?? 1;
+    const factor = widthFactor(index);
     const radius = Math.max(0, o.width * (dotIndexes.has(index) ? Math.max(1, factor) : factor) / 2);
-    return { cx: o.points[index * 2]!, cy: o.points[index * 2 + 1]!, r: radius };
+    return { cx: coordinate(index, 0), cy: coordinate(index, 1), r: radius };
   });
 }
 
@@ -67,18 +83,27 @@ export interface PlainStrokeFrame {
   nextControl: number;
 }
 
-function plainStrokePathRange(points: number[], fromControl: number, toControl: number) {
+function plainStrokePathRange(
+  points: number[],
+  fromControl: number,
+  toControl: number,
+  visualTailPoints: readonly number[] = [],
+) {
+  const storedPointCount = Math.floor(points.length / 2);
+  const point = (index: number, axis: 0 | 1) => index < storedPointCount
+    ? points[index * 2 + axis]!
+    : visualTailPoints[(index - storedPointCount) * 2 + axis]!;
   const startX = fromControl <= 1
-    ? points[0]!
-    : (points[(fromControl - 1) * 2]! + points[fromControl * 2]!) / 2;
+    ? point(0, 0)
+    : (point(fromControl - 1, 0) + point(fromControl, 0)) / 2;
   const startY = fromControl <= 1
-    ? points[1]!
-    : (points[(fromControl - 1) * 2 + 1]! + points[fromControl * 2 + 1]!) / 2;
+    ? point(0, 1)
+    : (point(fromControl - 1, 1) + point(fromControl, 1)) / 2;
   let d = `M${startX} ${startY}`;
   for (let i = fromControl; i <= toControl; i++) {
-    const midX = (points[i * 2]! + points[(i + 1) * 2]!) / 2;
-    const midY = (points[i * 2 + 1]! + points[(i + 1) * 2 + 1]!) / 2;
-    d += `Q${points[i * 2]} ${points[i * 2 + 1]} ${midX} ${midY}`;
+    const midX = (point(i, 0) + point(i + 1, 0)) / 2;
+    const midY = (point(i, 1) + point(i + 1, 1)) / 2;
+    d += `Q${point(i, 0)} ${point(i, 1)} ${midX} ${midY}`;
   }
   return d;
 }
@@ -92,8 +117,9 @@ export function plainStrokeFrame(
   points: number[],
   realCount: number,
   emittedControls: number,
+  visualTailPoints: readonly number[] = [],
 ): PlainStrokeFrame {
-  const count = Math.floor(points.length / 2);
+  const count = Math.floor(points.length / 2) + Math.floor(visualTailPoints.length / 2);
   if (count < 2) return { chunks: [], tail: strokePath(points), nextControl: 1 };
 
   const lastStableControl = Math.min(count - 2, Math.floor(realCount) - 2);
@@ -101,25 +127,48 @@ export function plainStrokeFrame(
   const chunks: string[] = [];
   while (lastStableControl - nextControl + 1 >= LIVE_CHUNK_POINTS) {
     const endControl = nextControl + LIVE_CHUNK_POINTS - 1;
-    chunks.push(plainStrokePathRange(points, nextControl, endControl));
+    chunks.push(plainStrokePathRange(points, nextControl, endControl, visualTailPoints));
     nextControl = endControl + 1;
   }
 
   const tailEndControl = count - 2;
-  const tail = `${plainStrokePathRange(points, nextControl, tailEndControl)}L${points[(count - 1) * 2]} ${points[(count - 1) * 2 + 1]}`;
+  const storedPointCount = Math.floor(points.length / 2);
+  const lastPointIndex = count - 1;
+  const lastX = lastPointIndex < storedPointCount
+    ? points[lastPointIndex * 2]!
+    : visualTailPoints[(lastPointIndex - storedPointCount) * 2]!;
+  const lastY = lastPointIndex < storedPointCount
+    ? points[lastPointIndex * 2 + 1]!
+    : visualTailPoints[(lastPointIndex - storedPointCount) * 2 + 1]!;
+  const tail = `${plainStrokePathRange(points, nextControl, tailEndControl, visualTailPoints)}L${lastX} ${lastY}`;
   return { chunks, tail, nextControl };
 }
 
 type Pt = { l: string; r: string };
 
 /** One outline vertex pair, same math as fountainSegmentOutline (non-dot). Final once point i+1 exists. */
-export function penOutlineVertex(p: number[], ws: number[], w: number, i: number, n: number): Pt {
+export function penOutlineVertex(
+  p: number[],
+  ws: number[],
+  w: number,
+  i: number,
+  n: number,
+  visualTailPoints: readonly number[] = [],
+  visualTailWidths: readonly number[] = [],
+): Pt {
+  const storedPointCount = Math.floor(p.length / 2);
+  const coordinate = (index: number, axis: 0 | 1) => index < storedPointCount
+    ? p[index * 2 + axis]!
+    : visualTailPoints[(index - storedPointCount) * 2 + axis]!;
+  const widthFactor = (index: number) => index < ws.length
+    ? ws[index] ?? 1
+    : visualTailWidths[index - ws.length] ?? ws.at(-1) ?? 1;
   const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
-  let tx = p[b * 2]! - p[a * 2]!, ty = p[b * 2 + 1]! - p[a * 2 + 1]!;
+  let tx = coordinate(b, 0) - coordinate(a, 0), ty = coordinate(b, 1) - coordinate(a, 1);
   const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
   const taper = Math.min(1, (i + 1) / 3, (n - i) / 3);
-  const r = (w * (ws[i] ?? 1) * (0.35 + 0.65 * taper)) / 2;
-  const x = p[i * 2]!, y = p[i * 2 + 1]!;
+  const r = (w * widthFactor(i) * (0.35 + 0.65 * taper)) / 2;
+  const x = coordinate(i, 0), y = coordinate(i, 1);
   return {
     l: `${(x - ty * r).toFixed(2)} ${(y + tx * r).toFixed(2)}`,
     r: `${(x + ty * r).toFixed(2)} ${(y - tx * r).toFixed(2)}`,
@@ -127,10 +176,19 @@ export function penOutlineVertex(p: number[], ws: number[], w: number, i: number
 }
 
 /** Polygon over vertices from..to (inclusive); n is the point count used for tangents/taper. */
-export function penOutlineRange(p: number[], ws: number[], w: number, from: number, to: number, n: number): string {
+export function penOutlineRange(
+  p: number[],
+  ws: number[],
+  w: number,
+  from: number,
+  to: number,
+  n: number,
+  visualTailPoints: readonly number[] = [],
+  visualTailWidths: readonly number[] = [],
+): string {
   const left: string[] = [], right: string[] = [];
   for (let i = from; i <= to; i++) {
-    const v = penOutlineVertex(p, ws, w, i, n);
+    const v = penOutlineVertex(p, ws, w, i, n, visualTailPoints, visualTailWidths);
     left.push(v.l); right.push(v.r);
   }
   return `M${left.join('L')}L${right.reverse().join('L')}Z`;
@@ -148,6 +206,8 @@ export function createLivePenRenderer(group: SVGGElement) {
   let emittedPlainControls = 1;
   let key = '';
   let notDot = false;
+  let dotCheckedCount = 0;
+  let dotPathLength = 0;
   let tail: SVGPathElement | null = null;
   const caps: SVGCircleElement[] = [];
 
@@ -158,6 +218,8 @@ export function createLivePenRenderer(group: SVGGElement) {
     emitted = 0;
     emittedPlainControls = 1;
     notDot = false;
+    dotCheckedCount = 0;
+    dotPathLength = 0;
   };
   const newPath = (before: Node | null) => {
     const el = document.createElementNS(SVG_NS, 'path');
@@ -174,11 +236,16 @@ export function createLivePenRenderer(group: SVGGElement) {
 
   return {
     /** stroke = what to draw (may end with display-only predicted points); realCount = real points in it. */
-    update(stroke: StrokeObj, realCount: number): boolean {
+    update(
+      stroke: StrokeObj,
+      realCount: number,
+      visualTailPoints: readonly number[] = [],
+      visualTailWidths: readonly number[] = [],
+    ): boolean {
       if (!canUseLiveStroke(stroke)) return false;
       const opacity = Math.max(0, Math.min(1, stroke.opacity ?? 1));
       group.setAttribute('opacity', String(opacity));
-      const n = stroke.points.length / 2;
+      const n = stroke.points.length / 2 + Math.floor(visualTailPoints.length / 2);
       const ws = stroke.widths;
       const hasBreaks = !!(stroke.breaks && stroke.breaks.length);
       const canPlainInc = !ws && !hasBreaks && realCount > 0 && realCount <= n;
@@ -189,7 +256,7 @@ export function createLivePenRenderer(group: SVGGElement) {
           mode = 'plain-inc';
           key = nextKey;
         }
-        const frame = plainStrokeFrame(stroke.points, realCount, emittedPlainControls);
+        const frame = plainStrokeFrame(stroke.points, realCount, emittedPlainControls, visualTailPoints);
         for (const d of frame.chunks) {
           const chunk = newPath(tail);
           chunk.setAttribute('d', d);
@@ -204,8 +271,14 @@ export function createLivePenRenderer(group: SVGGElement) {
       const canInc = !!ws && !(stroke.breaks && stroke.breaks.length) && realCount >= MIN_INCREMENTAL_POINTS
         && realCount <= n && ws.length >= realCount;
       if (canInc && !notDot) {
-        const real = stroke.points.slice(0, realCount * 2);
-        if (!isDotSegment(real, stroke.width)) notDot = true;
+        for (let index = Math.max(1, dotCheckedCount); index < realCount; index++) {
+          dotPathLength += Math.hypot(
+            stroke.points[index * 2]! - stroke.points[(index - 1) * 2]!,
+            stroke.points[index * 2 + 1]! - stroke.points[(index - 1) * 2 + 1]!,
+          );
+        }
+        dotCheckedCount = realCount;
+        if (dotPathLength >= stroke.width * 1.5) notDot = true;
       }
       if (canInc && notDot) {
         const nextKey = `${stroke.width}|${stroke.color}`;
@@ -219,8 +292,10 @@ export function createLivePenRenderer(group: SVGGElement) {
           emitted += LIVE_CHUNK_POINTS;
         }
         if (!tail) { tail = newPath(group.firstChild); tail.setAttribute('fill', stroke.color); tail.setAttribute('fill-opacity', '1'); }
-        tail.setAttribute('d', penOutlineRange(p, ws!, stroke.width, Math.max(0, emitted - 2), n - 1, n));
-        const capList = variableStrokeCapCircles(stroke, false);
+        tail.setAttribute('d', penOutlineRange(
+          p, ws!, stroke.width, Math.max(0, emitted - 2), n - 1, n, visualTailPoints, visualTailWidths,
+        ));
+        const capList = variableStrokeCapCircles(stroke, false, visualTailPoints, visualTailWidths);
         while (caps.length > capList.length) caps.pop()!.remove();
         capList.forEach((cap, index) => {
           let circle = caps[index];
@@ -230,7 +305,14 @@ export function createLivePenRenderer(group: SVGGElement) {
         });
         return true;
       }
-      const parts = liveStrokeParts(stroke);
+      const strokeWithPreview = visualTailPoints.length
+        ? {
+          ...stroke,
+          points: [...stroke.points, ...visualTailPoints],
+          ...(stroke.widths ? { widths: [...stroke.widths, ...visualTailWidths] } : {}),
+        } as StrokeObj
+        : stroke;
+      const parts = liveStrokeParts(strokeWithPreview);
       if (!parts) return false;
       if (!canInc || !notDot) {
         if (mode !== 'full') { clear(); mode = 'full'; key = ''; }

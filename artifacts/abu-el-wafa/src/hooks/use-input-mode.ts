@@ -187,6 +187,12 @@ function pointerSnapshot(event: PointerEvent): PointerEventInit {
   };
 }
 
+function isMiniWhiteboardInkTarget(target: EventTarget | null): boolean {
+  return typeof Element !== 'undefined'
+    && target instanceof Element
+    && target.closest('[data-testid^="mini-whiteboard-ink-surface-"]') !== null;
+}
+
 // Replayed strokes must keep the hardware's full sample density: a synthetic
 // PointerEvent reports no coalesced events, so one synthetic move per native
 // move collapses the stroke to one point and one pressure per frame.
@@ -1217,6 +1223,8 @@ export function useInputMode(
   const onPointerDownCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (replayedAndroidPenEvents.has(e.nativeEvent)) return;
     if (replayedTactGestureEvents.has(e.nativeEvent) || isTactGestureExcludedTarget(e.target)) return;
+    const miniWhiteboardInkTarget = isMiniWhiteboardInkTarget(e.target);
+    if (miniWhiteboardInkTarget && e.pointerType === 'touch') resetScreenTouchGestures();
     cancelMomentumPan();
     if (androidAutoRouting && e.pointerType === 'pen') cancelFingerHoldForStylus();
     const pendingWritePen = gestureCandidate.current;
@@ -1253,7 +1261,7 @@ export function useInputMode(
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* Synthetic or already-captured pointer. */ }
         return;
       }
-      if (!selectedAnnotationPointer) {
+      if (!selectedAnnotationPointer && !miniWhiteboardInkTarget) {
         beginScreenTouchContact(e.pointerId, e.clientX, e.clientY, touches.current.size);
       }
       if (blockedTouches.current.size) {
@@ -1342,9 +1350,11 @@ export function useInputMode(
       && e.button === 0
       && (e.buttons & 1) === 1
       && e.isPrimary
+      && !miniWhiteboardInkTarget
       && (androidInputPreferencesRef.current.fingerWritingEnabled || androidInputPreferencesRef.current.fingerOnlyEnabled);
     const supportsGesture = gestureAvailableRef.current
       && !pan.current
+      && !miniWhiteboardInkTarget
       && canStartTactGesture(pointerMode, e.pointerType, primaryContact, gestureSettingsRef.current)
       && (pointerMode !== 'write' || windowsDesktopInput);
     const passiveWriteShortcut = pointerMode === 'write'
@@ -1865,7 +1875,9 @@ export function useInputMode(
     }
     if (e.pointerType === 'touch') {
       const isSyntheticCancel = e.type === 'pointercancel' && preserveCancel.current === e.pointerId;
-      finishAndroidTwoFingerPan(e.pointerId, e.type, e.clientX, e.clientY, performance.now());
+      if (!isSyntheticCancel) {
+        finishAndroidTwoFingerPan(e.pointerId, e.type, e.clientX, e.clientY, performance.now());
+      }
       if (!isSyntheticCancel) {
         const alreadyEnded = screenTouchCandidate.current?.contacts.get(e.pointerId)?.endedAt != null;
         updateScreenTouchContact(e.pointerId, e.clientX, e.clientY, performance.now());

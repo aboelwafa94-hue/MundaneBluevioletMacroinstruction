@@ -16,7 +16,8 @@ test('static ordering is memoised and the pen draft is appended without re-sorti
 test('pen samples stay in place; live ink paints directly and complex previews coalesce by frame', () => {
   assert.doesNotMatch(layer, /const pts = d\.points\.slice\(\)/);
   assert.match(layer, /scheduleDraftRender\(preview\)/);
-  assert.match(layer, /paintLiveStroke\(preview, nd\.points\.length \/ 2\)/);
+  assert.match(layer, /paintLiveStroke\(nd, nd\.points\.length \/ 2, livePreviewTailPoints, livePreviewTailWidths\)/);
+  assert.match(layer, /if \(canUseLiveStroke\(nd\)\) \{\s*livePreviewTailPoints = \[\]/);
 });
 test('smart-shape recognition is delayed until the configured stationary hold', () => {
   const start = layer.indexOf('const updateShapePreviewWhileInContact');

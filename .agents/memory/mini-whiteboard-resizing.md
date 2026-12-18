@@ -17,8 +17,8 @@ Keep the resize hit area at 44 CSS pixels while showing only a narrow visual gri
 
 **How to apply:** preserve the extension's page-space anchor while changing only its height; verify the page-flow offsets above and below. Keep activation and settings in their requested toolbar openings. Apply the same chosen image-fit mode in the on-screen surface and exported PDF. Use frame-synchronized resizing and brief reduced-motion-aware visual feedback, without animating ink strokes or delaying stylus input.
 
-In Write mode, ink gestures on the Mini Whiteboard belong to its annotation surface and must not also start the workspace PDF pan or shortcut handlers. In Scroll mode, blank Mini Whiteboard space may still scroll the PDF; selected-object movement stays with the annotation surface. Placement and resize targets always bypass reader gestures.
+In Write mode, single-finger ink on the Mini Whiteboard stays with its annotation surface, while a second touch may route to workspace pan or pinch navigation. Do not start workspace tap shortcuts from Mini Whiteboard contacts. In Scroll mode, a single finger on blank Mini Whiteboard space may scroll the PDF; on Android Pen Only, finger navigation follows the resolved touch mode even while stylus ink stays active. Selected-object movement, placement, and resize remain local.
 
-**Why:** The user wants PDF movement and Mini Whiteboard drawing/resizing to remain distinct across Android, web, and Windows.
+**Why:** The user needs to return to earlier PDF content after extending the Mini Whiteboard, while preserving single-finger ink in Pen + Finger mode and keeping resize gestures separate.
 
-**How to apply:** Test drawing inside the Mini Whiteboard in Write mode without PDF motion, scrolling over its blank area in Scroll mode, moving a selected mark without panning, and resizing without changing the viewport.
+**How to apply:** Test single-finger ink without page motion, two-finger pan/pinch inside the Mini Whiteboard, single-finger scroll in resolved Scroll mode, crossing between the extension and PDF, shortcut isolation, selected-mark movement, and resize without changing the viewport.

@@ -1932,6 +1932,10 @@ export default function WorkspaceRoute() {
         isFullscreen={isFullscreen}
         toolbarPortalHost={floatingToolbarHost} toolbarPortalEnabled={layout.mode !== 'single'}
         sharedPaneLayout={layout.mode === 'split' || layout.mode === 'compare'}
+        edgeHandleAvoidance={{
+          left: !isSharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && fileDrawerSettings.leftAction !== 'none',
+          right: !isSharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && fileDrawerSettings.rightAction !== 'none',
+        }}
         onWorkspaceWhiteboardChange={handleSharedWhiteboardChange}
         sharedWhiteboardId={layout.mode === 'single' ? undefined : sharedWhiteboardId}
          sharedWhiteboardDocuments={layout.mode === 'single' ? [] : sharedWhiteboardDocuments}
@@ -2532,7 +2536,7 @@ function Workspace({
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
   showScientificLibraryShortcut, onShowScientificLibraryShortcutChange, onOpenScientificLibrary, onRegisterFlush,
-  toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, onWorkspaceWhiteboardChange, sharedWhiteboardId, sharedWhiteboardDocuments,
+  toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, edgeHandleAvoidance, onWorkspaceWhiteboardChange, sharedWhiteboardId, sharedWhiteboardDocuments,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
   isFullscreen: boolean;
@@ -2552,6 +2556,7 @@ function Workspace({
   onWorkspaceWhiteboardChange?: (pane: WorkspacePane, open: boolean) => void;
   sharedWhiteboardId?: string;
   sharedWhiteboardDocuments?: Array<{ id: string; pageCount: number | null }>;
+  edgeHandleAvoidance: { left: boolean; right: boolean };
   onScrollContainer?: (pane: WorkspacePane, node: HTMLDivElement | null) => void;
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
   mainToolbarItems: MainToolbarItem[];
@@ -9544,15 +9549,15 @@ function Workspace({
 
   const back = async () => { await flush(); navigate('/'); };
 
-  const isMiniWhiteboardDirectManipulationTarget = (target: EventTarget | null) => {
+  const isMiniWhiteboardDirectManipulationTarget = (target: EventTarget | null, pointerType?: string) => {
     if (!(target instanceof Element)) return false;
     if (target.closest('[data-testid^="mini-whiteboard-placement-"], [data-testid^="mini-whiteboard-resize-"]')) {
       return true;
     }
-    // In Write mode the Mini Whiteboard owns its ink gesture. Keep the
-    // workspace's PDF pan/shortcut handler from starting a second gesture.
-    return inputMode === 'write' && !presenterOn
-      && !!target.closest('[data-testid^="mini-whiteboard-ink-surface-"]');
+    const isInkSurface = !!target.closest('[data-testid^="mini-whiteboard-ink-surface-"]');
+    // Keep pen/mouse ink in the annotation layer. Route touch through the
+    // workspace so one-finger scroll mode and two-finger navigation still work.
+    return inputMode === 'write' && !presenterOn && isInkSurface && pointerType !== 'touch';
   };
   // Pointer mode: swallow every press/click on the surface so nothing selects, erases, inks or types.
   const stopPress = (e: React.SyntheticEvent) => {
@@ -11031,7 +11036,7 @@ function Workspace({
           beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
           if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
-          if (!isMiniWhiteboardDirectManipulationTarget(event.target)
+          if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType)
             && (pptxTouchSwipeStart.current?.pointerId !== event.pointerId || event.pointerType === 'touch')) {
             handleSurfacePointerDownCapture?.(event);
           }
@@ -11039,7 +11044,7 @@ function Workspace({
           onPointerMoveCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
-            if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) {
+            if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType) && !presenterOn && !yieldToTeacherSelection) {
               pointerHandlers.onPointerMoveCapture(event);
             }
           }}
@@ -11047,20 +11052,20 @@ function Workspace({
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             finishPptxTouchSwipe(event);
-            if (isMiniWhiteboardDirectManipulationTarget(event.target)) return;
+            if (isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType)) return;
             if (presenterOn) stopPress(event);
             else if (!yieldToTeacherSelection) pointerHandlers.onPointerUpCapture(event);
           }}
           onPointerCancelCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
-            if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
+            if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           onLostPointerCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
-            if (!isMiniWhiteboardDirectManipulationTarget(event.target) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
+            if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           style={{
@@ -11741,6 +11746,7 @@ function Workspace({
               onOpenSettings: goSettings,
             }}
             androidRuntime={androidAutoInputRouting}
+            edgeHandleAvoidance={edgeHandleAvoidance}
             onOpenScrollSettings={() => goSettings('pdf')}
             currentPage={page}
             totalPages={pageCount}

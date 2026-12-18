@@ -817,12 +817,18 @@ export function AnnotationLayer({ annotationKey, objects, pageW, pageH, scale, s
   const [liveStrokeId, setLiveStrokeId] = useState<string | null>(null);
   const liveGroupRef = useRef<SVGGElement | null>(null);
   const liveRendererRef = useRef<{ group: SVGGElement; renderer: ReturnType<typeof createLivePenRenderer> } | null>(null);
-  const paintLiveStroke = (stroke: StrokeObj, realCount: number) => {
+  const paintLiveStroke = (
+    stroke: StrokeObj,
+    realCount: number,
+    visualTailPoints?: readonly number[],
+    visualTailWidths?: readonly number[],
+  ) => {
     const group = liveGroupRef.current;
     if (!group) return false;
     if (liveRendererRef.current?.group !== group) liveRendererRef.current = { group, renderer: createLivePenRenderer(group) };
     return liveRendererRef.current.renderer.update(
-      scaleInkStrokeForZoom({ ...stroke, color: normalizeStoredColor(stroke.color, '#13213a') }, scale), realCount,
+      scaleInkStrokeForZoom({ ...stroke, color: normalizeStoredColor(stroke.color, '#13213a') }, scale),
+      realCount, visualTailPoints, visualTailWidths,
     );
   };
   const restoreTimer = useRef<number | null>(null);
@@ -1741,6 +1747,8 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
           // Visual-only tail: the newest raw sample plus a few predicted ones, so the
           // drawn line reaches the pen tip. draftRef (what gets saved) stays real-only.
           let preview: StrokeObj = nd;
+          let livePreviewTailPoints: number[] | undefined;
+          let livePreviewTailWidths: number[] | undefined;
           const lastRealEvent = list[list.length - 1];
           if (penSettings.predictStroke && g.pointerType === 'pen' && g.kind !== 'curve' && lastRealEvent
             && (nd.type === 'pen' || nd.type === 'highlight')) {
@@ -1755,29 +1763,37 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
             const lastY = nd.points[nd.points.length - 1];
             if (Number.isFinite(lastX) && Number.isFinite(lastY)
               && Math.hypot((extra[extra.length - 1].x - lastX) * scale, (extra[extra.length - 1].y - lastY) * scale) > 0.4) {
-              const points = nd.points.slice();
-              const widths = nd.widths?.slice();
-              const nib = nd.nibRotations?.slice();
-              const tiltList = nd.tilts?.slice();
-              for (const point of extra) {
-                points.push(point.x, point.y);
-                if (widths) widths.push(widths[widths.length - 1] ?? 1);
-                if (nib) nib.push(nib[nib.length - 1] ?? 0);
-                if (tiltList) tiltList.push(tiltList[tiltList.length - 1] ?? 0);
+              if (canUseLiveStroke(nd)) {
+                livePreviewTailPoints = [];
+                for (const point of extra) livePreviewTailPoints.push(point.x, point.y);
+                if (nd.widths) livePreviewTailWidths = Array(extra.length).fill(nd.widths.at(-1) ?? 1);
+              } else {
+                const points = nd.points.slice();
+                const widths = nd.widths?.slice();
+                const nib = nd.nibRotations?.slice();
+                const tiltList = nd.tilts?.slice();
+                for (const point of extra) {
+                  points.push(point.x, point.y);
+                  if (widths) widths.push(widths[widths.length - 1] ?? 1);
+                  if (nib) nib.push(nib[nib.length - 1] ?? 0);
+                  if (tiltList) tiltList.push(tiltList[tiltList.length - 1] ?? 0);
+                }
+                preview = {
+                  ...nd, points,
+                  ...(widths ? { widths } : {}),
+                  ...(nib ? { nibRotations: nib } : {}),
+                  ...(tiltList ? { tilts: tiltList } : {}),
+                };
               }
-              preview = {
-                ...nd, points,
-                ...(widths ? { widths } : {}),
-                ...(nib ? { nibRotations: nib } : {}),
-                ...(tiltList ? { tilts: tiltList } : {}),
-              };
             }
           }
           if (preview.type === 'pen' && canUseLiveStroke(preview)) {
             // Live stroke layer: paint the plain pen stroke directly, skip React entirely.
             cancelScheduledDraftRender();
             if (liveStrokeId !== preview.id) flushSync(() => setLiveStrokeId(preview.id));
-            if (!paintLiveStroke(preview, nd.points.length / 2)) flushSync(() => setDraft(preview));
+            if (!paintLiveStroke(nd, nd.points.length / 2, livePreviewTailPoints, livePreviewTailWidths)) {
+              flushSync(() => setDraft(preview));
+            }
           } else if (nd.type === 'pen' || nd.type === 'highlight') {
             // Keep every input sample in draftRef, but coalesce complex SVG previews
             // to one update per display frame instead of blocking each pointer event.

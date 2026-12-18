@@ -30,7 +30,7 @@ import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
 import { closedRadialDragDelta, closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
-import { isEdgeRadialExpanded, radialEdgeTuck } from '@/lib/edge-tuck';
+import { isEdgeRadialExpanded, radialEdgeHandleNudge, radialEdgeTuck } from '@/lib/edge-tuck';
 import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 import { QuickControlCenter, type QuickControlCenterProps } from '@/components/quick-control-center';
@@ -643,6 +643,7 @@ export interface FloatingToolbarProps {
   imageInsertBusy: boolean;
   quickControlCenterProps?: QuickControlCenterProps;
   androidRuntime: boolean;
+  edgeHandleAvoidance?: { left: boolean; right: boolean };
   onOpenScrollSettings: () => void;
   currentPage: number; totalPages: number; onNextPage: () => void; onPrevPage: () => void;
   onHideToolbar: () => void;
@@ -3177,6 +3178,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   }, []);
   // Edge tuck: first tap on a tucked radial brings back the first arc half; a second tap opens the full radial.
   const [edgeTuckExpanded, setEdgeTuckExpanded] = useState(false);
+  const [edgeHandleNudgeX, setEdgeHandleNudgeX] = useState(0);
   // At the screen edge, use inward-facing geometry so both arcs stay reachable
   // without moving the centre away from the user's tap point.
   const mateArcLayout = isMate && edgeTuckExpanded && !drag
@@ -3473,6 +3475,49 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const edgeTuck = radialGeometryOpen ? null : edgeTuckGeom;
   const edgeTucked = edgeTuck !== null && !edgeTuckExpanded;
   const edgeRadialExpanded = isEdgeRadialExpanded(mateRadialLevel, edgeTuckExpanded);
+  const edgeHandleAvoidanceActive = edgeTuck?.side === 'left'
+    ? Boolean(p.edgeHandleAvoidance?.left)
+    : edgeTuck?.side === 'right'
+      ? Boolean(p.edgeHandleAvoidance?.right)
+      : false;
+  const edgeHandleNudgeActive = Boolean(edgeTuckGeom && !radialGeometryOpen && edgeHandleAvoidanceActive);
+  useLayoutEffect(() => {
+    if (!isMate || !edgeHandleNudgeActive || !edgeTuckGeom) {
+      if (edgeHandleNudgeX !== 0) setEdgeHandleNudgeX(0);
+      return;
+    }
+    const center = rootRef.current?.querySelector<HTMLElement>('[data-testid="button-radial-open"]');
+    const handle = document.querySelector<HTMLElement>(`[data-testid="workspace-edge-handle-${edgeTuckGeom.side}"]`);
+    const radialRect = center?.getBoundingClientRect();
+    const handleRect = handle?.getBoundingClientRect();
+    if (!radialRect || !handleRect) {
+      if (edgeHandleNudgeX !== 0) setEdgeHandleNudgeX(0);
+      return;
+    }
+    const containingBlock = rootRef.current?.offsetParent;
+    const parent = containingBlock instanceof HTMLElement ? containingBlock : null;
+    const parentRect = parent?.getBoundingClientRect();
+    const viewportScaleX = parent && parent.offsetWidth > 0 && parentRect
+      ? parentRect.width / parent.offsetWidth : 1;
+    const viewportNudgeX = radialEdgeHandleNudge({
+      side: edgeTuckGeom.side,
+      radial: radialRect,
+      handle: handleRect,
+      currentNudgeX: edgeHandleNudgeX * viewportScaleX,
+    });
+    const localNudge = matepadRadialViewportDeltaToLocalOffset({
+      deltaX: viewportNudgeX,
+      deltaY: 0,
+      parentLayoutWidth: parent?.offsetWidth ?? 0,
+      parentLayoutHeight: parent?.offsetHeight ?? 0,
+      parentRectWidth: parentRect?.width ?? 0,
+      parentRectHeight: parentRect?.height ?? 0,
+    }).x;
+    if (Math.abs(localNudge - edgeHandleNudgeX) > 0.1) setEdgeHandleNudgeX(localNudge);
+  }, [
+    edgeHandleNudgeActive, edgeHandleNudgeX, edgeTuckGeom,
+    isMate, radialHeight, radialWidth, rootRef, viewport,
+  ]);
   const pinnedMateArcLevel = matepadPinnedArcLevel(p.presentation.matepadArcPinMode);
   useEffect(() => {
     if (!isMate || pinnedMateArcLevel === 0 || edgeTucked) return;
@@ -4513,8 +4558,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     : [0, 0];
   const radialAnchorX = radialBaseAnchorX + (isMate && mateCenterScreenAnchor ? mateCenterCorrection.x : 0);
   const radialAnchorY = radialBaseAnchorY + (isMate && mateCenterScreenAnchor ? mateCenterCorrection.y : 0);
-  const radialRootTranslate = isMate && !drag && (radialGeometryOpen || mateCenterScreenAnchor)
-    ? `${radialAnchorX}px ${radialAnchorY}px` : undefined;
+  const radialRootTranslate = isMate && !drag
+    && (radialGeometryOpen || mateCenterScreenAnchor || (edgeHandleNudgeActive && edgeHandleNudgeX !== 0))
+    ? `${radialAnchorX + (edgeHandleNudgeActive ? edgeHandleNudgeX : 0)}px ${radialAnchorY}px` : undefined;
   const floatAnchorX = isMate && radialGeometryOpen && !drag ? radialAnchorX : 0;
   const floatAnchorY = isMate && radialGeometryOpen && !drag ? radialAnchorY : 0;
   const floatMinX = isMate ? 8 - (radialParentRect?.left ?? 0) - floatAnchorX : 8 - floatAnchorX;
@@ -4683,7 +4729,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none',
       isMate && mateRadialLevel === 0 ? 'pointer-events-none' : 'pointer-events-auto',
       mateArcsClosing && 'pointer-events-none',
-      fly ? 'z-[70]' : edgeTuckExpanded ? 'z-[85]' : 'z-30',
+      fly ? 'z-[70]' : (edgeTuckGeom || edgeTuckExpanded) ? 'z-[85]' : 'z-30',
       !drag && (isMate ? 'transition-none' : 'transition-[top,left,right,bottom,width,height,transform,translate] ease-out'))}
       style={{ ...radialPos,
         translate: radialRootTranslate,

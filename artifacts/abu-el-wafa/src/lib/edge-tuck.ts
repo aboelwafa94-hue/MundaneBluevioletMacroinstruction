@@ -30,6 +30,25 @@ export function radialEdgeTuck(input: {
   return null;
 }
 
+/** Move a tucked radial inward only when its center target overlaps the edge handle. */
+export function radialEdgeHandleNudge(input: {
+  side: TuckSide;
+  radial: { left: number; right: number; top: number; bottom: number };
+  handle: { left: number; right: number; top: number; bottom: number };
+  currentNudgeX: number;
+  gap?: number;
+}): number {
+  const gap = input.gap ?? 8;
+  const radialLeft = input.radial.left - input.currentNudgeX;
+  const radialRight = input.radial.right - input.currentNudgeX;
+  const overlapsVertically = input.radial.bottom > input.handle.top && input.radial.top < input.handle.bottom;
+  const overlapsHorizontally = radialRight > input.handle.left && radialLeft < input.handle.right;
+  if (!overlapsVertically || !overlapsHorizontally) return 0;
+  return input.side === 'left'
+    ? Math.max(0, input.handle.right + gap - radialLeft)
+    : Math.min(0, input.handle.left - gap - radialRight);
+}
+
 /** An edge-opened arc remains latched even as its open geometry changes. */
 export function isEdgeRadialExpanded(radialLevel: number, edgeTuckExpanded: boolean): boolean {
   return radialLevel > 0 && edgeTuckExpanded;
