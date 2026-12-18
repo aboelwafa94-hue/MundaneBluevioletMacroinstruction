@@ -168,6 +168,8 @@ export default function Library() {
   }, [loading, folderId, folders]);
 
   const [importing, setImporting] = useState<string[]>([]);
+  const [openingExternalPdfs, setOpeningExternalPdfs] = useState<string[]>([]);
+  const activeImportNames = [...new Set([...openingExternalPdfs, ...importing])];
   const [dragging, setDragging] = useState(false);
   const draggedDocId = useRef<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -389,10 +391,12 @@ export default function Library() {
         const uris = drainIncomingPdfUris();
         for (const uri of uris) {
           if (!active) break;
+          const fileName = incomingPdfFilename(uri);
+          setOpeningExternalPdfs((current) => [...current, fileName]);
           try {
             const { readFile } = await import('@tauri-apps/plugin-fs');
             const bytes = await readFile(uri);
-            const fileName = incomingPdfFilename(uri);
+            if (!active) break;
             const file = new File([bytes], fileName, { type: 'application/pdf' });
             await importFilesRef.current([file], { openAfterImport: true });
           } catch {
@@ -401,6 +405,13 @@ export default function Library() {
               description: t('تعذر قراءة الملف المحدد. أعد فتحه من مدير الملفات.', 'The selected file could not be read. Try opening it again from your file manager.'),
               variant: 'destructive',
             });
+          } finally {
+            if (active) {
+              setOpeningExternalPdfs((current) => {
+                const index = current.indexOf(fileName);
+                return index < 0 ? current : [...current.slice(0, index), ...current.slice(index + 1)];
+              });
+            }
           }
         }
       } while (active && queuedDuringProcessing);
@@ -811,11 +822,20 @@ export default function Library() {
               ))}
           </div>}
 
-          {importing.length > 0 && (
+          {activeImportNames.length > 0 && (
             <div data-testid="status-importing" className="mb-6 rounded-xl border border-[hsl(var(--petrol)/.28)] bg-[hsl(var(--petrol)/.08)] px-4 py-3 flex items-center gap-3 text-sm rise">
               <Loader2 className="size-4 animate-spin theme-accent-icon" />
-              <span>{t('جارٍ قراءة الملف وتجهيز الصورة المصغّرة…', 'Reading file & rendering thumbnail…')}</span>
-              <span className="text-muted-foreground truncate">{importing[0]}{importing.length > 1 ? ` (+${importing.length - 1})` : ''}</span>
+              <div className="min-w-0 flex-1">
+                <span>{openingExternalPdfs.length > 0
+                  ? t('جارٍ استلام ملف PDF وفتحه…', 'Receiving and opening PDF…')
+                  : t('جارٍ قراءة الملف وتجهيز الصورة المصغّرة…', 'Reading file & rendering thumbnail…')}</span>
+                {openingExternalPdfs.length > 0 && (
+                  <span className="block text-xs text-muted-foreground">
+                    {t('قد يستغرق الملف الكبير وقتًا؛ اترك التطبيق مفتوحًا.', 'Large files take longer; keep the app open.')}
+                  </span>
+                )}
+              </div>
+              <span className="text-muted-foreground truncate">{activeImportNames[0]}{activeImportNames.length > 1 ? ` (+${activeImportNames.length - 1})` : ''}</span>
             </div>
           )}
           {scope === 'library' && (kind === 'folders' || folderId) && (

@@ -27,7 +27,15 @@ test('a visible page in either split pane preempts a lower-priority Android rast
   assert.equal(shouldPreemptPdfRenderForVisiblePage(
     { kind: 'preview', priority: 1 },
     { kind: 'full', priority: 0 },
-  ), false);
+  ), true, 'a current full raster should not wait behind an active preview');
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'motion-preview', priority: 0 },
+    { kind: 'full', priority: 0 },
+  ), true, 'settling ends motion previews when the current full raster is ready');
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'page-jump', priority: 0 },
+    { kind: 'full', priority: 0 },
+  ), true, 'the current full raster replaces a transient jump preview');
   assert.equal(shouldPreemptPdfRenderForVisiblePage(
     { kind: 'full', priority: 1 },
     { kind: 'preview', priority: 0 },

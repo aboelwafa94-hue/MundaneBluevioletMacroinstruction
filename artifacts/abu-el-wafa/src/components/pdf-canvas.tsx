@@ -7,7 +7,7 @@ import {
   pdfPageQuadFromBoundingRect, pdfTileScaleForZoom, planVisiblePdfTiles, visiblePdfCanvasRect,
   type PdfPageQuad, type PdfVisibleTile,
 } from '@/lib/pdf-viewport-tiles';
-import { previewRenderPriority, shouldGeneratePdfQuickPreview } from '@/lib/scroll-render-window';
+import { previewRenderPriority, settledPreviewRenderPriority, shouldGeneratePdfQuickPreview } from '@/lib/scroll-render-window';
 import { SCROLL_SETTLE_IDLE_MS, deferredRenderDelay, installScrollActivityListener, scrollIdleFor, shouldDeferVisiblePageRaster, shouldUseRenderedPageCache } from '@/lib/scroll-settle';
 import {
   cachePdfPreview, cachePdfRaster, cachePdfTile, currentPdfCacheGeneration, fullPdfImageKey,
@@ -1442,6 +1442,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         };
         activePageRenders.add(activeTask);
         unregisterActiveTask = () => activePageRenders.delete(activeTask);
+        if (androidDiagnosticsEnabled) drainQueue();
         await withTimeout(mainTask.promise, PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => mainTask.cancel());
         if (rasterStartedAt !== null) {
           rasterDurationMs = performance.now() - rasterStartedAt;
@@ -1607,15 +1608,19 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       previewInFlightRef.current = { key: previewKey, token: flightToken };
       let release: (() => void) | null = null;
       let cancelledForHold = false;
+      let cancelledForPriority = false;
       let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       let unregisterActiveTask: (() => void) | null = null;
       const small = document.createElement('canvas');
       try {
         // The active page gets the first preview slot. Other visible pages
         // follow it before background pages can use a slot.
-        const previewQueuePriority = () => androidDiagnosticsEnabled && isAppScrollRenderHeld()
-          ? motionPreviewPriorityRef.current
-          : previewRenderPriority(priorityRef.current);
+        const previewQueuePriority = () => {
+          if (!androidDiagnosticsEnabled) return previewRenderPriority(priorityRef.current);
+          return isAppScrollRenderHeld()
+            ? motionPreviewPriorityRef.current
+            : settledPreviewRenderPriority(priorityRef.current);
+        };
         release = await acquire(previewQueuePriority, controller.signal, () => {
           cancelledForHold = true;
           retryAfterHoldRef.current = true;
@@ -1646,6 +1651,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         const activeTask: ActivePageRender = {
           priority: previewQueuePriority,
           kind: directPageJumpPreview ? 'page-jump' : visibleMotionPreview ? 'motion-preview' : 'preview',
+          cancelForPriority: () => {
+            if (cancelledForPriority || controller.signal.aborted) return;
+            cancelledForPriority = true;
+            try { previewTask.cancel(); } catch { /* The current page raster now owns the render slot. */ }
+          },
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
@@ -1655,6 +1665,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         };
         activePageRenders.add(activeTask);
         unregisterActiveTask = () => activePageRenders.delete(activeTask);
+        if (androidDiagnosticsEnabled) drainQueue();
         await withTimeout(previewTask.promise, PREVIEW_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE, () => previewTask.cancel());
         recordPdfRenderDuration(performance.now() - previewStartedAt, 'preview');
         const target = ref.current;

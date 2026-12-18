@@ -340,6 +340,21 @@ test('quick taps select tools; pointer capture starts only after a drag threshol
   assert.match(component, /if \(!pan\.dragging && isDragging\) \{\s*pan\.dragging = true;\s*setToolbarPanning\(true\);\s*event\.currentTarget\.setPointerCapture\(event\.pointerId\);/);
 });
 
+test('light Modern 3D Floating Bar keeps tool icons, drag grip and shortcut access visible', () => {
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-floating-bar-icon-style="modern3d"\]\[data-toolbar-theme="light"\] \.floating-bar-3d-icon\s*\{[^}]*drop-shadow\(0 0 1\.5px/s,
+    'white 3D assets need a dark outline on the light surface');
+  assert.match(styles, /\.floating-toolbar-root\[data-toolbar-theme="light"\] \.toolbar-floating-grip\s*\{\s*color:\s*hsl\(221 38% 22%\)/,
+    'the drag grip needs enough contrast on the light surface');
+  assert.match(styles, /\.floating-toolbar-root\[data-top-docked-merged="true"\] :is\(\.toolbar-action, \.toolbar-tools-viewport, \.toolbar-floating-grip\)\s*\{\s*pointer-events:\s*auto;/,
+    'top-docked controls and drag handle must remain hit-testable');
+  assert.match(component, /testId="button-toolbar-shortcuts"[\s\S]*?floating-bar-shortcuts-access/,
+    'shortcut and remote settings must remain reachable in Modern 3D mode');
+  assert.match(component, /testId="button-toolbar-shortcuts"[\s\S]*?p\.onOpenSettings\(\)/,
+    'the shortcut button must keep opening the existing settings action');
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-floating-bar-icon-style="modern3d"\] \.floating-bar-shortcuts-access\s*\{\s*display:\s*inline-flex !important;/,
+    'Modern 3D mode must not hide the shortcut entry point');
+});
+
 test('every Modern 3D artwork used by Floating Bar resolves to a bundled asset', () => {
   const assetIds = new Set([...modern3DAssets.matchAll(/^\s*(?:'([^']+)'|([A-Za-z][\w-]*)):\s*'/gm)]
     .map(([, quoted, plain]) => quoted ?? plain));

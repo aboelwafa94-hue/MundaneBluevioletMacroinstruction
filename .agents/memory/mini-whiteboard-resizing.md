@@ -11,11 +11,11 @@ Allow an open Mini Whiteboard to shrink below its original 72-unit starting heig
 
 Keep the Mini Whiteboard activation shortcut in the first bottom-left toolbar opening. Put its settings/management control in the second opening and use a Mini-specific icon rather than a generic settings gear.
 
-Keep the resize hit area at 44 CSS pixels while showing only a narrow visual grip. User-provided background images must cover the extension as it grows while retaining aspect ratio; prefer cropping over distortion.
+Keep the resize hit area at 44 CSS pixels while showing only a narrow visual grip. Let each Mini Whiteboard background image choose Cover (crop, preserve aspect ratio), Contain (show the whole image), Stretch (fill and distort), or Original size; default to Cover and keep the selected fit in live rendering and PDF export.
 
-**Why:** the user needs to extend writing space while keeping the question above stationary, and wants activation easy to reach without mixing it with settings. Desktop browsers may adjust scroll position on content-height changes, and a pointer-up render can otherwise release the anchor guard before its final layout commit.
+**Why:** the user needs to extend writing space while keeping the question above stationary, and wants activation easy to reach without mixing it with settings. The user also asked for control over how uploaded images fit the Mini Whiteboard. Desktop browsers may adjust scroll position on content-height changes, and a pointer-up render can otherwise release the anchor guard before its final layout commit.
 
-**How to apply:** preserve the extension's page-space anchor while changing only its height; verify the page-flow offsets above and below. Keep activation and settings in their requested toolbar openings. Use frame-synchronized resizing and brief reduced-motion-aware visual feedback, without animating ink strokes or delaying stylus input.
+**How to apply:** preserve the extension's page-space anchor while changing only its height; verify the page-flow offsets above and below. Keep activation and settings in their requested toolbar openings. Apply the same chosen image-fit mode in the on-screen surface and exported PDF. Use frame-synchronized resizing and brief reduced-motion-aware visual feedback, without animating ink strokes or delaying stylus input.
 
 In Write mode, ink gestures on the Mini Whiteboard belong to its annotation surface and must not also start the workspace PDF pan or shortcut handlers. In Scroll mode, blank Mini Whiteboard space may still scroll the PDF; selected-object movement stays with the annotation surface. Placement and resize targets always bypass reader gestures.
 

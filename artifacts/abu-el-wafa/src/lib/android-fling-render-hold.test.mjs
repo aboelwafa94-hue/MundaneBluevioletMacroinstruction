@@ -37,7 +37,7 @@ test('Android touch alone gets a longer gradual glide without changing desktop i
 });
 
 test('Android yields visible cache-miss previews during motion and prioritizes current-page rasters after it settles', () => {
-  assert.match(canvas, /const previewQueuePriority = \(\) => androidDiagnosticsEnabled && isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*previewRenderPriority\(priorityRef\.current\)/);
+  assert.match(canvas, /const previewQueuePriority = \(\) => \{\s*if \(!androidDiagnosticsEnabled\) return previewRenderPriority\(priorityRef\.current\);\s*return isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*settledPreviewRenderPriority\(priorityRef\.current\);\s*\};/);
   assert.match(renderWindow, /previewRenderPriority\(pagePriority: number\): number[\s\S]*?if \(pagePriority >= 2\) return -1;/);
   assert.match(canvas, /const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime\(\) \? 1 : 2/);
   assert.match(canvas, /joinPdfRenderFlight\(key\)/);
@@ -63,6 +63,10 @@ test('Android yields visible cache-miss previews during motion and prioritizes c
   assert.match(renderHold, /setAppInteractionRenderHold/);
   assert.match(canvas, /shouldPreemptPdfRenderForVisiblePage/,
     'a visible page in either split pane must outrank lower-priority active rasters');
+  assert.match(canvas, /priority: previewQueuePriority,[\s\S]{0,500}cancelForPriority: \(\) => \{[\s\S]{0,260}previewTask\.cancel\(\)/,
+    'the active current-page raster must be able to preempt a leftover preview');
+  assert.match(canvas, /activePageRenders\.add\(activeTask\);\s*unregisterActiveTask = \(\) => activePageRenders\.delete\(activeTask\);\s*if \(androidDiagnosticsEnabled\) drainQueue\(\);/,
+    'newly active work must immediately notice a waiting priority-zero page');
 });
 
 test('PDF prefetch and render holds adapt to current motion', () => {

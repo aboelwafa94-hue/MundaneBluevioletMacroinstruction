@@ -106,7 +106,7 @@ test('low-resolution fallback previews stay cached within the shared memory budg
 });
 
 test('thumbnail work uses the shared cache budget and queued priority ordering', () => {
-  assert.match(src, /const previewQueuePriority = \(\) => androidDiagnosticsEnabled && isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*previewRenderPriority\(priorityRef\.current\);/);
+  assert.match(src, /const previewQueuePriority = \(\) => \{\s*if \(!androidDiagnosticsEnabled\) return previewRenderPriority\(priorityRef\.current\);\s*return isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*settledPreviewRenderPriority\(priorityRef\.current\);\s*\};/);
   assert.match(src, /acquire\(previewQueuePriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, directPageJumpPreview \? 'page-jump' : visibleMotionPreview \? 'motion-preview' : 'preview'\);/);
   assert.match(src, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(cache, /setBudgetBytes\(budgetBytes: number\)/);

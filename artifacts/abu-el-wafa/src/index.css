@@ -2881,6 +2881,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-surface.floating-bar-capsule[data-floating-bar-icon-style="modern3d"] [data-testid="button-hide-toolbar"] {
   display: none !important;
 }
+.toolbar-surface.floating-bar-capsule[data-floating-bar-icon-style="modern3d"] .floating-bar-shortcuts-access {
+  display: inline-flex !important;
+}
 .toolbar-surface.floating-bar-capsule[data-floating-bar-icon-style="modern3d"] .toolbar-horizontal-fixed-mode,
 .toolbar-surface.floating-bar-capsule[data-floating-bar-icon-style="modern3d"] .toolbar-vertical-fixed-mode {
   width: 40px;
@@ -2957,6 +2960,22 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-surface.floating-bar-capsule[data-toolbar-theme="dark"] .toolbar-horizontal-fixed-scroll,
 .toolbar-surface.floating-bar-capsule[data-toolbar-theme="dark"] .toolbar-horizontal-fixed-mode {
   background-color: hsl(220 39% 10% / var(--toolbar-surface-opacity, .92));
+}
+/* White 3D tool artwork needs an outline on the light Floating Bar surface. */
+.toolbar-surface.floating-bar-capsule[data-floating-bar-icon-style="modern3d"][data-toolbar-theme="light"] .floating-bar-3d-icon {
+  filter: drop-shadow(0 0 1.5px hsl(220 40% 12% / .94))
+    drop-shadow(0 2px 2px hsl(220 40% 12% / .34));
+}
+.toolbar-surface.floating-bar-capsule[data-floating-bar-icon-style="modern3d"][data-toolbar-theme="light"]
+  .toolbar-action:is([aria-pressed="true"], [aria-expanded="true"]) .floating-bar-3d-icon {
+  filter: drop-shadow(0 0 1.5px hsl(220 40% 12% / .94))
+    drop-shadow(0 5px 3px hsl(220 35% 10% / .38));
+}
+.floating-toolbar-root[data-toolbar-theme="light"] .toolbar-floating-grip {
+  color: hsl(221 38% 22%);
+}
+.floating-toolbar-root[data-top-docked-merged="true"] :is(.toolbar-action, .toolbar-tools-viewport, .toolbar-floating-grip) {
+  pointer-events: auto;
 }
 .floating-bar-width-choice {
   min-height: 40px;

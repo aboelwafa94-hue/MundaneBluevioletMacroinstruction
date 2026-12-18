@@ -2456,7 +2456,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         <TBtn side={tipSide} testId="button-toolbar-style" label={t('تغيير تخطيط الشريط', 'Change toolbar layout')} active={p.state.style === 'compact'} onClick={() => { const next = p.state.style === 'matepad' ? 'classic' : p.state.style === 'classic' ? 'compact' : 'matepad'; p.onState({ ...p.state, style: next }); }}>
           <PanelTop className="size-[17px] toolbar-scalable-icon" />
         </TBtn>
-        <TBtn side={tipSide} testId="button-toolbar-shortcuts" label={t('الاختصارات والريموت والمؤشر', 'Shortcuts, remote & pointer')} onClick={() => { setFly(null); p.onOpenSettings(); }} className="toolbar-classic-only"><Keyboard className="size-[17px] toolbar-scalable-icon" /></TBtn>
+        <TBtn side={tipSide} testId="button-toolbar-shortcuts" label={t('الاختصارات والريموت والمؤشر', 'Shortcuts, remote & pointer')} onClick={() => { setFly(null); p.onOpenSettings(); }} className="toolbar-classic-only floating-bar-shortcuts-access"><Keyboard className="size-[17px] toolbar-scalable-icon" /></TBtn>
         <TBtn side={tipSide} testId="button-toolbar-pen-settings" label={p.androidRuntime
           ? t('إعدادات القلم واختباره', 'Pen settings and test')
           : t('إعدادات قلم TACT واختباره', 'TACT pen settings and test')} onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="toolbar-classic-only"><PenTool className="size-[17px] toolbar-scalable-icon" /></TBtn>

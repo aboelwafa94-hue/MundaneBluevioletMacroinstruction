@@ -3,6 +3,9 @@
     <style name="Theme.abu_el_wafa_studio" parent="Theme.Material3.DayNight.NoActionBar">
         <!-- Customize your theme here. -->
     </style>
+    <style name="Theme.abu_el_wafa_launch" parent="Theme.abu_el_wafa_studio">
+        <item name="android:windowBackground">@color/app_launch_background</item>
+    </style>
     <style name="FloatingWebPanelTheme" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowIsFloating">true</item>
         <item name="android:windowNoTitle">true</item>

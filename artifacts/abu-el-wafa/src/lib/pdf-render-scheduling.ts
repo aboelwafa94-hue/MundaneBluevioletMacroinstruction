@@ -8,10 +8,9 @@ export function shouldPreemptPdfRenderForVisiblePage(
   active: { kind: PdfRenderKind; priority: number },
   waiting: { kind: PdfRenderKind; priority: number },
 ): boolean {
-  return active.kind === 'full'
-    && waiting.kind === 'full'
-    && waiting.priority === 0
-    && active.priority > waiting.priority;
+  if (waiting.kind !== 'full' || waiting.priority !== 0) return false;
+  if (active.kind === 'full') return active.priority > waiting.priority;
+  return active.kind === 'preview' || active.kind === 'motion-preview' || active.kind === 'page-jump';
 }
 
 export function shouldPausePdfRender(

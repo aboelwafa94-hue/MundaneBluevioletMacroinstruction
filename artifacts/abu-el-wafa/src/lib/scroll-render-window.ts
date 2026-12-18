@@ -112,6 +112,11 @@ export function previewRenderPriority(pagePriority: number): number {
   return -2;
 }
 
+/** Once motion ends, previews must not take the render slot before the active full raster. */
+export function settledPreviewRenderPriority(pagePriority: number): number {
+  return previewRenderPriority(pagePriority) + 4;
+}
+
 /** Outside motion, thumbnails must not take the slot ahead of active-page rasters. */
 export function shouldGeneratePdfQuickPreview(pagePriority: number): boolean {
   return Number.isFinite(pagePriority) && pagePriority >= 2;

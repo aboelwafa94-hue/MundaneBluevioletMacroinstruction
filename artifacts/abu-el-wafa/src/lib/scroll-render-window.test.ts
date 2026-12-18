@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   BASE_RENDER_PADDING, MAX_RENDER_AHEAD, NO_RENDER_PADDING, androidMotionRenderPadding, fitModePageRenderPriority,
   isFastScrollSample, pdfPageMotionPreviewPriority, pdfPageRenderPriority, previewRenderPriority, renderWindowForNeighbors,
-  renderWindowPadding, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
+  renderWindowPadding, settledPreviewRenderPriority, shouldGeneratePdfQuickPreview, smoothScrollSpeed,
 } from './scroll-render-window';
 
 const canvas = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
@@ -45,6 +45,15 @@ test('thumbnail tasks retain priority ordering when a non-active page is queued'
   assert.equal(previewRenderPriority(Number.NaN), -1, 'invalid priorities stay inside the preview queue');
   assert.ok(previewRenderPriority(0) < previewRenderPriority(1));
   assert.ok(previewRenderPriority(1) < previewRenderPriority(2));
+});
+
+test('after motion, all page previews yield to the current full-quality raster', () => {
+  assert.equal(settledPreviewRenderPriority(0), 1);
+  assert.equal(settledPreviewRenderPriority(1), 2);
+  assert.equal(settledPreviewRenderPriority(2), 3);
+  assert.match(canvas, /settledPreviewRenderPriority\(priorityRef\.current\)/);
+  assert.match(canvas, /if \(!androidDiagnosticsEnabled\) return previewRenderPriority\(priorityRef\.current\);/,
+    'web and Windows must keep their current preview priorities');
 });
 
 test('new quick previews never delay rendering the active page', () => {
@@ -147,7 +156,7 @@ test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () =
   assert.match(workspace, /setRecentPdfPages\(docId, cachePages\)/);
   assert.match(canvas, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(canvas, /const quickPreview = async/);
-  assert.match(canvas, /const previewQueuePriority = \(\) => androidDiagnosticsEnabled && isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*previewRenderPriority\(priorityRef\.current\)/);
+  assert.match(canvas, /const previewQueuePriority = \(\) => \{\s*if \(!androidDiagnosticsEnabled\) return previewRenderPriority\(priorityRef\.current\);\s*return isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current\s*:\s*settledPreviewRenderPriority\(priorityRef\.current\);\s*\};/);
   assert.match(canvas, /acquire\(previewQueuePriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, directPageJumpPreview \? 'page-jump' : visibleMotionPreview \? 'motion-preview' : 'preview'\);/);
   assert.match(canvas, /storePreview\(previewKey, renderCanvas/);
   assert.match(canvas, /getCachedPdfPreview\(previewKey\)/);

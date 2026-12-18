@@ -8,6 +8,7 @@ import {
   MINI_WHITEBOARD_DRAG_THRESHOLD_PX,
   createMiniWhiteboardExtension,
   miniWhiteboardPageFlow,
+  miniWhiteboardResizeScrollTop,
   miniWhiteboardSourceYAtDisplayY,
   miniWhiteboardYAfterInsertion,
   normalizeMiniWhiteboardDocumentState,
@@ -21,13 +22,15 @@ import { capturePageFlowGeometryAnchor, pageFlowGeometryScrollPosition } from '.
 
 test('extension records keep normalized page-space anchors and bounded dimensions', () => {
   const extension = normalizeMiniWhiteboardExtension({
-    id: 'extension-a', page: 3, anchorY: -50, height: 99999, template: 'dot-grid', order: 2,
+    id: 'extension-a', page: 3, anchorY: -50, height: 99999, template: 'dot-grid', backgroundImageFit: 'contain', order: 2,
   });
   assert.ok(extension);
   assert.equal(extension.page, 3);
   assert.equal(extension.anchorY, 0);
   assert.equal(extension.height, MINI_WHITEBOARD_MAX_HEIGHT);
   assert.equal(extension.template, 'dot-grid');
+  assert.equal(extension.backgroundImageFit, 'contain');
+  assert.equal(normalizeMiniWhiteboardExtension({ id: 'default-fit', page: 1 })?.backgroundImageFit, 'cover');
   assert.equal(normalizeMiniWhiteboardExtension({ id: 'bad', page: 0 }), null);
 });
 
@@ -108,6 +111,17 @@ test('resizing keeps the space top fixed and moves only content below it', () =>
   assert.equal(before.segments[0]?.displayTop, after.segments[0]?.displayTop);
   assert.equal(after.segments[1]?.displayTop, (before.segments[1]?.displayTop ?? 0) + 200);
   assert.equal(after.height, before.height + 200);
+});
+
+test('Mini Whiteboard resize compensates browser scroll shifts to keep its upper edge fixed', () => {
+  const startScrollTop = 420;
+  const startBoardTop = 180;
+  const browserShiftedBoardTop = 212;
+  const adjustedScrollTop = miniWhiteboardResizeScrollTop(startScrollTop, startBoardTop, browserShiftedBoardTop);
+
+  assert.equal(adjustedScrollTop, 452);
+  assert.equal(browserShiftedBoardTop - (adjustedScrollTop - startScrollTop), startBoardTop);
+  assert.equal(miniWhiteboardResizeScrollTop(startScrollTop, null, browserShiftedBoardTop), startScrollTop);
 });
 
 test('adding a Mini Whiteboard preserves the current pixel position instead of jumping by page fraction', () => {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { miniWhiteboardBackgroundStyle } from './mini-whiteboard-render.ts';
+import { miniWhiteboardBackgroundStyle, miniWhiteboardImageBounds } from './mini-whiteboard-render.ts';
 
 test('Mini Whiteboard activation stays first while settings move to the second opening', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
@@ -86,6 +86,18 @@ test('uploaded Mini Whiteboard art fills and grows with the extension without di
   assert.equal(blank.backgroundPosition, 'center top');
   assert.equal(ruled.backgroundSize, 'cover, 100% 24px');
   assert.equal(ruled.backgroundPosition, 'center top, 0 0');
+  assert.equal(ruled.backgroundRepeat, 'no-repeat, repeat');
+  assert.equal(miniWhiteboardBackgroundStyle({ ...shared, template: 'blank', imageFit: 'contain' }).backgroundSize, 'contain');
+  assert.equal(miniWhiteboardBackgroundStyle({ ...shared, template: 'grid', imageFit: 'fill' }).backgroundSize, '100% 100%, 24px 24px, 24px 24px');
+  assert.equal(miniWhiteboardBackgroundStyle({ ...shared, template: 'dot-grid', imageFit: 'original' }).backgroundSize, 'auto, 24px 24px');
+});
+
+test('Mini Whiteboard background fit modes cover, contain, stretch, and preserve original size', () => {
+  const image = { sourceWidth: 200, sourceHeight: 100, width: 200, height: 200 };
+  assert.deepEqual(miniWhiteboardImageBounds({ ...image, fit: 'cover' }), { x: -100, y: 0, width: 400, height: 200 });
+  assert.deepEqual(miniWhiteboardImageBounds({ ...image, fit: 'contain' }), { x: 0, y: 50, width: 200, height: 100 });
+  assert.deepEqual(miniWhiteboardImageBounds({ ...image, fit: 'fill' }), { x: 0, y: 0, width: 200, height: 200 });
+  assert.deepEqual(miniWhiteboardImageBounds({ ...image, fit: 'original' }), { x: 0, y: 0, width: 200, height: 100 });
 });
 
 test('Mini Whiteboard resizing preserves the reader anchor and animates lightly', async () => {
@@ -97,18 +109,20 @@ test('Mini Whiteboard resizing preserves the reader anchor and animates lightly'
     'page snapping must not move the viewport while the page height changes');
   assert.match(workspace, /scrollBehavior: miniWhiteboardResizeActive \? 'auto' : undefined/,
     'resize compensation must not animate the reader viewport');
-  assert.match(workspace, /const fixedResizeViewport = miniWhiteboardResizeViewportRef\.current;[\s\S]{0,360}if \(el && fixedResizeViewport && miniWhiteboardResizeActive\)[\s\S]{0,200}el\.scrollTop = fixedResizeViewport\.top;[\s\S]{0,300}return;/,
-    'the captured viewport must be locked only while the resize gesture is active');
+  assert.match(workspace, /const fixedResizeViewport = miniWhiteboardResizeViewportRef\.current;[\s\S]{0,360}if \(el && fixedResizeViewport && miniWhiteboardResizeActive\)[\s\S]{0,200}restoreMiniWhiteboardResizeViewport\(el, fixedResizeViewport\);[\s\S]{0,300}return;/,
+    'the captured board top and viewport must be locked only while the resize gesture is active');
   assert.match(workspace, /if \(el && fixedResizeViewport && !miniWhiteboardResizeActive\)[\s\S]{0,500}miniWhiteboardResizeViewportRef\.current = null;/,
     'a completed resize must not keep restoring the old scroll offset');
-  assert.match(workspace, /else if \(miniWhiteboardResizeActive\)[\s\S]{0,260}el\.scrollTop = fixedViewport\.top;[\s\S]{0,100}el\.scrollLeft = fixedViewport\.left;/,
-    'layout changes must keep the reader at the captured scroll offset during resize');
+  assert.match(workspace, /else if \(miniWhiteboardResizeActive\)[\s\S]{0,260}restoreMiniWhiteboardResizeViewport\(el, fixedViewport\)/,
+    'layout changes must keep the reader and Mini Whiteboard top fixed during resize');
   assert.match(workspace, /else if \(miniWhiteboardResizeViewportRef\.current\)[\s\S]{0,420}viewAnchor\(layout, el\.scrollTop, el\.scrollLeft\)[\s\S]{0,220}miniWhiteboardResizeViewportRef\.current = null;/,
     'the final resize layout must preserve the viewport and refresh its page anchor before unlocking');
   assert.match(workspace, /miniWhiteboardResizeReleaseFrameRef\.current = requestAnimationFrame\(\(\) => \{\s*miniWhiteboardResizeReleaseFrameRef\.current = 0;\s*setMiniWhiteboardResizeActive\(false\)/,
     'the resize lock must remain active through the final height commit');
   assert.match(workspace, /onMiniWhiteboardResizeStart=\{beginMiniWhiteboardResize\}/);
   assert.match(workspace, /onMiniWhiteboardResizeEnd=\{endMiniWhiteboardResize\}/);
+  assert.match(workspace, /p\.onMiniWhiteboardResizeStart\(\s*extension\.id,[\s\S]{0,180}closest<HTMLElement>/);
+  assert.match(workspace, /miniWhiteboardResizeScrollTop\(saved\.top, saved\.extensionTop, currentTop\)/);
   assert.match(workspace, /resize\.frame = requestAnimationFrame/);
   assert.match(workspace, /hasExpandedMiniWhiteboard \|\| isPdfFullscreen/);
   assert.match(workspace, /snap=\{activeTurnMode !== 'continuous' && !hasExpandedMiniWhiteboard\}/,
@@ -136,4 +150,7 @@ test('Mini Whiteboard controls expose local templates, placement, undo, and a se
   assert.match(controls, /data-testid="button-mini-whiteboard-global-default"/);
   assert.match(controls, /existing spaces stay unchanged/i);
   assert.match(controls, /background image/i);
+  assert.match(controls, /select-mini-whiteboard-image-fit/);
+  assert.match(controls, /Show the full image/);
+  assert.match(controls, /Stretch to fill/);
 });

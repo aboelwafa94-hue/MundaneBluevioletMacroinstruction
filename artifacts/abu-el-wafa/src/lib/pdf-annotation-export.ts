@@ -7,6 +7,7 @@ import { resolveLocalImageAssets } from '@/lib/local-image-assets';
 import type { PDFDocumentProxy } from '@/lib/pdf';
 import { miniWhiteboardPageFlow, type MiniWhiteboardExtension } from '@/lib/mini-whiteboard';
 import { miniWhiteboardRasterPlan } from '@/lib/mini-whiteboard-raster';
+import { miniWhiteboardImageBounds } from '@/lib/mini-whiteboard-render';
 
 export interface RasterPdfPage {
   width: number;
@@ -124,10 +125,16 @@ async function drawMiniWhiteboardBackground(
       image.onload = () => resolve();
       image.onerror = () => reject(new Error('تعذر قراءة خلفية السبورة المصغرة'));
     });
-    const ratio = Math.max(width / image.width, height / image.height);
-    const imageWidth = image.width * ratio;
-    const imageHeight = image.height * ratio;
-    context.drawImage(image, (width - imageWidth) / 2, (height - imageHeight) / 2, imageWidth, imageHeight);
+    const bounds = miniWhiteboardImageBounds({
+      fit: extension.backgroundImageFit,
+      sourceWidth: image.width,
+      sourceHeight: image.height,
+      width,
+      height,
+      scaleX,
+      scaleY,
+    });
+    context.drawImage(image, bounds.x, bounds.y, bounds.width, bounds.height);
   }
   context.strokeStyle = extension.lineColor;
   context.fillStyle = extension.lineColor;

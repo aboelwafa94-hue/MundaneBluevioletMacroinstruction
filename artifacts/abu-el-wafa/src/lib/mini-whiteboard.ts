@@ -8,6 +8,7 @@ export const MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX = 44;
 export const MINI_WHITEBOARD_MAX_HEIGHT = 4096;
 export const MINI_WHITEBOARD_DRAG_THRESHOLD_PX = 8;
 export type MiniWhiteboardTemplate = 'blank' | 'ruled' | 'grid' | 'dot-grid';
+export type MiniWhiteboardImageFit = 'cover' | 'contain' | 'fill' | 'original';
 
 export interface MiniWhiteboardExtension {
   id: string;
@@ -24,6 +25,7 @@ export interface MiniWhiteboardExtension {
   lineOpacity: number;
   backgroundAssetId?: string;
   backgroundImageDataUrl?: string;
+  backgroundImageFit?: MiniWhiteboardImageFit;
   watermarkText?: string;
   collapsed?: boolean;
   order: number;
@@ -39,6 +41,7 @@ export interface MiniWhiteboardTemplatePreset {
   lineOpacity: number;
   backgroundAssetId?: string;
   backgroundImageDataUrl?: string;
+  backgroundImageFit?: MiniWhiteboardImageFit;
   watermarkText?: string;
   isDefault?: boolean;
   createdAt: number;
@@ -67,6 +70,7 @@ export const MINI_WHITEBOARD_DEFAULTS = {
   lineColor: '#a9c9c8',
   lineSpacing: 28,
   lineOpacity: 46,
+  backgroundImageFit: 'cover' as const,
 };
 
 function finite(value: unknown, fallback: number): number {
@@ -83,6 +87,10 @@ export function normalizeMiniWhiteboardExtension(value: unknown, index = 0): Min
   if (typeof input.id !== 'string' || !input.id || !Number.isInteger(input.page) || input.page! < 1) return null;
   const template: MiniWhiteboardTemplate = input.template === 'ruled' || input.template === 'grid' || input.template === 'dot-grid'
     ? input.template : 'blank';
+  const backgroundImageFit: MiniWhiteboardImageFit = input.backgroundImageFit === 'contain'
+    || input.backgroundImageFit === 'fill'
+    || input.backgroundImageFit === 'original'
+    ? input.backgroundImageFit : 'cover';
   return {
     id: input.id.slice(0, 120),
     page: input.page!,
@@ -100,6 +108,7 @@ export function normalizeMiniWhiteboardExtension(value: unknown, index = 0): Min
       && /^data:image\/(?:png|jpeg|webp);base64,/i.test(input.backgroundImageDataUrl)
       && input.backgroundImageDataUrl.length <= 2_800_000
       ? { backgroundImageDataUrl: input.backgroundImageDataUrl } : {}),
+    backgroundImageFit,
     ...(typeof input.watermarkText === 'string' && input.watermarkText.trim()
       ? { watermarkText: input.watermarkText.trim().slice(0, 80) } : {}),
     ...(input.collapsed === true ? { collapsed: true } : {}),
@@ -156,6 +165,17 @@ export function resizeMiniWhiteboardExtension(
     ...expanded,
     height: Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, Math.round(height))),
   };
+}
+
+export function miniWhiteboardResizeScrollTop(
+  startingScrollTop: number,
+  startingBoardTop: number | null,
+  currentBoardTop: number | null,
+): number {
+  const start = Math.max(0, finite(startingScrollTop, 0));
+  if (startingBoardTop == null || currentBoardTop == null
+    || !Number.isFinite(startingBoardTop) || !Number.isFinite(currentBoardTop)) return start;
+  return Math.max(0, start + currentBoardTop - startingBoardTop);
 }
 
 export function miniWhiteboardPageFlow(
@@ -269,6 +289,7 @@ export function normalizeMiniWhiteboardTemplateLibrary(value: unknown): MiniWhit
       lineOpacity: normalized.lineOpacity,
       ...(normalized.backgroundAssetId ? { backgroundAssetId: normalized.backgroundAssetId } : {}),
       ...(normalized.backgroundImageDataUrl ? { backgroundImageDataUrl: normalized.backgroundImageDataUrl } : {}),
+      backgroundImageFit: normalized.backgroundImageFit ?? 'cover',
       ...(normalized.watermarkText ? { watermarkText: normalized.watermarkText } : {}),
       ...(item.isDefault === true ? { isDefault: true } : {}),
       createdAt: Math.max(0, finite(item.createdAt, Date.now())),

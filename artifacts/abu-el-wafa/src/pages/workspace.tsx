@@ -191,7 +191,7 @@ import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/sc
 import {
   createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_DRAG_THRESHOLD_PX,
   MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX, MINI_WHITEBOARD_INITIAL_MIN_HEIGHT,
-  MINI_WHITEBOARD_MAX_HEIGHT, miniWhiteboardPageFlow, resizeMiniWhiteboardExtension,
+  MINI_WHITEBOARD_MAX_HEIGHT, miniWhiteboardPageFlow, miniWhiteboardResizeScrollTop, resizeMiniWhiteboardExtension,
   miniWhiteboardSourceYAtDisplayY, resolveMiniWhiteboardPlacement, type MiniWhiteboardExtension,
 } from '@/lib/mini-whiteboard';
 import {
@@ -2743,12 +2743,13 @@ function Workspace({
   const [miniWhiteboardPreset, setMiniWhiteboardPreset] = useState<MiniWhiteboardPresetDraft>(() => {
     const defaultTemplate = readMiniWhiteboardGlobalPreset()
       ?? readMiniWhiteboardTemplateLibrary().find((template) => template.isDefault);
-    return defaultTemplate ? { ...defaultTemplate } : {
+    return defaultTemplate ? { ...defaultTemplate, backgroundImageFit: defaultTemplate.backgroundImageFit ?? 'cover' } : {
       template: MINI_WHITEBOARD_DEFAULTS.template,
       backgroundColor: MINI_WHITEBOARD_DEFAULTS.backgroundColor,
       lineColor: MINI_WHITEBOARD_DEFAULTS.lineColor,
       lineSpacing: MINI_WHITEBOARD_DEFAULTS.lineSpacing,
       lineOpacity: MINI_WHITEBOARD_DEFAULTS.lineOpacity,
+      backgroundImageFit: MINI_WHITEBOARD_DEFAULTS.backgroundImageFit,
     };
   });
   useEffect(() => subscribeMiniWhiteboardGlobalPreset((preset) => {
@@ -5973,7 +5974,7 @@ function Workspace({
 
   /* ---------- scroll tracking: visible range + active page ---------- */
   const anchor = useRef({ i: 0, off: 0 });
-  const miniWhiteboardResizeViewportRef = useRef<{ top: number; left: number } | null>(null);
+  const miniWhiteboardResizeViewportRef = useRef<MiniWhiteboardResizeViewport | null>(null);
   const miniWhiteboardResizeReleaseFrameRef = useRef<number>(0);
   const pendingWhiteboardAxisPersist = useRef(false);
   const pendingLayoutPage = useRef<number | null>(null);
@@ -6391,16 +6392,16 @@ function Workspace({
     }
     const fixedResizeViewport = miniWhiteboardResizeViewportRef.current;
     if (el && fixedResizeViewport && miniWhiteboardResizeActive) {
-      el.scrollTop = fixedResizeViewport.top;
-      el.scrollLeft = fixedResizeViewport.left;
+      restoreMiniWhiteboardResizeViewport(el, fixedResizeViewport);
       viewDataRef.current = {
         ...viewDataRef.current,
-        scrollTop: fixedResizeViewport.top,
-        scrollLeft: fixedResizeViewport.left,
+        scrollTop: el.scrollTop,
+        scrollLeft: el.scrollLeft,
       };
       return;
     }
     if (el && fixedResizeViewport && !miniWhiteboardResizeActive) {
+      restoreMiniWhiteboardResizeViewport(el, fixedResizeViewport);
       const liveAnchor = Lo ? viewAnchor(Lo, el.scrollTop, el.scrollLeft) : null;
       if (liveAnchor) anchor.current = { i: liveAnchor.anchorPage - 1, off: liveAnchor.anchorOffset };
       viewDataRef.current = {
@@ -6953,13 +6954,11 @@ function Workspace({
     } else if (miniWhiteboardResizeActive) {
       const fixedViewport = miniWhiteboardResizeViewportRef.current;
       if (fixedViewport) {
-        el.scrollTop = fixedViewport.top;
-        el.scrollLeft = fixedViewport.left;
+        restoreMiniWhiteboardResizeViewport(el, fixedViewport);
       }
     } else if (miniWhiteboardResizeViewportRef.current) {
       const fixedViewport = miniWhiteboardResizeViewportRef.current;
-      el.scrollTop = fixedViewport.top;
-      el.scrollLeft = fixedViewport.left;
+      restoreMiniWhiteboardResizeViewport(el, fixedViewport);
       const pageAnchor = viewAnchor(layout, el.scrollTop, el.scrollLeft);
       anchor.current = { i: pageAnchor.anchorPage - 1, off: pageAnchor.anchorOffset };
       viewDataRef.current = { ...viewDataRef.current, scrollTop: el.scrollTop, scrollLeft: el.scrollLeft };
@@ -7586,14 +7585,20 @@ function Workspace({
       ? resizeMiniWhiteboardExtension(item, height)
       : item));
   }, [updateMiniWhiteboardState]);
-  const beginMiniWhiteboardResize = useCallback(() => {
+  const beginMiniWhiteboardResize = useCallback((extensionId: string, extensionElement: HTMLElement | null) => {
     if (miniWhiteboardResizeReleaseFrameRef.current) {
       cancelAnimationFrame(miniWhiteboardResizeReleaseFrameRef.current);
       miniWhiteboardResizeReleaseFrameRef.current = 0;
     }
     const el = containerRef.current;
     miniWhiteboardResizeViewportRef.current = el
-      ? { top: el.scrollTop, left: el.scrollLeft }
+      ? {
+        top: el.scrollTop,
+        left: el.scrollLeft,
+        extensionId,
+        extensionTop: extensionElement?.getBoundingClientRect().top ?? null,
+        extensionElement,
+      }
       : null;
     setMiniWhiteboardResizeActive(true);
   }, []);
@@ -11986,6 +11991,23 @@ function Workspace({
   );
 }
 
+type MiniWhiteboardResizeViewport = {
+  top: number;
+  left: number;
+  extensionId: string;
+  extensionTop: number | null;
+  extensionElement: HTMLElement | null;
+}
+
+function restoreMiniWhiteboardResizeViewport(container: HTMLElement, saved: MiniWhiteboardResizeViewport) {
+  const currentTop = saved.extensionElement?.isConnected
+    && saved.extensionElement.dataset.testid === `mini-whiteboard-extension-${saved.extensionId}`
+    ? saved.extensionElement.getBoundingClientRect().top
+    : null;
+  container.scrollTop = miniWhiteboardResizeScrollTop(saved.top, saved.extensionTop, currentTop);
+  container.scrollLeft = saved.left;
+}
+
 const EMPTY: string[] = [];
 const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
 const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
@@ -12046,7 +12068,7 @@ interface SlotProps {
   miniPreset: MiniWhiteboardPresetDraft;
   onMiniWhiteboardCreate: (page: number, anchorRatio: number, height: number) => void;
   onMiniWhiteboardResize: (id: string, height: number) => void;
-  onMiniWhiteboardResizeStart: () => void;
+  onMiniWhiteboardResizeStart: (extensionId: string, extensionElement: HTMLElement | null) => void;
   onMiniWhiteboardResizeEnd: () => void;
 }
 
@@ -12231,7 +12253,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       frame: 0,
     };
     setResizingExtensionId(extension.id);
-    p.onMiniWhiteboardResizeStart();
+    p.onMiniWhiteboardResizeStart(
+      extension.id,
+      event.currentTarget.closest<HTMLElement>('[data-testid^="mini-whiteboard-extension-"]'),
+    );
   };
   const moveMiniResize = (event: React.PointerEvent<HTMLButtonElement>) => {
     const resize = resizeDragRef.current;
@@ -12332,6 +12357,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                   lineSpacing: extension.lineSpacing * p.zoom,
                   lineOpacity: extension.lineOpacity,
                   imageDataUrl: extension.backgroundImageDataUrl,
+                  imageFit: extension.backgroundImageFit,
                 }),
               }}>
               {extension.watermarkText && <span className="pointer-events-none absolute bottom-2 end-3 z-[2] select-none text-xs font-semibold text-slate-700/20">

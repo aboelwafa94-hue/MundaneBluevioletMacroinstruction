@@ -25,6 +25,7 @@ export interface MiniWhiteboardPresetDraft {
   lineSpacing: number;
   lineOpacity: number;
   backgroundImageDataUrl?: string;
+  backgroundImageFit?: 'cover' | 'contain' | 'fill' | 'original';
   watermarkText?: string;
 }
 
@@ -69,7 +70,7 @@ export function MiniWhiteboardControls({
     if (!globalPreset) return false;
     const fields: Array<keyof MiniWhiteboardPresetDraft> = [
       'template', 'backgroundColor', 'lineColor', 'lineSpacing', 'lineOpacity',
-      'backgroundImageDataUrl', 'watermarkText',
+      'backgroundImageDataUrl', 'backgroundImageFit', 'watermarkText',
     ];
     return fields.every((field) => (globalPreset[field] ?? null) === (preset[field] ?? null));
   }, [globalPreset, preset]);
@@ -240,6 +241,21 @@ export function MiniWhiteboardControls({
                 event.currentTarget.value = '';
               }} />
           </label>
+          {preset.backgroundImageDataUrl && <label className="block space-y-1 text-xs">
+            <span>{t('ملاءمة صورة الخلفية', 'Background image fit')}</span>
+            <select data-testid="select-mini-whiteboard-image-fit"
+              value={preset.backgroundImageFit ?? 'cover'}
+              onChange={(event) => onPresetChange({
+                ...preset,
+                backgroundImageFit: event.currentTarget.value as MiniWhiteboardPresetDraft['backgroundImageFit'],
+              })}
+              className="h-9 w-full rounded-md border border-border bg-background px-2">
+              <option value="cover">{t('ملء المساحة مع قص الزائد', 'Fill area and crop excess')}</option>
+              <option value="contain">{t('إظهار الصورة كاملة', 'Show the full image')}</option>
+              <option value="fill">{t('تمدد لملء المساحة', 'Stretch to fill')}</option>
+              <option value="original">{t('الحجم الأصلي', 'Original size')}</option>
+            </select>
+          </label>}
           {preset.backgroundImageDataUrl && <button type="button" onClick={() => onPresetChange({ ...preset, backgroundImageDataUrl: undefined })}
             className="text-[11px] text-destructive underline">{t('إزالة الصورة', 'Remove image')}</button>}
 
