@@ -1,7 +1,8 @@
 import { memo, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
-  EDGE_ZONE_UP_BIAS_PCT, resolveEdgeHandleHeight, resolveEdgeZoneCenterPct, resolveEdgeZonePreviewBox,
+  EDGE_ZONE_DESKTOP_SIDE_INSET_PX, EDGE_ZONE_SIDE_INSET_PX, EDGE_ZONE_UP_BIAS_PCT,
+  resolveEdgeHandleHeight, resolveEdgeZoneCenterPct, resolveEdgeZonePreviewBox,
   type EdgeZoneSettings,
 } from '@/lib/edge-zone-settings';
 import type { WorkspaceFileDrawerAction, WorkspaceFileDrawerEdge, WorkspaceFileDrawerMode } from '@/lib/workspace-file-drawer';
@@ -18,6 +19,7 @@ type WorkspaceEdgeZonesProps = {
   rightLabel: string;
   handleLengthPercent: number;
   settings: EdgeZoneSettings;
+  android: boolean;
   onBegin: (edge: WorkspaceFileDrawerEdge, event: EdgePointerEvent, handle: boolean) => void;
   onMove: (event: EdgePointerEvent) => void;
   onEnd: (event: EdgePointerEvent) => void;
@@ -37,6 +39,7 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
   rightLabel,
   handleLengthPercent,
   settings,
+  android,
   onBegin,
   onMove,
   onEnd,
@@ -49,6 +52,7 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
     { edge: 'right', action: rightAction, label: rightLabel },
   ];
   const zoneBox = resolveEdgeZonePreviewBox(settings);
+  const sideInsetPx = android ? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX;
   const handleTop = Math.max(0, Math.min(
     100,
     resolveEdgeZoneCenterPct(settings.lengthPct, settings.position, settings.offsetPct, 0) - EDGE_ZONE_UP_BIAS_PCT,
@@ -59,7 +63,7 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
       {edges.map(({ edge, action, label }) => {
         if (action === 'none') return null;
         const isLeft = edge === 'left';
-        const swipePosition = isLeft ? 'left-0' : 'right-0';
+        const edgeInsetStyle = isLeft ? { left: sideInsetPx } : { right: sideInsetPx };
 
         if (mode === 'edge') {
           return (
@@ -73,12 +77,13 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
               onPointerCancel={onEnd}
               onLostPointerCapture={onEnd}
               style={{
+                ...edgeInsetStyle,
                 width: settings.widthPx,
                 height: `${settings.lengthPct}%`,
                 top: `${zoneBox.topPct}%`,
                 transform: 'translateY(-50%)',
               }}
-              className={cn('pointer-events-auto absolute z-[50] touch-pan-y bg-transparent', swipePosition)}
+              className="pointer-events-auto absolute z-[50] touch-pan-y bg-transparent"
             />
           );
         }
@@ -97,6 +102,7 @@ export const WorkspaceEdgeZones = memo(function WorkspaceEdgeZones({
             onLostPointerCapture={onEnd}
             onClick={() => onHandleClick(edge)}
             style={{
+              ...edgeInsetStyle,
               width: Math.max(44, settings.widthPx),
               height: 48,
               top: `${handleTop}%`,

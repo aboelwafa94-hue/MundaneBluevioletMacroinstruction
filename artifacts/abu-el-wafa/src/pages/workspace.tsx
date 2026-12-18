@@ -2293,6 +2293,7 @@ export default function WorkspaceRoute() {
         rightLabel={getEdgeActionLabel(fileDrawerSettings.rightAction)}
         handleLengthPercent={fileDrawerSettings.handleLengthPercent}
         settings={edgeZoneSettings}
+        android={androidEdgeGestures}
         onBegin={beginEdgeGesture}
         onMove={moveEdgeGesture}
         onEnd={endEdgeGesture}

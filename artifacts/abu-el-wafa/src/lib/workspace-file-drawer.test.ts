@@ -349,7 +349,7 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(edgeZones, /data-testid=\{`workspace-edge-handle-\$\{edge\}`\}/);
   assert.match(edgeZones, /const edges: Array<\{ edge: WorkspaceFileDrawerEdge; action: WorkspaceFileDrawerAction; label: string \}> = \[\s*\{ edge: 'left'[\s\S]*?\{ edge: 'right'/);
   assert.match(edgeZones, /pointer-events-auto absolute z-\[50\] touch-pan-y bg-transparent/);
-  assert.match(edgeZones, /const swipePosition = isLeft \? 'left-0' : 'right-0'/, 'both swipe targets begin at the actual screen edge on every platform');
+  assert.match(edgeZones, /const sideInsetPx = android \? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX/, 'Android keeps distance from system back while Windows/web remain flush');
   assert.match(edgeZones, /height: resolveEdgeHandleHeight\(handleLengthPercent\)/);
   assert.match(edgeZones, /height: `\$\{settings\.lengthPct\}%`/);
   assert.match(workspace, /<WorkspaceEdgeZones[\s\S]*?onBegin=\{beginEdgeGesture\}/);

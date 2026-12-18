@@ -17,11 +17,14 @@ test('workspace scroller opts out of overscroll glow and scroll chaining', () =>
 });
 
 
-// Edge hit targets stay visually transparent and start at the physical screen
-// boundary so a swipe begun at the edge can reach them on every platform.
-test('edge-swipe zones remain transparent and use shared edge geometry', () => {
+// Edge hit targets stay transparent. Android keeps a small inset for system back;
+// desktop and web remain aligned to the workspace edge.
+test('edge-swipe zones remain transparent and respect the Android back gesture area', () => {
   const edgeZones = readFileSync(new URL('../components/workspace-edge-zones.tsx', import.meta.url), 'utf8');
-  assert.match(edgeZones, /const swipePosition = isLeft \? 'left-0' : 'right-0'/);
+  const geometry = readFileSync(new URL('../lib/edge-zone-settings.ts', import.meta.url), 'utf8');
+  assert.match(edgeZones, /const sideInsetPx = android \? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX/);
+  assert.match(geometry, /EDGE_ZONE_SIDE_INSET_PX = 32/);
+  assert.match(geometry, /EDGE_ZONE_DESKTOP_SIDE_INSET_PX = 0/);
   assert.match(edgeZones, /bg-transparent/);
   assert.doesNotMatch(edgeZones, /bg-gradient/);
 });

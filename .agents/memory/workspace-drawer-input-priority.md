@@ -5,8 +5,8 @@ description: Stacking order between workspace drawers and edge-swipe targets.
 
 Keep workspace toolbar buttons above edge-swipe hit areas so users can open a drawer reliably. When either file drawer is open, it must sit above both layers; otherwise an edge target can capture pointer-down before a visible book card or drag handle.
 
-Place both swipe strips against the actual screen boundary, and make the settings preview use that same geometry; an inset strip misses gestures that begin at the edge.
+Keep Android swipe strips slightly inside both edges so Android's system-back gesture retains priority; keep Windows and web strips flush with the workspace edge. Make the settings preview match each platform's actual geometry.
 
-**Why:** Edge hit areas previously interfered with visible controls near the edge, making the file sidebar harder to open; drawers also need to receive input before edge gestures once open.
+**Why:** Edge hit areas previously interfered with visible controls near the edge, making the file sidebar harder to open; Android must also preserve its system-back gesture instead of competing for the same screen edge.
 
 **How to apply:** Keep toolbar click targets above the edge zones and both open drawers above the zones; leave transparent edge zones active when drawers are closed. Verify toolbar open/close, whole-card drags, and edge swipes separately.

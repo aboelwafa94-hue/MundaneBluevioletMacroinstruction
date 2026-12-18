@@ -58,17 +58,18 @@ test('edge-zone dimensions apply to all platforms in a memoized layer', async ()
     readFile(new URL('../components/workspace-edge-zones.tsx', import.meta.url), 'utf8'),
   ]);
   assert.match(workspace, /<WorkspaceEdgeZones/);
+  assert.match(workspace, /android=\{androidEdgeGestures\}/);
   assert.match(workspace, /const beginEdgeGesture = useCallback/);
   assert.match(workspace, /const moveEdgeGesture = useCallback/);
   assert.match(edgeLayer, /WorkspaceEdgeZones = memo/);
   assert.match(edgeLayer, /width: settings\.widthPx/);
   assert.match(edgeLayer, /height: `\$\{settings\.lengthPct\}%`/);
   assert.match(edgeLayer, /height: resolveEdgeHandleHeight\(handleLengthPercent\)/);
-  assert.match(edgeLayer, /const swipePosition = isLeft \? 'left-0' : 'right-0'/);
+  assert.match(edgeLayer, /const sideInsetPx = android \? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX/);
+  assert.match(edgeLayer, /\.\.\.edgeInsetStyle/);
   assert.match(edgeLayer, /pointer-events-auto absolute z-\[50\] touch-pan-y bg-transparent/);
-  assert.doesNotMatch(edgeLayer, /left-5|right-5|right-7/);
   assert.doesNotMatch(edgeLayer, /backdrop-blur|bg-gradient/);
-  assert.equal(EDGE_ZONE_SIDE_INSET_PX, 0);
+  assert.equal(EDGE_ZONE_SIDE_INSET_PX, 32);
   assert.equal(EDGE_ZONE_DESKTOP_SIDE_INSET_PX, 0);
 });
 
