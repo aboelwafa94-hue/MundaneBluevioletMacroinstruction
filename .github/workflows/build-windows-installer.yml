@@ -176,7 +176,14 @@ jobs:
 
       - name: Choose APK filename
         shell: bash
-        run: echo "ANDROID_APK_OUTPUT_NAME=Abu-El-Wafa-Studio-Android-$(date -u +%Y%m%d)-R1.apk" >> "$GITHUB_ENV"
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          RELEASE_SUFFIX="${RELEASE_TAG##*-}"
+          if [[ ! "$RELEASE_SUFFIX" =~ ^R[0-9]+$ ]]; then
+            RELEASE_SUFFIX="R${GITHUB_RUN_NUMBER}"
+          fi
+          echo "ANDROID_APK_OUTPUT_NAME=Abu-El-Wafa-Studio-Android-$(date -u +%Y%m%d)-${RELEASE_SUFFIX}.apk" >> "$GITHUB_ENV"
 
       - name: Build APK
         env:
