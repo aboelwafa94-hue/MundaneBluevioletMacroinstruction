@@ -10972,7 +10972,7 @@ function Workspace({
             <button type="button" data-testid="button-fullscreen-back-library" aria-label={t('العودة إلى المكتبة', 'Back to library')}
               onClick={backToLibrary} title={t('العودة إلى المكتبة', 'Back to library')}
               className="theme-chrome grid size-10 shrink-0 touch-manipulation place-items-center rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] text-foreground shadow-md backdrop-blur-md transition-colors hover:bg-secondary">
-              <ArrowLeft className="size-4" />
+              <ArrowLeft className="size-4 rtl:rotate-180" />
             </button>
           </div>
         )}
