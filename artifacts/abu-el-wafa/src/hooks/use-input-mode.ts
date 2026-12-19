@@ -1672,12 +1672,32 @@ export function useInputMode(
     }
     if (drag.exactTouchScroll) {
       if (dx === 0 && dy === 0) return;
-      accumulatePointerPanDelta(drag.pending, dx, dy);
       drag.lastX = e.clientX;
       drag.lastY = e.clientY;
-      // Apply the 1:1 touch delta in this input event, like the browser reader
-      // path. Waiting for another rAF added a full frame of visible drag lag.
-      flushPendingTouchPan(drag, e.currentTarget, panBounds.current, horizontalPanLockedRef?.current === true, now);
+      if (drag.frame) {
+        // Multiple Android touch samples can arrive before a display frame.
+        // Keep the first sample immediate, then combine the rest into one
+        // frame-aligned scroll write without changing the total 1:1 distance.
+        accumulatePointerPanDelta(drag.pending, dx, dy);
+        return;
+      }
+      applyPointerPan(
+        e.currentTarget, dx, dy, 1, horizontalPanLockedRef?.current === true, panBounds.current,
+      );
+      const elapsed = now - drag.lastAt;
+      const velocity = updatePointerPanVelocity(drag.velocityX, drag.velocityY, dx, dy, elapsed, 1);
+      drag.velocityX = velocity.velocityX;
+      drag.velocityY = velocity.velocityY;
+      drag.samples = pushPointerPanSample(drag.samples, now, horizontalPanLockedRef?.current ? 0 : dx, dy);
+      drag.lastAt = now;
+      const surface = e.currentTarget;
+      drag.frame = requestAnimationFrame((frameAt) => {
+        drag.frame = 0;
+        if (pan.current !== drag) return;
+        flushPendingTouchPan(
+          drag, surface, panBounds.current, horizontalPanLockedRef?.current === true, frameAt,
+        );
+      });
       return;
     }
     const elapsed = now - drag.lastAt;

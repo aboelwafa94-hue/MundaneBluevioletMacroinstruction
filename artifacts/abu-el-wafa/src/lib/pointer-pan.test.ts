@@ -101,11 +101,14 @@ test('Android two-finger pan ignores touch placement jitter until the center mov
   assert.equal(didAndroidTwoFingerPanCrossSlop(100, 100, Number.NaN, 100), false);
 });
 
-test('immediate finger updates preserve exact fractional distance at 1:1', () => {
+test('frame-coalesced finger deltas preserve exact fractional distance at 1:1', () => {
   const surface = { scrollLeft: 0, scrollTop: 100 };
-  applyPointerPan(surface, 0.25, 8.5, 1);
-  applyPointerPan(surface, -1.75, 12.25, 1);
-  applyPointerPan(surface, 1.5, -0.25, 1);
+  const pending = { x: 0, y: 0 };
+  accumulatePointerPanDelta(pending, 0.25, 8.5);
+  accumulatePointerPanDelta(pending, -1.75, 12.25);
+  accumulatePointerPanDelta(pending, 1.5, -0.25);
+  const frameDelta = drainPointerPanDelta(pending);
+  applyPointerPan(surface, frameDelta.x, frameDelta.y, 1);
   assert.equal(surface.scrollLeft, 0);
   assert.equal(surface.scrollTop, 120.5);
 });

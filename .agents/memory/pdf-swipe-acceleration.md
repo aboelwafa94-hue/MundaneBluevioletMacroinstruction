@@ -9,6 +9,12 @@ On Android, keep one-finger contact movement 1:1 with the page; use release mome
 
 **How to apply:** Keep Android direct touch at unity gain and base release velocity on actual movement. Keep burst carry on non-Android paths unchanged; test repeated touch swipes, wheel scrolling, pinch-centering, writing, and palm rejection separately.
 
+For Android one-finger scrolling, apply the first movement sample immediately, then coalesce any additional samples that arrive before the next display frame into one frame-aligned write. Flush queued movement on release so the total remains exactly 1:1 and fractional offsets are preserved; do not interpolate or extrapolate pointer motion.
+
+**Why:** Multiple high-rate touch events can produce redundant main-thread scroll writes before a display paint, while deferring every sample adds a visible frame of lag. This is a targeted way to reduce excess writes without changing total touch distance.
+
+**How to apply:** Limit this to exact Android touch scrolling. Keep writing, two-finger gestures, Windows/web input, and release momentum unchanged, and confirm the behavior on a physical Android device before claiming the visible hitch is resolved.
+
 Keep Android PDF raster work held until the input layer explicitly ends a fling, then begin the 140ms idle settle. Scroll-event silence alone is not proof that the low-speed fling ended.
 
 **Why:** Coalesced scroll events during the quiet tail can otherwise release raster work while momentum is still active and introduce a visible hitch.

@@ -129,14 +129,16 @@ test('touch motion reports drag, fling, and release states', () => {
   assert.match(inputMode, /active\.samples = pushPointerPanSample\(active\.samples, at/);
 });
 
-test('Android finger movement applies immediately at 1:1 without waiting for another frame', () => {
+test('Android finger movement keeps the first sample immediate and coalesces later samples per frame', () => {
   const exactTouchBranch = inputMode.slice(
     inputMode.indexOf('if (drag.exactTouchScroll) {', inputMode.indexOf('const onPointerMoveCapture')),
     inputMode.indexOf('\n    const elapsed = now - drag.lastAt;', inputMode.indexOf('const onPointerMoveCapture')),
   );
-  assert.match(exactTouchBranch, /accumulatePointerPanDelta\(drag\.pending, dx, dy\)/);
-  assert.match(exactTouchBranch, /flushPendingTouchPan\(drag, e\.currentTarget, panBounds\.current,[\s\S]*?now\)/);
-  assert.doesNotMatch(exactTouchBranch, /requestAnimationFrame/);
+  assert.match(exactTouchBranch, /if \(drag\.frame\) \{\s*[\s\S]*?accumulatePointerPanDelta\(drag\.pending, dx, dy\)/);
+  assert.match(exactTouchBranch, /applyPointerPan\(\s*e\.currentTarget, dx, dy, 1/);
+  assert.match(exactTouchBranch, /drag\.frame = requestAnimationFrame\(\(frameAt\) => \{[\s\S]*?flushPendingTouchPan\([\s\S]*?frameAt/);
+  assert.match(inputMode, /if \(activePan\.exactTouchScroll\) \{[\s\S]*?flushPendingTouchPan\(\s*activePan, e\.currentTarget/,
+    'pointerup must flush any coalesced movement before velocity is sampled');
   assert.match(inputMode, /applyPointerPan\(surface, x, y, 1, lockHorizontal, bounds\)/);
   assert.match(inputMode, /pointerPanGain\(e\.pointerType, drag\.exactTouchScroll, gain, dragResistanceRef\.current, boost\)/);
 });
