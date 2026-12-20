@@ -55,3 +55,4 @@
 - [External AI assistant sessions](assistant-site-sessions.md) — use one configurable provider chooser and keep Android/Windows website sessions separate from app documents.
 - [Android PDF book mode](android-pdf-book-mode.md) — keep book view separate from shared turn settings; provide a current-page image snapshot because cloned PDF canvases are blank.
 - [Android external PDF sessions](android-external-pdf-sessions.md) — opening a PDF from Telegram must not replace the user's already-open app workspace; keep both Android tasks independently resumable.
+- [Android Presenter input scope](android-presenter-input-scope.md) — in Pen + Finger mode, laser follows only the input that enabled it; the other source keeps its own tool.

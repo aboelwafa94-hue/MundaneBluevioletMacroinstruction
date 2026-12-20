@@ -85,9 +85,21 @@ test('laser-line style is selectable after pointer activation and saved in point
 
 test('selecting any tool turns off the active presenter pointer', async () => {
   const workspace = await readSource('pages/workspace.tsx');
-  assert.match(workspace, /const stopPresenter = useCallback\(\(\) => \{\s*if \(!presenterOn && !remote\.presenter\.visible\) return;\s*setPresenterOn\(false\);\s*remote\.setPresenter\(\{ visible: false \}\);/);
-  assert.match(workspace, /const setTool = useCallback\(\(tool: Tool(?:,\s*temporarySelection = false)?\) => \{\s*setPersistentSelectionMode\(tool === 'select' && !temporarySelection\);[\s\S]*?if \(tool === 'select'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) stopPresenter\(\);\s*\} else if \(inputMode !== 'write' \|\| presenterOn \|\| remote\.presenter\.visible\) \{\s*switchInputMode\('write'\);/);
-  assert.match(workspace, /toolPen: \(\) => \{\s*if \(prefs\.tool === 'pen'\) \{\s*if \(presenterOn \|\| remote\.presenter\.visible\) switchInputMode\('write'\);/);
+  assert.match(workspace, /const stopPresenter = useCallback\(\(\) => \{\s*if \(!presenterOn && !remote\.presenter\.visible\) return;\s*setPresenterOn\(false\);\s*setPresenterInputSource\(null\);\s*remote\.setPresenter\(\{ visible: false \}\);/);
+  assert.match(workspace, /const setTool = useCallback\(\(tool: Tool(?:,\s*temporarySelection = false)?\) => \{\s*setPersistentSelectionMode\(tool === 'select' && !temporarySelection\);[\s\S]*?const shouldExitPresenter = presenterOwnsActiveInput[\s\S]*?if \(tool === 'select'\) \{\s*if \(shouldExitPresenter\) stopPresenter\(\);\s*\} else if \(inputMode !== 'write' \|\| shouldExitPresenter\) \{\s*switchInputMode\('write'\);/);
+  assert.match(workspace, /toolPen: \(\) => \{\s*if \(prefs\.tool === 'pen'\) \{\s*if \(presenterOwnsActiveInput \|\| \(!androidSourceScopedPresenter && remote\.presenter\.visible\)\) switchInputMode\('write'\);/);
+});
+
+test('Android mixed pen and finger mode assigns the laser to one pointer source', async () => {
+  const [workspace, pointer] = await Promise.all([
+    readSource('pages/workspace.tsx'),
+    readSource('components/presenter-pointer.tsx'),
+  ]);
+  assert.match(workspace, /androidSourceScopedPresenter = androidAutoInputRouting && androidFingerWritingEnabled && !androidFingerOnlyEnabled/);
+  assert.match(workspace, /setPresenterInputSource\(lastPresenterToggleSourceRef\.current\)/);
+  assert.match(workspace, /pointerTypeFilter=\{presenterPointerTypeFilter\}/);
+  assert.match(workspace, /presenter=\{presenterOn && !androidSourceScopedPresenter\}/);
+  assert.match(pointer, /event\.pointerType === pointerTypeFilter/);
 });
 
 test('Smart Dock selects the active tool to exit presenter mode instead of only opening its options', async () => {

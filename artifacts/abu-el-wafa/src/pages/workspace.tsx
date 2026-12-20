@@ -109,6 +109,9 @@ import {
   readAndroidInputProfiles, replaceAndroidInputProfile, writeAndroidInputProfiles,
   type AndroidInputProfiles, type AndroidInputSource,
 } from '@/lib/android-input-profiles';
+import {
+  presenterPointerTypeForSource, presenterSourceForPointerType, shouldPresenterHandlePointer,
+} from '@/lib/presenter-input-scope';
 import { firstStoredToolState, toolSurfaceId, toolSurfaceStorageKey } from '@/lib/surface-tool-memory';
 import {
   addBrushStudioPreset, BRUSH_STUDIO_PRESETS, getBrushStudioPreset, hideBrushStudioPreset,
@@ -3258,6 +3261,25 @@ function Workspace({
   const hint = (a: ActionId) => (keys[a] ? ` (${keys[a]})` : '');
   // Presenter pointer: separate state; overrides ink without touching the saved Scroll/Write choice.
   const [presenterOn, setPresenterOn] = useState(false);
+  const [presenterInputSource, setPresenterInputSource] = useState<AndroidInputSource | null>(null);
+  const androidSourceScopedPresenter = androidAutoInputRouting && androidFingerWritingEnabled && !androidFingerOnlyEnabled;
+  const lastPresenterToggleSourceRef = useRef<AndroidInputSource>('stylus');
+  useEffect(() => {
+    if (!androidSourceScopedPresenter) return;
+    const rememberPointerSource = (event: PointerEvent) => {
+      if (!event.isPrimary) return;
+      const source = presenterSourceForPointerType(event.pointerType);
+      if (source) lastPresenterToggleSourceRef.current = source;
+    };
+    window.addEventListener('pointerdown', rememberPointerSource, { capture: true, passive: true });
+    return () => window.removeEventListener('pointerdown', rememberPointerSource, true);
+  }, [androidSourceScopedPresenter]);
+  useEffect(() => {
+    if (androidSourceScopedPresenter || !presenterOn || !presenterInputSource) return;
+    setPresenterOn(false);
+    setPresenterInputSource(null);
+    remote.setPresenter({ visible: false });
+  }, [androidSourceScopedPresenter, presenterInputSource, presenterOn, remote.setPresenter]);
   const dotVisible = remote.presenter.visible;
   const [penSettings, setPenSettings] = useState<PenSettings>(() => normalizePenSettings(readJSON(PEN_SETTINGS_KEY, DEFAULT_PEN_SETTINGS)));
   const [smartShapeSettings, setSmartShapeSettings] = useState<SmartShapeSettings>(() =>
@@ -3660,13 +3682,30 @@ function Workspace({
     return () => window.removeEventListener('aew:toggle-workspace-fullscreen', onToggleWorkspaceFullscreen);
   }, [shortcutOwner, toggleFullscreen]);
   const togglePresenter = useCallback(() => {
+    if (androidSourceScopedPresenter) {
+      if (presenterOn && remote.presenter.visible) {
+        setPresenterOn(false);
+        setPresenterInputSource(null);
+        remote.setPresenter({ visible: false });
+      } else {
+        if (!presenterOn) {
+          setPresenterInputSource(lastPresenterToggleSourceRef.current);
+          setPresenterOn(true);
+        } else if (!presenterInputSource) {
+          setPresenterInputSource(lastPresenterToggleSourceRef.current);
+        }
+        remote.setPresenter({ visible: true });
+      }
+      return;
+    }
     if (!presenterOn) { setPresenterOn(true); remote.setPresenter({ visible: true }); }
     else if (!remote.presenter.visible) remote.setPresenter({ visible: true });
     else { setPresenterOn(false); remote.setPresenter({ visible: false }); }
-  }, [presenterOn, remote.presenter.visible, remote.setPresenter]);
+  }, [androidSourceScopedPresenter, presenterInputSource, presenterOn, remote.presenter.visible, remote.setPresenter]);
   const stopPresenter = useCallback(() => {
     if (!presenterOn && !remote.presenter.visible) return;
     setPresenterOn(false);
+    setPresenterInputSource(null);
     remote.setPresenter({ visible: false });
   }, [presenterOn, remote.presenter.visible, remote.setPresenter]);
   const switchInputMode = useCallback((next: InputMode) => {
@@ -4400,6 +4439,21 @@ function Workspace({
   const [activeAndroidInputSource, setActiveAndroidInputSource] = useState<AndroidInputSource>('stylus');
   const activeAndroidInputSourceRef = useRef<AndroidInputSource>('stylus');
   activeAndroidInputSourceRef.current = activeAndroidInputSource;
+  const presenterInputSourceScope = androidSourceScopedPresenter
+    ? presenterInputSource ?? activeAndroidInputSource
+    : null;
+  const presenterPointerTypeFilter = androidSourceScopedPresenter
+    ? presenterPointerTypeForSource(presenterInputSourceScope ?? activeAndroidInputSource)
+    : undefined;
+  const shouldCapturePresenterPointer = useCallback((pointerType: string, isPrimary = true) => shouldPresenterHandlePointer(
+    presenterOn,
+    androidSourceScopedPresenter,
+    presenterInputSourceScope,
+    pointerType,
+    isPrimary,
+  ), [androidSourceScopedPresenter, presenterInputSourceScope, presenterOn]);
+  const presenterOwnsActiveInput = presenterOn
+    && (!androidSourceScopedPresenter || presenterInputSourceScope === activeAndroidInputSource);
   const [androidProfileReadySurface, setAndroidProfileReadySurface] = useState('');
   const androidInputProfilesRef = useRef<{
     surfaceId: string;
@@ -7378,7 +7432,7 @@ function Workspace({
       buttons: event.buttons,
     });
     if (isPptxDocument && activeTurnMode !== 'continuous'
-      && !presenterOn && canSwipe && event.isPrimary && !isSelectedAnnotationTarget(event.target)) {
+      && !shouldCapturePresenterPointer(event.pointerType, event.isPrimary) && canSwipe && event.isPrimary && !isSelectedAnnotationTarget(event.target)) {
       pptxTouchSwipeStart.current = {
         pointerId: event.pointerId, x: event.clientX, y: event.clientY,
         page: navigationPageRef.current, startedAt: performance.now(),
@@ -7393,7 +7447,7 @@ function Workspace({
     } else {
       pptxTouchSwipeStart.current = null;
     }
-  }, [activeTurnMode, androidAutoInputRouting, androidFingerWritingEnabled, inputMode, isPptxDocument, isSelectedAnnotationTarget, presenterOn]);
+  }, [activeTurnMode, androidAutoInputRouting, androidFingerWritingEnabled, inputMode, isPptxDocument, isSelectedAnnotationTarget, shouldCapturePresenterPointer]);
   const finishPptxTouchSwipe = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const swipe = pptxTouchSwipeStart.current;
     pptxTouchSwipeStart.current = null;
@@ -8985,9 +9039,11 @@ function Workspace({
     setPersistentSelectionMode(tool === 'select' && !temporarySelection);
     if (tool !== 'select' || !temporarySelection) setTemporarySelectionReturnStyle(null);
     setZoomPickMode(null);
+    const shouldExitPresenter = presenterOwnsActiveInput
+      || (!androidSourceScopedPresenter && remote.presenter.visible);
     if (tool === 'select') {
-      if (presenterOn || remote.presenter.visible) stopPresenter();
-    } else if (inputMode !== 'write' || presenterOn || remote.presenter.visible) {
+      if (shouldExitPresenter) stopPresenter();
+    } else if (inputMode !== 'write' || shouldExitPresenter) {
       switchInputMode('write');
     }
     if (prefs.tool !== tool) {
@@ -9019,7 +9075,10 @@ function Workspace({
       };
     });
     if (tool !== 'select') setSel({ key: '', ids: [] });
-  }, [androidAutoInputRouting, inputMode, presenterOn, prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode]);
+  }, [
+    androidAutoInputRouting, androidSourceScopedPresenter, inputMode, presenterOwnsActiveInput,
+    prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode,
+  ]);
   const setAnnotationTool = useCallback(
     (tool: Tool) => setTool(tool, tool === 'select'),
     [setTool],
@@ -9091,11 +9150,13 @@ function Workspace({
     return undefined;
   };
   const updateGeometryTools = useCallback((next: GeometryToolState | null) => {
-    if (next?.tool && (inputMode !== 'write' || presenterOn || remote.presenter.visible)) switchInputMode('write');
+    const shouldExitPresenter = presenterOwnsActiveInput
+      || (!androidSourceScopedPresenter && remote.presenter.visible);
+    if (next?.tool && (inputMode !== 'write' || shouldExitPresenter)) switchInputMode('write');
     setGeometryTools(next);
-  }, [inputMode, presenterOn, remote.presenter.visible, switchInputMode]);
+  }, [androidSourceScopedPresenter, inputMode, presenterOwnsActiveInput, remote.presenter.visible, switchInputMode]);
   const pickColor = (c: string) => {
-    if (presenterOn) { remote.setPresenter({ color: c, laserDotColor: c }); return; }
+    if (presenterOwnsActiveInput) { remote.setPresenter({ color: c, laserDotColor: c }); return; }
     if (sel.ids.length) {
       const s = new Set(sel.ids);
       commit(sel.key, (cache.current.get(sel.key) ?? []).map((o) => (s.has(o.id) ? { ...o, color: c } : o)));
@@ -9255,7 +9316,7 @@ function Workspace({
     updateDrawingProfile(id, { width: nextWidth, quickWidths });
   };
   const pickBrush = (b: Brush) => {
-    if (presenterOn || remote.presenter.visible) switchInputMode('write');
+    if (presenterOwnsActiveInput || (!androidSourceScopedPresenter && remote.presenter.visible)) switchInputMode('write');
     const profile = drawingToolSettings.profiles[b];
     const level = BRUSH_WIDTHS[b].reduce((best, width, index, list) =>
       Math.abs(width - profile.width) < Math.abs(list[best]! - profile.width) ? index : best, 0);
@@ -9304,7 +9365,7 @@ function Workspace({
   const choosePenPreset = (index: number) => {
     const preset = penPresets[index];
     if (!preset) return;
-    if (presenterOn || remote.presenter.visible) switchInputMode('write');
+    if (presenterOwnsActiveInput || (!androidSourceScopedPresenter && remote.presenter.visible)) switchInputMode('write');
     const profile = drawingToolSettings.profiles[preset.brush];
     const quickSlot = closestQuickWidth(preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!, profile.quickWidths);
     const width = preset.width ?? BRUSH_WIDTHS[preset.brush][preset.level]!;
@@ -9383,7 +9444,7 @@ function Workspace({
     toggleMode: () => switchInputMode(inputMode === 'write' ? 'scroll' : 'write'),
     toolPen: () => {
       if (prefs.tool === 'pen') {
-        if (presenterOn || remote.presenter.visible) switchInputMode('write');
+        if (presenterOwnsActiveInput || (!androidSourceScopedPresenter && remote.presenter.visible)) switchInputMode('write');
         const currentIndex = PEN_BRUSHES.indexOf(prefs.brush as (typeof PEN_BRUSHES)[number]);
         const brush = PEN_BRUSHES[(currentIndex + 1) % PEN_BRUSHES.length]!;
         setPrefs((p) => ({ ...p, brush }));
@@ -9569,19 +9630,25 @@ function Workspace({
 
   const back = async () => { await flush(); navigate('/'); };
 
-  const isMiniWhiteboardDirectManipulationTarget = (target: EventTarget | null, pointerType?: string) => {
+  const isMiniWhiteboardDirectManipulationTarget = (target: EventTarget | null, pointerType?: string, isPrimary = true) => {
     if (!(target instanceof Element)) return false;
     if (target.closest('[data-testid^="mini-whiteboard-placement-"], [data-testid^="mini-whiteboard-resize-"]')) {
-      return true;
+      return !shouldCapturePresenterPointer(pointerType ?? '', isPrimary);
     }
     const isInkSurface = !!target.closest('[data-testid^="mini-whiteboard-ink-surface-"]');
     // Keep pen/mouse ink in the annotation layer. Route touch through the
     // workspace so one-finger scroll mode and two-finger navigation still work.
-    return inputMode === 'write' && !presenterOn && isInkSurface && pointerType !== 'touch';
+    return inputMode === 'write' && !shouldCapturePresenterPointer(pointerType ?? '', isPrimary) && isInkSurface && pointerType !== 'touch';
   };
   // Pointer mode: swallow every press/click on the surface so nothing selects, erases, inks or types.
   const stopPress = (e: React.SyntheticEvent) => {
-    if (isMiniWhiteboardDirectManipulationTarget(e.target)) return;
+    const pointerType = 'pointerType' in e.nativeEvent
+      ? (e.nativeEvent as PointerEvent).pointerType
+      : undefined;
+    const isPrimary = 'isPrimary' in e.nativeEvent
+      ? (e.nativeEvent as PointerEvent).isPrimary
+      : true;
+    if (isMiniWhiteboardDirectManipulationTarget(e.target, pointerType, isPrimary)) return;
     if ((e.target as HTMLElement).closest?.('input,textarea,button,select')) return;
     e.preventDefault(); e.stopPropagation();
   };
@@ -9636,18 +9703,19 @@ function Workspace({
     } catch { /* The browser may already have released this pointer. */ }
   };
   const yieldToTeacherSelection = shouldYieldWorkspacePointerToTeacherSelection(!!teacherSelectionMode);
-  const surfaceHandlers = presenterOn ? {
+  const surfaceHandlers = presenterOn && !androidSourceScopedPresenter ? {
     onPointerDownCapture: stopPress, onPointerUpCapture: stopPress, onClickCapture: stopPress,
     onDoubleClickCapture: stopPress, onContextMenuCapture: stopPress, onMouseDownCapture: stopPress,
   } : {
     ...(!yieldToTeacherSelection ? pointerHandlers : {}),
     onPointerDownCapture: (event: ReactPointerEvent<HTMLDivElement>) => {
       cancelWheelMotion();
-      if (!yieldToTeacherSelection) pointerHandlers.onPointerDownCapture(event);
+      if (shouldCapturePresenterPointer(event.pointerType, event.isPrimary)) stopPress(event);
+      else if (!yieldToTeacherSelection) pointerHandlers.onPointerDownCapture(event);
     },
   };
   const { onPointerDownCapture: handleSurfacePointerDownCapture, ...surfaceHandlersWithoutPointerDownCapture } = surfaceHandlers;
-  const surfaceCursor = presenterOn ? (dotVisible ? 'none' : 'default') : inputMode === 'scroll' ? 'grab' : undefined;
+  const surfaceCursor = presenterOn && !androidSourceScopedPresenter ? (dotVisible ? 'none' : 'default') : inputMode === 'scroll' ? 'grab' : undefined;
 
   const openExternalTranslator = useCallback(async (value?: string) => {
     const text = value?.trim() || translatorQuery.trim() || translatorSelectedText.trim();
@@ -9875,7 +9943,7 @@ function Workspace({
         eraserSensitivity={prefs.eraserSensitivity}
         eraserPressureEnabled={prefs.eraserPressureEnabled}
         pressureCapability={activePressureCapability}
-        presenter={presenterOn}
+        presenter={presenterOn && !androidSourceScopedPresenter}
         penSettings={effectivePenSettings}
         drawingProfile={drawingProfile}
         shapeOpacity={prefs.shapeOpacity}
@@ -11055,8 +11123,8 @@ function Workspace({
           if (bookFlipGesture) return;
           beginPptxTouchSwipe(event);
           if (isPdfFullscreen && inputMode === 'scroll' && event.pointerType === 'touch') smoothFullscreenPageTarget.current = null;
-          if (!presenterOn && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
-          if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType)
+          if (!shouldCapturePresenterPointer(event.pointerType, event.isPrimary) && pane === 'primary' && meta?.kind === 'pdf' && layer === 'page') onPrimaryPdfSurfaceInteract?.();
+          if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary)
             && (pptxTouchSwipeStart.current?.pointerId !== event.pointerId || event.pointerType === 'touch')) {
             handleSurfacePointerDownCapture?.(event);
           }
@@ -11064,7 +11132,8 @@ function Workspace({
           onPointerMoveCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
-            if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType) && !presenterOn && !yieldToTeacherSelection) {
+            if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary)
+              && !shouldCapturePresenterPointer(event.pointerType, event.isPrimary) && !yieldToTeacherSelection) {
               pointerHandlers.onPointerMoveCapture(event);
             }
           }}
@@ -11072,20 +11141,22 @@ function Workspace({
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             finishPptxTouchSwipe(event);
-            if (isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType)) return;
-            if (presenterOn) stopPress(event);
+            if (isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary)) return;
+            if (shouldCapturePresenterPointer(event.pointerType, event.isPrimary)) stopPress(event);
             else if (!yieldToTeacherSelection) pointerHandlers.onPointerUpCapture(event);
           }}
           onPointerCancelCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
-            if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
+            if (shouldCapturePresenterPointer(event.pointerType, event.isPrimary)) stopPress(event);
+            else if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary) && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           onLostPointerCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
-            if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType) && !presenterOn && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
+            if (shouldCapturePresenterPointer(event.pointerType, event.isPrimary)) stopPress(event);
+            else if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary) && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);
             pptxTouchSwipeStart.current = null;
           }}
           style={{
@@ -11102,7 +11173,11 @@ function Workspace({
               ? 'none'
               : `${layout?.horizontal ? 'x' : 'y'} mandatory`,
           }}
-          className={cn('absolute overflow-auto', isPdfFullscreen ? 'bg-[#111821]' : 'bg-background', presenterOn && 'select-none [&_*]:!cursor-[inherit]')}
+          className={cn(
+            'absolute overflow-auto',
+            isPdfFullscreen ? 'bg-[#111821]' : 'bg-background',
+            presenterOn && !androidSourceScopedPresenter && 'select-none [&_*]:!cursor-[inherit]',
+          )}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
           data-scroll-axis={layout?.horizontal ? 'horizontal' : 'vertical'}
           data-workspace-fullscreen={isFs ? 'true' : 'false'}
@@ -11111,7 +11186,7 @@ function Workspace({
           data-toolbar-inset-bottom={toolbarReaderInsets.bottom || undefined}
           data-toolbar-inset-left={toolbarReaderInsets.left || undefined}
           data-zoom-pick-mode={isPdfFullscreen ? zoomPickMode ?? undefined : undefined}
-          data-presenter={presenterOn ? (dotVisible ? 'on' : 'hidden') : 'off'}>
+          data-presenter={presenterOn && !androidSourceScopedPresenter ? (dotVisible ? 'on' : 'hidden') : 'off'}>
           {!layout || !meta ? (
             <div className="p-7 flex flex-col items-center gap-7">
               {[0, 1].map((i) => <div key={i} className="w-[min(640px,90%)] aspect-[1/1.414] rounded-sm shimmer bg-[hsl(218_30%_14%)]" />)}
@@ -11260,7 +11335,7 @@ function Workspace({
                     eraserSensitivity={prefs.eraserSensitivity}
                     eraserPressureEnabled={prefs.eraserPressureEnabled}
                     pressureCapability={activePressureCapability}
-                    presenter={presenterOn}
+                    presenter={presenterOn && !androidSourceScopedPresenter}
                     penSettings={effectivePenSettings}
                     drawingProfile={drawingProfile}
                     shapeOpacity={prefs.shapeOpacity}
@@ -11715,11 +11790,7 @@ function Workspace({
             onPresenterSize={(size) => remote.setPresenter({ size })}
             onPresenterColor={(color) => remote.setPresenter({ color })}
             onPresenterTrailDuration={(seconds) => remote.setPresenter({ trailDurationSeconds: seconds })}
-            onTogglePresenter={() => {
-              const next = !presenterOn;
-              setPresenterOn(next);
-              remote.setPresenter({ visible: next });
-            }}
+            onTogglePresenter={togglePresenter}
             onToggleDot={() => remote.setPresenter({ visible: !dotVisible })}
             canUseGeometryTools={meta?.kind === 'pdf' && layer === 'page'}
             geometryToolsActive={geometryPanelOpen || !!geometryTools?.tool}
@@ -11776,7 +11847,12 @@ function Workspace({
           />
           </WorkspaceToolbarPortal>
         )}
-        <PresenterPointer surfaceRef={containerRef} cfg={remote.presenter} active={presenterOn} />
+        <PresenterPointer
+          surfaceRef={containerRef}
+          cfg={remote.presenter}
+          active={presenterOn}
+          pointerTypeFilter={presenterPointerTypeFilter}
+        />
 
         {!isFs && !pdfPageScrubberEnabled && pageSettings.pageNumberPosition !== 'hidden' && layout && (
           <div data-testid="page-number-indicator" aria-live="polite"

@@ -11,7 +11,14 @@ interface LaserTrail { id: number; d: string; color: string; width: number; dura
  * cannot misalign it. pointer-events: none; it never touches the document or annotations.
  * Shown only while the real pointer is over `surfaceRef` (pages/board), never over controls.
  */
-export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefObject<HTMLElement | null>; cfg: PresenterCfg; active: boolean }) {
+export function PresenterPointer({
+  surfaceRef, cfg, active, pointerTypeFilter,
+}: {
+  surfaceRef: RefObject<HTMLElement | null>;
+  cfg: PresenterCfg;
+  active: boolean;
+  pointerTypeFilter?: 'pen' | 'touch' | 'none';
+}) {
   const elRef = useRef<HTMLDivElement>(null);
   const activePathRef = useRef<SVGPathElement>(null);
   const cfgRef = useRef(cfg);
@@ -66,6 +73,10 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
       const surface = surfaceRef.current;
       return !!surface && target instanceof Node && surface.contains(target);
     };
+    const matchesPointerType = (event: PointerEvent) =>
+      pointerTypeFilter !== 'none'
+      && (!pointerTypeFilter || event.pointerType === pointerTypeFilter)
+      && (pointerTypeFilter !== 'touch' || event.isPrimary);
     const updatePosition = (e: PointerEvent, overSurface: boolean) => {
       const isActiveStroke = activePointerIdRef.current === e.pointerId;
       setInside(overSurface || isActiveStroke);
@@ -110,6 +121,11 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
       if (finishedPointerId !== null) setInside(isOverSurface(document.elementFromPoint(tx, ty)));
     };
     const onDown = (e: PointerEvent) => {
+      if (!matchesPointerType(e)) {
+        finishStroke();
+        setInside(false);
+        return;
+      }
       const overSurface = isOverSurface(e.target);
       if (!overSurface) return;
       if (cfgRef.current.style === 'laser-line' && e.button === 0 && e.isPrimary && activePointerIdRef.current === null) {
@@ -120,9 +136,15 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
       updatePosition(e, true);
     };
     const onMove = (e: PointerEvent) => {
+      if (!matchesPointerType(e)) {
+        setInside(false);
+        return;
+      }
       updatePosition(e, isOverSurface(e.target));
     };
-    const onUp = (e: PointerEvent) => finishStroke(e.pointerId);
+    const onUp = (e: PointerEvent) => {
+      if (matchesPointerType(e)) finishStroke(e.pointerId);
+    };
     const onLeave = () => { finishStroke(); setInside(false); };
     window.addEventListener('pointermove', onMove, { passive: true, capture: true });
     window.addEventListener('pointerdown', onDown, { passive: true, capture: true });
@@ -140,7 +162,7 @@ export function PresenterPointer({ surfaceRef, cfg, active }: { surfaceRef: RefO
       window.removeEventListener('blur', onLeave);
       el.style.opacity = '0';
     };
-  }, [show, surfaceRef]);
+  }, [pointerTypeFilter, show, surfaceRef]);
 
   if (!show) return null;
   const s = cfg.size;
