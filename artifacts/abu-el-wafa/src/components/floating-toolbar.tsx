@@ -1332,10 +1332,18 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     // or a tap stops selecting tools and pans instead.
     const dragThreshold = pan.pointerType === 'pen' ? 12 : 6;
     const isDragging = pan.dragging || Math.abs(delta) >= dragThreshold;
+    // Let the horizontal scroller own its drag; keep the vertical rail's existing capture path.
     if (!pan.dragging && isDragging) {
       pan.dragging = true;
       setToolbarPanning(true);
-      event.currentTarget.setPointerCapture(event.pointerId);
+      try {
+        if (pan.axis === 'x') viewport.setPointerCapture(event.pointerId);
+        else event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        if (pan.axis === 'x') {
+          try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic pointers may not support capture. */ }
+        }
+      }
     }
     if (!isDragging) return;
     if (pan.axis === 'y') {

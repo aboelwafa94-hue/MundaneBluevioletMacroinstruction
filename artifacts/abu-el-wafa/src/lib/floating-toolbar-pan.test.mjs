@@ -43,7 +43,7 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   assert.match(component, /toolbar-vertical-fixed-mode/);
   assert.match(component, /toolbar-fixed-controls[\s\S]*?toolbar-horizontal-fixed-mode/);
   assert.match(component, /toolbar-fixed-controls[\s\S]*?button-presenter-pointer/);
-  assert.match(component, /data-testid="toolbar-scroll-viewport"[\s\S]*?onPointerDown=\{onToolbarScrollPointerDown\}/);
+  assert.match(component, /data-testid="floating-bar-surface"[\s\S]*?onPointerDown=\{onToolbarScrollPointerDown\}/);
   assert.ok(component.indexOf('data-testid="toolbar-fixed-controls"') < component.indexOf('data-testid="toolbar-scroll-viewport'));
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.floating-bar-palette\s*\{[^}]*grid-template-columns:\s*repeat\(1, 18px\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-scroll \.floating-bar-palette\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*nowrap;/s);
@@ -335,9 +335,12 @@ test('quick taps select tools; pointer capture starts only after a drag threshol
   const pointerDownStart = component.indexOf('const onToolbarScrollPointerDown =');
   const pointerMoveStart = component.indexOf('const onToolbarScrollPointerMove =');
   const pointerDownHandler = component.slice(pointerDownStart, pointerMoveStart);
+  const pointerMoveEnd = component.indexOf('const stopToolbarScrollPointer =', pointerMoveStart);
+  const pointerMoveHandler = component.slice(pointerMoveStart, pointerMoveEnd);
   assert.ok(pointerDownStart >= 0 && pointerMoveStart > pointerDownStart);
   assert.doesNotMatch(pointerDownHandler, /setPointerCapture/);
-  assert.match(component, /if \(!pan\.dragging && isDragging\) \{\s*pan\.dragging = true;\s*setToolbarPanning\(true\);\s*event\.currentTarget\.setPointerCapture\(event\.pointerId\);/);
+  assert.match(pointerMoveHandler, /if \(!pan\.dragging && isDragging\) \{\s*pan\.dragging = true;\s*setToolbarPanning\(true\);\s*try \{\s*if \(pan\.axis === 'x'\) viewport\.setPointerCapture\(event\.pointerId\);\s*else event\.currentTarget\.setPointerCapture\(event\.pointerId\);/);
+  assert.match(pointerMoveHandler, /catch \{\s*if \(pan\.axis === 'x'\) \{\s*try \{ event\.currentTarget\.setPointerCapture\(event\.pointerId\);/);
 });
 
 test('light Modern 3D Floating Bar keeps tool icons, drag grip and shortcut access visible', () => {
