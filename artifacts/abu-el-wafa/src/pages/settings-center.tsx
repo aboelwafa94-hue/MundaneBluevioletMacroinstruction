@@ -3510,42 +3510,24 @@ export default function SettingsCenterPage() {
               </div>
               {isAndroidTauri && workspaceFileDrawer.mode === 'edge' && (
                 <div data-testid="android-edge-swipe-sensitivity" className="space-y-3 rounded-lg border border-[hsl(var(--petrol)/.3)] bg-[hsl(var(--petrol)/.04)] p-3">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <div>
-                        <p className="text-sm font-medium">منطقة بدء سحب الإصبع</p>
-                        <p className="text-[11px] text-muted-foreground">اختَر عرض المنطقة قرب الحافة</p>
-                      </div>
-                      <ChoiceButtons value={workspaceFileDrawer.androidTouchZone} testPrefix="android-edge-zone"
-                        onChange={(androidTouchZone) => {
-                          setWorkspaceFileDrawer((current) => ({ ...current, androidTouchZone: androidTouchZone as WorkspaceFileDrawerSettings['androidTouchZone'] }));
-                          markSaved();
-                        }}
-                        options={[
-                          { value: 'narrow', label: 'أضيق · 18 بكسل' },
-                          { value: 'balanced', label: 'متوسط · 27 بكسل' },
-                          { value: 'wide', label: 'أوسع · 36 بكسل' },
-                        ]} />
+                  <div className="space-y-2">
+                    <div>
+                      <p className="text-sm font-medium">مسافة السحب للفتح</p>
+                      <p className="text-[11px] text-muted-foreground">مسافة أقصر تفتح الدرج بحركة أصغر</p>
                     </div>
-                    <div className="space-y-2">
-                      <div>
-                        <p className="text-sm font-medium">مسافة السحب للفتح</p>
-                        <p className="text-[11px] text-muted-foreground">مسافة أقصر تفتح الدرج بحركة أصغر</p>
-                      </div>
-                      <ChoiceButtons value={workspaceFileDrawer.androidTouchDistance} testPrefix="android-edge-distance"
-                        onChange={(androidTouchDistance) => {
-                          setWorkspaceFileDrawer((current) => ({ ...current, androidTouchDistance: androidTouchDistance as WorkspaceFileDrawerSettings['androidTouchDistance'] }));
-                          markSaved();
-                        }}
-                        options={[
-                          { value: 'short', label: 'أقصر · 20 بكسل' },
-                          { value: 'balanced', label: 'متوسطة · 28 بكسل' },
-                          { value: 'long', label: 'أطول · 36 بكسل' },
-                        ]} />
-                    </div>
+                    <ChoiceButtons value={workspaceFileDrawer.androidTouchDistance} testPrefix="android-edge-distance"
+                      onChange={(androidTouchDistance) => {
+                        setWorkspaceFileDrawer((current) => ({ ...current, androidTouchDistance: androidTouchDistance as WorkspaceFileDrawerSettings['androidTouchDistance'] }));
+                        markSaved();
+                      }}
+                      options={[
+                        { value: 'short', label: 'أقصر · 20 بكسل' },
+                        { value: 'balanced', label: 'متوسطة · 28 بكسل' },
+                        { value: 'long', label: 'أطول · 36 بكسل' },
+                      ]} />
                   </div>
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    تُحفظ هذه الخيارات على هذا الجهاز وتؤثر على سحب الإصبع في Android فقط؛ لا تغيّر القلم أو التمرير الرأسي أو Windows.
+                    يبدأ السحب من كامل الشريط الذهبي؛ هذا الخيار يغيّر المسافة المطلوبة فقط على Android، ولا يغيّر القلم أو التمرير الرأسي أو Windows.
                   </p>
                 </div>
               )}
@@ -3555,7 +3537,7 @@ export default function SettingsCenterPage() {
             </div>
           </SettingCard>
             <SettingCard id="workspace-edge-zone" title="حجم وموضع السحب والمقبض الجانبي"
-              description="تعمل أبعاد منطقة السحب والمقبض في Chrome وWindows وAndroid. اضبط العرض والطول والموضع لتقليل المساحة التي تحجب الكتابة أو التحريك؛ ويظل طول المقبض المرئي قابلًا للضبط منفصلًا في وضع المقبض.">
+            description="الشريط الذهبي بالكامل هو منطقة بدء السحب في Chrome وWindows وAndroid. اضبط العرض والطول والموضع؛ ويظل طول المقبض المرئي قابلًا للضبط منفصلًا في وضع المقبض.">
               <div className="space-y-3">
                 <EdgeZonePreview settings={edgeZone} sideInsetPx={isAndroidTauri ? EDGE_ZONE_SIDE_INSET_PX : EDGE_ZONE_DESKTOP_SIDE_INSET_PX}
                   leftActive={workspaceFileDrawer.mode === 'edge' && workspaceFileDrawer.leftAction !== 'none'}

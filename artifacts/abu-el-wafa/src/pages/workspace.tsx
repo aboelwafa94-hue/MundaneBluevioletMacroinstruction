@@ -1507,8 +1507,9 @@ export default function WorkspaceRoute() {
     if (event.pointerType === 'pen' || (event.pointerType === 'mouse' && event.button !== 0)) return;
     if (!handle && androidEdgeGestures && event.pointerType === 'touch') {
       const bounds = event.currentTarget.getBoundingClientRect();
-      const { activationWidth } = workspaceEdgeSwipeTuning(fileDrawerSettings, true);
-      if (!isWithinWorkspaceEdgeSwipeZone(edge, event.clientX, bounds.left, bounds.right, activationWidth)) return;
+      // The full configured gold strip is the touch target. Do not silently
+      // narrow it with a second Android-only width setting.
+      if (!isWithinWorkspaceEdgeSwipeZone(edge, event.clientX, bounds.left, bounds.right, bounds.width)) return;
     }
     event.stopPropagation();
     try {

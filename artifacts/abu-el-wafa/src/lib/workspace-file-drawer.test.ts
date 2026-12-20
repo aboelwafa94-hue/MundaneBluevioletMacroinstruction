@@ -43,21 +43,20 @@ test('file drawer settings default to edge swipes and normalize each edge indepe
     leftAction: 'open-documents',
     rightAction: 'none',
     handleLengthPercent: 5,
-    androidTouchZone: 'wide',
     androidTouchDistance: 'balanced',
   });
   assert.equal(workspaceFileDrawerActionForEdge(DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, 'right'), 'library');
   assert.equal(workspaceFileDrawerActionForEdge(DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, 'left'), 'open-documents');
 });
 
-test('Android touch edge-swipe choices normalize and keep safe defaults for older settings', () => {
+test('legacy Android width presets are ignored while distance choices remain saved', () => {
   assert.deepEqual(normalizeWorkspaceFileDrawerSettings({
     mode: 'edge', leftAction: 'library', rightAction: 'none',
     androidTouchZone: 'narrow', androidTouchDistance: 'long',
   }), {
     mode: 'edge', leftAction: 'library', rightAction: 'none',
     handleLengthPercent: 5,
-    androidTouchZone: 'narrow', androidTouchDistance: 'long',
+    androidTouchDistance: 'long',
   });
   assert.deepEqual(normalizeWorkspaceFileDrawerSettings({
     androidTouchZone: 'unknown', androidTouchDistance: 'instant',
@@ -70,26 +69,27 @@ test('visible side handle length stays between two and one hundred percent', () 
   assert.equal(normalizeWorkspaceFileDrawerSettings({ handleLengthPercent: 130 }).handleLengthPercent, 100);
 });
 
-test('custom activation area and swipe distance apply only to Android touch', () => {
+test('the configured gold zone stays active while swipe distance remains platform-specific', () => {
   const tuned = normalizeWorkspaceFileDrawerSettings({
     androidTouchZone: 'narrow', androidTouchDistance: 'short',
   });
   assert.deepEqual(workspaceEdgeSwipeTuning(tuned, true), {
-    activationWidth: 18, triggerDistance: 20, horizontalDominance: 1.15,
+    triggerDistance: 20, horizontalDominance: 1.15,
   });
   assert.deepEqual(workspaceEdgeSwipeTuning(DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, true), {
-    activationWidth: 36, triggerDistance: 28, horizontalDominance: 1.15,
+    triggerDistance: 28, horizontalDominance: 1.15,
   });
-  const crossPlatform = { activationWidth: 36, triggerDistance: 30, horizontalDominance: 1.15 };
+  const crossPlatform = { triggerDistance: 30, horizontalDominance: 1.15 };
   assert.deepEqual(workspaceEdgeSwipeTuning(tuned, false), crossPlatform, 'Windows and web use a reachable, less strict swipe threshold');
 });
 
-test('Android activation width is measured inward from either edge and stays inside the safe hit area', () => {
-  assert.equal(isWithinWorkspaceEdgeSwipeZone('left', 40, 28, 64, 18), true);
-  assert.equal(isWithinWorkspaceEdgeSwipeZone('left', 50, 28, 64, 18), false);
-  assert.equal(isWithinWorkspaceEdgeSwipeZone('right', 960, 936, 972, 18), true);
-  assert.equal(isWithinWorkspaceEdgeSwipeZone('right', 940, 936, 972, 18), false);
-  assert.equal(isWithinWorkspaceEdgeSwipeZone('left', 40, 28, 64, 0), false);
+test('the full configured hit strip works symmetrically from either edge', () => {
+  assert.equal(isWithinWorkspaceEdgeSwipeZone('left', 40, 28, 92, 64), true);
+  assert.equal(isWithinWorkspaceEdgeSwipeZone('left', 90, 28, 92, 64), true);
+  assert.equal(isWithinWorkspaceEdgeSwipeZone('left', 93, 28, 92, 64), false);
+  assert.equal(isWithinWorkspaceEdgeSwipeZone('right', 960, 936, 1000, 64), true);
+  assert.equal(isWithinWorkspaceEdgeSwipeZone('right', 940, 936, 1000, 64), true);
+  assert.equal(isWithinWorkspaceEdgeSwipeZone('right', 935, 936, 1000, 64), false);
 });
 
 test('edge actions accept safe shortcuts and keep legacy drawer choices', () => {
@@ -396,12 +396,10 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(settings, /select-file-drawer-right-action/);
   assert.match(settings, /testPrefix="workspace-file-drawer-mode"/);
   assert.match(settings, /isAndroidTauri && workspaceFileDrawer\.mode === 'edge' && \(\s*<div data-testid="android-edge-swipe-sensitivity"/);
-  assert.match(settings, /testPrefix="android-edge-zone"/);
   assert.match(settings, /testPrefix="android-edge-distance"/);
-  assert.match(settings, /workspaceFileDrawer\.androidTouchZone/);
   assert.match(settings, /workspaceFileDrawer\.androidTouchDistance/);
   assert.match(settings, /setWorkspaceFileDrawer\(\{ \.\.\.DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS \}\)/);
-  assert.match(workspace, /androidEdgeGestures && event\.pointerType === 'touch'[\s\S]*isWithinWorkspaceEdgeSwipeZone\(edge, event\.clientX, bounds\.left, bounds\.right, activationWidth\)/);
+  assert.match(workspace, /androidEdgeGestures && event\.pointerType === 'touch'[\s\S]*isWithinWorkspaceEdgeSwipeZone\(edge, event\.clientX, bounds\.left, bounds\.right, bounds\.width\)/);
   assert.match(workspace, /workspaceEdgeSwipeTuning\(fileDrawerSettings, touchEnhancement\)/);
   assert.match(workspace, /isInwardEdgeSwipe\(active\.edge, dx, dy, tuning\.triggerDistance, tuning\.horizontalDominance\)/);
 });
