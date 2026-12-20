@@ -29,6 +29,7 @@ test('Android touch alone gets a longer gradual glide without changing desktop i
   assert.equal(ANDROID_TOUCH_FLING_DECAY_MS, 420);
   assert.equal(ANDROID_TOUCH_FLING_STOP_SPEED, 0.008);
   assert.equal(ANDROID_TOUCH_FLING_MAX_MS, 3300);
+  assert.match(inputMode, /dampPointerPanVelocity\([\s\S]*?activePan\.exactTouchScroll \? ANDROID_TOUCH_FLING_DECAY_MS : undefined/);
   assert.match(inputMode, /activePan\.snapType,\s*activePan\.exactTouchScroll,\s*\)/,
     'only exact Android finger scrolling enables the longer glide');
   assert.match(inputMode, /decayMs: androidTouchGlide \? ANDROID_TOUCH_FLING_DECAY_MS : POINTER_FLING_DECAY_MS/);

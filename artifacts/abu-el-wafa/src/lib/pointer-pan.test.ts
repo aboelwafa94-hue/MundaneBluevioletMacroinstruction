@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  accumulatePointerPanDelta, applyPointerPan, carryFlingSpeed, clampFlingPosition, drainPointerPanDelta,
+  accumulatePointerPanDelta, applyPointerPan, carryFlingSpeed, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta,
   didAndroidTwoFingerPanCrossSlop, didTwoFingerGestureChangeZoom, flingAxisVelocity, isPointerFlingActive, pointerPanGain,
   pointerFlingStep, pointerFlingVelocityAfterRelease, shouldStartPointerFling, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS,
   ANDROID_TOUCH_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
@@ -16,6 +16,7 @@ function simulateGlide(
   pageHeight = 1779,
   decayMs = POINTER_FLING_DECAY_MS,
   stopSpeed = POINTER_FLING_STOP_SPEED,
+  decayFromFullElapsed = false,
 ) {
   let velocity = releaseVelocity;
   let position = 0;
@@ -23,7 +24,7 @@ function simulateGlide(
   const max = pageHeight * 40;
   const frames: { delta: number; position: number }[] = [];
   for (let i = 0; i < 2000; i += 1) {
-    const step = pointerFlingStep(0, velocity, frameMs, MAX_POINTER_FLING_SPEED, decayMs);
+    const step = pointerFlingStep(0, velocity, frameMs, MAX_POINTER_FLING_SPEED, decayMs, { decayFromFullElapsed });
     const next = clampFlingPosition(position + step.deltaY, max);
     const moved = Math.abs(next - position) > 0.0001;
     const delta = next - position;
@@ -123,15 +124,36 @@ test('the finer stop threshold adds only a short, low-speed deceleration tail', 
   assert.ok(addedTravelPx < 9, `extra drift ${addedTravelPx}px`);
 });
 
+test('Android release velocity uses the same decay as its glide for a smooth handoff', () => {
+  const idleMs = 16;
+  const velocity = 4;
+  const android = dampPointerPanVelocity(velocity, 0, idleMs, ANDROID_TOUCH_FLING_DECAY_MS);
+  const desktop = dampPointerPanVelocity(velocity, 0, idleMs);
+  assert.ok(Math.abs(android.velocityX - velocity * Math.exp(-idleMs / ANDROID_TOUCH_FLING_DECAY_MS)) < 1e-9);
+  assert.ok(android.velocityX > desktop.velocityX, 'Android should not brake abruptly at finger release');
+  assert.equal(dampPointerPanVelocity(velocity, 0, idleMs, 0).velocityX, 0);
+});
+
 test('Android touch flings ease out longer and finish with sub-pixel movement', () => {
   assert.equal(ANDROID_TOUCH_FLING_DECAY_MS, 420);
   assert.equal(ANDROID_TOUCH_FLING_STOP_SPEED, 0.008);
   assert.equal(ANDROID_TOUCH_FLING_MAX_MS, 3300);
-  const normal = simulateGlide(4, 1000 / 60);
+  const frame60 = 1000 / 60;
+  const frame120 = 1000 / 120;
+  const normal = simulateGlide(4, frame60);
+  const release60 = dampPointerPanVelocity(4, 0, frame60, ANDROID_TOUCH_FLING_DECAY_MS).velocityX;
+  const release120 = dampPointerPanVelocity(4, 0, frame120, ANDROID_TOUCH_FLING_DECAY_MS).velocityX;
   const android = simulateGlide(
-    4, 1000 / 60, 1779, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
+    release60, frame60, 1779, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_STOP_SPEED, true,
+  );
+  const android120 = simulateGlide(
+    release120, frame120, 1779, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_STOP_SPEED, true,
   );
   assert.ok(android.position > normal.position * 1.2, 'Android should not feel like the glide is braking early');
+  assert.ok(
+    Math.abs(android.position - android120.position) / android.position < 0.03,
+    `Android 60Hz ${android.position} vs 120Hz ${android120.position}`,
+  );
   assert.ok(android.elapsedTotal > normal.elapsedTotal, 'Android should keep easing for longer');
   assert.ok(android.elapsedTotal < ANDROID_TOUCH_FLING_MAX_MS, 'the extended glide must remain bounded');
   assert.ok(Math.abs(android.frames.at(-1)!.delta) < 0.2, 'the final movement should be nearly imperceptible');

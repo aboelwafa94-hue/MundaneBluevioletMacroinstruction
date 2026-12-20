@@ -230,11 +230,12 @@ export function dampPointerPanVelocity(
   velocityX: number,
   velocityY: number,
   idleMs: number,
+  decayMs = 90,
 ): PointerPanVelocity {
-  if (![velocityX, velocityY, idleMs].every(Number.isFinite)) {
+  if (![velocityX, velocityY, idleMs, decayMs].every(Number.isFinite) || decayMs <= 0) {
     return { velocityX: 0, velocityY: 0 };
   }
-  const decay = Math.exp(-Math.max(0, idleMs) / 90);
+  const decay = Math.exp(-Math.max(0, idleMs) / decayMs);
   return limitVelocity(velocityX * decay, velocityY * decay);
 }
 

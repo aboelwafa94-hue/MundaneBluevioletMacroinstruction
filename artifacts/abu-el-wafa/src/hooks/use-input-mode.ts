@@ -1957,6 +1957,7 @@ export function useInputMode(
         sampled?.velocityX ?? activePan.velocityX,
         sampled?.velocityY ?? activePan.velocityY,
         releaseNow - activePan.lastAt,
+        activePan.exactTouchScroll ? ANDROID_TOUCH_FLING_DECAY_MS : undefined,
       );
       const flingStarted = startMomentumPan(
         e.currentTarget, releaseVelocity.velocityX, releaseVelocity.velocityY, activePan.snapType,
