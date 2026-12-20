@@ -25,7 +25,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.util.Locale
 
-class MainActivity : TauriActivity() {
+open class MainActivity : TauriActivity() {
   private var eventSequence = 0L
   private val lastSampleUptimeByStream = mutableMapOf<String, Long>()
   private val loggedCapabilityKeys = mutableSetOf<String>()
@@ -64,14 +64,6 @@ class MainActivity : TauriActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    if (intent.action == Intent.ACTION_VIEW) bringTaskToFront()
-  }
-
-  private fun bringTaskToFront() {
-    runCatching {
-      val manager = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-      manager?.appTasks?.firstOrNull()?.moveToFront()
-    }.onFailure { Log.w("AEW_INTENT", "could not bring task to front: ${it.javaClass.simpleName}") }
   }
 
   /** Scientific Browser bridge: attached to the app's own local pages only. */

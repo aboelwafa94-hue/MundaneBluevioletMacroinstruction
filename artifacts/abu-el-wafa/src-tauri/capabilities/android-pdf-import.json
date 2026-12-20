@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "android-pdf-import",
   "description": "Allows Android to read picked PDF files and keep generated page previews inside app-local storage.",
-  "windows": ["main"],
+  "windows": ["main", "external-pdf"],
   "platforms": ["android"],
   "permissions": [
     "fs:allow-read-file",

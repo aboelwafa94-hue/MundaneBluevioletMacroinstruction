@@ -4,10 +4,12 @@
   "description": "enables the default permissions",
   "windows": [
     "main",
-    "system-control-bar"
+    "system-control-bar",
+    "external-pdf"
   ],
   "permissions": [
     "core:default",
+    "core:webview:allow-create-webview-window",
     "core:window:allow-set-fullscreen",
     "dialog:allow-save",
     "fs:allow-write-file",

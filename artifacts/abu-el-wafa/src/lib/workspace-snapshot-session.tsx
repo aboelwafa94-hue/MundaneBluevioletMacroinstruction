@@ -55,10 +55,28 @@ function readInitialState() {
   }
 }
 
-export function WorkspaceSnapshotSessionProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState(readInitialState);
+function readIsolatedState() {
+  return {
+    sessionId: createSessionId(),
+    startupSnapshot: null,
+    deferredSnapshot: null,
+    startupPromptHandled: true,
+    startupPromptWasShown: false,
+    initializationError: null as string | null,
+  };
+}
+
+export function WorkspaceSnapshotSessionProvider({
+  children,
+  isolatedSession = false,
+}: {
+  children: ReactNode;
+  isolatedSession?: boolean;
+}) {
+  const [state, setState] = useState(() => isolatedSession ? readIsolatedState() : readInitialState());
 
   const deferStartupRestore = useCallback(() => {
+    if (isolatedSession) return;
     const snapshot = state.startupSnapshot;
     if (!snapshot) return;
     // If storage refuses the write the prompt must still close, otherwise the library stays blocked behind it.
@@ -72,9 +90,10 @@ export function WorkspaceSnapshotSessionProvider({ children }: { children: React
       startupPromptHandled: true,
       initializationError: writeError,
     }));
-  }, [state.sessionId, state.startupSnapshot]);
+  }, [isolatedSession, state.sessionId, state.startupSnapshot]);
 
   const finishStartupRestore = useCallback((snapshot: WorkspaceSnapshot) => {
+    if (isolatedSession) return;
     resolveWorkspaceSession(snapshot);
     setState((current) => ({
       ...current,
@@ -83,19 +102,20 @@ export function WorkspaceSnapshotSessionProvider({ children }: { children: React
       startupPromptHandled: true,
       initializationError: null,
     }));
-  }, []);
+  }, [isolatedSession]);
 
   const restoreDeferredSession = useCallback((restoredSnapshot?: WorkspaceSnapshot) => {
+    if (isolatedSession) return;
     const snapshot = restoredSnapshot ?? state.deferredSnapshot;
     if (!snapshot) return;
     resolveWorkspaceSession(snapshot);
     setState((current) => ({ ...current, deferredSnapshot: null, startupPromptHandled: true, initializationError: null }));
-  }, [state.deferredSnapshot]);
+  }, [isolatedSession, state.deferredSnapshot]);
 
   const saveLatestSnapshot = useCallback((snapshot: WorkspaceSnapshot) => {
-    if (state.startupSnapshot || state.initializationError) return;
+    if (isolatedSession || state.startupSnapshot || state.initializationError) return;
     saveLatestWorkspaceSession(snapshot, state.sessionId);
-  }, [state.initializationError, state.sessionId, state.startupSnapshot]);
+  }, [isolatedSession, state.initializationError, state.sessionId, state.startupSnapshot]);
 
   return (
     <SnapshotSessionContext.Provider value={{

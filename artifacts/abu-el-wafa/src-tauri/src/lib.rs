@@ -196,6 +196,12 @@ fn take_opened_pdf_uris(state: tauri::State<'_, OpenedPdfUris>) -> Vec<String> {
   std::mem::take(&mut *uris)
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+fn has_opened_pdf_uris(state: tauri::State<'_, OpenedPdfUris>) -> bool {
+  !state.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty()
+}
+
 #[cfg(not(target_os = "android"))]
 #[tauri::command]
 async fn system_bar_open(app: tauri::AppHandle) -> Result<(), String> {
@@ -966,7 +972,8 @@ pub fn run() {
     local_sync::local_sync_pick_destination,
     auto_backup_android::auto_backup_pick_folder,
     auto_backup_android::auto_backup_write,
-    take_opened_pdf_uris
+    take_opened_pdf_uris,
+    has_opened_pdf_uris
   ]);
 
   builder

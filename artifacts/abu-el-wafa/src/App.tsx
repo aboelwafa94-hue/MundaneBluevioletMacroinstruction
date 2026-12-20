@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -25,6 +26,7 @@ import { NumericEntryKeypad } from '@/components/numeric-entry-keypad';
 import { StartupSplash } from '@/components/startup-splash';
 import { StartupAdviceNotice } from '@/components/advice-startup-notice';
 import { queueIncomingPdfUris } from '@/lib/external-pdf-open';
+import { EXTERNAL_PDF_WINDOW_LABEL, isExternalPdfTaskWindow } from '@/lib/external-pdf-session';
 import { isWindowsDesktopRuntime, readSystemControlBarSettings } from '@/lib/system-control-bar';
 import {
   ANDROID_KEEP_SCREEN_ON_CHANGED_EVENT, readAndroidKeepScreenOnPreference,
@@ -33,6 +35,46 @@ import {
 import { isAndroidTauriRuntime } from '@/lib/pdf-runtime-diagnostics';
 
 const AdviceLibraryPage = lazy(() => import('@/pages/advice-library'));
+let openingExternalPdfTask: Promise<void> | null = null;
+
+async function showExternalPdfTask() {
+  if (openingExternalPdfTask) return openingExternalPdfTask;
+  const opening = (async () => {
+    const existing = await WebviewWindow.getByLabel(EXTERNAL_PDF_WINDOW_LABEL);
+    if (existing) {
+      await existing.setFocus();
+      return;
+    }
+
+    const external = new WebviewWindow(EXTERNAL_PDF_WINDOW_LABEL, {
+      url: `${import.meta.env.BASE_URL}?aewExternalPdf=1`,
+      activityName: 'ExternalPdfActivity',
+      createdByActivityName: 'MainActivity',
+      title: 'PDF من تطبيق خارجي',
+    });
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => reject(new Error('Timed out creating the external PDF task')), 20_000);
+      void external.once('tauri://created', () => {
+        window.clearTimeout(timeout);
+        resolve();
+      });
+      void external.once('tauri://error', (event) => {
+        window.clearTimeout(timeout);
+        reject(event.payload);
+      });
+    });
+    await external.setFocus();
+  })();
+  openingExternalPdfTask = opening;
+  try {
+    await opening;
+  } catch (error) {
+    console.error('Could not open a separate PDF task', error);
+    throw error;
+  } finally {
+    if (openingExternalPdfTask === opening) openingExternalPdfTask = null;
+  }
+}
 
 function AdviceLibraryRoute() {
   return <Suspense fallback={<div dir="rtl" className="grid min-h-[100dvh] place-items-center bg-background text-sm text-muted-foreground">جارٍ فتح مكتبة النصائح…</div>}>
@@ -41,42 +83,32 @@ function AdviceLibraryRoute() {
 }
 
 function AndroidIncomingPdfBridge() {
-  const [location, navigate] = useLocation();
-  const currentLocation = useRef(location);
-  currentLocation.current = location;
-  const navigateRef = useRef(navigate);
-  navigateRef.current = navigate;
-
   useEffect(() => {
-    const isAndroidTauri = '__TAURI_INTERNALS__' in window && /Android/i.test(navigator.userAgent);
-    if (!isAndroidTauri) return;
+    if (!isAndroidTauriRuntime()) return;
 
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    const recentlyReceived = new Map<string, number>();
-    const receive = (uris: string[]) => {
-      if (disposed || !Array.isArray(uris)) return;
-      const now = Date.now();
-      const fresh = uris.filter((uri) => {
-        if (typeof uri !== 'string' || (!uri.startsWith('content://') && !uri.startsWith('file://'))) return false;
-        const previous = recentlyReceived.get(uri);
-        if (previous !== undefined && now - previous < 4000) return false;
-        recentlyReceived.set(uri, now);
-        return true;
+    const externalPdfWindow = isExternalPdfTaskWindow();
+    const consumeIncomingPdfs = async () => {
+      const uris = await invoke<string[]>('take_opened_pdf_uris');
+      if (!disposed && Array.isArray(uris) && uris.length) queueIncomingPdfUris(uris);
+    };
+    const handleIncomingEvent = () => {
+      if (externalPdfWindow) void consumeIncomingPdfs().catch((error) => {
+        console.error('Could not receive the external PDF in its task', error);
       });
-      if (!fresh.length) return;
-      queueIncomingPdfUris(fresh);
-      if (currentLocation.current !== '/') navigateRef.current('/');
+      else void showExternalPdfTask().catch(() => undefined);
     };
 
     void (async () => {
       try {
-        unlisten = await listen<string[]>('opened-pdf-files', (event) => receive(event.payload));
+        unlisten = await listen<string[]>('opened-pdf-files', handleIncomingEvent);
         if (disposed) {
           unlisten();
           return;
         }
-        receive(await invoke<string[]>('take_opened_pdf_uris'));
+        if (externalPdfWindow) await consumeIncomingPdfs();
+        else if (await invoke<boolean>('has_opened_pdf_uris')) await showExternalPdfTask();
       } catch (error) {
         console.error('Could not initialize Android PDF intent handling', error);
       }
@@ -137,12 +169,13 @@ function WorkspaceStartupRoute() {
 }
 
 function RoutedApplication() {
+  const isolatedPdfSession = isExternalPdfTaskWindow();
   return (
     <SettingsProvider>
       <TooltipProvider delayDuration={350}>
         <RemoteProvider>
           <CalculatorProvider>
-            <WorkspaceSnapshotSessionProvider>
+            <WorkspaceSnapshotSessionProvider isolatedSession={isolatedPdfSession}>
               <SystemControlBarStartup />
               <SystemControlBarAutoFold />
               <AndroidIncomingPdfBridge />
