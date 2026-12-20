@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
 import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -83,6 +83,12 @@ function AdviceLibraryRoute() {
 }
 
 function AndroidIncomingPdfBridge() {
+  const [location, navigate] = useLocation();
+  const currentLocation = useRef(location);
+  currentLocation.current = location;
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+
   useEffect(() => {
     if (!isAndroidTauriRuntime()) return;
 
@@ -91,7 +97,10 @@ function AndroidIncomingPdfBridge() {
     const externalPdfWindow = isExternalPdfTaskWindow();
     const consumeIncomingPdfs = async () => {
       const uris = await invoke<string[]>('take_opened_pdf_uris');
-      if (!disposed && Array.isArray(uris) && uris.length) queueIncomingPdfUris(uris);
+      if (!disposed && Array.isArray(uris) && uris.length) {
+        if (currentLocation.current !== '/') navigateRef.current('/');
+        queueIncomingPdfUris(uris);
+      }
     };
     const handleIncomingEvent = () => {
       if (externalPdfWindow) void consumeIncomingPdfs().catch((error) => {

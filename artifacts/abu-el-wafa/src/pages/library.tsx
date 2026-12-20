@@ -24,6 +24,7 @@ import {
   type DocMeta, type Folder, type PaperStyle,
 } from '@/lib/db';
 import { listAutoBackupMetas, restoreAutoBackupSnapshot } from '@/lib/auto-backup';
+import { isExternalPdfTaskWindow } from '@/lib/external-pdf-session';
 import { friendlyPdfError, getPdfRuntimeInfo, inspectPdf, isPdfFile } from '@/lib/pdf';
 import { recordPdfImportFailure } from '@/lib/pdf-runtime-diagnostics';
 import { friendlyPptxError, inspectPptx, isPptxFilename } from '@/lib/pptx';
@@ -139,6 +140,7 @@ export default function Library() {
   const [, navigate] = useLocation();
   const { t, language, confirmBeforeDelete, startupBehavior } = useSettings();
   const snapshotSession = useWorkspaceSnapshotSession();
+  const externalPdfTask = isExternalPdfTaskWindow();
   const { toast } = useToast();
   const calc = useCalculator();
   const [assistantPickerOpen, setAssistantPickerOpen] = useState(false);
@@ -190,10 +192,10 @@ export default function Library() {
     if (loading || startupRestoreConsumed) return;
     startupRestoreConsumed = true;
     if (snapshotSession.startupPromptWasShown || snapshotSession.initializationError) return;
-    if (startupBehavior !== 'last-document') return;
-    const lastId = localStorage.getItem('aew:last-document');
+    if (!externalPdfTask && startupBehavior !== 'last-document') return;
+    const lastId = localStorage.getItem(externalPdfTask ? 'aew:last-document:external-pdf' : 'aew:last-document');
     if (lastId && docs.some((doc) => doc.id === lastId)) navigate(`/document/${lastId}`);
-  }, [docs, loading, navigate, snapshotSession.initializationError, snapshotSession.startupPromptWasShown, startupBehavior]);
+  }, [docs, externalPdfTask, loading, navigate, snapshotSession.initializationError, snapshotSession.startupPromptWasShown, startupBehavior]);
   useEffect(() => {
     const resetDragOverlay = () => setDragging(false);
     window.addEventListener('drop', resetDragOverlay, true);

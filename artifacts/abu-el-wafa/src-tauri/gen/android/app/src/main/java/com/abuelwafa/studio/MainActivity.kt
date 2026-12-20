@@ -57,10 +57,7 @@ open class MainActivity : TauriActivity() {
     }
   }
 
-  /**
-   * A PDF sent to an already-running app (e.g. from Telegram "Open with") arrives here. Tauri's own handler reads the
-   * intent data; this only makes sure the app's task is actually shown instead of staying behind the sender.
-   */
+  /** Tauri reads incoming PDF intents; the frontend opens those files in the dedicated external-PDF task. */
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)

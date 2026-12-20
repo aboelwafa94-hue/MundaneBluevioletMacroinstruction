@@ -211,6 +211,7 @@ import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
 import { fitImageToPage, localImageDimensionsError, localImageFileError } from '@/lib/local-image-placement';
 import { isTauri } from '@tauri-apps/api/core';
 import { useWorkspaceSnapshotSession } from '@/lib/workspace-snapshot-session';
+import { isExternalPdfTaskWindow } from '@/lib/external-pdf-session';
 import {
   captureWorkspaceSnapshot, WORKSPACE_LAYOUT_STORAGE_KEY, WORKSPACE_VIEW_PREFIX,
 } from '@/lib/workspace-snapshots';
@@ -663,6 +664,9 @@ export default function WorkspaceRoute() {
   const [currentLocation, navigate] = useLocation();
   const { t } = useSettings();
   const snapshotSession = useWorkspaceSnapshotSession();
+  const workspaceLayoutStorageKey = isExternalPdfTaskWindow()
+    ? `${WORKSPACE_LAYOUT_STORAGE_KEY}:external-pdf`
+    : WORKSPACE_LAYOUT_STORAGE_KEY;
   const { toast } = useToast();
   const remote = useRemote();
   const routeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
@@ -696,7 +700,7 @@ export default function WorkspaceRoute() {
     return () => document.removeEventListener('keydown', onFullscreenEscape, true);
   }, []);
   const [layout, setLayout] = useState<WorkspaceLayoutState>(() => {
-    const saved = readJSON<Partial<WorkspaceLayoutState>>(WORKSPACE_LAYOUT_STORAGE_KEY, {});
+    const saved = readJSON<Partial<WorkspaceLayoutState>>(workspaceLayoutStorageKey, {});
     const ids = Array.isArray(saved.openIds) ? saved.openIds.filter((value): value is string => typeof value === 'string') : [];
     if (id && !ids.includes(id)) ids.unshift(id);
     return {
@@ -832,7 +836,7 @@ export default function WorkspaceRoute() {
   const edgeGesture = useRef<{ edge: WorkspaceFileDrawerEdge; pointerId: number; x: number; y: number; moved: boolean; handle: boolean; pointerType: string } | null>(null);
   const suppressHandleClick = useRef(false);
 
-  useEffect(() => { writeJSON(WORKSPACE_LAYOUT_STORAGE_KEY, layout); }, [layout]);
+  useEffect(() => { writeJSON(workspaceLayoutStorageKey, layout); }, [layout, workspaceLayoutStorageKey]);
   const scheduleSessionSnapshotSave = useCallback(() => {
     if (snapshotSession.startupSnapshot || snapshotSession.initializationError) return;
     if (!layout.openIds.length || !libraryDocs.some((doc) => doc.id === layout.primaryId)) return;
@@ -863,7 +867,7 @@ export default function WorkspaceRoute() {
     if (snapshotSession.startupSnapshot || snapshotSession.initializationError) return;
     if (!layout.openIds.length || !libraryDocs.some((doc) => doc.id === layout.primaryId)) return;
     try {
-      localStorage.setItem(WORKSPACE_LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+      localStorage.setItem(workspaceLayoutStorageKey, JSON.stringify(layout));
       window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', {
         detail: { docId: layout.primaryId, pane: 'primary' },
       }));
@@ -887,7 +891,7 @@ export default function WorkspaceRoute() {
     }
   }, [
     layout, libraryDocs, snapshotSession.initializationError, snapshotSession.saveLatestSnapshot,
-    snapshotSession.sessionId, snapshotSession.startupSnapshot, toast,
+    snapshotSession.sessionId, snapshotSession.startupSnapshot, toast, workspaceLayoutStorageKey,
   ]);
   const openScientificLibrary = useCallback(async () => {
     try {
@@ -2742,7 +2746,10 @@ function Workspace({
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     navigate(`/settings?section=${encodeURIComponent(section)}&from=${encodeURIComponent(from)}&doc=${encodeURIComponent(docId)}`);
   }, [docId, navigate]);
-  useEffect(() => { localStorage.setItem('aew:last-document', docId); }, [docId]);
+  useEffect(() => {
+    const key = isExternalPdfTaskWindow() ? 'aew:last-document:external-pdf' : 'aew:last-document';
+    localStorage.setItem(key, docId);
+  }, [docId]);
   const baseViewStorageKey = viewKey(docId);
   const viewStorageKey = workspaceViewStorageKey(baseViewStorageKey, viewStateScope);
   const zoomLockStorageKey = workspaceViewStorageKey(documentSettingKey(ZOOM_LOCK_KEY, docId), viewStateScope);
