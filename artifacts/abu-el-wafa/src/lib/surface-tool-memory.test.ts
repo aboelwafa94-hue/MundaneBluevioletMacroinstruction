@@ -30,6 +30,20 @@ test('surface keys are separate storage entries under the tool prefs base key', 
   assert.equal(toolSurfaceStorageKey(base, ''), base);
 });
 
+test('switching between split documents restores each file tool and color', () => {
+  const storage = new Map<string, { tool: string; color: string }>();
+  const keyForDocument = (docId: string) =>
+    toolSurfaceStorageKey('aew:tools', toolSurfaceId('page', docId));
+
+  storage.set(keyForDocument('doc-top'), { tool: 'highlight', color: '#18a999' });
+  storage.set(keyForDocument('doc-bottom'), { tool: 'pen', color: '#d64045' });
+
+  const activateDocument = (docId: string) => storage.get(keyForDocument(docId));
+  assert.deepEqual(activateDocument('doc-top'), { tool: 'highlight', color: '#18a999' });
+  assert.deepEqual(activateDocument('doc-bottom'), { tool: 'pen', color: '#d64045' });
+  assert.deepEqual(activateDocument('doc-top'), { tool: 'highlight', color: '#18a999' });
+});
+
 test('reading prefers the surface, then the older document key, then the app-wide key', () => {
   const surface = { tool: 'pen', ink: '#000000' };
   const document = { tool: 'pen', ink: '#ff0000' };

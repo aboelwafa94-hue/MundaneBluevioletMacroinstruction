@@ -514,6 +514,19 @@ function normalizePenPresets(value: unknown, fallbackPresets = DEFAULT_PEN_PRESE
   });
 }
 
+function readDocumentShapeToolSettings(docId: string, surfaceId: string, prefs: ToolPrefs): ShapeToolSettings {
+  const fallback = defaultShapeToolSettings({
+    color: prefs.toolColors.shape,
+    width: prefs.toolSizes.shape,
+  });
+  const stored = firstStoredToolState(
+    readJSON<ShapeToolSettings | null>(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, surfaceId), null),
+    readJSON<ShapeToolSettings | null>(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, docId), null),
+    readJSON<ShapeToolSettings | null>(SHAPE_TOOL_SETTINGS_KEY, null),
+  );
+  return normalizeShapeToolSettings(stored, fallback);
+}
+
 type AndroidToolProfile = {
   prefs: ToolPrefs;
   drawingToolSettings: DrawingToolSettings;
@@ -4293,13 +4306,7 @@ function Workspace({
   const [brushStudioSelectionId, setBrushStudioSelectionId] = useState<string | null>(null);
   useEffect(() => { writeBrushStudioState(brushStudioState); }, [brushStudioState]);
   const [shapeToolSettings, setShapeToolSettings] = useState<ShapeToolSettings>(() =>
-    normalizeShapeToolSettings(readJSON<unknown>(SHAPE_TOOL_SETTINGS_KEY, null),
-      defaultShapeToolSettings({ color: prefs.toolColors.shape, width: prefs.toolSizes.shape })),
-  );
-  useEffect(() => {
-    if (androidAutoInputRouting) return;
-    writeJSON(SHAPE_TOOL_SETTINGS_KEY, shapeToolSettings);
-  }, [androidAutoInputRouting, shapeToolSettings]);
+    readDocumentShapeToolSettings(docId, toolSurface, prefs));
   const updateShapeToolStyle = (shape: ShapeTool, patch: Partial<ShapeToolStyle>) => {
     setShapeToolSettings((current) => normalizeShapeToolSettings({
       ...current,
@@ -4486,16 +4493,9 @@ function Workspace({
       readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES)),
     );
     const nextDrawingToolSettings = readDocumentDrawingToolSettings(docId, nextPrefs, nextPresets, nextActivePreset, toolSurface);
+    const nextShapeToolSettings = readDocumentShapeToolSettings(docId, toolSurface, nextPrefs);
     setToolStateSurface(toolSurface);
     if (androidAutoInputRouting) {
-      const nextShapeToolSettings = normalizeShapeToolSettings(
-        firstStoredToolState(
-          readJSON<ShapeToolSettings | null>(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, toolSurface), null),
-          readJSON<ShapeToolSettings | null>(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, docId), null),
-          readJSON<ShapeToolSettings | null>(SHAPE_TOOL_SETTINGS_KEY, null),
-        ),
-        defaultShapeToolSettings({ color: nextPrefs.toolColors.shape, width: nextPrefs.toolSizes.shape }),
-      );
       const legacyProfile: AndroidToolProfile = {
         prefs: nextPrefs,
         drawingToolSettings: nextDrawingToolSettings,
@@ -4533,6 +4533,7 @@ function Workspace({
       setQuickColors(nextQuickColors);
       setQuickColorOpacities(nextQuickColorOpacities);
       setDrawingToolSettings(nextDrawingToolSettings);
+      setShapeToolSettings(nextShapeToolSettings);
     }
   }, [
     androidAutoInputRouting, applyAndroidToolProfile, docId, initialView.prefs,
@@ -4932,6 +4933,17 @@ function Workspace({
     writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, toolSurface), drawingToolSettings);
     if (layer !== 'board') writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), drawingToolSettings);
   }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, drawingToolSettings, layer, toolSurface, toolStateReady]);
+  useEffect(() => {
+    if (!toolStateReady || (androidAutoInputRouting
+      && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus'))) return;
+    writeJSON(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, toolSurface), shapeToolSettings);
+    if (layer !== 'board' && toolSurface !== docId) {
+      writeJSON(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, docId), shapeToolSettings);
+    }
+  }, [
+    activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, layer,
+    shapeToolSettings, toolSurface, toolStateReady,
+  ]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
   useEffect(() => writeJSON(PEN_PRESSURE_REPORTS_KEY, pressureInputReports), [pressureInputReports]);
   useEffect(() => writeJSON(pptxAnnotationsKey, pptxAnnotationsVisible), [pptxAnnotationsKey, pptxAnnotationsVisible]);

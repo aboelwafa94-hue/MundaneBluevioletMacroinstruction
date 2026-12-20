@@ -19,7 +19,7 @@ test('quick colors and drawing profiles load from and save to local storage', as
   assert.match(workspace, /replaceAndroidInputProfile\(cached\.profiles,\s*activeAndroidInputSourceRef\.current,\s*current\)[\s\S]*writeAndroidInputProfiles\(window\.localStorage,\s*toolSurface,\s*profiles\)/);
 });
 
-test('Android shape settings hydrate from the current surface without reloading on every edit', async () => {
+test('shape settings hydrate and persist independently for each drawing surface', async () => {
   const workspace = await readFile(resolve(appRoot, 'src/pages/workspace.tsx'), 'utf8');
   const start = workspace.indexOf('useLayoutEffect(() => {\n    if (!shortcutOwner) return;\n    const nextPrefs');
   const end = workspace.indexOf('const highlightBehindInk', start);
@@ -27,12 +27,15 @@ test('Android shape settings hydrate from the current surface without reloading 
   const dependencies = hydration.slice(hydration.lastIndexOf('}, ['));
 
   assert.ok(hydration, 'expected the active tool-surface hydration effect');
-  assert.match(hydration, /const nextShapeToolSettings = normalizeShapeToolSettings/);
-  assert.match(hydration, /documentSettingKey\(SHAPE_TOOL_SETTINGS_KEY,\s*toolSurface\)/);
-  assert.match(hydration, /documentSettingKey\(SHAPE_TOOL_SETTINGS_KEY,\s*docId\)/);
-  assert.match(hydration, /readJSON<ShapeToolSettings \| null>\(SHAPE_TOOL_SETTINGS_KEY,\s*null\)/);
+  assert.match(hydration, /const nextShapeToolSettings = readDocumentShapeToolSettings\(docId,\s*toolSurface,\s*nextPrefs\)/);
+  assert.match(hydration, /setShapeToolSettings\(nextShapeToolSettings\)/);
   assert.match(hydration, /shapeToolSettings:\s*nextShapeToolSettings/);
   assert.doesNotMatch(dependencies, /\bshapeToolSettings\b/);
+  assert.match(workspace, /function readDocumentShapeToolSettings\(docId:\s*string,\s*surfaceId:\s*string,\s*prefs:\s*ToolPrefs\)/);
+  assert.match(workspace, /readJSON<ShapeToolSettings \| null>\(documentSettingKey\(SHAPE_TOOL_SETTINGS_KEY,\s*surfaceId\),\s*null\)/);
+  assert.match(workspace, /readJSON<ShapeToolSettings \| null>\(documentSettingKey\(SHAPE_TOOL_SETTINGS_KEY,\s*docId\),\s*null\)/);
+  assert.match(workspace, /writeJSON\(documentSettingKey\(SHAPE_TOOL_SETTINGS_KEY,\s*toolSurface\),\s*shapeToolSettings\)/);
+  assert.doesNotMatch(workspace, /writeJSON\(SHAPE_TOOL_SETTINGS_KEY,\s*shapeToolSettings\)/);
 });
 
 test('Android profile writes cannot cross into a surface before its state is loaded', async () => {
