@@ -3827,6 +3827,30 @@ html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"][da
 html[data-floating-bar-side="left"] [data-testid="workspace-edge-swipe-left"],
 html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] { z-index: 25; }
 
+/* A side dock uses the same merged surface as the top dock, turned vertically. */
+html[data-floating-bar-side="left"]::before,
+html[data-floating-bar-side="right"]::before {
+  content: "";
+  position: fixed;
+  z-index: 29;
+  top: 0;
+  bottom: 0;
+  width: var(--floating-bar-side-width, 64px);
+  background: hsl(0 0% 100% / .98);
+  box-shadow: 0 0 18px hsl(220 40% 14% / .12);
+  pointer-events: none;
+}
+html[data-floating-bar-side="left"]::before {
+  left: 0;
+  right: auto;
+  border-right: 1px solid hsl(218 20% 78% / .96);
+}
+html[data-floating-bar-side="right"]::before {
+  right: 0;
+  left: auto;
+  border-left: 1px solid hsl(218 20% 78% / .96);
+}
+
 /* Keep 40px fullscreen hit targets, but render a smaller theme-aware surface. */
 [data-testid="fullscreen-top-utility-controls"] button,
 [data-testid="fullscreen-right-utility-controls"] button {

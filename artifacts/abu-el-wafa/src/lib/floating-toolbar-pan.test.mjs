@@ -62,10 +62,14 @@ test('side-docked compact bar fills the usable height below and above page contr
   assert.match(component, /const verticalSideDocked = verticalScroll && !drag && \(dock === 'left' \|\| dock === 'right'\)/);
   assert.match(component, /const sideDockControlInset = 72/);
   assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: sideDockControlInset,\s*bottom: sideDockControlInset,\s*transform: 'none'\s*\}/);
+  assert.match(component, /root\.style\.setProperty\('--floating-bar-side-width', p\.presentation\.floatingBarIconStyle === 'modern3d' \? '52px' : '64px'\)/);
   assert.match(component, /data-toolbar-paper-dock=\{verticalSideDocked \? 'true' : undefined\}/);
   assert.match(component, /paddingInline: verticalSideDocked \? 6 : undefined/);
   assert.match(component, /height: verticalSideDocked \? '100%' : undefined/);
   assert.match(component, /maxHeight: verticalScroll\s*\?\s*verticalSideDocked \? '100%' : `min/);
+  assert.match(styles, /html\[data-floating-bar-side="left"\]::before,[\s\S]*?position:\s*fixed;[^}]*top:\s*0;[^}]*bottom:\s*0;[^}]*width:\s*var\(--floating-bar-side-width, 64px\);/s);
+  assert.match(styles, /html\[data-floating-bar-side="left"\]::before\s*\{[^}]*left:\s*0;[^}]*border-right:\s*1px solid/s);
+  assert.match(styles, /html\[data-floating-bar-side="right"\]::before\s*\{[^}]*right:\s*0;[^}]*border-left:\s*1px solid/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\s*\{[^}]*background:\s*hsl\(0 0% 100% \/ \.98\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\] \.toolbar-action\s*\{[^}]*color:\s*hsl\(220 30% 28%\)/s);
 });

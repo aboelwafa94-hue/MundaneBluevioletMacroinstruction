@@ -1183,10 +1183,18 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const dockedSideForEdgeZone = compactScroll && !p.state.hidden && !p.state.collapsed && (dock === 'left' || dock === 'right') ? dock : null;
   useEffect(() => {
     const root = document.documentElement;
-    if (dockedSideForEdgeZone) root.dataset.floatingBarSide = dockedSideForEdgeZone;
-    else delete root.dataset.floatingBarSide;
-    return () => { delete root.dataset.floatingBarSide; };
-  }, [dockedSideForEdgeZone]);
+    if (dockedSideForEdgeZone) {
+      root.dataset.floatingBarSide = dockedSideForEdgeZone;
+      root.style.setProperty('--floating-bar-side-width', p.presentation.floatingBarIconStyle === 'modern3d' ? '52px' : '64px');
+    } else {
+      delete root.dataset.floatingBarSide;
+      root.style.removeProperty('--floating-bar-side-width');
+    }
+    return () => {
+      delete root.dataset.floatingBarSide;
+      root.style.removeProperty('--floating-bar-side-width');
+    };
+  }, [dockedSideForEdgeZone, p.presentation.floatingBarIconStyle]);
   const floatingBarScrollStartKey = `${p.presentation.floatingBarOrder.join(',')}|${p.presentation.barTools.join(',')}`;
   const topDockedExpanded = compactScroll && dock === 'top' && !p.state.collapsed && !drag;
   const topDockedMerged = topDockedExpanded;
