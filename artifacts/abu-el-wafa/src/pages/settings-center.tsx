@@ -719,7 +719,7 @@ export default function SettingsCenterPage() {
     { value: 'none', label: t('بدون إجراء', 'Do nothing') },
   ];
   const remote = useRemote();
-  const [, , resetTactInputShortcuts] = useTactInputShortcutSettings();
+  const [tactInputShortcutSettings, setTactInputShortcutSettings, resetTactInputShortcuts] = useTactInputShortcutSettings();
   const calc = useCalculator();
   const [scrollSettings, setScrollSettings] = useScrollSettings();
   const [whiteboardScrollSettings, setWhiteboardScrollSettings] = useWhiteboardScrollSettings();
@@ -3247,6 +3247,75 @@ export default function SettingsCenterPage() {
                   </p>
                 </div>
               </SettingCard>
+              {isAndroidTauri && (
+                <SettingCard
+                  id="android-pen-long-press"
+                  title={t('الضغط المطوّل بطرف القلم', 'Pen-tip long press')}
+                  description={t('اختصار مستقل للقلم، بإجراء مختلف عن الضغط المطوّل بالإصبع.', 'An independent pen shortcut with its own action, separate from finger long press.')}
+                >
+                  <div className="space-y-3">
+                    <ToggleField
+                      testId="toggle-android-pen-long-press"
+                      label={t('تفعيل اختصار القلم', 'Enable pen shortcut')}
+                      description={t('في وضع التمرير ينفّذ الإجراء المحدد؛ وفي وضع الكتابة تعمل أدوات التبديل المؤقتة فقط.', 'In scroll mode, runs the selected action; in write mode, only temporary tool actions apply.')}
+                      checked={tactInputShortcutSettings.longPress.enabled}
+                      onChange={(enabled) => {
+                        setTactInputShortcutSettings({
+                          ...tactInputShortcutSettings,
+                          longPress: { ...tactInputShortcutSettings.longPress, enabled },
+                        });
+                        markSaved();
+                      }}
+                    />
+                    <label className="grid gap-1.5 text-sm">
+                      <span>{t('إجراء الضغط المطوّل بالقلم', 'Pen long-press action')}</span>
+                      <select
+                        data-testid="select-android-pen-long-press-action"
+                        value={tactInputShortcutSettings.longPress.action}
+                        onChange={(event) => {
+                          setTactInputShortcutSettings({
+                            ...tactInputShortcutSettings,
+                            longPress: {
+                              ...tactInputShortcutSettings.longPress,
+                              action: event.target.value as typeof tactInputShortcutSettings.longPress.action,
+                            },
+                          });
+                          markSaved();
+                        }}
+                        disabled={!tactInputShortcutSettings.longPress.enabled}
+                        className="min-h-10 rounded-lg border border-border bg-background px-3 text-foreground disabled:opacity-50"
+                      >
+                        {TACT_GESTURE_ACTIONS.map((action) => <option key={action.id} value={action.id}>{t(action.ar, action.en)}</option>)}
+                      </select>
+                    </label>
+                    <label className="grid gap-2 text-xs">
+                      <span className="flex justify-between">
+                        <span>{t('مدة الضغط المطوّل للقلم والإصبع', 'Pen and finger hold duration')}</span>
+                        <span className="font-mono-num">{tactInputShortcutSettings.longPressMs} ms</span>
+                      </span>
+                      <input
+                        data-testid="slider-android-long-press-duration"
+                        type="range"
+                        min={300}
+                        max={2000}
+                        step={50}
+                        value={tactInputShortcutSettings.longPressMs}
+                        onChange={(event) => {
+                          setTactInputShortcutSettings({
+                            ...tactInputShortcutSettings,
+                            longPressMs: Number(event.target.value),
+                          });
+                          markSaved();
+                        }}
+                        className="w-full accent-[hsl(var(--petrol))]"
+                      />
+                    </label>
+                    <p className="rounded-lg border border-border bg-background/50 p-3 text-xs leading-relaxed text-muted-foreground">
+                      {t('إجراء القلم محفوظ مستقلًا عن إجراء الإصبع. المدة واحدة للمصدرين؛ وفي وضع الكتابة لا يعمل بالضغط المطوّل إلا الممحاة أو تبديل الأداة المؤقت.', 'The pen action is stored separately from the finger action. Both share one duration; in write mode, only the eraser or temporary tool-switch actions run on hold.')}
+                    </p>
+                  </div>
+                </SettingCard>
+              )}
               {isAndroidTauri && (
                 <SettingCard id="android-pen-shortcut" title={t('اختصار النقر المزدوج بطرف القلم', 'Pen-tip double-tap shortcut')} description={t('يُستخدم فقط إذا وصلت أحداث القلم إلى التطبيق كـ stylus؛ لا يعتمد على زر جانبي أو واجهة Huawei خاصة.', 'Works only when the device reports stylus input; it does not rely on a side button or private Huawei API.')}>
                 <div className="space-y-3">

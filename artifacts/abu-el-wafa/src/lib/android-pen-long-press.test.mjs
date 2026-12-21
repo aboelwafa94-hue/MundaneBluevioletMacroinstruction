@@ -48,6 +48,21 @@ test('finger long press is Android-only, source-specific, and uses a temporary t
   assert.match(hook, /gestureActionRef\.current\?\.\(preferences\.action, false, 'stylus'\)/);
 });
 
+test('Android exposes a pen-tip long-press action independent from the finger action', () => {
+  const settings = readFileSync(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8');
+  const penCard = settings.slice(
+    settings.indexOf('id="android-pen-long-press"'),
+    settings.indexOf('id="android-pen-shortcut"'),
+  );
+  assert.match(penCard, /tactInputShortcutSettings\.longPress\.enabled/);
+  assert.match(penCard, /tactInputShortcutSettings\.longPress\.action/);
+  assert.match(penCard, /setTactInputShortcutSettings\(\{/);
+  assert.match(penCard, /slider-android-long-press-duration/);
+  assert.match(penCard, /مدة الضغط المطوّل للقلم والإصبع/);
+  assert.match(settings, /androidInputPreferences\.fingerLongPress\.action/);
+  assert.match(hook, /const action = isFingerHold\s*\?\s*fingerPreferences\.fingerLongPress\.action\s*:\s*gestureSettingsRef\.current\.longPress\.action/);
+});
+
 test('Windows WRITE long press leaves ordinary pen events unbuffered', () => {
   assert.match(hook, /const passiveWriteShortcut = pointerMode === 'write'[\s\S]*?\(androidAutoRouting \|\| windowsDesktopInput\)/);
   assert.match(hook, /if \(passiveWriteShortcut\) \{\s*beginPassiveWriteHold\(e\);/);
