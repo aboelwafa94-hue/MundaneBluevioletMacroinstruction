@@ -8,6 +8,7 @@ import {
   radialSwipeStartThreshold,
   radialToolSettingsPosition,
   radialToolScrollDelta,
+  toolbarPanMomentumStep,
   toolbarPanPosition,
   toolbarPopoverPosition,
   toolbarWheelDelta,
@@ -80,6 +81,17 @@ test('toolbar wheel input converts vertical or horizontal scrolling without hija
   assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 45, shiftKey: true, ctrlKey: false }), 45);
   assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 45, shiftKey: false, ctrlKey: true }), null);
   assert.equal(toolbarWheelDelta({ deltaX: 0, deltaY: 0, shiftKey: false, ctrlKey: false }), null);
+});
+
+test('toolbar swipe momentum decays smoothly and preserves direction on either axis', () => {
+  const forward = toolbarPanMomentumStep({ velocityPxPerMs: 0.5, elapsedMs: 16 });
+  const reverse = toolbarPanMomentumStep({ velocityPxPerMs: -0.5, elapsedMs: 16 });
+  assert.ok(forward.deltaPx > 0);
+  assert.ok(forward.velocityPxPerMs > 0 && forward.velocityPxPerMs < 0.5);
+  assert.equal(reverse.deltaPx, -forward.deltaPx);
+  assert.equal(reverse.velocityPxPerMs, -forward.velocityPxPerMs);
+  assert.ok(toolbarPanMomentumStep({ velocityPxPerMs: 1, elapsedMs: 100 }).deltaPx
+    < toolbarPanMomentumStep({ velocityPxPerMs: 1, elapsedMs: 32 }).deltaPx * 2);
 });
 
 test('radial horizontal swipes scroll continuously with drag distance', () => {

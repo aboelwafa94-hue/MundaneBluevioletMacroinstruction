@@ -15,6 +15,9 @@ test('Floating Bar can pan from tool buttons on touch without turning a drag int
   assert.match(component, /allowInteractiveTargets:\s*true,\s*allowTouch:\s*true/);
   assert.match(component, /suppressToolbarClickRef\.current = true/);
   assert.match(component, /onClickCapture=\{suppressToolbarClick\}/);
+  assert.match(component, /const startToolbarMomentum = \(viewport: HTMLDivElement, axis: 'x' \| 'y', initialVelocity: number\)/);
+  assert.match(component, /event\.type === 'pointerup'[\s\S]*?pan\.pointerType === 'touch'[\s\S]*?startToolbarMomentum\(viewport, pan\.axis, pan\.velocityPxPerMs\)/);
+  assert.match(component, /toolbarMomentumFrameRef\.current = window\.requestAnimationFrame\(tick\)/);
 });
 
 test('toolbar dragging paints at animation-frame rate without rerendering for every pointer event', () => {

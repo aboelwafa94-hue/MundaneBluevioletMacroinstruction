@@ -120,6 +120,21 @@ export function toolbarPanPosition(input: {
   };
 }
 
+export function toolbarPanMomentumStep(input: {
+  velocityPxPerMs: number;
+  elapsedMs: number;
+  decayMs?: number;
+}): { deltaPx: number; velocityPxPerMs: number } {
+  const velocity = Number.isFinite(input.velocityPxPerMs) ? input.velocityPxPerMs : 0;
+  const elapsed = Number.isFinite(input.elapsedMs) ? Math.max(0, Math.min(32, input.elapsedMs)) : 0;
+  const decayMs = Number.isFinite(input.decayMs) ? Math.max(1, input.decayMs!) : 180;
+  const decay = Math.exp(-elapsed / decayMs);
+  return {
+    deltaPx: velocity * decayMs * (1 - decay),
+    velocityPxPerMs: velocity * decay,
+  };
+}
+
 export type ToolbarPopoverRect = { top: number; left: number; right: number; bottom: number };
 export type ToolbarPopoverSide = 'top' | 'bottom' | 'left' | 'right';
 

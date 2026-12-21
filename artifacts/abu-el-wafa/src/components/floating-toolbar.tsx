@@ -25,7 +25,7 @@ import {
 import { DEFAULT_TOOLBAR_ICON_SIZES, normalizeToolbarIconSizes, type ToolbarIconSizes } from '@/lib/toolbar-icon-sizes';
 import type { DrawingProfileId, DrawingToolProfile } from '@/lib/drawing-tool-settings';
 import type { PressureCapability } from '@/lib/pen-settings';
-import { radialSwipeStartThreshold, radialToolDragDelta, radialToolScrollDelta, radialToolSettingsPosition, shouldStartPointerDrag, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
+import { radialSwipeStartThreshold, radialToolDragDelta, radialToolScrollDelta, radialToolSettingsPosition, shouldStartPointerDrag, shouldStartRadialSwipe, shouldStartToolbarPan, toolbarPanMomentumStep, toolbarPanPosition, toolbarPopoverPosition, toolbarWheelDelta } from '@/lib/toolbar-scroll';
 import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
@@ -1159,10 +1159,12 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const [draggedPaletteIndex, setDraggedPaletteIndex] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const dragFrameRef = useRef<number | null>(null);
+  const toolbarMomentumFrameRef = useRef<number | null>(null);
   const [toolbarPanning, setToolbarPanning] = useState(false);
   const toolbarPanRef = useRef<{
     pointerId: number; pointerType: string; axis: 'x' | 'y'; startX: number; startY: number;
     startScrollLeft: number; startScrollTop: number; direction: 'ltr' | 'rtl'; dragging: boolean;
+    lastCoordinate: number; lastAt: number; velocityPxPerMs: number;
   } | null>(null);
   const suppressToolbarClickRef = useRef(false);
   const autoCollapseTimerRef = useRef<number | null>(null);
@@ -1293,8 +1295,46 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     viewport.scrollLeft = 0;
   }, [floatingBarScrollStartKey, horizontalScroll, p.state.collapsed]);
 
+  const cancelToolbarMomentum = () => {
+    if (toolbarMomentumFrameRef.current !== null) {
+      window.cancelAnimationFrame(toolbarMomentumFrameRef.current);
+      toolbarMomentumFrameRef.current = null;
+    }
+    setToolbarPanning(false);
+  };
+  const startToolbarMomentum = (viewport: HTMLDivElement, axis: 'x' | 'y', initialVelocity: number) => {
+    if (Math.abs(initialVelocity) < 0.08) return false;
+    let velocity = Math.max(-1.8, Math.min(1.8, initialVelocity));
+    let lastAt = performance.now();
+    setToolbarPanning(true);
+    const tick = (at: number) => {
+      const step = toolbarPanMomentumStep({ velocityPxPerMs: velocity, elapsedMs: at - lastAt });
+      lastAt = at;
+      velocity = step.velocityPxPerMs;
+      const previous = axis === 'y' ? viewport.scrollTop : viewport.scrollLeft;
+      const maxScroll = axis === 'y'
+        ? Math.max(0, viewport.scrollHeight - viewport.clientHeight)
+        : Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+      const rtl = axis === 'x' && getComputedStyle(viewport).direction === 'rtl';
+      const minimum = rtl ? -maxScroll : 0;
+      const maximum = rtl ? 0 : maxScroll;
+      const next = Math.max(minimum, Math.min(maximum, previous + step.deltaPx));
+      if (axis === 'y') viewport.scrollTop = next;
+      else viewport.scrollLeft = next;
+      const current = axis === 'y' ? viewport.scrollTop : viewport.scrollLeft;
+      if (Math.abs(velocity) < 0.035 || Math.abs(current - previous) < 0.01) {
+        toolbarMomentumFrameRef.current = null;
+        setToolbarPanning(false);
+        return;
+      }
+      toolbarMomentumFrameRef.current = window.requestAnimationFrame(tick);
+    };
+    toolbarMomentumFrameRef.current = window.requestAnimationFrame(tick);
+    return true;
+  };
   const onToolbarScrollPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     suppressToolbarClickRef.current = false;
+    cancelToolbarMomentum();
     const viewport = scrollViewportRef.current;
     if (!viewport) return;
     const target = event.target;
@@ -1329,6 +1369,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       startScrollTop: viewport.scrollTop,
       direction: getComputedStyle(viewport).direction === 'rtl' ? 'rtl' : 'ltr',
       dragging: false,
+      lastCoordinate: verticalScroll ? event.clientY : event.clientX,
+      lastAt: event.timeStamp,
+      velocityPxPerMs: 0,
     };
   };
   const onToolbarScrollPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1337,10 +1380,22 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const viewport = scrollViewportRef.current;
     if (!viewport) return;
     const delta = pan.axis === 'y' ? event.clientY - pan.startY : event.clientX - pan.startX;
+    const coordinate = pan.axis === 'y' ? event.clientY : event.clientX;
+    const now = Number.isFinite(event.timeStamp) ? event.timeStamp : performance.now();
+    const elapsed = Math.max(1, now - pan.lastAt);
+    const sampleVelocity = Math.max(-2.5, Math.min(2.5, -(coordinate - pan.lastCoordinate) / elapsed));
+    const wasDragging = pan.dragging;
+    pan.lastCoordinate = coordinate;
+    pan.lastAt = now;
     // A pen tap carries a few px of jitter, so the pen needs a wider dead zone than a mouse
     // or a tap stops selecting tools and pans instead.
     const dragThreshold = pan.pointerType === 'pen' ? 12 : 6;
     const isDragging = pan.dragging || Math.abs(delta) >= dragThreshold;
+    if (isDragging) {
+      pan.velocityPxPerMs = wasDragging
+        ? pan.velocityPxPerMs * 0.65 + sampleVelocity * 0.35
+        : sampleVelocity;
+    }
     // Let the horizontal scroller own its drag; keep the vertical rail's existing capture path.
     if (!pan.dragging && isDragging) {
       pan.dragging = true;
@@ -1371,13 +1426,20 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     event.preventDefault();
   };
   const stopToolbarScrollPointer = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (toolbarPanRef.current?.pointerId !== event.pointerId) return;
-    if (toolbarPanRef.current.dragging) {
+    const pan = toolbarPanRef.current;
+    if (pan?.pointerId !== event.pointerId) return;
+    if (pan.dragging) {
       suppressToolbarClickRef.current = true;
       window.setTimeout(() => { suppressToolbarClickRef.current = false; }, 500);
     }
     toolbarPanRef.current = null;
-    setToolbarPanning(false);
+    const viewport = scrollViewportRef.current;
+    const canContinueWithMomentum = event.type === 'pointerup'
+      && pan.pointerType === 'touch'
+      && pan.dragging
+      && viewport
+      && startToolbarMomentum(viewport, pan.axis, pan.velocityPxPerMs);
+    if (!canContinueWithMomentum) setToolbarPanning(false);
   };
   const suppressToolbarClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!suppressToolbarClickRef.current) return;
@@ -1704,6 +1766,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   }, [drag]);
   useEffect(() => () => {
     if (dragFrameRef.current !== null) window.cancelAnimationFrame(dragFrameRef.current);
+    if (toolbarMomentumFrameRef.current !== null) window.cancelAnimationFrame(toolbarMomentumFrameRef.current);
   }, []);
   const onGripKey = (e: React.KeyboardEvent) => {
     if (p.presentation.locked) return;
