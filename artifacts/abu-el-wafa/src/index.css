@@ -3880,47 +3880,6 @@ html[data-floating-bar-side="right"] [data-testid="workspace-edge-swipe-right"] 
   display: none;
 }
 
-/*
- * With a vertical side dock, continue the paper surface behind the fullscreen
- * controls on the matching edge. The controls remain separate buttons; this
- * backplane only joins their appearance to the dock without covering tools.
- */
-html[data-floating-bar-side="left"] [data-testid="fullscreen-top-utility-controls"],
-html[data-floating-bar-side="right"] [data-testid="fullscreen-right-utility-controls"] {
-  isolation: isolate;
-}
-html[data-floating-bar-side="left"] [data-testid="fullscreen-top-utility-controls"]::before,
-html[data-floating-bar-side="right"] [data-testid="fullscreen-right-utility-controls"]::before {
-  content: "";
-  position: absolute;
-  z-index: 0;
-  top: -12px;
-  bottom: -20px;
-  border: 1px solid hsl(218 20% 78% / .96);
-  background: hsl(0 0% 100% / .98);
-  box-shadow: 0 6px 18px hsl(220 40% 14% / .12);
-  pointer-events: none;
-}
-html[data-floating-bar-side="left"] [data-testid="fullscreen-top-utility-controls"]::before {
-  left: -12px;
-  right: -4px;
-  border-radius: 0 0 14px 0;
-}
-html[data-floating-bar-side="right"] [data-testid="fullscreen-right-utility-controls"]::before {
-  left: -8px;
-  right: -24px;
-  border-radius: 0 0 0 14px;
-}
-html[data-floating-bar-side="left"] [data-testid="fullscreen-top-utility-controls"] button,
-html[data-floating-bar-side="right"] [data-testid="fullscreen-right-utility-controls"] button {
-  z-index: 1;
-  color: hsl(220 30% 28%) !important;
-}
-html[data-floating-bar-side="left"] [data-testid="fullscreen-top-utility-controls"] button::before,
-html[data-floating-bar-side="right"] [data-testid="fullscreen-right-utility-controls"] button::before {
-  display: none;
-}
-
 /* Matepad radial: no dark arc/ring behind the icons. Each icon keeps its own round background. */
 .radial-matepad-c-track,
 .radial-matepad-c-face,
