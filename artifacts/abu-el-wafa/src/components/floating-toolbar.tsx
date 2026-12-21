@@ -1193,6 +1193,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const fullscreenTopDocked = topDockedMerged && p.fullscreen;
   const sharedPaneNormalTopDocked = p.sharedPaneLayout && !p.fullscreen;
   const verticalRailWidth = p.presentation.floatingBarIconStyle === 'modern3d' ? 56 : 68;
+  const sideDockRailWidth = p.presentation.floatingBarIconStyle === 'modern3d' ? 52 : 64;
   const toolbarTheme = p.state.style === 'compact' ? p.presentation.floatingBarTheme : p.presentation.theme;
   const toolbarOpacity = p.state.style === 'compact' ? p.presentation.floatingBarOpacity : p.presentation.opacity;
   const tipSide = dock === 'top' ? 'bottom' : dock === 'bottom' ? 'top' : dock === 'left' ? 'right' : dock === 'right' ? 'left' : 'bottom';
@@ -1715,13 +1716,15 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
   const verticalSideDocked = verticalScroll && !drag && (dock === 'left' || dock === 'right');
+  const effectiveVerticalRailWidth = verticalSideDocked ? sideDockRailWidth : verticalRailWidth;
+  const sideDockControlInset = 72;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
     ? { top: 0, bottom: 'auto' }
     : dock === 'bottom' ? { bottom: 0, top: 'auto' }
       : dock === 'left' ? { left: 0, right: 'auto' }
         : dock === 'right' ? { right: 0, left: 'auto' } : {};
   const compactVerticalSideStyle: CSSProperties = verticalSideDocked
-    ? { top: 56, bottom: 56, transform: 'none' }
+    ? { top: sideDockControlInset, bottom: sideDockControlInset, transform: 'none' }
     : {};
   const pos = {
     ...toolbarPositionStyle(p.state, p.fullscreen, drag),
@@ -1889,6 +1892,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-style="compact"
         data-toolbar-dragging={drag ? 'true' : 'false'}
         data-toolbar-theme={toolbarTheme}
+        data-toolbar-paper-dock={verticalSideDocked ? 'true' : undefined}
         data-floating-bar-icon-style={p.presentation.floatingBarIconStyle}
         data-animation-speed={p.presentation.animationSpeed}
         data-toolbar-dock={dock}
@@ -1934,6 +1938,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       data-toolbar-style={p.state.style}
       data-toolbar-dragging={drag ? 'true' : 'false'}
       data-toolbar-theme={toolbarTheme}
+      data-toolbar-paper-dock={verticalSideDocked ? 'true' : undefined}
       data-top-docked-merged={topDockedMerged ? 'true' : undefined}
       data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
       data-animation-speed={p.presentation.animationSpeed}
@@ -1961,6 +1966,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-style={p.state.style}
         data-toolbar-size={p.presentation.size}
         data-toolbar-theme={toolbarTheme}
+        data-toolbar-paper-dock={verticalSideDocked ? 'true' : undefined}
         data-toolbar-flow-mode={dock === 'float' || (drag && compactDockedHorizontal) ? 'floating' : 'docked'}
         data-toolbar-edge-fill={compactDockedExpanded ? dock : undefined}
         data-toolbar-dock={dock}
@@ -1980,16 +1986,17 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-visible-count={compactScroll ? p.presentation.barVisibleCount : undefined}
         style={{
           '--toolbar-surface-opacity': toolbarOpacity / 100,
-          minWidth: verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
+          minWidth: verticalScroll ? `min(${effectiveVerticalRailWidth}px, calc(100vw - 16px))` : undefined,
           maxWidth: compactDockedExpanded ? '100%' : horizontalScroll
             ? `min(calc(${p.presentation.barVisibleCount} * ${dock === 'float' || (drag && compactDockedHorizontal) ? 46 : 50}px + ${dock === 'float' || (drag && compactDockedHorizontal) ? 150 : 180}px), calc(100vw - 24px))`
-            : verticalScroll ? `min(${verticalRailWidth}px, calc(100vw - 16px))` : undefined,
+            : verticalScroll ? `min(${effectiveVerticalRailWidth}px, calc(100vw - 16px))` : undefined,
           height: verticalSideDocked ? '100%' : undefined,
           width: topDockedMerged
             ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 0px) - var(--fullscreen-toolbar-right-reserve, 0px))'
             : compactDockedExpanded ? '100%' : verticalScroll
-            ? `min(${verticalRailWidth}px, calc(100vw - 16px))`
+            ? `min(${effectiveVerticalRailWidth}px, calc(100vw - 16px))`
             : horizontalScroll ? 'max-content' : undefined,
+          paddingInline: verticalSideDocked ? 6 : undefined,
           minHeight: verticalSideDocked ? 0 : undefined,
           maxHeight: verticalScroll
             ? verticalSideDocked ? '100%' : `min(calc(${p.presentation.barVisibleCount} * 42px + 180px), calc(100dvh - 24px))`

@@ -38,7 +38,9 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   assert.match(component, /const vertical = toolbarDockAxis\(dock\) === 'vertical'/);
   assert.match(component, /toolbar-vertical-scroll flex-col flex-nowrap/);
   assert.match(component, /const verticalRailWidth = p\.presentation\.floatingBarIconStyle === 'modern3d' \? 56 : 68/);
-  assert.match(component, /verticalScroll\s*\?\s*`min\(\$\{verticalRailWidth\}px, calc\(100vw - 16px\)\)`/);
+  assert.match(component, /const sideDockRailWidth = p\.presentation\.floatingBarIconStyle === 'modern3d' \? 52 : 64/);
+  assert.match(component, /const effectiveVerticalRailWidth = verticalSideDocked \? sideDockRailWidth : verticalRailWidth/);
+  assert.match(component, /verticalScroll\s*\?\s*`min\(\$\{effectiveVerticalRailWidth\}px, calc\(100vw - 16px\)\)`/);
   assert.match(component, /onWheel = \(event: WheelEvent\) => \{\s*if \(verticalScroll\)/);
   assert.match(component, /toolbar-vertical-fixed-mode/);
   assert.match(component, /toolbar-fixed-controls[\s\S]*?toolbar-horizontal-fixed-mode/);
@@ -58,9 +60,14 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
 
 test('side-docked compact bar fills the usable height below and above page controls', () => {
   assert.match(component, /const verticalSideDocked = verticalScroll && !drag && \(dock === 'left' \|\| dock === 'right'\)/);
-  assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: 56,\s*bottom: 56,\s*transform: 'none'\s*\}/);
+  assert.match(component, /const sideDockControlInset = 72/);
+  assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: sideDockControlInset,\s*bottom: sideDockControlInset,\s*transform: 'none'\s*\}/);
+  assert.match(component, /data-toolbar-paper-dock=\{verticalSideDocked \? 'true' : undefined\}/);
+  assert.match(component, /paddingInline: verticalSideDocked \? 6 : undefined/);
   assert.match(component, /height: verticalSideDocked \? '100%' : undefined/);
   assert.match(component, /maxHeight: verticalScroll\s*\?\s*verticalSideDocked \? '100%' : `min/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\s*\{[^}]*background:\s*hsl\(0 0% 100% \/ \.98\)/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\] \.toolbar-action\s*\{[^}]*color:\s*hsl\(220 30% 28%\)/s);
 });
 
 test('Floating Bar uses an overlay drag line without adding toolbar height', () => {
