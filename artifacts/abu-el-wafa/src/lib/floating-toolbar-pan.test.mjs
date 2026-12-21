@@ -70,6 +70,15 @@ test('side-docked compact bar fills the usable height below and above page contr
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\] \.toolbar-action\s*\{[^}]*color:\s*hsl\(220 30% 28%\)/s);
 });
 
+test('fullscreen controls visually join the matching vertical paper dock', () => {
+  assert.match(component, /root\.dataset\.floatingBarSide = dockedSideForEdgeZone/);
+  assert.match(styles, /html\[data-floating-bar-side="left"\] \[data-testid="fullscreen-top-utility-controls"\]::before/);
+  assert.match(styles, /html\[data-floating-bar-side="right"\] \[data-testid="fullscreen-right-utility-controls"\]::before/);
+  assert.match(styles, /background:\s*hsl\(0 0% 100% \/ \.98\)/);
+  assert.match(styles, /html\[data-floating-bar-side="left"\] \[data-testid="fullscreen-top-utility-controls"\] button::before,[\s\S]*?display:\s*none;/);
+  assert.match(styles, /html\[data-floating-bar-side="right"\] \[data-testid="fullscreen-right-utility-controls"\] button\s*\{\s*z-index:\s*1;[\s\S]*?color:\s*hsl\(220 30% 28%\) !important;/);
+});
+
 test('Floating Bar uses an overlay drag line without adding toolbar height', () => {
   assert.match(component, /barVisibleCount:\s*8/);
   assert.match(component, /const updatedBarVisibleCount = value\?\.barVisibleCountRevision === 2\s*\?\s*storedBarVisibleCount\s*:\s*storedBarVisibleCount === 6 \? 8\s*:\s*storedBarVisibleCount === 10 \? 12/);
