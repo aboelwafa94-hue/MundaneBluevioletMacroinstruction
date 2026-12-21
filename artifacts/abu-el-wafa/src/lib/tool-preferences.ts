@@ -1,5 +1,5 @@
 import {
-  BRUSHES, PENCIL_BRUSHES, SHAPES,
+  BRUSHES, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES,
   type Brush, type EraserMode, type ShapeTool, type Tool,
 } from './annotations';
 import { normalizeStoredColor } from './color-safety.js';
@@ -11,6 +11,7 @@ export interface ToolPreferences {
   hl: string;
   level: number;
   brush: Brush;
+  lastPenBrush: Brush;
   brushPresetId: string | null;
   shape: ShapeTool;
   eraserMode: EraserMode;
@@ -41,6 +42,32 @@ const SIZE_LIMITS = {
   shape: [0.25, 24],
   text: [6, 96],
 } as const;
+
+export function resolveBrushForToolSelection(
+  tool: Tool,
+  brush: Brush,
+  lastPenBrush: Brush,
+): { brush: Brush; lastPenBrush: Brush } {
+  const rememberedPenBrush = PEN_BRUSHES.includes(brush as (typeof PEN_BRUSHES)[number])
+    ? brush
+    : PEN_BRUSHES.includes(lastPenBrush as (typeof PEN_BRUSHES)[number]) ? lastPenBrush : 'pen';
+
+  if (tool === 'pen') {
+    return {
+      brush: PEN_BRUSHES.includes(brush as (typeof PEN_BRUSHES)[number]) ? brush : rememberedPenBrush,
+      lastPenBrush: rememberedPenBrush,
+    };
+  }
+
+  if (tool === 'pencil') {
+    return {
+      brush: PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number]) ? brush : 'pencil',
+      lastPenBrush: rememberedPenBrush,
+    };
+  }
+
+  return { brush, lastPenBrush: rememberedPenBrush };
+}
 
 function normalizedSize(value: unknown, fallback: number, min: number, max: number) {
   return typeof value === 'number' && Number.isFinite(value)
@@ -73,6 +100,11 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     : tool === 'pen' && PENCIL_BRUSHES.includes(storedBrush as (typeof PENCIL_BRUSHES)[number])
       ? 'pen'
       : storedBrush;
+  const lastPenBrush = PEN_BRUSHES.includes(candidate.lastPenBrush as (typeof PEN_BRUSHES)[number])
+    ? candidate.lastPenBrush as Brush
+    : PEN_BRUSHES.includes(storedBrush as (typeof PEN_BRUSHES)[number])
+      ? storedBrush
+      : fallback.lastPenBrush;
 
   return {
     tool,
@@ -81,6 +113,7 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     level: Number.isInteger(level) && (level as number) >= 0 && (level as number) <= 3 ? level as number : fallback.level,
     // Marker now belongs to the separate highlighter tool, not the regular pen.
     brush: candidateBrush === 'marker' ? fallback.brush : candidateBrush,
+    lastPenBrush,
     brushPresetId: candidate.brushPresetId === null
       ? null
       : getBrushStudioPreset(candidate.brushPresetId)?.id ?? fallback.brushPresetId,

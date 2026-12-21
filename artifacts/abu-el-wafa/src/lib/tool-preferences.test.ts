@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeToolPreferences, type ToolPreferences } from './tool-preferences';
+import { normalizeToolPreferences, resolveBrushForToolSelection, type ToolPreferences } from './tool-preferences';
 import {
   DEFAULT_QUICK_COLOR_OPACITIES, DEFAULT_QUICK_COLORS, normalizeQuickColorOpacities, normalizeQuickColors,
 } from './quick-colors';
@@ -12,6 +12,7 @@ const defaults: ToolPreferences = {
   hl: '#facc15',
   level: 1,
   brush: 'pen',
+  lastPenBrush: 'pen',
   brushPresetId: null,
   shape: 'line',
   eraserMode: 'stroke',
@@ -51,6 +52,33 @@ test('legacy pencil brushes migrate to the separate pencil tool and retain their
   assert.deepEqual([pencil.tool, pencil.brush], ['pencil', 'pencil']);
   assert.deepEqual([pencil2b.tool, pencil2b.brush], ['pencil', 'pencil-2b']);
   assert.deepEqual([ink.tool, ink.brush], ['pencil', 'pencil']);
+});
+
+test('the selected ink nib returns after switching to pencil and back', () => {
+  const pencil = resolveBrushForToolSelection('pencil', 'fountain', 'fountain');
+  assert.deepEqual(pencil, { brush: 'pencil', lastPenBrush: 'fountain' });
+  assert.deepEqual(resolveBrushForToolSelection('pen', pencil.brush, pencil.lastPenBrush), {
+    brush: 'fountain',
+    lastPenBrush: 'fountain',
+  });
+});
+
+test('other tools preserve the selected ink nib without changing their own brush', () => {
+  const eraser = resolveBrushForToolSelection('eraser', 'felt-tip', 'felt-tip');
+  assert.deepEqual(eraser, { brush: 'felt-tip', lastPenBrush: 'felt-tip' });
+  assert.deepEqual(resolveBrushForToolSelection('pen', eraser.brush, eraser.lastPenBrush), {
+    brush: 'felt-tip',
+    lastPenBrush: 'felt-tip',
+  });
+});
+
+test('tool preferences retain a remembered ink nib after the active tool becomes pencil', () => {
+  const normalized = normalizeToolPreferences({
+    tool: 'pencil',
+    brush: 'pencil',
+    lastPenBrush: 'fountain',
+  }, defaults);
+  assert.deepEqual([normalized.tool, normalized.brush, normalized.lastPenBrush], ['pencil', 'pencil', 'fountain']);
 });
 
 test('shape opacity defaults to opaque for legacy preferences and clamps new values', () => {
