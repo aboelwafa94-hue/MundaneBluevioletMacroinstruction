@@ -104,7 +104,10 @@ import {
 import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
 import { colorValueType, inspectAndPreserveInvalidColors, isSupportedStoredColor, normalizeStoredColor } from '@/lib/color-safety.js';
-import { normalizeToolPreferences, resolveBrushForToolSelection, type ToolPreferences } from '@/lib/tool-preferences';
+import {
+  nearestQuickSizeIndex, normalizeToolPreferences, resolveBrushForToolSelection,
+  resolveBrushStudioPresetForToolSelection, type ToolPreferences,
+} from '@/lib/tool-preferences';
 import {
   readAndroidInputProfiles, replaceAndroidInputProfile, writeAndroidInputProfiles,
   type AndroidInputProfiles, type AndroidInputSource,
@@ -481,7 +484,8 @@ const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
   floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
 });
 const DEFAULT_PREFS: ToolPrefs = {
-  tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', lastPenBrush: 'pen', brushPresetId: null, shape: 'line',
+  tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', lastPenBrush: 'pen', lastPencilBrush: 'pencil',
+  brushPresetId: null, lastPenBrushPresetId: null, lastPencilBrushPresetId: null, lastMarkerBrushPresetId: null, shape: 'line',
   eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100, textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: HIGHLIGHT_COLORS[0], shape: INK_COLORS[0], text: INK_COLORS[0] },
@@ -8991,6 +8995,8 @@ function Workspace({
       : isShape ? shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool).width
         : prefs.tool === 'text' ? prefs.toolSizes.text
           : BRUSH_WIDTHS[prefs.brush][prefs.level];
+  const activeQuickLevel = (isInkTool || prefs.tool === 'highlight') ? drawingProfile.activeQuickWidth
+    : nearestQuickSizeIndex(preciseWidth, widths, prefs.level);
   const [widthMin, widthMax] = prefs.tool === 'highlight' ? drawingProfileId === 'marker' ? [1, 48] : [1, 80]
     : prefs.tool === 'eraser' ? [2, 128]
       : prefs.tool === 'text' ? [6, 96]
@@ -9056,23 +9062,28 @@ function Workspace({
       observedToolRef.current = tool;
     }
     setPrefs((p) => {
-      const { brush, lastPenBrush } = resolveBrushForToolSelection(tool, p.brush, p.lastPenBrush);
-      const preset = getBrushStudioPreset(p.brushPresetId);
-      const keepPreset = tool === 'pen'
-        ? !!preset && ['pen', 'brush', 'arabic'].includes(preset.family)
-        : tool === 'pencil'
-          ? preset?.family === 'pencil'
-          : tool === 'highlight'
-            ? preset?.family === 'marker'
-            : true;
+      const { brush, lastPenBrush, lastPencilBrush } = resolveBrushForToolSelection(
+        tool, p.brush, p.lastPenBrush, p.lastPencilBrush,
+      );
+      const presetSelection = resolveBrushStudioPresetForToolSelection(
+        tool,
+        drawingToolSettings.profiles.highlight.highlightVariant,
+        p.brushPresetId,
+        {
+          lastPenBrushPresetId: p.lastPenBrushPresetId,
+          lastPencilBrushPresetId: p.lastPencilBrushPresetId,
+          lastMarkerBrushPresetId: p.lastMarkerBrushPresetId,
+        },
+      );
       return {
-        ...p, tool, brush, lastPenBrush, brushPresetId: keepPreset ? p.brushPresetId : null,
+        ...p, tool, brush, lastPenBrush, lastPencilBrush, ...presetSelection,
         ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}),
       };
     });
     if (tool !== 'select') setSel({ key: '', ids: [] });
   }, [
     androidAutoInputRouting, androidSourceScopedPresenter, inputMode, presenterOwnsActiveInput,
+    drawingToolSettings.profiles.highlight.highlightVariant,
     prefs.tool, remote.presenter.visible, stopPresenter, switchInputMode,
   ]);
   const setAnnotationTool = useCallback(
@@ -9319,6 +9330,9 @@ function Workspace({
     setPrefs((p) => ({
       ...p, brush: b, tool: drawingToolForBrush(b), ink: profile.color, level, brushPresetId: null,
       lastPenBrush: PEN_BRUSHES.includes(b as (typeof PEN_BRUSHES)[number]) ? b : p.lastPenBrush,
+      lastPencilBrush: PENCIL_BRUSHES.includes(b as (typeof PENCIL_BRUSHES)[number]) ? b : p.lastPencilBrush,
+      lastPenBrushPresetId: PEN_BRUSHES.includes(b as (typeof PEN_BRUSHES)[number]) ? null : p.lastPenBrushPresetId,
+      lastPencilBrushPresetId: PENCIL_BRUSHES.includes(b as (typeof PENCIL_BRUSHES)[number]) ? null : p.lastPencilBrushPresetId,
     }));
   };
   const openBrushStudio = (family: BrushStudioFamily | 'all') => {
@@ -9339,7 +9353,9 @@ function Workspace({
       if (preset.existingEquivalent === 'marker') {
         setTool('highlight');
         updateDrawingProfile('highlight', { highlightVariant: 'marker' });
-        setPrefs((current) => ({ ...current, tool: 'highlight', brushPresetId: null }));
+        setPrefs((current) => ({
+          ...current, tool: 'highlight', brushPresetId: null, lastMarkerBrushPresetId: null,
+        }));
         setSel({ key: '', ids: [] });
       } else {
         pickBrush(preset.existingEquivalent);
@@ -9347,11 +9363,15 @@ function Workspace({
       return;
     }
     const tool: Tool = preset.family === 'pencil' ? 'pencil' : preset.family === 'marker' ? 'highlight' : 'pen';
-    const brush: Brush = preset.family === 'pencil' ? 'pencil' : preset.family === 'brush' ? 'brush' : 'pen';
+    const brush: Brush = preset.baseBrush;
     setTool(tool);
     setPrefs((current) => ({
       ...current, tool, brush, brushPresetId: preset.id,
       lastPenBrush: tool === 'pen' && PEN_BRUSHES.includes(brush as (typeof PEN_BRUSHES)[number]) ? brush : current.lastPenBrush,
+      lastPencilBrush: tool === 'pencil' && PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number]) ? brush : current.lastPencilBrush,
+      lastPenBrushPresetId: tool === 'pen' ? preset.id : current.lastPenBrushPresetId,
+      lastPencilBrushPresetId: tool === 'pencil' ? preset.id : current.lastPencilBrushPresetId,
+      lastMarkerBrushPresetId: tool === 'highlight' ? preset.id : current.lastMarkerBrushPresetId,
     }));
     if (preset.family === 'marker') updateDrawingProfile('highlight', { highlightVariant: 'marker' });
     setSel({ key: '', ids: [] });
@@ -9383,6 +9403,7 @@ function Workspace({
     setPrefs((p) => ({
       ...p, tool: drawingToolForBrush(preset.brush), brush: preset.brush, ink: preset.color, level: preset.level, brushPresetId: null,
       lastPenBrush: preset.brush,
+      lastPenBrushPresetId: null,
     }));
     setSel({ key: '', ids: [] });
   };
@@ -9452,7 +9473,7 @@ function Workspace({
         if (presenterOwnsActiveInput || (!androidSourceScopedPresenter && remote.presenter.visible)) switchInputMode('write');
         const currentIndex = PEN_BRUSHES.indexOf(prefs.brush as (typeof PEN_BRUSHES)[number]);
         const brush = PEN_BRUSHES[(currentIndex + 1) % PEN_BRUSHES.length]!;
-        setPrefs((p) => ({ ...p, brush, lastPenBrush: brush }));
+        setPrefs((p) => ({ ...p, brush, lastPenBrush: brush, brushPresetId: null, lastPenBrushPresetId: null }));
         updateActivePenPreset({ brush });
       } else setTool('pen');
     },
@@ -11689,7 +11710,7 @@ function Workspace({
             color={activeColor}
             palette={palette}
             onPaletteChange={updateActiveColorPalette}
-            level={isInkTool || prefs.tool === 'highlight' ? drawingProfile.activeQuickWidth : prefs.level}
+            level={activeQuickLevel}
             widths={widths}
             preciseWidth={preciseWidth}
             widthMin={widthMin}

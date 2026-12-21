@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FloatingToolbar, DEFAULT_TOOLBAR, DEFAULT_TOOLBAR_PRESENTATION, normalizeToolbarPresentation, resolveToolbarPresentationTheme, type PenPreset, type ToolbarPresentation, type ToolbarState } from '@/components/floating-toolbar';
 import {
-  BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, SHAPES, SIZE_LEVELS, drawingToolForBrush,
+  BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, SIZE_LEVELS, drawingToolForBrush,
   type Brush, type EraserMode, type ShapeTool, type Tool,
 } from '@/lib/annotations';
 import { readJSON, writeJSON } from '@/lib/settings';
-import { normalizeToolPreferences, resolveBrushForToolSelection, type ToolPreferences } from '@/lib/tool-preferences';
+import {
+  nearestQuickSizeIndex, normalizeToolPreferences, resolveBrushForToolSelection,
+  resolveBrushStudioPresetForToolSelection, type ToolPreferences,
+} from '@/lib/tool-preferences';
 import {
   getBrushStudioPreset, normalizeBrushStudioState, readBrushStudioState, writeBrushStudioState,
   addBrushStudioPreset, hideBrushStudioPreset, moveBrushStudioPreset, removeBrushStudioPreset,
@@ -42,7 +45,8 @@ const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const SHAPE_TOOLS: Tool[] = [...SHAPES];
 
 const DEFAULT_PREFS: ToolPreferences = {
-  tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', lastPenBrush: 'pen', brushPresetId: null, shape: 'line',
+  tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', lastPenBrush: 'pen', lastPencilBrush: 'pencil',
+  brushPresetId: null, lastPenBrushPresetId: null, lastPencilBrushPresetId: null, lastMarkerBrushPresetId: null, shape: 'line',
   eraserMode: 'stroke', eraserOnlyHighlighter: false, eraserPressureEnabled: false, eraserSensitivity: 100, highlightOpacity: 40, shapeOpacity: 100, textOpacity: 100,
   toolSizes: { highlight: 12, eraser: 12, shape: 2.2, text: 16 },
   toolColors: { highlight: HIGHLIGHT_COLORS[0], shape: INK_COLORS[0], text: INK_COLORS[0] },
@@ -127,6 +131,9 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
         lastPenBrush: PEN_BRUSHES.includes(p.initial.brush as (typeof PEN_BRUSHES)[number])
           ? p.initial.brush
           : current.lastPenBrush,
+        lastPencilBrush: PENCIL_BRUSHES.includes(p.initial.brush as (typeof PENCIL_BRUSHES)[number])
+          ? p.initial.brush
+          : current.lastPencilBrush,
       }));
     }
   }, [p.initial]);
@@ -169,6 +176,8 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
       : isShape ? shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool).width
         : prefs.tool === 'text' ? prefs.toolSizes.text
           : BRUSH_WIDTHS[prefs.brush][prefs.level]!;
+  const activeQuickLevel = (isInkTool || prefs.tool === 'highlight') ? drawingProfile.activeQuickWidth
+    : nearestQuickSizeIndex(preciseWidth, widths, prefs.level);
   const [widthMin, widthMax] = prefs.tool === 'highlight' ? (drawingProfileId === 'marker' ? [1, 48] : [1, 80])
     : prefs.tool === 'eraser' ? [2, 128]
       : prefs.tool === 'text' ? [6, 96]
@@ -210,13 +219,20 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
 
   const setTool = useCallback((tool: Tool) => {
     setPrefs((c) => {
-      const { brush, lastPenBrush } = resolveBrushForToolSelection(tool, c.brush, c.lastPenBrush);
-      const preset = getBrushStudioPreset(c.brushPresetId);
-      const keep = tool === 'pen' ? !!preset && ['pen', 'brush', 'arabic'].includes(preset.family)
-        : tool === 'pencil' ? preset?.family === 'pencil' : tool === 'highlight' ? preset?.family === 'marker' : true;
-      return { ...c, tool, brush, lastPenBrush, brushPresetId: keep ? c.brushPresetId : null, ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) };
+      const { brush, lastPenBrush, lastPencilBrush } = resolveBrushForToolSelection(
+        tool, c.brush, c.lastPenBrush, c.lastPencilBrush,
+      );
+      const presetSelection = resolveBrushStudioPresetForToolSelection(
+        tool, drawingToolSettings.profiles.highlight.highlightVariant, c.brushPresetId, {
+          lastPenBrushPresetId: c.lastPenBrushPresetId,
+          lastPencilBrushPresetId: c.lastPencilBrushPresetId,
+          lastMarkerBrushPresetId: c.lastMarkerBrushPresetId,
+        },
+      );
+      return { ...c, tool, brush, lastPenBrush, lastPencilBrush, ...presetSelection,
+        ...(SHAPE_TOOLS.includes(tool) ? { shape: tool as ShapeTool } : {}) };
     });
-  }, []);
+  }, [drawingToolSettings.profiles.highlight.highlightVariant]);
   const pickColor = (c: string, opacity?: number) => {
     setPrefs((cur) => cur.tool === 'highlight' && !highlightMarkerMode ? { ...cur, hl: c, toolColors: { ...cur.toolColors, highlight: c } }
       : cur.tool === 'highlight' ? cur
@@ -275,6 +291,9 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
     setPrefs((c) => ({
       ...c, brush: b, tool: drawingToolForBrush(b), ink: profile.color, level, brushPresetId: null,
       lastPenBrush: PEN_BRUSHES.includes(b as (typeof PEN_BRUSHES)[number]) ? b : c.lastPenBrush,
+      lastPencilBrush: PENCIL_BRUSHES.includes(b as (typeof PENCIL_BRUSHES)[number]) ? b : c.lastPencilBrush,
+      lastPenBrushPresetId: PEN_BRUSHES.includes(b as (typeof PEN_BRUSHES)[number]) ? null : c.lastPenBrushPresetId,
+      lastPencilBrushPresetId: PENCIL_BRUSHES.includes(b as (typeof PENCIL_BRUSHES)[number]) ? null : c.lastPencilBrushPresetId,
     }));
   };
   const pickProfileQuickSize = (id: DrawingProfileId, index: number) => {
@@ -294,15 +313,19 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
     if (preset.existingEquivalent) {
       if (preset.existingEquivalent === 'marker') {
         updateDrawingProfile('highlight', { highlightVariant: 'marker' });
-        setPrefs((c) => ({ ...c, tool: 'highlight', brushPresetId: null }));
+        setPrefs((c) => ({ ...c, tool: 'highlight', brushPresetId: null, lastMarkerBrushPresetId: null }));
       } else pickBrush(preset.existingEquivalent);
       return;
     }
     const tool: Tool = preset.family === 'pencil' ? 'pencil' : preset.family === 'marker' ? 'highlight' : 'pen';
-    const brush: Brush = preset.family === 'pencil' ? 'pencil' : preset.family === 'brush' ? 'brush' : 'pen';
+    const brush: Brush = preset.baseBrush;
     setPrefs((c) => ({
       ...c, tool, brush, brushPresetId: preset.id,
       lastPenBrush: tool === 'pen' && PEN_BRUSHES.includes(brush as (typeof PEN_BRUSHES)[number]) ? brush : c.lastPenBrush,
+      lastPencilBrush: tool === 'pencil' && PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number]) ? brush : c.lastPencilBrush,
+      lastPenBrushPresetId: tool === 'pen' ? preset.id : c.lastPenBrushPresetId,
+      lastPencilBrushPresetId: tool === 'pencil' ? preset.id : c.lastPencilBrushPresetId,
+      lastMarkerBrushPresetId: tool === 'highlight' ? preset.id : c.lastMarkerBrushPresetId,
     }));
     if (preset.family === 'marker') updateDrawingProfile('highlight', { highlightVariant: 'marker' });
   };
@@ -318,6 +341,7 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
     setPrefs((c) => ({
       ...c, tool: drawingToolForBrush(preset.brush), brush: preset.brush, ink: preset.color, level: preset.level, brushPresetId: null,
       lastPenBrush: preset.brush,
+      lastPenBrushPresetId: null,
     }));
   };
   const openBrushStudio = (family: BrushStudioFamily | 'all') => {
@@ -348,7 +372,7 @@ export function OverlayAppToolbar(p: OverlayAppToolbarProps) {
         tool={prefs.tool} brush={prefs.brush} shape={prefs.shape} color={activeColor} penColor={drawingToolSettings.profiles[prefs.brush].color}
         palette={palette}
         onPaletteChange={(colors) => setDrawingToolSettings((c) => ({ ...c, palettes: { ...c.palettes, [prefs.tool === 'highlight' && !highlightMarkerMode ? 'highlight' : 'ink']: colors } }))}
-        level={isInkTool || prefs.tool === 'highlight' ? drawingProfile.activeQuickWidth : prefs.level}
+        level={activeQuickLevel}
         widths={widths} highlightOpacity={drawingProfile.opacity}
         onHighlightOpacity={(opacity) => updateActiveDrawingProfile({ opacity })}
         preciseWidth={preciseWidth} widthMin={widthMin} widthMax={widthMax} onPreciseWidth={pickPreciseWidth}

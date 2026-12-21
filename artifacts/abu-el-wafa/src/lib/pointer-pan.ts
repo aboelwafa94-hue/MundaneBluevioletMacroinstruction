@@ -321,6 +321,20 @@ export function shouldStartPointerFling(velocityX: number, velocityY: number): b
     && Math.hypot(velocityX, velocityY) >= 0.3;
 }
 
+/** A two-finger release can fling after real page translation, even if the same gesture also pinched. */
+export function shouldStartAndroidTwoFingerReleaseFling(input: {
+  eventType: string;
+  contactCount: number;
+  panStarted: boolean;
+  velocityX: number;
+  velocityY: number;
+}): boolean {
+  return input.eventType === 'pointerup'
+    && input.contactCount === 2
+    && input.panStarted
+    && shouldStartPointerFling(input.velocityX, input.velocityY);
+}
+
 export function isPointerFlingActive(
   velocityX: number,
   velocityY: number,

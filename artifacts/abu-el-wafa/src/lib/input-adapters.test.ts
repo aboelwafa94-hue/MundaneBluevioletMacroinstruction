@@ -102,10 +102,10 @@ test('Android pen-only and pen-plus-touch modes are independent from mouse and W
   assert.equal(resolvePointerInteractionMode('scroll', 'mouse', true, true), 'scroll');
 });
 
-test('Pen + Finger two-finger drags track 1:1 and fling only after a non-pinch release', () => {
+test('Pen + Finger two-finger drags track 1:1 and fling after a fast page pan', () => {
   assert.match(useInputModeSource, /shouldUseAndroidTwoFingerPanMomentum\(\{[\s\S]*pointerMode,[\s\S]*fingerWritingEnabled:[\s\S]*fingerOnlyEnabled:[\s\S]*contactCount: pair\.length/);
   assert.match(useInputModeSource, /applyPointerPan\(surface, dx, dy, 1, lockHorizontal, bounds\)/);
-  assert.match(useInputModeSource, /eventType === 'pointerup' && touches\.current\.size === 2 && !active\.pinchChanged/);
+  assert.match(useInputModeSource, /shouldStartAndroidTwoFingerReleaseFling\(\{[\s\S]*eventType,[\s\S]*contactCount: touches\.current\.size,[\s\S]*panStarted: active\.panStarted/);
   assert.match(useInputModeSource, /startMomentumPan\([\s\S]*?active\.snapType,\s*true/);
   assert.match(useInputModeSource, /finishAndroidTwoFingerPan\(e\.pointerId, e\.type, e\.clientX, e\.clientY/);
 });

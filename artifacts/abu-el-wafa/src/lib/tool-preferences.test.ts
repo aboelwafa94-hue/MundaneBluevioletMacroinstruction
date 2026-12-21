@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeToolPreferences, resolveBrushForToolSelection, type ToolPreferences } from './tool-preferences';
+import {
+  nearestQuickSizeIndex, normalizeToolPreferences, resolveBrushForToolSelection,
+  resolveBrushStudioPresetForToolSelection, type ToolPreferences,
+} from './tool-preferences';
 import {
   DEFAULT_QUICK_COLOR_OPACITIES, DEFAULT_QUICK_COLORS, normalizeQuickColorOpacities, normalizeQuickColors,
 } from './quick-colors';
@@ -13,7 +16,11 @@ const defaults: ToolPreferences = {
   level: 1,
   brush: 'pen',
   lastPenBrush: 'pen',
+  lastPencilBrush: 'pencil',
   brushPresetId: null,
+  lastPenBrushPresetId: null,
+  lastPencilBrushPresetId: null,
+  lastMarkerBrushPresetId: null,
   shape: 'line',
   eraserMode: 'stroke',
   eraserOnlyHighlighter: false,
@@ -55,20 +62,34 @@ test('legacy pencil brushes migrate to the separate pencil tool and retain their
 });
 
 test('the selected ink nib returns after switching to pencil and back', () => {
-  const pencil = resolveBrushForToolSelection('pencil', 'fountain', 'fountain');
-  assert.deepEqual(pencil, { brush: 'pencil', lastPenBrush: 'fountain' });
-  assert.deepEqual(resolveBrushForToolSelection('pen', pencil.brush, pencil.lastPenBrush), {
+  const pencil = resolveBrushForToolSelection('pencil', 'fountain', 'fountain', 'pencil');
+  assert.deepEqual(pencil, { brush: 'pencil', lastPenBrush: 'fountain', lastPencilBrush: 'pencil' });
+  assert.deepEqual(resolveBrushForToolSelection('pen', pencil.brush, pencil.lastPenBrush, pencil.lastPencilBrush), {
     brush: 'fountain',
     lastPenBrush: 'fountain',
+    lastPencilBrush: 'pencil',
+  });
+});
+
+test('the selected pencil nib returns after switching to ink or another tool', () => {
+  const pencil = resolveBrushForToolSelection('pencil', 'fountain', 'fountain', 'pencil-2b');
+  assert.deepEqual(pencil, { brush: 'pencil-2b', lastPenBrush: 'fountain', lastPencilBrush: 'pencil-2b' });
+  const eraser = resolveBrushForToolSelection('eraser', pencil.brush, pencil.lastPenBrush, pencil.lastPencilBrush);
+  assert.deepEqual(eraser, pencil);
+  assert.deepEqual(resolveBrushForToolSelection('pen', eraser.brush, eraser.lastPenBrush, eraser.lastPencilBrush), {
+    brush: 'fountain',
+    lastPenBrush: 'fountain',
+    lastPencilBrush: 'pencil-2b',
   });
 });
 
 test('other tools preserve the selected ink nib without changing their own brush', () => {
-  const eraser = resolveBrushForToolSelection('eraser', 'felt-tip', 'felt-tip');
-  assert.deepEqual(eraser, { brush: 'felt-tip', lastPenBrush: 'felt-tip' });
-  assert.deepEqual(resolveBrushForToolSelection('pen', eraser.brush, eraser.lastPenBrush), {
+  const eraser = resolveBrushForToolSelection('eraser', 'felt-tip', 'felt-tip', 'pencil-2b');
+  assert.deepEqual(eraser, { brush: 'felt-tip', lastPenBrush: 'felt-tip', lastPencilBrush: 'pencil-2b' });
+  assert.deepEqual(resolveBrushForToolSelection('pen', eraser.brush, eraser.lastPenBrush, eraser.lastPencilBrush), {
     brush: 'felt-tip',
     lastPenBrush: 'felt-tip',
+    lastPencilBrush: 'pencil-2b',
   });
 });
 
@@ -77,8 +98,9 @@ test('tool preferences retain a remembered ink nib after the active tool becomes
     tool: 'pencil',
     brush: 'pencil',
     lastPenBrush: 'fountain',
+    lastPencilBrush: 'pencil-2b',
   }, defaults);
-  assert.deepEqual([normalized.tool, normalized.brush, normalized.lastPenBrush], ['pencil', 'pencil', 'fountain']);
+  assert.deepEqual([normalized.tool, normalized.brush, normalized.lastPenBrush, normalized.lastPencilBrush], ['pencil', 'pencil', 'fountain', 'pencil-2b']);
 });
 
 test('shape opacity defaults to opaque for legacy preferences and clamps new values', () => {
@@ -132,6 +154,53 @@ test('brush studio selection persists as a validated local tool preference and c
   assert.equal(normalizeToolPreferences({ brushPresetId: '6b-pencil' }, defaults).brushPresetId, '6b-pencil');
   assert.equal(normalizeToolPreferences({ brushPresetId: 'unknown-brush' }, defaults).brushPresetId, null);
   assert.equal(normalizeToolPreferences({ brushPresetId: null }, { ...defaults, brushPresetId: '6b-pencil' }).brushPresetId, null);
+  assert.equal(normalizeToolPreferences({ tool: 'pencil', brushPresetId: '6b-pencil' }, defaults).lastPencilBrushPresetId, '6b-pencil');
+  assert.equal(normalizeToolPreferences({ tool: 'highlight', brushPresetId: 'art-marker' }, defaults).lastMarkerBrushPresetId, 'art-marker');
+});
+
+test('brush studio presets remain selected independently for ink, pencil, and marker', () => {
+  const memories = {
+    lastPenBrushPresetId: 'writing-pen',
+    lastPencilBrushPresetId: '6b-pencil',
+    lastMarkerBrushPresetId: 'art-marker-rotation',
+  };
+  const pencil = resolveBrushStudioPresetForToolSelection('pencil', 'highlighter', 'arabic-naskh', memories);
+  assert.equal(pencil.brushPresetId, '6b-pencil');
+  assert.equal(pencil.lastPenBrushPresetId, 'arabic-naskh');
+  const marker = resolveBrushStudioPresetForToolSelection('highlight', 'marker', '6b-pencil', pencil);
+  assert.equal(marker.brushPresetId, 'art-marker-rotation');
+  assert.equal(marker.lastPencilBrushPresetId, '6b-pencil');
+  const pen = resolveBrushStudioPresetForToolSelection('pen', 'marker', 'art-marker-rotation', marker);
+  assert.equal(pen.brushPresetId, 'arabic-naskh');
+  assert.equal(pen.lastMarkerBrushPresetId, 'art-marker-rotation');
+});
+
+test('explicitly cleared brush presets stay cleared after preference restoration', () => {
+  const restored = normalizeToolPreferences({
+    brushPresetId: null,
+    lastPenBrushPresetId: null,
+    lastPencilBrushPresetId: null,
+    lastMarkerBrushPresetId: null,
+  }, {
+    ...defaults,
+    brushPresetId: 'writing-pen',
+    lastPenBrushPresetId: 'writing-pen',
+    lastPencilBrushPresetId: '6b-pencil',
+    lastMarkerBrushPresetId: 'art-marker',
+  });
+  assert.deepEqual([
+    restored.brushPresetId,
+    restored.lastPenBrushPresetId,
+    restored.lastPencilBrushPresetId,
+    restored.lastMarkerBrushPresetId,
+  ], [null, null, null, null]);
+});
+
+test('switching the selected tool restores its matching quick size from the saved width', () => {
+  assert.equal(nearestQuickSizeIndex(12, [6, 12, 20, 32]), 1);
+  assert.equal(nearestQuickSizeIndex(18, [6, 12, 20, 32]), 2);
+  assert.equal(nearestQuickSizeIndex(5.5, [1, 4, 8], 1), 1);
+  assert.equal(nearestQuickSizeIndex(Number.NaN, [1, 4, 8], 2), 2);
 });
 
 test('quick-color slots always normalize to three local hex colors', () => {

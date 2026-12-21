@@ -94,6 +94,11 @@ test('current precise thickness maps to only its nearest quick slot', () => {
 test('serialized profiles restore the independent settings and all quick sizes', () => {
   const settings = defaultDrawingToolSettings();
   settings.profiles.highlight.highlightVariant = 'marker';
+  settings.profiles['pencil-2b'].color = '#3a2a20';
+  settings.profiles['pencil-2b'].width = 4.6;
+  settings.profiles.marker.color = '#cc5533';
+  settings.profiles.marker.width = 9.5;
+  settings.profiles.marker.opacity = 82;
   settings.profiles.fountain.opacity = 73;
   settings.profiles.fountain.quickWidths = [1.1, 4.2, 8.3];
   settings.profiles.fountain.activeQuickWidth = 1;
@@ -103,6 +108,11 @@ test('serialized profiles restore the independent settings and all quick sizes',
   assert.equal(restored.profiles.fountain.activeQuickWidth, 1);
   assert.equal(restored.profiles.fountain.opacity, 73);
   assert.equal(restored.profiles.highlight.highlightVariant, 'marker');
+  assert.equal(restored.profiles['pencil-2b'].color, '#3a2a20');
+  assert.equal(restored.profiles['pencil-2b'].width, 4.6);
+  assert.equal(restored.profiles.marker.color, '#cc5533');
+  assert.equal(restored.profiles.marker.width, 9.5);
+  assert.equal(restored.profiles.marker.opacity, 82);
   assert.equal(restored.profiles.pen.highlightVariant, 'highlighter');
   assert.equal(restored.palettes.ink[0], '#abcdef');
   assert.equal(restored.palettes.highlight.length, HIGHLIGHT_COLORS.length);

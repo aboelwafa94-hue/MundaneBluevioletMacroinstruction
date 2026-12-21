@@ -12,7 +12,11 @@ export interface ToolPreferences {
   level: number;
   brush: Brush;
   lastPenBrush: Brush;
+  lastPencilBrush: Brush;
   brushPresetId: string | null;
+  lastPenBrushPresetId: string | null;
+  lastPencilBrushPresetId: string | null;
+  lastMarkerBrushPresetId: string | null;
   shape: ShapeTool;
   eraserMode: EraserMode;
   eraserOnlyHighlighter: boolean;
@@ -47,26 +51,82 @@ export function resolveBrushForToolSelection(
   tool: Tool,
   brush: Brush,
   lastPenBrush: Brush,
-): { brush: Brush; lastPenBrush: Brush } {
+  lastPencilBrush: Brush,
+): { brush: Brush; lastPenBrush: Brush; lastPencilBrush: Brush } {
   const rememberedPenBrush = PEN_BRUSHES.includes(brush as (typeof PEN_BRUSHES)[number])
     ? brush
     : PEN_BRUSHES.includes(lastPenBrush as (typeof PEN_BRUSHES)[number]) ? lastPenBrush : 'pen';
+  const rememberedPencilBrush = PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number])
+    ? brush
+    : PENCIL_BRUSHES.includes(lastPencilBrush as (typeof PENCIL_BRUSHES)[number]) ? lastPencilBrush : 'pencil';
 
   if (tool === 'pen') {
     return {
       brush: PEN_BRUSHES.includes(brush as (typeof PEN_BRUSHES)[number]) ? brush : rememberedPenBrush,
       lastPenBrush: rememberedPenBrush,
+      lastPencilBrush: rememberedPencilBrush,
     };
   }
 
   if (tool === 'pencil') {
     return {
-      brush: PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number]) ? brush : 'pencil',
+      brush: PENCIL_BRUSHES.includes(brush as (typeof PENCIL_BRUSHES)[number]) ? brush : rememberedPencilBrush,
       lastPenBrush: rememberedPenBrush,
+      lastPencilBrush: rememberedPencilBrush,
     };
   }
 
-  return { brush, lastPenBrush: rememberedPenBrush };
+  return { brush, lastPenBrush: rememberedPenBrush, lastPencilBrush: rememberedPencilBrush };
+}
+
+type BrushPresetMemory = Pick<
+  ToolPreferences,
+  'lastPenBrushPresetId' | 'lastPencilBrushPresetId' | 'lastMarkerBrushPresetId'
+>;
+
+export function resolveBrushStudioPresetForToolSelection(
+  tool: Tool,
+  markerVariant: 'highlighter' | 'marker',
+  activePresetId: string | null,
+  memory: BrushPresetMemory,
+): { brushPresetId: string | null } & BrushPresetMemory {
+  const nextMemory = { ...memory };
+  const activePreset = getBrushStudioPreset(activePresetId);
+  if (activePreset && ['pen', 'brush', 'arabic'].includes(activePreset.family)) {
+    nextMemory.lastPenBrushPresetId = activePreset.id;
+  } else if (activePreset?.family === 'pencil') {
+    nextMemory.lastPencilBrushPresetId = activePreset.id;
+  } else if (activePreset?.family === 'marker') {
+    nextMemory.lastMarkerBrushPresetId = activePreset.id;
+  }
+
+  const targetPresetId = tool === 'pen'
+    ? nextMemory.lastPenBrushPresetId
+    : tool === 'pencil'
+      ? nextMemory.lastPencilBrushPresetId
+      : tool === 'highlight' && markerVariant === 'marker'
+        ? nextMemory.lastMarkerBrushPresetId
+        : null;
+  const targetPreset = getBrushStudioPreset(targetPresetId);
+  const matchesTarget = tool === 'pen'
+    ? !!targetPreset && ['pen', 'brush', 'arabic'].includes(targetPreset.family)
+    : tool === 'pencil'
+      ? targetPreset?.family === 'pencil'
+      : tool === 'highlight' && markerVariant === 'marker'
+        ? targetPreset?.family === 'marker'
+        : false;
+
+  return {
+    ...nextMemory,
+    brushPresetId: matchesTarget ? targetPreset!.id : null,
+  };
+}
+
+export function nearestQuickSizeIndex(width: number, sizes: readonly number[], fallback = 0): number {
+  if (!Number.isFinite(width) || sizes.length === 0) return fallback;
+  return sizes.reduce((best, value, index) =>
+    Math.abs(value - width) < Math.abs(sizes[best]! - width) ? index : best,
+  Math.max(0, Math.min(sizes.length - 1, Math.floor(fallback))));
 }
 
 function normalizedSize(value: unknown, fallback: number, min: number, max: number) {
@@ -105,6 +165,28 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     : PEN_BRUSHES.includes(storedBrush as (typeof PEN_BRUSHES)[number])
       ? storedBrush
       : fallback.lastPenBrush;
+  const lastPencilBrush = PENCIL_BRUSHES.includes(candidate.lastPencilBrush as (typeof PENCIL_BRUSHES)[number])
+    ? candidate.lastPencilBrush as Brush
+    : PENCIL_BRUSHES.includes(storedBrush as (typeof PENCIL_BRUSHES)[number])
+      ? storedBrush
+      : fallback.lastPencilBrush;
+  const storedPreset = getBrushStudioPreset(candidate.brushPresetId);
+  const storedPresetIsPen = !!storedPreset && ['pen', 'brush', 'arabic'].includes(storedPreset.family);
+  const lastPenPreset = getBrushStudioPreset(candidate.lastPenBrushPresetId);
+  const lastPenBrushPresetId = candidate.lastPenBrushPresetId === null ? null
+    : lastPenPreset && ['pen', 'brush', 'arabic'].includes(lastPenPreset.family) ? lastPenPreset.id
+      : candidate.lastPenBrushPresetId === undefined && storedPresetIsPen ? storedPreset!.id
+        : fallback.lastPenBrushPresetId;
+  const pencilPreset = getBrushStudioPreset(candidate.lastPencilBrushPresetId);
+  const lastPencilBrushPresetId = candidate.lastPencilBrushPresetId === null ? null
+    : pencilPreset?.family === 'pencil' ? pencilPreset.id
+      : candidate.lastPencilBrushPresetId === undefined && storedPreset?.family === 'pencil' ? storedPreset.id
+        : fallback.lastPencilBrushPresetId;
+  const markerPreset = getBrushStudioPreset(candidate.lastMarkerBrushPresetId);
+  const lastMarkerBrushPresetId = candidate.lastMarkerBrushPresetId === null ? null
+    : markerPreset?.family === 'marker' ? markerPreset.id
+      : candidate.lastMarkerBrushPresetId === undefined && storedPreset?.family === 'marker' ? storedPreset.id
+        : fallback.lastMarkerBrushPresetId;
 
   return {
     tool,
@@ -114,9 +196,13 @@ export function normalizeToolPreferences(value: unknown, fallback: ToolPreferenc
     // Marker now belongs to the separate highlighter tool, not the regular pen.
     brush: candidateBrush === 'marker' ? fallback.brush : candidateBrush,
     lastPenBrush,
+    lastPencilBrush,
     brushPresetId: candidate.brushPresetId === null
       ? null
       : getBrushStudioPreset(candidate.brushPresetId)?.id ?? fallback.brushPresetId,
+    lastPenBrushPresetId,
+    lastPencilBrushPresetId,
+    lastMarkerBrushPresetId,
     shape: SHAPES.includes(candidate.shape as ShapeTool) ? candidate.shape as ShapeTool : fallback.shape,
     eraserMode: ERASER_MODES.includes(candidate.eraserMode as EraserMode) ? candidate.eraserMode as EraserMode : fallback.eraserMode,
     eraserOnlyHighlighter: typeof candidate.eraserOnlyHighlighter === 'boolean' ? candidate.eraserOnlyHighlighter : fallback.eraserOnlyHighlighter,

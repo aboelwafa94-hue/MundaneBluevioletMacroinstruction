@@ -6,7 +6,7 @@ import {
   pointerFlingStep, pointerFlingVelocityAfterRelease, shouldStartPointerFling, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS,
   ANDROID_TOUCH_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
-  shouldUseAndroidTwoFingerPanMomentum,
+  shouldStartAndroidTwoFingerReleaseFling, shouldUseAndroidTwoFingerPanMomentum,
 } from './pointer-pan.ts';
 
 /** The fling loop as the workspace runs it now: float position, one write per frame, no read-back. */
@@ -87,6 +87,21 @@ test('two-finger scroll momentum is limited to Android Pen + Finger mode', () =>
   assert.equal(shouldUseAndroidTwoFingerPanMomentum({ ...penAndFinger, pointerMode: 'scroll' }), false);
   assert.equal(shouldUseAndroidTwoFingerPanMomentum({ ...penAndFinger, contactCount: 1 }), false);
   assert.equal(shouldUseAndroidTwoFingerPanMomentum({ ...penAndFinger, androidAutoRouting: false }), false);
+});
+
+test('a two-finger page pan can keep its release fling when zoom also changed', () => {
+  assert.equal(shouldStartAndroidTwoFingerReleaseFling({
+    eventType: 'pointerup', contactCount: 2, panStarted: true, velocityX: 0.8, velocityY: 1.4,
+  }), true);
+  assert.equal(shouldStartAndroidTwoFingerReleaseFling({
+    eventType: 'pointerup', contactCount: 2, panStarted: false, velocityX: 0.8, velocityY: 1.4,
+  }), false, 'a centered pinch without page translation must not fling');
+  assert.equal(shouldStartAndroidTwoFingerReleaseFling({
+    eventType: 'pointercancel', contactCount: 2, panStarted: true, velocityX: 0.8, velocityY: 1.4,
+  }), false);
+  assert.equal(shouldStartAndroidTwoFingerReleaseFling({
+    eventType: 'pointerup', contactCount: 2, panStarted: true, velocityX: 0.1, velocityY: 0.1,
+  }), false, 'slow releases remain precise');
 });
 
 test('two-finger movement distinguishes a real pinch from small spacing noise', () => {

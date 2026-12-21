@@ -1,10 +1,10 @@
 ---
-name: Ink nib selection
-description: Preserve the last explicitly selected ink nib while switching drawing tools.
+name: Per-tool drawing settings
+description: Preserve selected ink, pencil, and custom brush options independently while switching tools.
 ---
 
-Switching between ink and other tools must not silently replace the user's selected ink nib. In particular, switching from an ink nib to pencil and back restores the same ink nib; only explicitly choosing another ink brush changes that remembered choice. Keep the remembered nib within the same document and input-source tool profile.
+Switching tools must not silently replace the user's selected ink or pencil tip, custom Brush Studio preset, width, color, opacity, or tool-specific style. Restore the correct tool's own choices when returning to it; selecting a different built-in tip explicitly replaces that tool's remembered preset. Marker and highlighter settings remain distinct, as do eraser settings and each shape tool's style. Keep all remembered drawing choices within the same document and input-source tool profile.
 
-**Why:** The user expects choosing an ink nib such as a brush pen to remain their active ink style, rather than reverting to the default pen after switching tools.
+**Why:** A shared current-tool value or size level can make one tool overwrite another tool's choices, even when the style data itself is stored separately.
 
-**How to apply:** Update the remembered nib when an ink brush or pen preset is explicitly selected, preserve it through tool transitions and profile persistence, and verify the shared floating-toolbar and radial selection paths.
+**How to apply:** Store ink and pencil tip/preset choices independently, derive quick-size selection from the active tool's saved width, and verify the shared floating toolbar, overlay, radial, and document/input-profile persistence paths.

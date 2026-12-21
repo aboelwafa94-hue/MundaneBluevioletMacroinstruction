@@ -5,10 +5,10 @@ import {
 } from '@/lib/scroll-settings';
 import {
   accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
-  didAndroidTwoFingerPanCrossSlop, didTwoFingerGestureChangeZoom, pointerFlingVelocityAfterRelease,
+  didAndroidTwoFingerPanCrossSlop, pointerFlingVelocityAfterRelease,
   pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
-  shouldUseAndroidTwoFingerPanMomentum, shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
+  shouldStartAndroidTwoFingerReleaseFling, shouldUseAndroidTwoFingerPanMomentum, shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
   isPointerFlingActive, type PointerPanSample, type PointerPanDeltaAccumulator,
 } from '@/lib/pointer-pan';
 import {
@@ -123,10 +123,8 @@ type ActivePointerPan = {
 type AndroidTwoFingerPan = {
   ids: [number, number];
   surface: HTMLDivElement;
-  startDistance: number;
   startCenter: { x: number; y: number };
   panStarted: boolean;
-  pinchChanged: boolean;
   samples: PointerPanSample[];
   snapType: string | null;
 };
@@ -625,13 +623,17 @@ export function useInputMode(
         }
         pinchCenter.current = { ...center, at };
       }
-      const distance = Math.max(1, Math.hypot(other.x - clientX, other.y - clientY));
-      active.pinchChanged ||= didTwoFingerGestureChangeZoom(active.startDistance, distance);
     }
     androidTwoFingerPan.current = null;
     let flingStarted = false;
-    if (eventType === 'pointerup' && touches.current.size === 2 && active.panStarted && !active.pinchChanged) {
-      const velocity = pointerPanVelocityFromSamples(active.samples, at);
+    const velocity = pointerPanVelocityFromSamples(active.samples, at);
+    if (shouldStartAndroidTwoFingerReleaseFling({
+      eventType,
+      contactCount: touches.current.size,
+      panStarted: active.panStarted,
+      velocityX: velocity?.velocityX ?? 0,
+      velocityY: velocity?.velocityY ?? 0,
+    })) {
       if (velocity) {
         flingStarted = startMomentumPan(
           active.surface,
@@ -1300,10 +1302,8 @@ export function useInputMode(
           androidTwoFingerPan.current = {
             ids: [firstId, secondId],
             surface: e.currentTarget,
-            startDistance,
             startCenter,
             panStarted: false,
-            pinchChanged: false,
             samples: [{ at: startedAt, x: 0, y: 0 }],
             snapType,
           };
@@ -1587,7 +1587,6 @@ export function useInputMode(
               const tracksThisPair = active !== null
                 && ids.every((id) => active.ids.includes(id));
               if (tracksThisPair && active) {
-                active.pinchChanged ||= didTwoFingerGestureChangeZoom(active.startDistance, distance);
                 if (!active.panStarted && didAndroidTwoFingerPanCrossSlop(
                   active.startCenter.x, active.startCenter.y, center.x, center.y,
                 )) {

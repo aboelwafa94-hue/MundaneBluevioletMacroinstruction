@@ -83,7 +83,9 @@ test('two-finger Android gestures cancel finger ink but cannot interrupt active 
   assert.match(inputMode, /setPinchZoomActive\(true\)/);
   assert.match(inputMode, /if \(!active\.panStarted && didAndroidTwoFingerPanCrossSlop\([\s\S]*?active\.startCenter\.x[\s\S]*?center\.x[\s\S]*?active\.samples = \[\{ at: now, x: 0, y: 0 \}\]/);
   assert.match(inputMode, /if \(active\.panStarted\) \{[\s\S]*?applyPointerPan\(surface, dx, dy, 1/);
-  assert.match(inputMode, /touches\.current\.size === 2 && active\.panStarted && !active\.pinchChanged/);
+  assert.match(inputMode, /shouldStartAndroidTwoFingerReleaseFling\(\{[\s\S]*?contactCount: touches\.current\.size,[\s\S]*?panStarted: active\.panStarted/);
+  assert.doesNotMatch(inputMode, /active\.panStarted && !active\.pinchChanged/,
+    'a real page pan should not lose momentum when the fingers also adjust zoom');
   assert.match(inputMode, /const isSyntheticCancel = e\.type === 'pointercancel' && preserveCancel\.current === e\.pointerId;\s*if \(!isSyntheticCancel\) \{\s*finishAndroidTwoFingerPan/);
 });
 
