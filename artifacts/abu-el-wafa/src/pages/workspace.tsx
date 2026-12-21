@@ -234,7 +234,7 @@ import {
 import {
   computePdfContinuousPageLayout, computePdfDisplayGeometry, getVisiblePdfPageRange,
   pageAnchorAtViewportCenter, pageAnchorAtViewportPoint,
-  scrollPageAnchorToViewportPoint, scrollToPageAnchor,
+  scaleZoomByFactor, scrollPageAnchorToViewportPoint, scrollToPageAnchor,
   type PdfDisplayFit, type PdfPageAnchor,
 } from '@/lib/pdf-display-geometry';
 import { applyPdfZoomPick, consumePdfZoomPickPointer, togglePdfZoomPickMode, type PdfZoomPickMode } from '@/lib/pdf-zoom-pick';
@@ -6029,7 +6029,7 @@ function Workspace({
     if (zoomLockedRef.current) { pingZoomPill(); return; }
     queueZoomAnchor(point);
     setFit(null);
-    setZoom((z) => Math.max(0.25, Math.min(isPdfFullscreen ? 12 : 4, Math.round(z * f * 100) / 100)));
+    setZoom((z) => scaleZoomByFactor(z, f, 0.25, isPdfFullscreen ? 12 : 4));
   }, [isPdfFullscreen, queueZoomAnchor, pingZoomPill]);
   useEffect(() => {
     onZoomChange(pane, zoom);

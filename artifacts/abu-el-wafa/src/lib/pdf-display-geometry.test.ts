@@ -6,6 +6,7 @@ import {
   getVisiblePdfPageRange,
   pageAnchorAtViewportCenter,
   pageAnchorAtViewportPoint,
+  scaleZoomByFactor,
   scrollPageAnchorToViewportPoint,
   scrollToPageAnchor,
 } from './pdf-display-geometry';
@@ -14,6 +15,12 @@ import { fitWidthReferenceWidth } from './fit-width-reference.mjs';
 import { normalizeLayerView } from './whiteboard-state';
 
 describe('PDF display geometry', () => {
+  it('keeps fine zoom steps and preserves the existing zoom limits', () => {
+    assert.equal(scaleZoomByFactor(10, 1.0014, 0.25, 12), 10.014);
+    assert.equal(scaleZoomByFactor(11.999, 1.001, 0.25, 12), 12);
+    assert.equal(scaleZoomByFactor(0.251, 0.5, 0.25, 4), 0.25);
+  });
+
   it('fits portrait, landscape, long, and unusual pages without changing their ratio', () => {
     const pages = [
       [595, 842],

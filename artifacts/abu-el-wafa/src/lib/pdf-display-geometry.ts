@@ -41,6 +41,17 @@ export interface VisiblePdfPageRange {
 const finiteDimension = (value: number) => Number.isFinite(value) && value > 0 ? value : 1;
 const clamp01 = (value: number) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0.5));
 
+/** Keep pinch zoom steps subpixel-sized on large pages while preserving the configured zoom limits. */
+export function scaleZoomByFactor(current: number, factor: number, min: number, max: number): number {
+  const safeMin = Number.isFinite(min) && min > 0 ? min : 0.25;
+  const safeMax = Number.isFinite(max) && max >= safeMin ? max : safeMin;
+  const raw = Number.isFinite(current) && Number.isFinite(factor) && factor > 0
+    ? current * factor
+    : safeMin;
+  const rounded = Math.round(raw * 1000) / 1000;
+  return Math.max(safeMin, Math.min(safeMax, rounded));
+}
+
 function lastPageStartingBefore(tops: number[], position: number) {
   let low = 0, high = tops.length - 1;
   while (low < high) {
