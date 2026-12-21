@@ -66,7 +66,7 @@ test('side-docked compact bar fills the usable height below and above page contr
   assert.match(component, /const sideDockControlInset = 72/);
   assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: sideDockControlInset,\s*bottom: sideDockControlInset,\s*transform: 'none'\s*\}/);
   assert.match(component, /root\.style\.setProperty\('--floating-bar-side-width', p\.presentation\.floatingBarIconStyle === 'modern3d' \? '52px' : '64px'\)/);
-  assert.match(component, /data-toolbar-paper-dock=\{verticalSideDocked \? 'true' : undefined\}/);
+  assert.match(component, /data-toolbar-paper-dock=\{paperDocked \? 'true' : undefined\}/);
   assert.match(component, /paddingInline: verticalSideDocked \? 6 : undefined/);
   assert.match(component, /height: verticalSideDocked \? '100%' : undefined/);
   assert.match(component, /maxHeight: verticalScroll\s*\?\s*verticalSideDocked \? '100%' : `min/);
@@ -75,6 +75,18 @@ test('side-docked compact bar fills the usable height below and above page contr
   assert.match(styles, /html\[data-floating-bar-side="right"\]::before\s*\{[^}]*right:\s*0;[^}]*border-left:\s*1px solid/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\s*\{[^}]*background:\s*hsl\(0 0% 100% \/ \.98\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\] \.toolbar-action\s*\{[^}]*color:\s*hsl\(220 30% 28%\)/s);
+});
+
+test('bottom-docked toolbar keeps the two corner controls outside its scroll lane and blends into the page', () => {
+  assert.match(component, /const bottomDockedExpanded = compactScroll && dock === 'bottom' && !p\.state\.collapsed && !drag/);
+  assert.match(component, /querySelector<HTMLElement>\('\[data-testid="fullscreen-reader-controls"\]'\)/);
+  assert.match(component, /querySelector<HTMLElement>\('\[data-testid="fullscreen-page-counter"\]'\)/);
+  assert.match(component, /Math\.max\(64, leftRect\.right - bounds\.left \+ 8\)/);
+  assert.match(component, /Math\.max\(64, bounds\.right - rightRect\.left \+ 8\)/);
+  assert.match(component, /data-toolbar-bottom-safe-insets=\{bottomDockedExpanded \? 'true' : undefined\}/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-bottom-safe-insets="true"\]\s*\{[^}]*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 64px\);[^}]*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 64px\)/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-bottom-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*flex:\s*1 1 0px;/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\[data-toolbar-edge-fill="bottom"\]\s*\{[^}]*border-top:\s*0 !important;[^}]*box-shadow:\s*none !important;/s);
 });
 
 test('Floating Bar uses an overlay drag line without adding toolbar height', () => {

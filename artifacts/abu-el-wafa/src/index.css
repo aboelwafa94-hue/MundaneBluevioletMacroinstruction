@@ -2729,6 +2729,16 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   max-width: 100%;
   flex: 1 1 0px;
 }
+.toolbar-surface.floating-bar-capsule[data-toolbar-bottom-safe-insets="true"] {
+  padding-left: var(--fullscreen-toolbar-left-reserve, 64px);
+  padding-right: var(--fullscreen-toolbar-right-reserve, 64px);
+}
+.toolbar-surface.floating-bar-capsule[data-toolbar-bottom-safe-insets="true"] .toolbar-tools-viewport:not(.toolbar-vertical-scroll) {
+  width: 0;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 0px;
+}
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-top-utility-controls"] button,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-right-utility-controls"] button,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-fullscreen-toggle-pinned"],
@@ -2977,6 +2987,11 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   background: hsl(0 0% 100% / .98);
   color: hsl(220 40% 14%);
   box-shadow: 0 6px 18px hsl(220 40% 14% / .12), inset 0 1px 0 hsl(0 0% 100% / .9);
+}
+.toolbar-surface.floating-bar-capsule[data-toolbar-paper-dock="true"][data-toolbar-edge-fill="bottom"] {
+  border-top: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-paper-dock="true"] .toolbar-action {
   color: hsl(220 30% 28%);

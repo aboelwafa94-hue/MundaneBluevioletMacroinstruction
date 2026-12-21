@@ -1199,6 +1199,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   }, [dockedSideForEdgeZone, p.presentation.floatingBarIconStyle]);
   const floatingBarScrollStartKey = `${p.presentation.floatingBarOrder.join(',')}|${p.presentation.barTools.join(',')}`;
   const topDockedExpanded = compactScroll && dock === 'top' && !p.state.collapsed && !drag;
+  const bottomDockedExpanded = compactScroll && dock === 'bottom' && !p.state.collapsed && !drag;
+  const verticalSideDocked = verticalScroll && !drag && (dock === 'left' || dock === 'right');
+  const paperDocked = verticalSideDocked || bottomDockedExpanded;
   const topDockedMerged = topDockedExpanded;
   const fullscreenTopDocked = topDockedMerged && p.fullscreen;
   const sharedPaneNormalTopDocked = p.sharedPaneLayout && !p.fullscreen;
@@ -1633,6 +1636,49 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     };
   }, [p.fullscreen, sharedPaneNormalTopDocked, topDockedExpanded]);
 
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!bottomDockedExpanded || !surface) return;
+    const portalHost = rootRef.current?.parentElement ?? surface.parentElement ?? document.body;
+    const leftControls = document.querySelector<HTMLElement>('[data-testid="fullscreen-reader-controls"]');
+    const rightControls = document.querySelector<HTMLElement>('[data-testid="fullscreen-page-counter"]');
+    let resizeObserver: ResizeObserver | null = null;
+    const observe = (element: HTMLElement | null) => {
+      if (element) resizeObserver?.observe(element);
+    };
+    const updateInsets = () => {
+      const bounds = surface.getBoundingClientRect();
+      const centerX = bounds.left + bounds.width / 2;
+      const hasVisibleRect = (rect: DOMRect) => rect.width > 0 && rect.height > 0
+        && rect.bottom > bounds.top && rect.top < bounds.bottom;
+      const leftRect = leftControls?.getBoundingClientRect();
+      const rightRect = rightControls?.getBoundingClientRect();
+      const leftReserve = leftRect && hasVisibleRect(leftRect) && leftRect.left < centerX
+        ? Math.ceil(Math.max(64, leftRect.right - bounds.left + 8))
+        : 64;
+      const rightReserve = rightRect && hasVisibleRect(rightRect) && rightRect.right > centerX
+        ? Math.ceil(Math.max(64, bounds.right - rightRect.left + 8))
+        : 64;
+      surface.style.setProperty('--fullscreen-toolbar-left-reserve', `${Math.min(bounds.width / 2, leftReserve)}px`);
+      surface.style.setProperty('--fullscreen-toolbar-right-reserve', `${Math.min(bounds.width / 2, rightReserve)}px`);
+    };
+    resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
+    observe(surface);
+    observe(leftControls);
+    observe(rightControls);
+    updateInsets();
+    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(updateInsets);
+    mutations?.observe(portalHost, { childList: true, subtree: true });
+    window.addEventListener('resize', updateInsets);
+    return () => {
+      resizeObserver?.disconnect();
+      mutations?.disconnect();
+      window.removeEventListener('resize', updateInsets);
+      surface.style.removeProperty('--fullscreen-toolbar-left-reserve');
+      surface.style.removeProperty('--fullscreen-toolbar-right-reserve');
+    };
+  }, [bottomDockedExpanded]);
+
   /* ---------- drag & snap ---------- */
   const onGripDown = (e: GripPointerStart) => {
     if (p.presentation.locked) return;
@@ -1786,7 +1832,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedHorizontal = compactScroll && (dock === 'top' || dock === 'bottom');
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
-  const verticalSideDocked = verticalScroll && !drag && (dock === 'left' || dock === 'right');
   const effectiveVerticalRailWidth = verticalSideDocked ? sideDockRailWidth : verticalRailWidth;
   const sideDockControlInset = 72;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
@@ -1963,7 +2008,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-style="compact"
         data-toolbar-dragging={drag ? 'true' : 'false'}
         data-toolbar-theme={toolbarTheme}
-        data-toolbar-paper-dock={verticalSideDocked ? 'true' : undefined}
+        data-toolbar-paper-dock={paperDocked ? 'true' : undefined}
         data-floating-bar-icon-style={p.presentation.floatingBarIconStyle}
         data-animation-speed={p.presentation.animationSpeed}
         data-toolbar-dock={dock}
@@ -2009,7 +2054,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       data-toolbar-style={p.state.style}
       data-toolbar-dragging={drag ? 'true' : 'false'}
       data-toolbar-theme={toolbarTheme}
-      data-toolbar-paper-dock={verticalSideDocked ? 'true' : undefined}
+      data-toolbar-paper-dock={paperDocked ? 'true' : undefined}
       data-top-docked-merged={topDockedMerged ? 'true' : undefined}
       data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
       data-animation-speed={p.presentation.animationSpeed}
@@ -2037,11 +2082,12 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-style={p.state.style}
         data-toolbar-size={p.presentation.size}
         data-toolbar-theme={toolbarTheme}
-        data-toolbar-paper-dock={verticalSideDocked ? 'true' : undefined}
+        data-toolbar-paper-dock={paperDocked ? 'true' : undefined}
         data-toolbar-flow-mode={dock === 'float' || (drag && compactDockedHorizontal) ? 'floating' : 'docked'}
         data-toolbar-edge-fill={compactDockedExpanded ? dock : undefined}
         data-toolbar-dock={dock}
         data-toolbar-top-safe-insets={topDockedExpanded ? 'true' : undefined}
+        data-toolbar-bottom-safe-insets={bottomDockedExpanded ? 'true' : undefined}
         data-top-docked-merged={topDockedMerged ? 'true' : undefined}
         data-fullscreen-top-merged={fullscreenTopDocked ? 'true' : undefined}
         data-shared-pane-top-merged={sharedPaneNormalTopDocked ? 'true' : undefined}
