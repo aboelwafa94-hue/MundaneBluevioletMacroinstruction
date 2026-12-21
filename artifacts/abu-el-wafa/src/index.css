@@ -2730,8 +2730,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   flex: 1 1 0px;
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-bottom-safe-insets="true"] {
-  padding-left: var(--fullscreen-toolbar-left-reserve, 64px);
-  padding-right: var(--fullscreen-toolbar-right-reserve, 64px);
+  padding-left: var(--fullscreen-toolbar-left-reserve, 72px);
+  padding-right: var(--fullscreen-toolbar-right-reserve, 72px);
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-bottom-safe-insets="true"] .toolbar-tools-viewport:not(.toolbar-vertical-scroll) {
   width: 0;

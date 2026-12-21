@@ -81,10 +81,10 @@ test('bottom-docked toolbar keeps the two corner controls outside its scroll lan
   assert.match(component, /const bottomDockedExpanded = compactScroll && dock === 'bottom' && !p\.state\.collapsed && !drag/);
   assert.match(component, /querySelector<HTMLElement>\('\[data-testid="fullscreen-reader-controls"\]'\)/);
   assert.match(component, /querySelector<HTMLElement>\('\[data-testid="fullscreen-page-counter"\]'\)/);
-  assert.match(component, /Math\.max\(64, leftRect\.right - bounds\.left \+ 8\)/);
-  assert.match(component, /Math\.max\(64, bounds\.right - rightRect\.left \+ 8\)/);
+  assert.match(component, /Math\.max\(72, leftRect\.right - bounds\.left \+ 16\)/);
+  assert.match(component, /Math\.max\(72, bounds\.right - rightRect\.left \+ 16\)/);
   assert.match(component, /data-toolbar-bottom-safe-insets=\{bottomDockedExpanded \? 'true' : undefined\}/);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-bottom-safe-insets="true"\]\s*\{[^}]*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 64px\);[^}]*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 64px\)/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-bottom-safe-insets="true"\]\s*\{[^}]*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 72px\);[^}]*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 72px\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-bottom-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*flex:\s*1 1 0px;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\[data-toolbar-edge-fill="bottom"\]\s*\{[^}]*border-top:\s*0 !important;[^}]*box-shadow:\s*none !important;/s);
 });
@@ -355,6 +355,11 @@ test('pen taps get a wider drag dead zone than mouse and touch', () => {
     'the radial reorder drag remembers its pointer type');
   assert.match(component, /threshold: dragThreshold,/,
     'toolbarPanPosition uses the pointer-aware threshold');
+});
+
+test('RTL toolbar release momentum follows the same direction as the finger drag', () => {
+  assert.match(component, /const scrollVelocity = pan\.direction === 'rtl' \? pointerDelta : -pointerDelta/);
+  assert.match(component, /const sampleVelocity = Math\.max\(-2\.5, Math\.min\(2\.5, scrollVelocity \/ elapsed\)\)/);
 });
 
 test('quick taps select tools; pointer capture starts only after a drag threshold', () => {

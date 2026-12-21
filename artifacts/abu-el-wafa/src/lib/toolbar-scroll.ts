@@ -107,11 +107,11 @@ export function toolbarPanPosition(input: {
 }): { dragging: boolean; scrollLeft: number } {
   const delta = input.currentX - input.startX;
   const dragging = input.alreadyDragging || Math.abs(delta) >= input.threshold;
-  // Keep the visible icons under the pointer physically. In RTL, scrollLeft
-  // moves in the opposite numeric direction (negative values from the right edge).
-  // scrollLeft moves the viewport by the same amount in both directions (RTL just counts from 0 downwards), so the
-  // content follows the finger with the same sign: finger right => scrollLeft decreases.
-  const proposed = input.startScrollLeft - delta;
+  // In LTR, swiping left advances scrollLeft. In RTL, the browser starts at 0
+  // on the right edge and uses negative values as the viewport moves left.
+  const proposed = input.direction === 'rtl'
+    ? input.startScrollLeft + delta
+    : input.startScrollLeft - delta;
   return {
     dragging,
     scrollLeft: dragging

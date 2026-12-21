@@ -12,5 +12,5 @@ test('a side-docked Floating Bar keeps the workspace edge-swipe zone beneath it'
 test('top-docked bar: touch/pen swipes starting on a color swatch scroll the bar, and RTL pan follows the finger', () => {
   assert.match(tb, /event\.pointerType === 'mouse' && element\?\.closest\('\[data-floating-bar-color-index\]'\)\) return;/);
   const lib = readFileSync(new URL('./toolbar-scroll.ts', import.meta.url), 'utf8');
-  assert.match(lib, /const proposed = input\.startScrollLeft - delta;/);
+  assert.match(lib, /const proposed = input\.direction === 'rtl'\s*\?\s*input\.startScrollLeft \+ delta\s*:\s*input\.startScrollLeft - delta/);
 });

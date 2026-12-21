@@ -1386,7 +1386,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const coordinate = pan.axis === 'y' ? event.clientY : event.clientX;
     const now = Number.isFinite(event.timeStamp) ? event.timeStamp : performance.now();
     const elapsed = Math.max(1, now - pan.lastAt);
-    const sampleVelocity = Math.max(-2.5, Math.min(2.5, -(coordinate - pan.lastCoordinate) / elapsed));
+    const pointerDelta = coordinate - pan.lastCoordinate;
+    const scrollVelocity = pan.direction === 'rtl' ? pointerDelta : -pointerDelta;
+    const sampleVelocity = Math.max(-2.5, Math.min(2.5, scrollVelocity / elapsed));
     const wasDragging = pan.dragging;
     pan.lastCoordinate = coordinate;
     pan.lastAt = now;
@@ -1654,11 +1656,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const leftRect = leftControls?.getBoundingClientRect();
       const rightRect = rightControls?.getBoundingClientRect();
       const leftReserve = leftRect && hasVisibleRect(leftRect) && leftRect.left < centerX
-        ? Math.ceil(Math.max(64, leftRect.right - bounds.left + 8))
-        : 64;
+        ? Math.ceil(Math.max(72, leftRect.right - bounds.left + 16))
+        : 72;
       const rightReserve = rightRect && hasVisibleRect(rightRect) && rightRect.right > centerX
-        ? Math.ceil(Math.max(64, bounds.right - rightRect.left + 8))
-        : 64;
+        ? Math.ceil(Math.max(72, bounds.right - rightRect.left + 16))
+        : 72;
       surface.style.setProperty('--fullscreen-toolbar-left-reserve', `${Math.min(bounds.width / 2, leftReserve)}px`);
       surface.style.setProperty('--fullscreen-toolbar-right-reserve', `${Math.min(bounds.width / 2, rightReserve)}px`);
     };
