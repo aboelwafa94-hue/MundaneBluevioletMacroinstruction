@@ -1343,6 +1343,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const target = event.target;
     const element = target instanceof Element ? target : null;
     const isScrollHandle = Boolean(element?.closest('[data-toolbar-scroll-handle]'));
+    // Let the browser compositor handle finger drags inside the horizontal tool lane.
+    // Mouse and pen, plus swipes from fixed controls, stay on the custom pointer path.
+    if (event.pointerType === 'touch' && horizontalScroll
+      && element?.closest('[data-testid="toolbar-scroll-viewport"]')) return;
     // Swatches are draggable to reorder the palette with a mouse; touch and pen swipes that start on one must still scroll the bar.
     if (event.pointerType === 'mouse' && element?.closest('[data-floating-bar-color-index]')) return;
     if (element?.closest('.toolbar-horizontal-fixed-grip')) return;
@@ -1832,7 +1836,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedHorizontal = compactScroll && (dock === 'top' || dock === 'bottom');
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
-  const dockedToolsViewportWidth = `min(calc(${p.presentation.barVisibleCount} * 50px + 12px), calc(100vw - 24px))`;
   const effectiveVerticalRailWidth = verticalSideDocked ? sideDockRailWidth : verticalRailWidth;
   const sideDockControlInset = 72;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
@@ -2090,6 +2093,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-toolbar-top-safe-insets={topDockedExpanded ? 'true' : undefined}
         data-toolbar-bottom-safe-insets={bottomDockedExpanded ? 'true' : undefined}
         data-top-docked-merged={topDockedMerged ? 'true' : undefined}
+        data-toolbar-scroll-axis={verticalScroll ? 'y' : 'x'}
         data-fullscreen-top-merged={fullscreenTopDocked ? 'true' : undefined}
         data-shared-pane-top-merged={sharedPaneNormalTopDocked ? 'true' : undefined}
         data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
@@ -2168,7 +2172,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           data-toolbar-panning={toolbarPanning}
           data-toolbar-visible-count={p.presentation.barVisibleCount}
           data-toolbar-scroll-start="ordered-first-tool"
-          dir={horizontalScroll ? 'ltr' : undefined}
           tabIndex={0}
           aria-label={verticalScroll
             ? t('أدوات التعليق القابلة للتمرير رأسيًا', 'Vertically scrollable annotation tools')
@@ -2181,9 +2184,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               : 'toolbar-horizontal-scroll flex-row flex-nowrap justify-start',
             toolbarPanning && 'toolbar-horizontal-scroll--dragging',
           )}
-          style={compactDockedExpanded
-            ? { width: dockedToolsViewportWidth, maxWidth: '100%', flex: '0 1 auto' }
-            : undefined}
         >
         <div className="toolbar-tools-content flex items-center gap-0.5">
 
