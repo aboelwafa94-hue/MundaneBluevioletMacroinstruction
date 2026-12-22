@@ -2746,9 +2746,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   max-width: 100%;
   flex: 1 1 0px;
 }
-.toolbar-surface.floating-bar-capsule[data-toolbar-bottom-safe-insets="true"] {
-  padding-left: var(--fullscreen-toolbar-left-reserve, 80px);
-  padding-right: var(--fullscreen-toolbar-right-reserve, 80px);
+.toolbar-surface.floating-bar-capsule[data-toolbar-edge-fill="bottom"] {
+  padding-left: var(--fullscreen-toolbar-left-reserve, 112px);
+  padding-right: var(--fullscreen-toolbar-right-reserve, 112px);
 }
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-top-utility-controls"] button,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-right-utility-controls"] button,

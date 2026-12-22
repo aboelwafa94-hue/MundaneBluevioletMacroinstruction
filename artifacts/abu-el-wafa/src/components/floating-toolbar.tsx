@@ -1661,11 +1661,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const leftRect = leftControls?.getBoundingClientRect();
       const rightRect = rightControls?.getBoundingClientRect();
       const leftReserve = leftRect && hasVisibleRect(leftRect) && leftRect.left < centerX
-        ? Math.ceil(Math.max(80, leftRect.right - bounds.left + 24))
-        : 80;
+        ? Math.ceil(Math.max(112, leftRect.right - bounds.left + 32))
+        : 112;
       const rightReserve = rightRect && hasVisibleRect(rightRect) && rightRect.right > centerX
-        ? Math.ceil(Math.max(80, bounds.right - rightRect.left + 24))
-        : 80;
+        ? Math.ceil(Math.max(112, bounds.right - rightRect.left + 32))
+        : 112;
       surface.style.setProperty('--fullscreen-toolbar-left-reserve', `${Math.min(bounds.width / 2, leftReserve)}px`);
       surface.style.setProperty('--fullscreen-toolbar-right-reserve', `${Math.min(bounds.width / 2, rightReserve)}px`);
     };
