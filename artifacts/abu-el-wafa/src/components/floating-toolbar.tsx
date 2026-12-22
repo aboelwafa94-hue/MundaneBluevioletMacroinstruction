@@ -1387,7 +1387,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const now = Number.isFinite(event.timeStamp) ? event.timeStamp : performance.now();
     const elapsed = Math.max(1, now - pan.lastAt);
     const pointerDelta = coordinate - pan.lastCoordinate;
-    const scrollVelocity = pan.direction === 'rtl' ? pointerDelta : -pointerDelta;
+    const scrollVelocity = pan.axis === 'x' && pan.direction === 'rtl' ? pointerDelta : -pointerDelta;
     const sampleVelocity = Math.max(-2.5, Math.min(2.5, scrollVelocity / elapsed));
     const wasDragging = pan.dragging;
     pan.lastCoordinate = coordinate;
@@ -1832,6 +1832,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedHorizontal = compactScroll && (dock === 'top' || dock === 'bottom');
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
+  const dockedToolsViewportWidth = `min(calc(${p.presentation.barVisibleCount} * 50px + 12px), calc(100vw - 24px))`;
   const effectiveVerticalRailWidth = verticalSideDocked ? sideDockRailWidth : verticalRailWidth;
   const sideDockControlInset = 72;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
@@ -2167,6 +2168,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           data-toolbar-panning={toolbarPanning}
           data-toolbar-visible-count={p.presentation.barVisibleCount}
           data-toolbar-scroll-start="ordered-first-tool"
+          dir={horizontalScroll ? 'ltr' : undefined}
           tabIndex={0}
           aria-label={verticalScroll
             ? t('أدوات التعليق القابلة للتمرير رأسيًا', 'Vertically scrollable annotation tools')
@@ -2179,6 +2181,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               : 'toolbar-horizontal-scroll flex-row flex-nowrap justify-start',
             toolbarPanning && 'toolbar-horizontal-scroll--dragging',
           )}
+          style={compactDockedExpanded
+            ? { width: dockedToolsViewportWidth, maxWidth: '100%', flex: '0 1 auto' }
+            : undefined}
         >
         <div className="toolbar-tools-content flex items-center gap-0.5">
 
