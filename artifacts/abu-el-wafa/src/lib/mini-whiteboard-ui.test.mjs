@@ -98,6 +98,22 @@ test('uploaded Mini Whiteboard art fills and grows with the extension without di
   assert.equal(miniWhiteboardBackgroundStyle({ ...shared, template: 'dot-grid', imageFit: 'original' }).backgroundSize, 'auto, 24px 24px');
 });
 
+test('Mini Whiteboard background image styling stays memoized while resizing', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const backgroundStart = workspace.indexOf('const MiniWhiteboardBackground = memo(');
+  const pageSlotStart = workspace.indexOf('const PageSlot = memo(', backgroundStart);
+  const backgroundComponent = workspace.slice(backgroundStart, pageSlotStart);
+  assert.ok(backgroundStart >= 0 && pageSlotStart > backgroundStart);
+  assert.match(backgroundComponent, /miniWhiteboardBackgroundStyle\(props\)/,
+    'the large data URL should be interpolated only when the visual props change');
+  const extensionStart = workspace.indexOf('data-testid=\{`mini-whiteboard-extension-\$\{extension\.id\}`\}');
+  const extensionEnd = workspace.indexOf('</div>', extensionStart);
+  const extensionMarkup = workspace.slice(extensionStart, extensionEnd);
+  assert.match(extensionMarkup, /<MiniWhiteboardBackground[\s\S]*?imageDataUrl=\{extension\.backgroundImageDataUrl\}/);
+  assert.doesNotMatch(extensionMarkup, /miniWhiteboardBackgroundStyle\(/,
+    'height updates should not rebuild the data-URL background style');
+});
+
 test('Mini Whiteboard background fit modes cover, contain, stretch, and preserve original size', () => {
   const image = { sourceWidth: 200, sourceHeight: 100, width: 200, height: 200 };
   assert.deepEqual(miniWhiteboardImageBounds({ ...image, fit: 'cover' }), { x: -100, y: 0, width: 400, height: 200 });

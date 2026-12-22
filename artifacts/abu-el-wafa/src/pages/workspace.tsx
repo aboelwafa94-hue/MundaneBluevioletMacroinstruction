@@ -5946,6 +5946,7 @@ function Workspace({
       return;
     }
     if (!fit) return;
+    const hasSideDockedToolbar = toolbarReaderInsets.left > 0 || toolbarReaderInsets.right > 0;
     // In a multi-document workspace, apply Fit on open or on command, not on every divider/window resize.
     if (layer === 'page' && !isFs && preserveZoomOnResize && pageSettings.preserveViewOnResize
       && fitApplied.current && !explicitlyRequested && !toolbarInsetReflowPending.current
@@ -5959,7 +5960,7 @@ function Workspace({
       const geometry = computePdfDisplayGeometry(pageWidth, pageHeight, box.w, box.h, displayMode);
       updateFittedZoom(Math.max(0.2, Math.min(12, geometry.scale)));
     } else if (fit === 'width') {
-      const horizontalInset = isFs ? 0 : 24;
+      const horizontalInset = isFs || hasSideDockedToolbar ? 0 : 24;
       const widthRefSource = sizes[fitWidthReferencePage.current - 1] ?? sizes[0];
       const widthRefBounds = widthRefSource
         ? rotatedPageBounds(widthRefSource.w, widthRefSource.h, pageRotationForPage(pageSettings, fitWidthReferencePage.current))
@@ -5977,7 +5978,7 @@ function Workspace({
         ? { w: boardPageDimensions.width, h: boardPageDimensions.height }
         : sizes[fitPageReferencePage.current - 1] ?? sizes[0];
       const s = layer === 'board' ? source : rotatedPageBounds(source.w, source.h, pageRotationForPage(pageSettings, fitPageReferencePage.current));
-      const horizontalFitInset = isFullscreenPptx ? 0 : 24;
+      const horizontalFitInset = isFullscreenPptx || hasSideDockedToolbar ? 0 : 24;
       updateFittedZoom(Math.max(0.2, Math.min(4, Math.min((box.w - horizontalFitInset) / s.w, (box.h - pagePad - bottomPad) / s.h))));
     }
     fitApplied.current = true;
@@ -12259,6 +12260,18 @@ interface SlotProps {
   onMiniWhiteboardResizeEnd: () => void;
 }
 
+type MiniWhiteboardBackgroundProps = Parameters<typeof miniWhiteboardBackgroundStyle>[0];
+
+const MiniWhiteboardBackground = memo(function MiniWhiteboardBackground(props: MiniWhiteboardBackgroundProps) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0"
+      style={miniWhiteboardBackgroundStyle(props)}
+    />
+  );
+});
+
 /**
  * One page slot. Far slots render only a frame; "live" slots (visible +-1)
  * mount the PDF canvas and the interactive annotation layer.
@@ -12537,16 +12550,16 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                 top: extension.displayTop * p.zoom,
                 width: p.pageW * p.zoom,
                 height: extension.displayHeight * p.zoom,
-                ...miniWhiteboardBackgroundStyle({
-                  template: extension.template,
-                  backgroundColor: extension.backgroundColor,
-                  lineColor: extension.lineColor,
-                  lineSpacing: extension.lineSpacing * p.zoom,
-                  lineOpacity: extension.lineOpacity,
-                  imageDataUrl: extension.backgroundImageDataUrl,
-                  imageFit: extension.backgroundImageFit,
-                }),
               }}>
+              <MiniWhiteboardBackground
+                template={extension.template}
+                backgroundColor={extension.backgroundColor}
+                lineColor={extension.lineColor}
+                lineSpacing={extension.lineSpacing * p.zoom}
+                lineOpacity={extension.lineOpacity}
+                imageDataUrl={extension.backgroundImageDataUrl}
+                imageFit={extension.backgroundImageFit}
+              />
               {extension.watermarkText && <span className="pointer-events-none absolute bottom-2 end-3 z-[2] select-none text-xs font-semibold text-slate-700/20">
                 {extension.watermarkText}
               </span>}

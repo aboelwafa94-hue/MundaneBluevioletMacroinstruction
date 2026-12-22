@@ -21,6 +21,13 @@ describe('toolbar dock space applies to reader surfaces', () => {
 });
 
 describe('docked Floating Bar reader insets', () => {
+  it('fits a side-docked PDF to the reader width without an extra normal-mode gap', async () => {
+    const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+    assert.match(workspace, /const hasSideDockedToolbar = toolbarReaderInsets\.left > 0 \|\| toolbarReaderInsets\.right > 0;/);
+    assert.match(workspace, /const horizontalInset = isFs \|\| hasSideDockedToolbar \? 0 : 24;/);
+    assert.match(workspace, /const horizontalFitInset = isFullscreenPptx \|\| hasSideDockedToolbar \? 0 : 24;/);
+  });
+
   it('reserves only the covered edge for each dock direction', () => {
     assert.deepEqual(computeToolbarReaderInsets({
       dock: 'top', reader, toolbar: { left: 0, top: 10, right: 1000, bottom: 72 },
