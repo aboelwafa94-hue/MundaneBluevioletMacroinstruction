@@ -35,6 +35,14 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), Math.max(min, max));
 }
 
+export function mapToolbarDragOffset(offset: number, sourceLength: number, targetLength: number): number {
+  const target = Math.max(0, Number.isFinite(targetLength) ? targetLength : 0);
+  const source = Math.max(0, Number.isFinite(sourceLength) ? sourceLength : 0);
+  if (source === 0) return target / 2;
+  const ratio = clamp(Number.isFinite(offset) ? offset / source : 0.5, 0, 1);
+  return ratio * target;
+}
+
 export function clampToolbarToBounds(input: {
   x: number;
   y: number;

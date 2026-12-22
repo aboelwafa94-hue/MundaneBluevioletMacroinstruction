@@ -128,6 +128,11 @@ test('Floating Bar uses an overlay drag line without adding toolbar height', () 
   assert.match(styles, /\.toolbar-grip-line-vertical\s*\{\s*width:\s*5px;\s*height:\s*30px;/);
 });
 
+test('full-width dock drag maps the grip point to the floating bar width', () => {
+  assert.match(component, /const edgeBounds = edgeFilled \? surface\?\.getBoundingClientRect\(\) \?\? r : r/);
+  assert.match(component, /mapToolbarDragOffset\(pointerOffsetX, edgeBounds\.width, floatingWidth\)/);
+});
+
 test('Floating Bar collapses to one draggable selected-tool icon and expands on tap', () => {
   assert.match(component, /data-testid="button-toolbar-expand"/);
   assert.match(component, /data-toolbar-selected-tool=\{selectedToolId\}/);

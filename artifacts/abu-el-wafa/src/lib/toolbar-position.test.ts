@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   clampToolbarToBounds,
+  mapToolbarDragOffset,
   normalizeToolbarPosition,
   resolveToolbarDragDrop,
   shouldExpandFloatingBarAfterDrop,
@@ -9,6 +10,14 @@ import {
   toolbarBottomObstructionOffset,
   toolbarPositionStyle,
 } from './toolbar-position';
+
+test('drag anchor scales with a full-width dock shrinking to floating width', () => {
+  assert.equal(mapToolbarDragOffset(500, 1_000, 420), 210);
+  assert.equal(mapToolbarDragOffset(0, 1_000, 420), 0);
+  assert.equal(mapToolbarDragOffset(1_000, 1_000, 420), 420);
+  assert.equal(mapToolbarDragOffset(1_200, 1_000, 420), 420);
+  assert.equal(mapToolbarDragOffset(500, 0, 420), 210);
+});
 
 test('compact toolbar coordinates remain inside the available screen after resizing', () => {
   assert.deepEqual(clampToolbarToBounds({

@@ -31,7 +31,7 @@ import {
 } from '@/lib/radial-color-actions.mjs';
 import { closedRadialDragDelta, closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { isEdgeRadialExpanded, radialEdgeHandleNudge, radialEdgeTuck } from '@/lib/edge-tuck';
-import { clampToolbarToBounds, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
+import { clampToolbarToBounds, mapToolbarDragOffset, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
 import { AnnotationEraserIcon, AnnotationPenIcon } from '@/components/annotation-tool-icons';
 import { QuickControlCenter, type QuickControlCenterProps } from '@/components/quick-control-center';
 import { MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
@@ -1716,8 +1716,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         Math.max(0, pb.width - 16),
       )
       : r.width;
-    const pointerOffsetX = e.clientX - r.left;
-    const offsetX = edgeFilled ? Math.min(Math.max(0, pointerOffsetX), floatingWidth) : pointerOffsetX;
+    const edgeBounds = edgeFilled ? surface?.getBoundingClientRect() ?? r : r;
+    const pointerOffsetX = e.clientX - edgeBounds.left;
+    const offsetX = edgeFilled
+      ? mapToolbarDragOffset(pointerOffsetX, edgeBounds.width, floatingWidth)
+      : pointerOffsetX;
     const startX = edgeFilled
       ? Math.max(0, Math.min(pb.width - floatingWidth, e.clientX - pb.left - offsetX))
       : r.left - pb.left;
