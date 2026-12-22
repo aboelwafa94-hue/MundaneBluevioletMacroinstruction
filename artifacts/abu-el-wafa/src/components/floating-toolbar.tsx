@@ -1651,7 +1651,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       if (element) resizeObserver?.observe(element);
     };
     const updateInsets = () => {
-      const bounds = rootRef.current?.getBoundingClientRect() ?? surface.getBoundingClientRect();
+      const bounds = surface.getBoundingClientRect();
       const centerX = bounds.left + bounds.width / 2;
       const hasVisibleRect = (rect: DOMRect) => rect.width > 0 && rect.height > 0
         && rect.bottom > bounds.top && rect.top < bounds.bottom;
@@ -1668,7 +1668,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     };
     resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
     observe(surface);
-    observe(rootRef.current);
     observe(leftControls);
     observe(rightControls);
     updateInsets();
@@ -2116,13 +2115,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           height: verticalSideDocked ? '100%' : undefined,
           width: topDockedMerged
             ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 0px) - var(--fullscreen-toolbar-right-reserve, 0px))'
-            : bottomDockedExpanded
-              ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 72px) - var(--fullscreen-toolbar-right-reserve, 72px))'
             : compactDockedExpanded ? '100%' : verticalScroll
             ? `min(${effectiveVerticalRailWidth}px, calc(100vw - 16px))`
             : horizontalScroll ? 'max-content' : undefined,
-          marginLeft: bottomDockedExpanded ? 'var(--fullscreen-toolbar-left-reserve, 72px)' : undefined,
-          marginRight: bottomDockedExpanded ? 'var(--fullscreen-toolbar-right-reserve, 72px)' : undefined,
           paddingInline: verticalSideDocked ? 6 : undefined,
           minHeight: verticalSideDocked ? 0 : undefined,
           maxHeight: verticalScroll
