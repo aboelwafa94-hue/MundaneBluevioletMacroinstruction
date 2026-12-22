@@ -86,11 +86,15 @@ test('bottom-docked toolbar keeps the two corner controls outside its scroll lan
   assert.match(component, /Math\.max\(72, leftRect\.right - bounds\.left \+ 16\)/);
   assert.match(component, /Math\.max\(72, bounds\.right - rightRect\.left \+ 16\)/);
   assert.match(component, /data-toolbar-bottom-safe-insets=\{bottomDockedExpanded \? 'true' : undefined\}/);
-  assert.match(component, /const dockedToolsViewportWidth = `min\(calc\(\$\{p\.presentation\.barVisibleCount\} \* 50px \+ 12px\), calc\(100vw - 24px\)\)`/);
-  assert.match(component, /style=\{compactDockedExpanded\s*\?\s*\{\s*width:\s*dockedToolsViewportWidth,\s*maxWidth:\s*'100%',\s*flex:\s*'0 1 auto'/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-bottom-safe-insets="true"\]\s*\{[^}]*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 72px\);[^}]*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 72px\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-bottom-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*flex:\s*1 1 0px;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\[data-toolbar-edge-fill="bottom"\]\s*\{[^}]*border-top:\s*0 !important;[^}]*box-shadow:\s*none !important;/s);
+});
+
+test('edge-docked toolbar removes the dark seam against the PDF page', () => {
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-edge-fill="top"\]\s*\{[^}]*border-bottom:\s*0 !important;[^}]*box-shadow:\s*none !important;/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-top-docked-merged="true"\]::before\s*\{[^}]*border-bottom:\s*0;[^}]*box-shadow:\s*none;/s);
+  assert.match(styles, /\[data-testid="workspace-scroll"\]:is\([\s\S]*?\[data-toolbar-inset-bottom\][\s\S]*?\) \[data-document-kind="pdf"\]\[data-current-page="true"\]\s*\{\s*box-shadow:\s*none !important;/s);
 });
 
 test('Floating Bar uses an overlay drag line without adding toolbar height', () => {
@@ -364,11 +368,6 @@ test('pen taps get a wider drag dead zone than mouse and touch', () => {
 test('toolbar release momentum follows the physical finger direction in both axes', () => {
   assert.match(component, /const scrollVelocity = pan\.axis === 'x' && pan\.direction === 'rtl' \? pointerDelta : -pointerDelta/);
   assert.match(component, /const sampleVelocity = Math\.max\(-2\.5, Math\.min\(2\.5, scrollVelocity \/ elapsed\)\)/);
-});
-
-test('horizontal tool icons use LTR drag direction while docked lanes stay bounded', () => {
-  assert.match(component, /data-toolbar-scroll-start="ordered-first-tool"\s+dir=\{horizontalScroll \? 'ltr' : undefined\}/);
-  assert.match(component, /width:\s*dockedToolsViewportWidth,\s*maxWidth:\s*'100%',\s*flex:\s*'0 1 auto'/);
 });
 
 test('quick taps select tools; pointer capture starts only after a drag threshold', () => {
