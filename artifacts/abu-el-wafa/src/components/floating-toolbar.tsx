@@ -1644,32 +1644,33 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const surface = surfaceRef.current;
     if (!bottomDockedExpanded || !surface) return;
     const portalHost = rootRef.current?.parentElement ?? surface.parentElement ?? document.body;
-    const leftControls = document.querySelector<HTMLElement>('[data-testid="fullscreen-reader-controls"]');
-    const rightControls = document.querySelector<HTMLElement>('[data-testid="fullscreen-page-counter"]');
     let resizeObserver: ResizeObserver | null = null;
-    const observe = (element: HTMLElement | null) => {
-      if (element) resizeObserver?.observe(element);
-    };
+    const observedControls = new Set<HTMLElement>();
     const updateInsets = () => {
       const bounds = surface.getBoundingClientRect();
       const centerX = bounds.left + bounds.width / 2;
       const hasVisibleRect = (rect: DOMRect) => rect.width > 0 && rect.height > 0
         && rect.bottom > bounds.top && rect.top < bounds.bottom;
+      const leftControls = document.querySelector<HTMLElement>('[data-testid="fullscreen-reader-controls"]');
+      const rightControls = document.querySelector<HTMLElement>('[data-testid="fullscreen-page-counter"]');
+      [leftControls, rightControls].forEach((element) => {
+        if (!element || observedControls.has(element)) return;
+        observedControls.add(element);
+        resizeObserver?.observe(element);
+      });
       const leftRect = leftControls?.getBoundingClientRect();
       const rightRect = rightControls?.getBoundingClientRect();
       const leftReserve = leftRect && hasVisibleRect(leftRect) && leftRect.left < centerX
-        ? Math.ceil(Math.max(72, leftRect.right - bounds.left + 16))
-        : 72;
+        ? Math.ceil(Math.max(80, leftRect.right - bounds.left + 24))
+        : 80;
       const rightReserve = rightRect && hasVisibleRect(rightRect) && rightRect.right > centerX
-        ? Math.ceil(Math.max(72, bounds.right - rightRect.left + 16))
-        : 72;
+        ? Math.ceil(Math.max(80, bounds.right - rightRect.left + 24))
+        : 80;
       surface.style.setProperty('--fullscreen-toolbar-left-reserve', `${Math.min(bounds.width / 2, leftReserve)}px`);
       surface.style.setProperty('--fullscreen-toolbar-right-reserve', `${Math.min(bounds.width / 2, rightReserve)}px`);
     };
     resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
-    observe(surface);
-    observe(leftControls);
-    observe(rightControls);
+    resizeObserver?.observe(surface);
     updateInsets();
     const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(updateInsets);
     mutations?.observe(portalHost, { childList: true, subtree: true });
