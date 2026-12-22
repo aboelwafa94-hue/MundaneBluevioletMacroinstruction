@@ -1647,7 +1647,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     let resizeObserver: ResizeObserver | null = null;
     const observedControls = new Set<HTMLElement>();
     const updateInsets = () => {
-      const bounds = surface.getBoundingClientRect();
+      const bounds = rootRef.current?.getBoundingClientRect() ?? surface.getBoundingClientRect();
       const centerX = bounds.left + bounds.width / 2;
       const hasVisibleRect = (rect: DOMRect) => rect.width > 0 && rect.height > 0
         && rect.bottom > bounds.top && rect.top < bounds.bottom;
@@ -1661,16 +1661,17 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const leftRect = leftControls?.getBoundingClientRect();
       const rightRect = rightControls?.getBoundingClientRect();
       const leftReserve = leftRect && hasVisibleRect(leftRect) && leftRect.left < centerX
-        ? Math.ceil(Math.max(112, leftRect.right - bounds.left + 32))
-        : 112;
+        ? Math.ceil(Math.max(72, leftRect.right - bounds.left + 16))
+        : 72;
       const rightReserve = rightRect && hasVisibleRect(rightRect) && rightRect.right > centerX
-        ? Math.ceil(Math.max(112, bounds.right - rightRect.left + 32))
-        : 112;
+        ? Math.ceil(Math.max(72, bounds.right - rightRect.left + 16))
+        : 72;
       surface.style.setProperty('--fullscreen-toolbar-left-reserve', `${Math.min(bounds.width / 2, leftReserve)}px`);
       surface.style.setProperty('--fullscreen-toolbar-right-reserve', `${Math.min(bounds.width / 2, rightReserve)}px`);
     };
     resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
     resizeObserver?.observe(surface);
+    if (rootRef.current) resizeObserver?.observe(rootRef.current);
     updateInsets();
     const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(updateInsets);
     mutations?.observe(portalHost, { childList: true, subtree: true });
@@ -2064,6 +2065,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       data-toolbar-theme={toolbarTheme}
       data-toolbar-paper-dock={paperDocked ? 'true' : undefined}
       data-top-docked-merged={topDockedMerged ? 'true' : undefined}
+      data-bottom-docked-merged={bottomDockedExpanded ? 'true' : undefined}
       data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
       data-animation-speed={p.presentation.animationSpeed}
       data-toolbar-dock={dock}
@@ -2119,9 +2121,13 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           height: verticalSideDocked ? '100%' : undefined,
           width: topDockedMerged
             ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 0px) - var(--fullscreen-toolbar-right-reserve, 0px))'
+            : bottomDockedExpanded
+              ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 72px) - var(--fullscreen-toolbar-right-reserve, 72px))'
             : compactDockedExpanded ? '100%' : verticalScroll
             ? `min(${effectiveVerticalRailWidth}px, calc(100vw - 16px))`
             : horizontalScroll ? 'max-content' : undefined,
+          marginLeft: bottomDockedExpanded ? 'var(--fullscreen-toolbar-left-reserve, 72px)' : undefined,
+          marginRight: bottomDockedExpanded ? 'var(--fullscreen-toolbar-right-reserve, 72px)' : undefined,
           paddingInline: verticalSideDocked ? 6 : undefined,
           minHeight: verticalSideDocked ? 0 : undefined,
           maxHeight: verticalScroll

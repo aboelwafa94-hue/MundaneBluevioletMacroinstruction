@@ -79,21 +79,26 @@ test('side-docked compact bar fills the usable height below and above page contr
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\] \.toolbar-action\s*\{[^}]*color:\s*hsl\(220 30% 28%\)/s);
 });
 
-test('bottom-docked toolbar keeps the two corner controls outside its scroll lane and blends into the page', () => {
+test('bottom dock matches the top dock: full-width background with an inset tool lane', () => {
   assert.match(component, /const bottomDockedExpanded = compactScroll && dock === 'bottom' && !p\.state\.collapsed && !drag/);
   assert.match(component, /querySelector<HTMLElement>\('\[data-testid="fullscreen-reader-controls"\]'\)/);
   assert.match(component, /querySelector<HTMLElement>\('\[data-testid="fullscreen-page-counter"\]'\)/);
-  assert.match(component, /Math\.max\(112, leftRect\.right - bounds\.left \+ 32\)/);
-  assert.match(component, /Math\.max\(112, bounds\.right - rightRect\.left \+ 32\)/);
+  assert.match(component, /Math\.max\(72, leftRect\.right - bounds\.left \+ 16\)/);
+  assert.match(component, /Math\.max\(72, bounds\.right - rightRect\.left \+ 16\)/);
   assert.match(component, /const leftControls = document\.querySelector<HTMLElement>\('\[data-testid="fullscreen-reader-controls"\]'\)/);
   assert.match(component, /const rightControls = document\.querySelector<HTMLElement>\('\[data-testid="fullscreen-page-counter"\]'\)/);
-  assert.match(component, /const bounds = surface\.getBoundingClientRect\(\)/);
+  assert.match(component, /const bounds = rootRef\.current\?\.getBoundingClientRect\(\) \?\? surface\.getBoundingClientRect\(\)/);
   assert.match(component, /compactDockedExpanded \? '100%'/);
+  assert.match(component, /data-bottom-docked-merged=\{bottomDockedExpanded \? 'true' : undefined\}/);
+  assert.match(component, /bottomDockedExpanded\s*\?\s*'calc\(100% - var\(--fullscreen-toolbar-left-reserve, 72px\) - var\(--fullscreen-toolbar-right-reserve, 72px\)\)'/);
+  assert.match(component, /marginLeft:\s*bottomDockedExpanded \? 'var\(--fullscreen-toolbar-left-reserve, 72px\)'/);
+  assert.match(component, /marginRight:\s*bottomDockedExpanded \? 'var\(--fullscreen-toolbar-right-reserve, 72px\)'/);
   assert.match(component, /data-toolbar-bottom-safe-insets=\{bottomDockedExpanded \? 'true' : undefined\}/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-edge-fill\]\s*\{[^}]*width:\s*100%;/s);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-edge-fill="bottom"\]\s*\{[^}]*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 112px\);[^}]*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 112px\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-bottom-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*flex:\s*1 1 0px;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\[data-toolbar-edge-fill="bottom"\]\s*\{[^}]*border-top:\s*0 !important;[^}]*border-radius:\s*0 !important;[^}]*box-shadow:\s*none !important;/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-bottom-docked-merged="true"\]::before\s*\{[^}]*inset:\s*0;[^}]*background:\s*hsl\(0 0% 100% \/ \.98\);/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-bottom-docked-merged="true"\] \.toolbar-surface\s*\{[^}]*background:\s*transparent !important;[^}]*pointer-events:\s*auto;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-edge-fill="bottom"\] \.toolbar-grip-line-horizontal\s*\{\s*opacity:\s*0;/);
 });
 

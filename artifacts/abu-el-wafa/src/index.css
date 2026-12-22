@@ -2746,10 +2746,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   max-width: 100%;
   flex: 1 1 0px;
 }
-.toolbar-surface.floating-bar-capsule[data-toolbar-edge-fill="bottom"] {
-  padding-left: var(--fullscreen-toolbar-left-reserve, 112px);
-  padding-right: var(--fullscreen-toolbar-right-reserve, 112px);
-}
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-top-utility-controls"] button,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="fullscreen-right-utility-controls"] button,
 :root:has(.toolbar-surface[data-fullscreen-top-merged="true"]) [data-testid="button-fullscreen-toggle-pinned"],
@@ -3003,6 +2999,33 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-top: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
+}
+.floating-toolbar-root[data-bottom-docked-merged="true"] {
+  isolation: isolate;
+  pointer-events: none;
+}
+.floating-toolbar-root[data-bottom-docked-merged="true"]::before {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background: hsl(0 0% 100% / .98);
+  content: "";
+  pointer-events: none;
+}
+.floating-toolbar-root[data-bottom-docked-merged="true"] .toolbar-surface {
+  position: relative;
+  z-index: 1;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  pointer-events: auto;
+}
+.floating-toolbar-root[data-bottom-docked-merged="true"] .toolbar-floating-grip {
+  z-index: 2;
+  pointer-events: auto;
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-edge-fill="bottom"] .toolbar-grip-line-horizontal {
   opacity: 0;
