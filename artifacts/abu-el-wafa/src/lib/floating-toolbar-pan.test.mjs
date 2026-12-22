@@ -359,8 +359,8 @@ test('pen taps get a wider drag dead zone than mouse and touch', () => {
     'toolbarPanPosition uses the pointer-aware threshold');
 });
 
-test('RTL toolbar release momentum follows the same direction as the finger drag', () => {
-  assert.match(component, /const scrollVelocity = pan\.direction === 'rtl' \? pointerDelta : -pointerDelta/);
+test('toolbar release momentum follows the physical finger direction in both axes', () => {
+  assert.match(component, /const scrollVelocity = -pointerDelta/);
   assert.match(component, /const sampleVelocity = Math\.max\(-2\.5, Math\.min\(2\.5, scrollVelocity \/ elapsed\)\)/);
 });
 
