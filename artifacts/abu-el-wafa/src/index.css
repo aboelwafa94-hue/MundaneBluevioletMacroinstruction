@@ -2740,10 +2740,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   max-width: 100%;
   flex: 1 1 0px;
 }
-.toolbar-surface.floating-bar-capsule[data-toolbar-bottom-safe-insets="true"] {
-  padding-left: var(--fullscreen-toolbar-left-reserve, 72px);
-  padding-right: var(--fullscreen-toolbar-right-reserve, 72px);
-}
 .toolbar-surface.floating-bar-capsule[data-toolbar-bottom-safe-insets="true"] .toolbar-tools-viewport:not(.toolbar-vertical-scroll) {
   width: 0;
   min-width: 0;
@@ -3001,8 +2997,11 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-paper-dock="true"][data-toolbar-edge-fill="bottom"] {
   border-top: 0 !important;
-  border-radius: 0 !important;
+  border-radius: 16px 16px 0 0 !important;
   box-shadow: none !important;
+}
+.toolbar-surface.floating-bar-capsule[data-toolbar-edge-fill="bottom"] .toolbar-grip-line-horizontal {
+  opacity: 0;
 }
 [data-testid="workspace-scroll"]:is(
   [data-toolbar-inset-top],
