@@ -33,9 +33,9 @@ test('compact toolbar uses a floating one-row horizontal viewport without shrink
   assert.match(component, /floating-toolbar-root[^"]*absolute/);
   assert.match(component, /toolbar-action relative shrink-0 size-8/);
   assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*overflow-x:\s*auto/s);
-  assert.match(css, /\.toolbar-surface\.toolbar-pan-gesture-surface\[data-toolbar-scroll-axis="x"\]\s*\{[^}]*touch-action:\s*pan-x/s);
-  assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*touch-action:\s*pan-x/s);
-  assert.match(component, /event\.pointerType === 'touch' && element\?\.closest\('\[data-testid="toolbar-scroll-viewport"\]'\)\) return/);
+  assert.match(css, /\.toolbar-surface\.toolbar-pan-gesture-surface\s*\{[^}]*touch-action:\s*none/s);
+  assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*touch-action:\s*none/s);
+  assert.match(component, /event\.currentTarget\.setPointerCapture\(event\.pointerId\)/);
   assert.match(css, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll\s*\{[^}]*overflow-y:\s*auto;[^}]*touch-action:\s*pan-y/s);
   assert.match(css, /touch-action:\s*none/);
   assert.match(css, /\.toolbar-horizontal-scroll\s*\{[^}]*scrollbar-width:\s*none/s);

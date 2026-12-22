@@ -11,12 +11,11 @@ const modern3DAssets = await readFile(resolve(import.meta.dirname, './radial-mod
 const floatingBar3DAssets = await readFile(resolve(import.meta.dirname, './floating-bar-3d-assets.ts'), 'utf8');
 const styles = await readFile(resolve(import.meta.dirname, '../index.css'), 'utf8');
 
-test('Floating Bar can pan from tool buttons on touch without turning a drag into a click', () => {
+test('Floating Bar uses one captured pointer-pan path for both scroll directions', () => {
   assert.match(component, /allowInteractiveTargets:\s*true,\s*allowTouch:\s*true/);
-  assert.match(component, /event\.pointerType === 'touch' && element\?\.closest\('\[data-testid="toolbar-scroll-viewport"\]'\)\) return/,
-    'touch drags inside the tool lane should use native scrolling and momentum');
-  assert.match(styles, /\.toolbar-surface\.toolbar-pan-gesture-surface\[data-toolbar-scroll-axis="x"\]\s*\{[^}]*touch-action:\s*pan-x/s);
-  assert.match(styles, /\.toolbar-surface\.toolbar-pan-gesture-surface\[data-toolbar-scroll-axis="y"\]\s*\{[^}]*touch-action:\s*pan-y/s);
+  assert.match(component, /event\.currentTarget\.setPointerCapture\(event\.pointerId\)/);
+  assert.doesNotMatch(component, /viewport\.setPointerCapture\(event\.pointerId\)/);
+  assert.match(styles, /\.toolbar-surface\.toolbar-pan-gesture-surface\s*\{[^}]*touch-action:\s*none/s);
   assert.match(component, /suppressToolbarClickRef\.current = true/);
   assert.match(component, /onClickCapture=\{suppressToolbarClick\}/);
   assert.match(component, /const startToolbarMomentum = \(viewport: HTMLDivElement, axis: 'x' \| 'y', initialVelocity: number\)/);
@@ -373,8 +372,8 @@ test('quick taps select tools; pointer capture starts only after a drag threshol
   const pointerMoveHandler = component.slice(pointerMoveStart, pointerMoveEnd);
   assert.ok(pointerDownStart >= 0 && pointerMoveStart > pointerDownStart);
   assert.doesNotMatch(pointerDownHandler, /setPointerCapture/);
-  assert.match(pointerMoveHandler, /if \(!pan\.dragging && isDragging\) \{\s*pan\.dragging = true;\s*setToolbarPanning\(true\);\s*try \{\s*if \(pan\.axis === 'x'\) viewport\.setPointerCapture\(event\.pointerId\);\s*else event\.currentTarget\.setPointerCapture\(event\.pointerId\);/);
-  assert.match(pointerMoveHandler, /catch \{\s*if \(pan\.axis === 'x'\) \{\s*try \{ event\.currentTarget\.setPointerCapture\(event\.pointerId\);/);
+  assert.match(pointerMoveHandler, /if \(!pan\.dragging && isDragging\) \{\s*pan\.dragging = true;\s*setToolbarPanning\(true\);\s*try \{\s*event\.currentTarget\.setPointerCapture\(event\.pointerId\);/);
+  assert.match(pointerMoveHandler, /catch \{\s*\/\* Synthetic pointers may not support capture\. \*\//);
 });
 
 test('light Modern 3D Floating Bar keeps tool icons, drag grip and shortcut access visible', () => {

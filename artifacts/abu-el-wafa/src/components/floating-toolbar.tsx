@@ -1343,11 +1343,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const target = event.target;
     const element = target instanceof Element ? target : null;
     const isScrollHandle = Boolean(element?.closest('[data-toolbar-scroll-handle]'));
-    // Let the browser handle touch scrolling that starts in the tool lane. Its
-    // native compositor scroll and fling are smoother than a JS pointer loop.
-    // Fixed controls remain on the custom path so a swipe from them can still
-    // move the tools beneath the bar.
-    if (event.pointerType === 'touch' && element?.closest('[data-testid="toolbar-scroll-viewport"]')) return;
     // Swatches are draggable to reorder the palette with a mouse; touch and pen swipes that start on one must still scroll the bar.
     if (event.pointerType === 'mouse' && element?.closest('[data-floating-bar-color-index]')) return;
     if (element?.closest('.toolbar-horizontal-fixed-grip')) return;
@@ -1406,17 +1401,15 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         ? pan.velocityPxPerMs * 0.65 + sampleVelocity * 0.35
         : sampleVelocity;
     }
-    // Let the horizontal scroller own its drag; keep the vertical rail's existing capture path.
+    // Use the same surface-level capture path for both axes. This keeps
+    // horizontal touch drags independent of native scroller gesture handling.
     if (!pan.dragging && isDragging) {
       pan.dragging = true;
       setToolbarPanning(true);
       try {
-        if (pan.axis === 'x') viewport.setPointerCapture(event.pointerId);
-        else event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.setPointerCapture(event.pointerId);
       } catch {
-        if (pan.axis === 'x') {
-          try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic pointers may not support capture. */ }
-        }
+        /* Synthetic pointers may not support capture. */
       }
     }
     if (!isDragging) return;
@@ -2100,7 +2093,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         data-shared-pane-top-merged={sharedPaneNormalTopDocked ? 'true' : undefined}
         data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
         data-toolbar-scrollable={compactScroll}
-        data-toolbar-scroll-axis={verticalScroll ? 'y' : 'x'}
         data-toolbar-panning={toolbarPanning}
         onPointerDown={onToolbarScrollPointerDown}
         onPointerMove={onToolbarScrollPointerMove}
