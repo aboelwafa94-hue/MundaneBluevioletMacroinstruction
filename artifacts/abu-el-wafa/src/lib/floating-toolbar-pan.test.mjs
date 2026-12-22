@@ -63,18 +63,28 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   assert.match(component, /\{verticalScroll && gripControl\('toolbar-vertical-fixed-grip'\)\}/);
 });
 
-test('side-docked compact bar fills the usable height below and above page controls', () => {
+test('side docks extend to the edge and inset tools between corner controls', () => {
   assert.match(component, /const verticalSideDocked = verticalScroll && !drag && \(dock === 'left' \|\| dock === 'right'\)/);
-  assert.match(component, /const sideDockControlInset = 72/);
-  assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: sideDockControlInset,\s*bottom: sideDockControlInset,\s*transform: 'none'\s*\}/);
+  assert.match(component, /verticalSideDocked\s*\?\s*\{\s*top: 0,\s*bottom: 0,\s*transform: 'none'\s*\}/);
+  assert.match(component, /data-side-docked-merged=\{verticalSideDocked \? dock : undefined\}/);
+  assert.match(component, /const bounds = root\.getBoundingClientRect\(\)/);
+  assert.match(component, /'\[data-testid=\"fullscreen-top-utility-controls\"\]'/);
+  assert.match(component, /'\[data-testid=\"fullscreen-reader-controls\"\]'/);
+  assert.match(component, /Math\.max\(72, \.\.\.topRects\.map\(\(rect\) => rect\.bottom - bounds\.top \+ 16\)\)/);
+  assert.match(component, /Math\.max\(72, \.\.\.bottomRects\.map\(\(rect\) => bounds\.bottom - rect\.top \+ 16\)\)/);
+  assert.match(component, /height: verticalSideDocked\s*\?\s*'calc\(100% - var\(--toolbar-side-top-reserve, 72px\) - var\(--toolbar-side-bottom-reserve, 72px\)\)'/);
+  assert.match(component, /marginTop: verticalSideDocked \? 'var\(--toolbar-side-top-reserve, 72px\)'/);
+  assert.match(component, /marginBottom: verticalSideDocked \? 'var\(--toolbar-side-bottom-reserve, 72px\)'/);
   assert.match(component, /root\.style\.setProperty\('--floating-bar-side-width', p\.presentation\.floatingBarIconStyle === 'modern3d' \? '52px' : '64px'\)/);
   assert.match(component, /data-toolbar-paper-dock=\{paperDocked \? 'true' : undefined\}/);
   assert.match(component, /paddingInline: verticalSideDocked \? 6 : undefined/);
-  assert.match(component, /height: verticalSideDocked \? '100%' : undefined/);
   assert.match(component, /maxHeight: verticalScroll\s*\?\s*verticalSideDocked \? '100%' : `min/);
   assert.match(styles, /html\[data-floating-bar-side="left"\]::before,[\s\S]*?position:\s*fixed;[^}]*top:\s*0;[^}]*bottom:\s*0;[^}]*width:\s*var\(--floating-bar-side-width, 64px\);/s);
   assert.match(styles, /html\[data-floating-bar-side="left"\]::before\s*\{[^}]*left:\s*0;[^}]*border-right:\s*1px solid/s);
   assert.match(styles, /html\[data-floating-bar-side="right"\]::before\s*\{[^}]*right:\s*0;[^}]*border-left:\s*1px solid/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-side-docked-merged="left"\],\s*\.floating-toolbar-root\[data-side-docked-merged="right"\]\s*\{[^}]*pointer-events:\s*none;/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-side-docked-merged="left"\] \.toolbar-surface,[\s\S]*?background:\s*transparent !important;[^}]*pointer-events:\s*auto;/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-side-docked-merged="left"\] \.toolbar-floating-grip,[\s\S]*?pointer-events:\s*auto;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\s*\{[^}]*background:\s*hsl\(0 0% 100% \/ \.98\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\] \.toolbar-action\s*\{[^}]*color:\s*hsl\(220 30% 28%\)/s);
 });

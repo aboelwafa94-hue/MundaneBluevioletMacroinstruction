@@ -1686,6 +1686,63 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     };
   }, [bottomDockedExpanded]);
 
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    const root = rootRef.current;
+    if (!verticalSideDocked || !surface || !root) return;
+    const portalHost = root.parentElement ?? surface.parentElement ?? document.body;
+    let resizeObserver: ResizeObserver | null = null;
+    const observedControls = new Set<HTMLElement>();
+    const topControlSelectors = [
+      '[data-testid="fullscreen-top-utility-controls"]',
+      '[data-testid="fullscreen-right-utility-controls"]',
+      '[data-testid="button-pptx-actions"]',
+      '[data-testid="button-primary-pdf-fullscreen"]',
+      '[data-testid="button-fullscreen-floating-toggle"]',
+      '[data-testid="button-header-fullscreen"]',
+      '[data-testid="button-toggle-main-toolbar"]',
+      '[data-testid="main-document-toolbar"]',
+    ];
+    const bottomControlSelectors = [
+      '[data-testid="fullscreen-reader-controls"]',
+      '[data-testid="fullscreen-page-counter"]',
+    ];
+    const updateInsets = () => {
+      const bounds = root.getBoundingClientRect();
+      const controlsFor = (selectors: string[]) => selectors
+        .flatMap((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector)));
+      const topControls = controlsFor(topControlSelectors);
+      const bottomControls = controlsFor(bottomControlSelectors);
+      [...topControls, ...bottomControls].forEach((element) => {
+        if (observedControls.has(element)) return;
+        observedControls.add(element);
+        resizeObserver?.observe(element);
+      });
+      const intersectsRail = (rect: DOMRect) => rect.width > 0 && rect.height > 0
+        && rect.right > bounds.left && rect.left < bounds.right;
+      const topRects = topControls.map((element) => element.getBoundingClientRect()).filter(intersectsRail);
+      const bottomRects = bottomControls.map((element) => element.getBoundingClientRect()).filter(intersectsRail);
+      const topReserve = Math.max(72, ...topRects.map((rect) => rect.bottom - bounds.top + 16));
+      const bottomReserve = Math.max(72, ...bottomRects.map((rect) => bounds.bottom - rect.top + 16));
+      surface.style.setProperty('--toolbar-side-top-reserve', `${Math.min(bounds.height / 2, Math.ceil(topReserve))}px`);
+      surface.style.setProperty('--toolbar-side-bottom-reserve', `${Math.min(bounds.height / 2, Math.ceil(bottomReserve))}px`);
+    };
+    resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
+    resizeObserver?.observe(root);
+    resizeObserver?.observe(surface);
+    updateInsets();
+    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(updateInsets);
+    mutations?.observe(portalHost, { childList: true, subtree: true });
+    window.addEventListener('resize', updateInsets);
+    return () => {
+      resizeObserver?.disconnect();
+      mutations?.disconnect();
+      window.removeEventListener('resize', updateInsets);
+      surface.style.removeProperty('--toolbar-side-top-reserve');
+      surface.style.removeProperty('--toolbar-side-bottom-reserve');
+    };
+  }, [verticalSideDocked]);
+
   /* ---------- drag & snap ---------- */
   const onGripDown = (e: GripPointerStart) => {
     if (p.presentation.locked) return;
@@ -1866,14 +1923,13 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const compactDockedExpanded = compactDockedHorizontal && !p.state.collapsed && !drag;
   const compactCollapsedEdge = compactDockedHorizontal && p.state.collapsed && !drag;
   const effectiveVerticalRailWidth = verticalSideDocked ? sideDockRailWidth : verticalRailWidth;
-  const sideDockControlInset = 72;
   const compactFlushStyle: CSSProperties = p.state.style !== 'compact' || drag ? {} : dock === 'top'
     ? { top: 0, bottom: 'auto' }
     : dock === 'bottom' ? { bottom: 0, top: 'auto' }
       : dock === 'left' ? { left: 0, right: 'auto' }
         : dock === 'right' ? { right: 0, left: 'auto' } : {};
   const compactVerticalSideStyle: CSSProperties = verticalSideDocked
-    ? { top: sideDockControlInset, bottom: sideDockControlInset, transform: 'none' }
+    ? { top: 0, bottom: 0, transform: 'none' }
     : {};
   const pos = {
     ...toolbarPositionStyle(p.state, p.fullscreen, drag),
@@ -2089,6 +2145,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       data-toolbar-theme={toolbarTheme}
       data-toolbar-paper-dock={paperDocked ? 'true' : undefined}
       data-top-docked-merged={topDockedMerged ? 'true' : undefined}
+      data-side-docked-merged={verticalSideDocked ? dock : undefined}
       data-bottom-docked-merged={bottomDockedExpanded ? 'true' : undefined}
       data-floating-bar-icon-style={p.state.style === 'compact' ? p.presentation.floatingBarIconStyle : undefined}
       data-animation-speed={p.presentation.animationSpeed}
@@ -2142,7 +2199,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           maxWidth: compactDockedExpanded ? '100%' : horizontalScroll
             ? `min(calc(${p.presentation.barVisibleCount} * ${dock === 'float' || (drag && compactDockedHorizontal) ? 46 : 50}px + ${dock === 'float' || (drag && compactDockedHorizontal) ? 150 : 180}px), calc(100vw - 24px))`
             : verticalScroll ? `min(${effectiveVerticalRailWidth}px, calc(100vw - 16px))` : undefined,
-          height: verticalSideDocked ? '100%' : undefined,
+          height: verticalSideDocked
+            ? 'calc(100% - var(--toolbar-side-top-reserve, 72px) - var(--toolbar-side-bottom-reserve, 72px))'
+            : undefined,
+          marginTop: verticalSideDocked ? 'var(--toolbar-side-top-reserve, 72px)' : undefined,
+          marginBottom: verticalSideDocked ? 'var(--toolbar-side-bottom-reserve, 72px)' : undefined,
           width: topDockedMerged
             ? 'calc(100% - var(--fullscreen-toolbar-left-reserve, 0px) - var(--fullscreen-toolbar-right-reserve, 0px))'
             : bottomDockedExpanded
