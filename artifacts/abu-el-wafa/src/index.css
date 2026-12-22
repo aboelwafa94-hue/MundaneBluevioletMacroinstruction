@@ -1241,13 +1241,23 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
-  touch-action: none;
+  touch-action: pan-x;
   scrollbar-width: none;
   cursor: grab;
 }
 .toolbar-surface.toolbar-pan-gesture-surface {
-  touch-action: none;
+  touch-action: auto;
   cursor: grab;
+}
+.toolbar-surface.toolbar-pan-gesture-surface[data-toolbar-scroll-axis="x"] {
+  touch-action: pan-x;
+}
+.toolbar-surface.toolbar-pan-gesture-surface[data-toolbar-scroll-axis="y"] {
+  touch-action: pan-y;
+}
+.toolbar-surface.toolbar-pan-gesture-surface [data-testid="toolbar-fixed-controls"],
+.toolbar-surface.toolbar-pan-gesture-surface [data-toolbar-scroll-handle] {
+  touch-action: none;
 }
 .toolbar-surface.toolbar-pan-gesture-surface[data-toolbar-panning="true"] {
   cursor: grabbing;

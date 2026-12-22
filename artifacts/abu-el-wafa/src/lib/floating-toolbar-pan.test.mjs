@@ -13,6 +13,10 @@ const styles = await readFile(resolve(import.meta.dirname, '../index.css'), 'utf
 
 test('Floating Bar can pan from tool buttons on touch without turning a drag into a click', () => {
   assert.match(component, /allowInteractiveTargets:\s*true,\s*allowTouch:\s*true/);
+  assert.match(component, /event\.pointerType === 'touch' && element\?\.closest\('\[data-testid="toolbar-scroll-viewport"\]'\)\) return/,
+    'touch drags inside the tool lane should use native scrolling and momentum');
+  assert.match(styles, /\.toolbar-surface\.toolbar-pan-gesture-surface\[data-toolbar-scroll-axis="x"\]\s*\{[^}]*touch-action:\s*pan-x/s);
+  assert.match(styles, /\.toolbar-surface\.toolbar-pan-gesture-surface\[data-toolbar-scroll-axis="y"\]\s*\{[^}]*touch-action:\s*pan-y/s);
   assert.match(component, /suppressToolbarClickRef\.current = true/);
   assert.match(component, /onClickCapture=\{suppressToolbarClick\}/);
   assert.match(component, /const startToolbarMomentum = \(viewport: HTMLDivElement, axis: 'x' \| 'y', initialVelocity: number\)/);
@@ -49,14 +53,13 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   assert.match(component, /toolbar-fixed-controls[\s\S]*?toolbar-horizontal-fixed-mode/);
   assert.match(component, /toolbar-fixed-controls[\s\S]*?button-presenter-pointer/);
   assert.match(component, /data-testid="floating-bar-surface"[\s\S]*?onPointerDown=\{onToolbarScrollPointerDown\}/);
-  assert.ok(component.indexOf('data-testid="toolbar-fixed-controls"') < component.indexOf('data-testid="toolbar-scroll-viewport'));
+  const fixedControlsStart = component.indexOf('data-testid="toolbar-fixed-controls"');
+  const viewportStart = component.indexOf('data-testid="toolbar-scroll-viewport"', fixedControlsStart);
+  assert.ok(fixedControlsStart >= 0 && viewportStart > fixedControlsStart);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.floating-bar-palette\s*\{[^}]*grid-template-columns:\s*repeat\(1, 18px\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-scroll \.floating-bar-palette\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*nowrap;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.toolbar-compact-width\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-shell \.toolbar-fixed-controls \.relative\.flex\.items-center[\s\S]*?flex-direction:\s*column/s);
-  const fixedControlsStart = component.indexOf('data-testid="toolbar-fixed-controls"');
-  const viewportStart = component.indexOf('data-testid="toolbar-scroll-viewport"');
-  assert.ok(fixedControlsStart >= 0 && viewportStart > fixedControlsStart);
   assert.doesNotMatch(component.slice(fixedControlsStart, viewportStart), /verticalScroll && gripControl/);
   assert.match(component, /\{verticalScroll && gripControl\('toolbar-vertical-fixed-grip'\)\}/);
 });
