@@ -1173,6 +1173,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const dragInfo = useRef<{
     ox: number; oy: number; pw: number; ph: number; w: number; h: number; boundsHeight: number; px: number; py: number;
     startX: number; startY: number; x: number; y: number; moved: boolean; collapsedFloatingBar: boolean;
+    edgeFilled: boolean; edgePointerOffsetX: number; edgeSourceWidth: number; lastPointerX: number; lastPointerY: number;
     radialDragMetrics?: RadialDragMetrics;
   } | null>(null);
   const { dock } = p.state;
@@ -1733,14 +1734,37 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       px: pb.left, py: pb.top,
       startX: e.clientX, startY: e.clientY, x: startX, y: r.top - pb.top, moved: false,
       collapsedFloatingBar: p.state.style === 'compact' && p.state.collapsed,
+      edgeFilled, edgePointerOffsetX: pointerOffsetX, edgeSourceWidth: edgeBounds.width,
+      lastPointerX: e.clientX, lastPointerY: e.clientY,
       radialDragMetrics: e.radialDragMetrics,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
     setFly(null);
     setDrag({ x: startX, y: r.top - pb.top });
   };
+  useLayoutEffect(() => {
+    const d = dragInfo.current;
+    const root = rootRef.current;
+    if (!drag || !d?.edgeFilled || !root) return;
+    const measured = root.getBoundingClientRect();
+    if (measured.width <= 0 || measured.height <= 0) return;
+
+    d.w = measured.width;
+    d.h = measured.height;
+    d.boundsHeight = measured.height + (horizontalScroll && !p.state.collapsed ? 30 : 0);
+    d.ox = mapToolbarDragOffset(d.edgePointerOffsetX, d.edgeSourceWidth, measured.width);
+    const minX = d.radialDragMetrics ? 8 - d.px : 0;
+    const maxX = d.radialDragMetrics ? window.innerWidth - d.px - d.w - 8 : d.pw - d.w;
+    d.x = Math.max(minX, Math.min(maxX, d.lastPointerX - d.px - d.ox));
+    d.y = Math.max(0, Math.min(d.ph - d.boundsHeight, d.lastPointerY - d.py - d.oy));
+    root.style.left = `${d.x}px`;
+    root.style.top = `${d.y}px`;
+    if (drag.x !== d.x || drag.y !== d.y) setDrag({ x: d.x, y: d.y });
+  }, [drag, horizontalScroll, p.state.collapsed]);
   const onGripMove = (e: React.PointerEvent) => {
     const d = dragInfo.current; if (!d) return;
+    d.lastPointerX = e.clientX;
+    d.lastPointerY = e.clientY;
     if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) > 5) d.moved = true;
     const minX = d.radialDragMetrics ? 8 - d.px : 0;
     const maxX = d.radialDragMetrics ? window.innerWidth - d.px - d.w - 8 : d.pw - d.w;

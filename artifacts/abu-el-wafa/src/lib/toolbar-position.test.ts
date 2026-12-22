@@ -13,6 +13,7 @@ import {
 
 test('drag anchor scales with a full-width dock shrinking to floating width', () => {
   assert.equal(mapToolbarDragOffset(500, 1_000, 420), 210);
+  assert.equal(mapToolbarDragOffset(500, 1_000, 280), 140);
   assert.equal(mapToolbarDragOffset(0, 1_000, 420), 0);
   assert.equal(mapToolbarDragOffset(1_000, 1_000, 420), 420);
   assert.equal(mapToolbarDragOffset(1_200, 1_000, 420), 420);

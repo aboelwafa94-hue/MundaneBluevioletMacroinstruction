@@ -141,6 +141,15 @@ test('full-width dock drag maps the grip point to the floating bar width', () =>
   assert.match(component, /mapToolbarDragOffset\(pointerOffsetX, edgeBounds\.width, floatingWidth\)/);
 });
 
+test('edge-docked drag corrects its anchor to the measured floating width before paint', () => {
+  assert.match(component, /edgeFilled: boolean; edgePointerOffsetX: number; edgeSourceWidth: number; lastPointerX: number; lastPointerY: number/);
+  assert.match(component, /const measured = root\.getBoundingClientRect\(\)/);
+  assert.match(component, /d\.w = measured\.width/);
+  assert.match(component, /d\.ox = mapToolbarDragOffset\(d\.edgePointerOffsetX, d\.edgeSourceWidth, measured\.width\)/);
+  assert.match(component, /d\.x = Math\.max\(minX, Math\.min\(maxX, d\.lastPointerX - d\.px - d\.ox\)\)/);
+  assert.match(component, /root\.style\.left = `\$\{d\.x\}px`/);
+});
+
 test('Floating Bar collapses to one draggable selected-tool icon and expands on tap', () => {
   assert.match(component, /data-testid="button-toolbar-expand"/);
   assert.match(component, /data-toolbar-selected-tool=\{selectedToolId\}/);
