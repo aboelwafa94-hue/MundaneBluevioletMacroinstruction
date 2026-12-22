@@ -1387,7 +1387,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const now = Number.isFinite(event.timeStamp) ? event.timeStamp : performance.now();
     const elapsed = Math.max(1, now - pan.lastAt);
     const pointerDelta = coordinate - pan.lastCoordinate;
-    const scrollVelocity = -pointerDelta;
+    const scrollVelocity = pan.direction === 'rtl' ? pointerDelta : -pointerDelta;
     const sampleVelocity = Math.max(-2.5, Math.min(2.5, scrollVelocity / elapsed));
     const wasDragging = pan.dragging;
     pan.lastCoordinate = coordinate;

@@ -107,10 +107,11 @@ export function toolbarPanPosition(input: {
 }): { dragging: boolean; scrollLeft: number } {
   const delta = input.currentX - input.startX;
   const dragging = input.alreadyDragging || Math.abs(delta) >= input.threshold;
-  // Keep the content under the pointer in both directions. RTL still uses
-  // negative scrollLeft values, but the physical pointer-to-content mapping
-  // stays the same as the vertical pan (start offset minus pointer movement).
-  const proposed = input.startScrollLeft - delta;
+  // RTL scrollers start at scrollLeft 0 on the right and move through negative
+  // offsets, so their physical pointer mapping is opposite to LTR.
+  const proposed = input.direction === 'rtl'
+    ? input.startScrollLeft + delta
+    : input.startScrollLeft - delta;
   return {
     dragging,
     scrollLeft: dragging
