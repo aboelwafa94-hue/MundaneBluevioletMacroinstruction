@@ -10386,7 +10386,7 @@ function Workspace({
         }}
       />
       {/* Header */}
-      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'} hidden={!mainToolbarVisible} style={mainToolbarToggleAvailable ? { paddingLeft: 64 } : undefined} className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
+      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'} hidden={!mainToolbarVisible} style={mainToolbarToggleAvailable ? { paddingLeft: 'calc(env(safe-area-inset-left, 0px) + 64px)' } : undefined} className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
         <div id="main-toolbar-controls" className="contents">
         {visibleMainToolbarItems.includes('library') && <div style={{ order: visibleMainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
@@ -10550,8 +10550,8 @@ function Workspace({
         aria-label={mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
         title={mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
         onClick={() => setMainToolbarExpanded((expanded) => !expanded)}
-        style={{ top: 'calc(2.75rem + env(safe-area-inset-top, 0px))' }}
-        className="fixed left-2 z-[80] grid size-8 place-items-center rounded-full border border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        style={{ top: 'calc(2.75rem + env(safe-area-inset-top, 0px))', left: 'env(safe-area-inset-left, 0px)' }}
+        className="fixed z-[80] grid size-10 place-items-center rounded-r-full rounded-l-none border border-l-0 border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {mainToolbarExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
       </button>}
       <MainToolbarCustomizer

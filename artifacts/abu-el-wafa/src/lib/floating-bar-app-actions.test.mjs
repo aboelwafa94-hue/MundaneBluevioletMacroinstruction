@@ -85,9 +85,9 @@ test('file-tools toggle stays available in radial mode and clear of the top-dock
   assert.match(workspace, /const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && !tb\.hidden/);
   assert.match(workspace, /const mainToolbarVisible = !mainToolbarToggleAvailable \|\| mainToolbarExpanded/);
   assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*hidden=\{!mainToolbarVisible\}/);
-  assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*className="fixed left-2 z-\[80\]/);
+  assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*left: 'env\(safe-area-inset-left, 0px\)'[\s\S]*className="fixed z-\[80\] grid size-10[\s\S]*rounded-r-full rounded-l-none/);
   assert.match(workspace, /top: 'calc\(2\.75rem \+ env\(safe-area-inset-top, 0px\)\)'/);
-  assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 64 \} : undefined\}/);
+  assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 'calc\(env\(safe-area-inset-left, 0px\) \+ 64px\)' \} : undefined\}/);
   assert.match(floatingToolbar, /const mainToolbarToggle = !p\.fullscreen\s*\?\s*document\.querySelector<HTMLElement>\('\[data-testid="button-toggle-main-toolbar"\]'\)/);
   assert.match(floatingToolbar, /mainToolbarToggle\?\.getAttribute\('aria-expanded'\) === 'false'/);
   assert.match(floatingToolbar, /toggleStateMutations\.observe\(mainToolbarToggle, \{ attributes: true, attributeFilter: \['aria-expanded'\] \}\)/);

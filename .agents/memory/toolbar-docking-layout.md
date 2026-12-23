@@ -79,6 +79,12 @@ Keep enough physical left padding in the opened file toolbar to leave a clear ga
 
 **How to apply:** Keep the arrow fixed in the upper-left and reserve additional room in the file-toolbar row; do not move or hide the arrow.
 
+Render the file-tools toggle as a 40px half-pill attached to the upper-left safe edge, with a down chevron while closed and an up chevron while open.
+
+**Why:** The user approved a compact edge tab to make the open/close control distinct without losing its touch target.
+
+**How to apply:** Keep the full 40px hit area and safe-area inset, preserve the file-toolbar gap, and let the Floating Bar reserve the tab only while the file toolbar is closed.
+
 ## Floating Bar fullscreen icon
 
 Do not show a fullscreen icon in the Floating Bar's view-controls group. Keep a noninteractive slot at the same size so the bar's other icons retain their order and positions. The workspace-header fullscreen control and the other fullscreen paths remain available.
