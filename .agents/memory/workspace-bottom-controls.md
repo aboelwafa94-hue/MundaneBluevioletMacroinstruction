@@ -7,7 +7,7 @@ In fullscreen, combine the page navigation/zoom dock and WRITE/SCROLL status int
 
 **Why:** The user wants both lower controls to stay visibly attached to the screen edges and extend inward when pulled, rather than changing into a full-width toolbar. They also want a continuous rounded drawer motion, a left handle reachable at the edge, reliable direct swiping through the fully opened left controls, and a compact right counter with its arrow directly on the pill.
 
-**How to apply:** In fullscreen, keep the lower drawers over the viewport, preserve navigation, zoom, board, calculator, quick controls, and fullscreen exit, and do not add reader insets or fit/zoom adjustments. Keep normal-workspace page-number placement unchanged.
+**How to apply:** In fullscreen, keep the lower drawers over the viewport, preserve navigation, zoom, board, calculator, quick controls, and fullscreen exit, and do not add reader insets or fit/zoom adjustments. Keep normal-workspace page-number placement unchanged. Place the left toggle as a fixed sibling of its scrollable tool row and start that row 56px inward, so RTL layout and horizontal dragging never carry icons beneath the handle. In the full stage, reserve a separate trailing lane for the scroll cue too.
 
 For the closed right PDF counter, size the tongue to its page-number digits so long counts (including four-digit pages) fit without blank space before the arrow. Keep the right edge anchored, preserve the 44px arrow touch target, and shrink only its glyph or internal spacing.
 

@@ -11034,7 +11034,7 @@ function Workspace({
                 : readerControls.collapseLevel === 1 ? '184px' : 'min(82vw, 420px)',
             }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
-               dir="ltr" className="fullscreen-reader-controls-surface flex w-full max-w-full flex-nowrap items-center justify-start gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none">
+               dir="ltr" className="fullscreen-reader-controls-surface flex h-11 min-h-11 w-full max-w-full flex-nowrap items-center justify-start gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none">
               <div data-testid="fullscreen-reader-controls-scroll" dir="ltr"
                 aria-label={readerControls.collapseLevel === 2 ? t('اسحب لليسار لعرض بقية الأدوات', 'Swipe left to reveal remaining tools') : undefined}
                 title={readerControls.collapseLevel === 2 ? t('اسحب داخل الشريط لعرض بقية الأدوات', 'Drag inside the bar to reveal remaining tools') : undefined}
@@ -11045,35 +11045,11 @@ function Workspace({
                 onLostPointerCapture={finishReaderControlsScroll}
                 onClickCapture={suppressReaderControlsDragClick}
                 className={cn(
-                  'flex w-max min-w-0 max-w-full flex-nowrap items-center gap-0.5 [scrollbar-width:none]',
-                  readerControls.collapseLevel === 2 ? 'overflow-x-auto pe-7' : 'overflow-x-hidden',
+                  'absolute inset-y-0 left-14 flex min-w-0 flex-nowrap items-center gap-0.5 [scrollbar-width:none]',
+                  readerControls.collapseLevel === 0
+                    ? 'hidden'
+                    : readerControls.collapseLevel === 2 ? 'right-7 overflow-x-auto' : 'right-0 overflow-x-hidden',
                 )}>
-                <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
-                  onPointerDown={(event) => startBottomDrawerPull(event, 'left', readerControls.collapseLevel)}
-                  onPointerMove={moveBottomDrawerPull}
-                  onPointerUp={(event) => finishBottomDrawerPull(event)}
-                  onPointerCancel={(event) => finishBottomDrawerPull(event, true)}
-                  onClick={() => {
-                    if (consumeBottomDrawerClick()) return;
-                    setReaderControls((state) => {
-                    const next = nextReaderControlsVisibility(state);
-                    if (next.collapseLevel === 2) setFullscreenPageControlsLevel(0);
-                    return { ...state, ...next, collapsed: next.collapseLevel < 2 };
-                    });
-                  }}
-                   className={cn(
-                    'group relative h-11 w-11 min-h-11 min-w-11 shrink-0 touch-none p-0 text-current hover:bg-transparent focus-visible:outline-none',
-                     readerControls.collapseLevel === 0 ? 'rounded-none bg-transparent' : 'rounded-lg bg-transparent',
-                   )}>
-                    <span aria-hidden="true" className={cn(
-                      'pointer-events-none grid place-items-center transition-colors fullscreen-collapse-handle',
-                      readerControls.collapseLevel === 0
-                        ? 'fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-left'
-                        : 'fullscreen-counter-attached-chevron size-8',
-                    )}>
-                      {readerControls.collapseLevel < 2 ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
-                   </span>
-                </IconBtn>
                 {readerControls.collapseLevel >= 1 && visibleReaderDrawerItems(readerDrawerSettings, 'leftQuick').map((item) => (
                   <ReaderDrawerSlot key={item} settings={readerDrawerSettings} section="leftQuick" item={item}>
                     {renderLeftQuickControl(item)}
@@ -11325,13 +11301,36 @@ function Workspace({
                 </>}
               </div>
               </ReaderDrawerSlot>}
+              </div>
               {readerControls.collapseLevel === 2 && (
                 <span data-testid="fullscreen-reader-controls-scroll-hint" aria-hidden="true"
                   className="pointer-events-none absolute right-0 top-0 z-10 grid h-11 w-7 place-items-center border-s border-border/50 bg-[hsl(var(--sidebar)/0.94)] text-muted-foreground shadow-sm">
                   <ChevronRight className="size-3.5" />
                 </span>
               )}
-              </div>
+              <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
+                onPointerDown={(event) => startBottomDrawerPull(event, 'left', readerControls.collapseLevel)}
+                onPointerMove={moveBottomDrawerPull}
+                onPointerUp={(event) => finishBottomDrawerPull(event)}
+                onPointerCancel={(event) => finishBottomDrawerPull(event, true)}
+                onClick={() => {
+                  if (consumeBottomDrawerClick()) return;
+                  setReaderControls((state) => {
+                    const next = nextReaderControlsVisibility(state);
+                    if (next.collapseLevel === 2) setFullscreenPageControlsLevel(0);
+                    return { ...state, ...next, collapsed: next.collapseLevel < 2 };
+                  });
+                }}
+                className="group absolute left-0 top-0 z-20 grid h-11 w-11 min-h-11 min-w-11 touch-none rounded-none bg-transparent p-0 text-current hover:bg-transparent focus-visible:outline-none">
+                <span aria-hidden="true" className={cn(
+                  'pointer-events-none grid place-items-center transition-colors fullscreen-collapse-handle',
+                  readerControls.collapseLevel === 0
+                    ? 'fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-left'
+                    : 'fullscreen-counter-attached-chevron size-8',
+                )}>
+                  {readerControls.collapseLevel < 2 ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+                </span>
+              </IconBtn>
             </div>
           </div>
         )}

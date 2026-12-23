@@ -289,7 +289,8 @@
   box-shadow: none !important;
 }
 .fullscreen-reader-controls-surface [data-testid="button-reader-controls-toggle"] {
-  position: sticky;
+  position: absolute;
+  top: 0;
   left: 0;
   z-index: 2;
   flex: 0 0 auto;
