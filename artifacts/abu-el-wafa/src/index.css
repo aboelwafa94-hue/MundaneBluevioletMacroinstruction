@@ -2632,8 +2632,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: none !important;
 }
 .toolbar-surface.floating-bar-capsule.toolbar-horizontal-shell[data-toolbar-dock="bottom"] .toolbar-floating-grip {
-  top: -30px;
+  top: -42px;
   bottom: auto;
+  height: 42px;
+  flex-basis: 42px;
   place-items: end center;
 }
 .toolbar-surface.floating-bar-capsule.toolbar-vertical-shell .toolbar-fixed-controls {
@@ -3049,9 +3051,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .floating-toolbar-root[data-side-docked-merged="right"] .toolbar-floating-grip {
   z-index: 2;
   pointer-events: auto;
-}
-.toolbar-surface.floating-bar-capsule[data-toolbar-edge-fill="bottom"] .toolbar-grip-line-horizontal {
-  opacity: 0;
 }
 [data-testid="workspace-scroll"]:is(
   [data-toolbar-inset-top],

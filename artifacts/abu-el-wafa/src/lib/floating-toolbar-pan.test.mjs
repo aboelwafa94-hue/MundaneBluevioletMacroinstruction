@@ -110,7 +110,8 @@ test('bottom dock matches the top dock: full-width background with an inset tool
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-paper-dock="true"\]\[data-toolbar-edge-fill="bottom"\]\s*\{[^}]*border-top:\s*0 !important;[^}]*border-radius:\s*0 !important;[^}]*box-shadow:\s*none !important;/s);
   assert.match(styles, /\.floating-toolbar-root\[data-bottom-docked-merged="true"\]::before\s*\{[^}]*inset:\s*0;[^}]*background:\s*hsl\(0 0% 100% \/ \.98\);/s);
   assert.match(styles, /\.floating-toolbar-root\[data-bottom-docked-merged="true"\] \.toolbar-surface\s*\{[^}]*background:\s*transparent !important;[^}]*pointer-events:\s*auto;/s);
-  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-edge-fill="bottom"\] \.toolbar-grip-line-horizontal\s*\{\s*opacity:\s*0;/);
+  assert.doesNotMatch(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-edge-fill="bottom"\] \.toolbar-grip-line-horizontal\s*\{\s*opacity:\s*0;/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-horizontal-shell\[data-toolbar-dock="bottom"\] \.toolbar-floating-grip\s*\{[^}]*top:\s*-42px;[^}]*height:\s*42px;[^}]*place-items:\s*end center;/s);
 });
 
 test('edge-docked toolbar removes the dark seam against the PDF page', () => {
@@ -138,7 +139,7 @@ test('Floating Bar uses an overlay drag line without adding toolbar height', () 
   assert.match(component, /boundsHeight: r\.height \+ \(horizontalScroll && !p\.state\.collapsed \? 30 : 0\)/);
   assert.match(component, /toolbarHeight: rect\.height \+ \(horizontalScroll && !state\.collapsed && state\.dock === 'float' \? 30 : 0\)/);
   assert.match(styles, /left:\s*50%;\s*bottom:\s*-30px;[^}]*place-items:\s*start center;/s);
-  assert.match(styles, /data-toolbar-dock="bottom"\] \.toolbar-floating-grip\s*\{[^}]*top:\s*-30px;[^}]*place-items:\s*end center;/s);
+  assert.match(styles, /data-toolbar-dock="bottom"\] \.toolbar-floating-grip\s*\{[^}]*top:\s*-42px;[^}]*height:\s*42px;[^}]*place-items:\s*end center;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-shell \.toolbar-floating-grip\s*\{[^}]*position:\s*absolute;[^}]*top:\s*50%;[^}]*width:\s*30px;[^}]*height:\s*56px;/s);
   assert.match(styles, /data-toolbar-dock="left"\] \.toolbar-floating-grip\s*\{\s*left:\s*100%;\s*right:\s*auto;/);
   assert.match(styles, /data-toolbar-dock="right"\] \.toolbar-floating-grip\s*\{\s*right:\s*100%;\s*left:\s*auto;/);

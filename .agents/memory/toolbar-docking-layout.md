@@ -7,6 +7,12 @@ The annotation toolbar remains an overlay while freely floating or being dragged
 
 In an overflowing compact Floating Bar, allow deliberate horizontal or vertical pan gestures to start anywhere on the bar surface, including over tool buttons. Keep a movement threshold so taps still activate their controls; preserve the mouse drag-to-reorder gesture for color swatches and the dedicated toolbar drag handle.
 
+For a bottom-docked horizontal Floating Bar, keep its drag handle visible and reachable above the bar, toward the center of the screen. This overrides the general outward-handle placement for bottom docks.
+
+**Why:** The user asked to move the bottom-dock handle inward so it remains reachable.
+
+**How to apply:** Keep the touch target on the workspace side of the bottom edge and align the visible grip with the bar's inner edge; do not increase the docked bar's height or cover its tools.
+
 **Why:** The user expects the visible Floating Bar itself to be the scroll surface, not only its central tool viewport.
 
 **How to apply:** Route pointer gestures from the whole surface to the actual scroll viewport. Capture the pointer only after the drag threshold, suppress the resulting click only after a real pan, and retain the existing axis, RTL, pen, and touch behavior.
