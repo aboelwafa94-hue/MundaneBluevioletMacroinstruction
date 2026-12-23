@@ -291,7 +291,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /safe-area-inset-bottom/);
   assert.match(workspace, /safe-area-inset-left/);
   assert.match(workspace, /absolute bottom-3 left-3/);
-  assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-0\.5 rounded-xl p-0"/);
+  assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+data-counter-attached=\{persistentPdfPageCounter \? 'true' : undefined\}\s+className=\{cn\(\s*'fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-\[45\] flex max-w-\[calc\(100vw-1\.5rem\)\] items-center gap-0\.5 rounded-xl p-0'/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
   assert.match(workspace, /data-testid="button-page-rotate-left"/);
@@ -305,6 +305,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /<ArrowLeftRight className="size-\[22px\] fullscreen-page-counter-icon" \/>/);
   assert.match(workspace, /data-testid="button-fullscreen-page-controls-toggle"/);
   assert.match(workspace, /data-testid="fullscreen-page-control-tools"/);
+  assert.match(workspace, /data-testid="fullscreen-page-control-tools"[\s\S]*?data-testid="button-fullscreen-page-controls-toggle"/);
   assert.match(workspace, /fullscreenPageControlsShowNumber && \(/);
   assert.match(workspace, /showFullscreenPageZoomControls && mainToolbarItems\.includes\('zoom-controls'\)/);
    assert.match(workspace, /\{shortcutOwner && \(layer === 'board' \|\| meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'pptx'\) && \(\s*<div data-testid="fullscreen-page-counter"/);
@@ -312,7 +313,11 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /: zoomBy\(1\.15\)/);
   assert.match(workspace, /: zoomBy\(1 \/ 1\.15\)/);
   assert.match(workspace, /: applyFitMode\('width'\)/);
-  assert.equal((workspace.match(/'fullscreen-collapse-handle size-8 rounded-full'/g) ?? []).length, 2, 'Both bottom arrows should use the same compact circular handle');
+  assert.match(workspace, /fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-left/);
+  assert.match(workspace, /fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-right/);
+  assert.match(workspace, /fullscreen-counter-attached-chevron/);
+  assert.match(workspace, /readerControls\.collapseLevel === 0[\s\S]*?max\(0px, env\(safe-area-inset-bottom\)\)/);
+  assert.match(workspace, /fullscreenPageControlsLevel === 0[\s\S]*?max\(0px, env\(safe-area-inset-bottom\)\)/);
   assert.match(workspace, /group relative size-14 min-h-14 min-w-14 touch-manipulation/);
   assert.match(workspace, /h-14 w-14 shrink-0 touch-manipulation/);
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
@@ -332,6 +337,9 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*5px 2px;[^}]*background(?:-color)?:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
   assert.match(appCss, /\.fullscreen-page-counter-surface \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
+  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached="true"\]\[data-collapse-level="0"\] \.fullscreen-counter-attached-leading\s*\{[^}]*border-start-end-radius:\s*0 !important/);
+  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached="true"\]\[data-collapse-level="0"\] \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*border-inline-start:\s*0 !important;[^}]*background:\s*hsl\(var\(--card\) \/ \.95\) !important/s);
+  assert.match(appCss, /\.fullscreen-reader-controls-surface \.fullscreen-bottom-edge-tab-left\s*\{[^}]*left:\s*0;[^}]*border-left:\s*0;[^}]*border-radius:\s*0 \.75rem 0 0;/s);
   assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ var\(--aew-reader-bar-open-opacity-light\)\)/s);
   assert.doesNotMatch(appCss, /\.fullscreen-page-counter-surface\s*\{[^}]*position:\s*relative/s);
   const scrubber = await readFile(new URL('../components/pdf-page-scrubber.tsx', import.meta.url), 'utf8');

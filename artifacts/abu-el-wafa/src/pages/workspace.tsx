@@ -10586,7 +10586,14 @@ function Workspace({
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
         {shortcutOwner && (
           <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
-            style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', left: 'max(0.75rem, env(safe-area-inset-left))' }}>
+            style={{
+              bottom: readerControls.collapseLevel === 0
+                ? 'max(0px, env(safe-area-inset-bottom))'
+                : 'max(0.75rem, env(safe-area-inset-bottom))',
+              left: readerControls.collapseLevel === 0
+                ? 'max(0px, env(safe-area-inset-left))'
+                : 'max(0.75rem, env(safe-area-inset-left))',
+            }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
                dir="ltr" className="fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border-0 p-0 shadow-none">
               <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
@@ -10600,10 +10607,12 @@ function Workspace({
                     'group relative size-14 min-h-14 min-w-14 touch-manipulation p-0 text-current hover:bg-transparent focus-visible:outline-none',
                      readerControls.collapseLevel === 0 ? 'rounded-none bg-transparent' : 'rounded-lg bg-transparent',
                    )}>
-                   <span aria-hidden="true" className={cn(
-                     'pointer-events-none grid place-items-center transition-colors',
-                     'fullscreen-collapse-handle size-8 rounded-full',
-                   )}>
+                    <span aria-hidden="true" className={cn(
+                      'pointer-events-none grid place-items-center transition-colors fullscreen-collapse-handle',
+                      readerControls.collapseLevel === 0
+                        ? 'fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-left'
+                        : 'size-8 rounded-full',
+                    )}>
                       {readerControls.collapseLevel < 2 ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
                    </span>
                 </IconBtn>
@@ -10861,51 +10870,19 @@ function Workspace({
         {shortcutOwner && (layer === 'board' || meta?.kind === 'pdf' || meta?.kind === 'pptx') && (
           <div data-testid="fullscreen-page-counter" dir="ltr"
             data-collapse-level={fullscreenPageControlsLevel}
-            className="fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 rounded-xl p-0"
-            style={{ bottom: 'max(0.75rem, env(safe-area-inset-bottom))', right: 'max(0.75rem, env(safe-area-inset-right))' }}>
-            <button type="button" data-testid="button-fullscreen-page-controls-toggle"
-              data-collapse-level={fullscreenPageControlsLevel}
-              aria-expanded={fullscreenPageControlsLevel !== 0}
-              aria-controls="fullscreen-page-control-tools"
-               aria-label={hasPageRotationControls
-                 ? fullscreenPageControlsLevel === 0
-                   ? t('إظهار أدوات التكبير', 'Show zoom controls')
-                   : fullscreenPageControlsLevel === 1
-                     ? t('إظهار أدوات التدوير', 'Show rotate tools')
-                     : t('طي أدوات الصفحة', 'Collapse page controls')
-                 : fullscreenPageControlsLevel === 0
-                   ? t('إظهار أدوات التكبير', 'Show zoom controls')
-                   : t('طي أدوات التكبير', 'Hide zoom controls')}
-               title={hasPageRotationControls
-                 ? fullscreenPageControlsLevel === 0
-                   ? t('أدوات التكبير', 'Zoom controls')
-                   : fullscreenPageControlsLevel === 1
-                     ? t('أدوات التدوير', 'Rotate tools')
-                     : t('طي الشريط بالكامل', 'Collapse the right controls')
-                 : fullscreenPageControlsLevel === 0
-                   ? t('أدوات التكبير', 'Zoom controls')
-                   : t('طي أدوات التكبير', 'Hide zoom controls')}
-              onClick={() => {
-                const next = nextFullscreenPageControlsLevel(fullscreenPageControlsLevel, !hasPageRotationControls);
-                setFullscreenPageControlsLevel(next);
-                if (next !== 1) setZoomPickMode(null);
-                if (next === 2) setReaderControls((state) => ({ ...state, collapseLevel: 0, collapseDirection: 'expand', collapsed: true }));
-                setFullscreenCounterEditing(false);
-                setFullscreenCounterValue(String(page));
-              }}
-               className={cn(
-                 'group relative grid h-14 w-14 shrink-0 touch-manipulation place-items-center text-current transition-colors active:scale-95 focus-visible:outline-none',
-                 fullscreenPageControlsLevel === 0 ? 'rounded-none hover:bg-transparent' : 'rounded-xl',
-               )}>
-               <span aria-hidden="true" className={cn(
-                 'pointer-events-none absolute grid place-items-center transition-colors',
-                  'fullscreen-collapse-handle size-8 rounded-full',
-               )}>
-              {fullscreenPageControlsLevel === 0
-                 ? <ChevronRight className="size-4" />
-                 : <ChevronLeft className="size-4" />}
-              </span>
-            </button>
+            data-counter-attached={persistentPdfPageCounter ? 'true' : undefined}
+            className={cn(
+              'fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 rounded-xl p-0',
+              fullscreenPageControlsLevel === 0 && 'gap-0',
+            )}
+            style={{
+              bottom: fullscreenPageControlsLevel === 0
+                ? 'max(0px, env(safe-area-inset-bottom))'
+                : 'max(0.75rem, env(safe-area-inset-bottom))',
+              right: fullscreenPageControlsLevel === 0
+                ? 'max(0px, env(safe-area-inset-right))'
+                : 'max(0.75rem, env(safe-area-inset-right))',
+            }}>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
               data-collapse-level={fullscreenPageControlsLevel}
               className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
@@ -11039,7 +11016,10 @@ function Workspace({
                     if (Number.isFinite(requestedPage)) goPage(requestedPage);
                     else setFullscreenCounterValue(String(page));
                     setFullscreenCounterEditing(false);
-                  }} className="flex h-14 items-center gap-1 rounded-xl px-2">
+                  }} className={cn(
+                    'flex h-14 items-center gap-1 rounded-xl px-2',
+                    persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'fullscreen-counter-attached-leading border border-border/80 bg-card/95 shadow-md',
+                  )}>
                     <PageNumberInput autoFocus testId="input-fullscreen-page-counter"
                       label={t('رقم الصفحة للانتقال إليها', 'Page number to jump to')}
                       value={fullscreenCounterValue}
@@ -11072,6 +11052,7 @@ function Workspace({
                       'aew-motion-page-counter fullscreen-page-counter-number flex h-14 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary',
                       persistentPdfPageCounter && 'w-max shrink-0 whitespace-nowrap',
                       persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'border border-border/80 bg-card/95 shadow-md',
+                      persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'fullscreen-counter-attached-leading',
                     )}
                     style={persistentPdfPageCounter ? { width: 'max-content' } : undefined}>
                     <span>{page}</span>
@@ -11080,6 +11061,53 @@ function Workspace({
                   </button>
                 ))}
             </div>
+            <button type="button" data-testid="button-fullscreen-page-controls-toggle"
+              data-collapse-level={fullscreenPageControlsLevel}
+              aria-expanded={fullscreenPageControlsLevel !== 0}
+              aria-controls="fullscreen-page-control-tools"
+               aria-label={hasPageRotationControls
+                 ? fullscreenPageControlsLevel === 0
+                   ? t('إظهار أدوات التكبير', 'Show zoom controls')
+                   : fullscreenPageControlsLevel === 1
+                     ? t('إظهار أدوات التدوير', 'Show rotate tools')
+                     : t('طي أدوات الصفحة', 'Collapse page controls')
+                 : fullscreenPageControlsLevel === 0
+                   ? t('إظهار أدوات التكبير', 'Show zoom controls')
+                   : t('طي أدوات التكبير', 'Hide zoom controls')}
+               title={hasPageRotationControls
+                 ? fullscreenPageControlsLevel === 0
+                   ? t('أدوات التكبير', 'Zoom controls')
+                   : fullscreenPageControlsLevel === 1
+                     ? t('أدوات التدوير', 'Rotate tools')
+                     : t('طي الشريط بالكامل', 'Collapse the right controls')
+                 : fullscreenPageControlsLevel === 0
+                   ? t('أدوات التكبير', 'Zoom controls')
+                   : t('طي أدوات التكبير', 'Hide zoom controls')}
+              onClick={() => {
+                const next = nextFullscreenPageControlsLevel(fullscreenPageControlsLevel, !hasPageRotationControls);
+                setFullscreenPageControlsLevel(next);
+                if (next !== 1) setZoomPickMode(null);
+                if (next === 2) setReaderControls((state) => ({ ...state, collapseLevel: 0, collapseDirection: 'expand', collapsed: true }));
+                setFullscreenCounterEditing(false);
+                setFullscreenCounterValue(String(page));
+              }}
+               className={cn(
+                 'group relative grid h-14 w-14 shrink-0 touch-manipulation place-items-center text-current transition-colors active:scale-95 focus-visible:outline-none',
+                 fullscreenPageControlsLevel === 0 ? 'rounded-none hover:bg-transparent' : 'rounded-xl',
+               )}>
+               <span aria-hidden="true" className={cn(
+                 'pointer-events-none absolute grid place-items-center transition-colors fullscreen-collapse-handle',
+                 fullscreenPageControlsLevel === 0
+                   ? persistentPdfPageCounter
+                     ? 'fullscreen-counter-attached-chevron size-8'
+                     : 'fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-right'
+                   : 'size-8 rounded-full',
+               )}>
+              {fullscreenPageControlsLevel === 0
+                 ? <ChevronRight className="size-4" />
+                 : <ChevronLeft className="size-4" />}
+              </span>
+            </button>
           </div>
         )}
         </WorkspaceToolbarPortal>
