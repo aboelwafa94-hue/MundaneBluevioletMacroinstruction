@@ -19,9 +19,9 @@ test('Mini Whiteboard activation stays first while settings move to the second o
   assert.match(workspace, /onMiniWhiteboardCreate=\{createMiniWhiteboard\}/);
   assert.match(workspace, /\[data-testid\^="mini-whiteboard-placement-"\], \[data-testid\^="mini-whiteboard-resize-"\]/,
     'placement and resize gestures must be recognized as direct page manipulation');
-  assert.match(workspace, /inputMode === 'write' && !presenterOn && isInkSurface && pointerType !== 'touch'/,
+  assert.match(workspace, /inputMode === 'write' && !shouldCapturePresenterPointer\(pointerType \?\? '', isPrimary\) && isInkSurface && pointerType !== 'touch'/,
     'touch gestures may reach reader navigation while pen or mouse ink stays local');
-  assert.match(workspace, /if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType\)[\s\S]{0,300}handleSurfacePointerDownCapture\?\.\(event\)/,
+  assert.match(workspace, /if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType, event\.isPrimary\)\s*&& \(pptxTouchSwipeStart\.current\?\.pointerId !== event\.pointerId \|\| event\.pointerType === 'touch'\)\) \{\s*handleSurfacePointerDownCapture\?\.\(event\)/,
     'placement and resize gestures must bypass the reader scroll handler');
   assert.match(inputMode, /if \(miniWhiteboardInkTarget && e\.pointerType === 'touch'\) resetScreenTouchGestures\(\)/,
     'Mini Whiteboard touch navigation must not trigger workspace tap shortcuts');
@@ -29,9 +29,9 @@ test('Mini Whiteboard activation stays first while settings move to the second o
   assert.match(inputMode, /&& !miniWhiteboardInkTarget\s*&& canStartTactGesture/,
     'Mini Whiteboard touch gestures stay out of workspace shortcut handling');
   assert.match(workspace, /mini-whiteboard-placement-hint-\$\{p\.n\}/);
-  assert.match(workspace, /onPointerMoveCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,180}if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType\)/,
+  assert.match(workspace, /onPointerMoveCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,220}if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType, event\.isPrimary\)[\s\S]{0,300}pointerHandlers\.onPointerMoveCapture\(event\);/,
     'the reader must not steal resize movement after the handle captures the pointer');
-  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,180}finishPptxTouchSwipe\(event\);[\s\S]{0,180}if \(isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType\)\) return;/);
+  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,180}finishPptxTouchSwipe\(event\);[\s\S]{0,180}if \(isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType, event\.isPrimary\)\) return;/);
   const createStart = workspace.indexOf('const createMiniWhiteboard = useCallback');
   const createEnd = workspace.indexOf('const resizeMiniWhiteboard = useCallback', createStart);
   assert.match(workspace.slice(createStart, createEnd), /updateMiniWhiteboardState[\s\S]*setMiniWhiteboardPlacementActive\(false\)/,
@@ -59,6 +59,10 @@ test('PDF pages retain the last completed raster until the extended page is comp
   assert.match(workspace, /setExtendedCanvasReady\(true\)/);
   assert.match(workspace, /miniFlow\.segments\.map/);
   assert.match(workspace, /miniFlow\.extensions\.map/);
+  assert.doesNotMatch(workspace, /extendedCanvasReady && miniFlow\.extensions\.map/,
+    'the Mini Whiteboard background must not wait for the PDF composite raster');
+  assert.match(workspace, /drawMiniWhiteboardPageRaster\(source, target, miniFlow, p\.pageH\)/,
+    'the page slices should be drawn directly into the final canvas');
   assert.match(workspace, /onCanvasRendered=\{onPdfCanvasRendered\}/);
 });
 

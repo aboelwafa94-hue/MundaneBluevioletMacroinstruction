@@ -29,24 +29,23 @@ export function miniWhiteboardRasterPlan(flow: MiniWhiteboardPageFlow, sourcePix
   };
 }
 
-export function composeMiniWhiteboardPageRaster(
+export function drawMiniWhiteboardPageRaster(
   source: HTMLCanvasElement,
+  target: HTMLCanvasElement,
   flow: MiniWhiteboardPageFlow,
   logicalPageHeight: number,
-): HTMLCanvasElement {
-  if (!source.width || !source.height || !Number.isFinite(logicalPageHeight) || logicalPageHeight <= 0) {
+): void {
+  if (source === target || !source.width || !source.height
+    || !Number.isFinite(logicalPageHeight) || logicalPageHeight <= 0) {
     throw new Error('أبعاد صفحة السبورة المصغرة غير صالحة');
   }
   const plan = miniWhiteboardRasterPlan(flow, source.height, logicalPageHeight);
-  const output = document.createElement('canvas');
-  output.width = source.width;
-  output.height = plan.outputHeight;
-  const context = output.getContext('2d');
-  if (!context) {
-    output.width = 0;
-    output.height = 0;
-    throw new Error('تعذر إنشاء طبقة صفحة السبورة المصغرة');
-  }
+  const dimensionsChanged = target.width !== source.width || target.height !== plan.outputHeight;
+  if (target.width !== source.width) target.width = source.width;
+  if (target.height !== plan.outputHeight) target.height = plan.outputHeight;
+  const context = target.getContext('2d');
+  if (!context) throw new Error('تعذر إنشاء طبقة صفحة السبورة المصغرة');
+  if (!dimensionsChanged) context.clearRect(0, 0, target.width, target.height);
   for (const slice of plan.slices) {
     context.drawImage(
       source,
@@ -54,5 +53,4 @@ export function composeMiniWhiteboardPageRaster(
       0, slice.displayTop, source.width, slice.pixelHeight,
     );
   }
-  return output;
 }

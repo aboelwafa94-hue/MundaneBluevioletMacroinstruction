@@ -105,11 +105,11 @@ test('every workspace reader reflects the route-level fullscreen state', () => {
   assert.match(workspaceSource, /document\.exitFullscreen\(\)\.catch\(\(\) => undefined\)/);
 });
 
-test('the page-controls arrow switches from zoom tools to rotation tools, then closes', () => {
+test('the page-controls drawer adds rotation tools to zoom tools, then closes', () => {
   assert.match(
     workspaceSource,
-    /const fullscreenPageControlsShowZoom = hasPageRotationControls\s*\?\s*fullscreenPageControlsLevel === 1\s*:\s*fullscreenPageControlsLevel !== 0;/,
-    'zoom and fit must appear on the first PDF stage',
+    /const fullscreenPageControlsShowZoom = hasPageRotationControls\s*\?\s*fullscreenPageControlsLevel >= 1\s*:\s*fullscreenPageControlsLevel !== 0;/,
+    'zoom and fit remain visible in both open PDF stages',
   );
   assert.match(
     workspaceSource,
@@ -119,7 +119,7 @@ test('the page-controls arrow switches from zoom tools to rotation tools, then c
   assert.match(
     workspaceSource,
     /const fullscreenPageControlsShowRotation = hasPageRotationControls && fullscreenPageControlsLevel === 2;/,
-    'rotation tools must occupy the second PDF stage',
+    'rotation tools are added in the second PDF stage',
   );
   assert.match(
     workspaceSource,

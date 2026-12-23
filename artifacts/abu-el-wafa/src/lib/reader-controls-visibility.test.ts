@@ -4,6 +4,7 @@ import {
   nextFullscreenPageControlsLevel,
   nextReaderControlsVisibility,
   normalizeReaderControlsVisibility,
+  readerDrawerLevelFromPull,
 } from './reader-controls-visibility';
 
 test('the fullscreen page-controls arrow cycles three stages and then collapses', () => {
@@ -28,4 +29,13 @@ test('the reader bar keeps its own three stages', () => {
   assert.deepEqual(nextReaderControlsVisibility({ collapseLevel: 1, collapseDirection: 'expand' }), { collapseLevel: 2, collapseDirection: 'collapse' });
   assert.deepEqual(nextReaderControlsVisibility({ collapseLevel: 2, collapseDirection: 'collapse' }), { collapseLevel: 0, collapseDirection: 'expand' });
   assert.deepEqual(normalizeReaderControlsVisibility({}, true), { collapseLevel: 1, collapseDirection: 'expand' });
+});
+
+test('side drawers reveal their first and second stages at progressive pull distances', () => {
+  assert.equal(readerDrawerLevelFromPull(20), 0);
+  assert.equal(readerDrawerLevelFromPull(36), 1);
+  assert.equal(readerDrawerLevelFromPull(127), 1);
+  assert.equal(readerDrawerLevelFromPull(128), 2);
+  assert.equal(readerDrawerLevelFromPull(36, true), 2);
+  assert.equal(readerDrawerLevelFromPull(Number.NaN), 0);
 });

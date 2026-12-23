@@ -17,7 +17,7 @@ import {
   resizeMiniWhiteboardExtension,
   resolveMiniWhiteboardPlacement,
 } from './mini-whiteboard';
-import { miniWhiteboardRasterPlan } from './mini-whiteboard-raster';
+import { drawMiniWhiteboardPageRaster, miniWhiteboardRasterPlan } from './mini-whiteboard-raster';
 import { capturePageFlowGeometryAnchor, pageFlowGeometryScrollPosition } from './page-flow-anchor';
 
 test('extension records keep normalized page-space anchors and bounded dimensions', () => {
@@ -174,4 +174,30 @@ test('raster slices preserve every source pixel and add only the requested verti
     { sourceTop: 1400, sourceHeight: 200, displayTop: 2000, pixelHeight: 200 },
   ]);
   assert.equal(plan.slices.reduce((sum, slice) => sum + slice.sourceHeight, 0), 1600);
+});
+
+test('Mini Whiteboard page slices draw into the final canvas without a temporary full-page copy', () => {
+  const extension = createMiniWhiteboardExtension({ id: 'first', page: 1, anchorY: 200, height: 100, order: 0 });
+  const flow = miniWhiteboardPageFlow(800, [extension]);
+  const drawCalls: unknown[][] = [];
+  let clearCalls = 0;
+  const source = { width: 1600, height: 1600 } as HTMLCanvasElement;
+  const target = {
+    width: 0,
+    height: 0,
+    getContext: () => ({
+      clearRect: () => { clearCalls += 1; },
+      drawImage: (...args: unknown[]) => { drawCalls.push(args); },
+    }),
+  } as unknown as HTMLCanvasElement;
+
+  drawMiniWhiteboardPageRaster(source, target, flow, 800);
+
+  assert.equal(target.width, 1600);
+  assert.equal(target.height, 1800);
+  assert.equal(drawCalls.length, 2);
+
+  drawMiniWhiteboardPageRaster(source, target, flow, 800);
+  assert.equal(clearCalls, 1);
+  assert.equal(drawCalls.length, 4);
 });

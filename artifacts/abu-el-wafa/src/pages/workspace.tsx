@@ -210,7 +210,7 @@ import {
   miniWhiteboardInkStorageKey,
 } from '@/lib/mini-whiteboard-storage';
 import { miniWhiteboardBackgroundStyle } from '@/lib/mini-whiteboard-render';
-import { composeMiniWhiteboardPageRaster } from '@/lib/mini-whiteboard-raster';
+import { drawMiniWhiteboardPageRaster } from '@/lib/mini-whiteboard-raster';
 import { SCIENTIFIC_DIAGRAM_INSERT_PARAM, scientificDiagramInsertRequest } from '@/lib/scientific-library-navigation';
 import { useToast } from '@/hooks/use-toast';
 import { useInputMode, type InputMode } from '@/hooks/use-input-mode';
@@ -271,7 +271,8 @@ import { normalizeToolbarPosition } from '@/lib/toolbar-position';
 import { scientificLibraryHref, SCIENTIFIC_LIBRARY_SHORTCUT_KEY } from '@/lib/scientific-library-navigation';
 import {
   nextFullscreenPageControlsLevel, nextReaderControlsVisibility, normalizeFullscreenPageControlsLevel,
-  normalizeReaderControlsVisibility, type FullscreenPageControlsLevel, type ReaderControlsVisibility,
+  normalizeReaderControlsVisibility, readerDrawerLevelFromPull,
+  type FullscreenPageControlsLevel, type ReaderControlsVisibility,
 } from '@/lib/reader-controls-visibility';
 import {
   computeToolbarReaderInsets,
@@ -447,6 +448,16 @@ const WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY = 'aew:workspace-circuit-lab-
 const WORKSPACE_CIRCUIT_LAB_SHORTCUT_ENABLED_KEY = 'aew:workspace-circuit-lab-shortcut-enabled';
 const documentSettingKey = (key: string, docId: string) => `${key}:${docId}`;
 type ReaderControlsState = { collapsed: boolean; position: 'top-right' | 'bottom-right'; direction: 'left' | 'down' } & ReaderControlsVisibility;
+type BottomDrawerSide = 'left' | 'right';
+type BottomDrawerPointerGesture = {
+  pointerId: number;
+  side: BottomDrawerSide;
+  startX: number;
+  startY: number;
+  startLevel: 0 | 1 | 2;
+  singleStage: boolean;
+  moved: boolean;
+};
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
 type WorkspaceOpenMode = WorkspaceMode;
 type WorkspacePane = 'primary' | 'secondary';
@@ -3476,6 +3487,8 @@ function Workspace({
   const [toolbarViewportWidth, setToolbarViewportWidth] = useState(1440);
   const mainToolbarRef = useRef<HTMLElement>(null);
   const imageImportInputRef = useRef<HTMLInputElement>(null);
+  const bottomDrawerPointerGestureRef = useRef<BottomDrawerPointerGesture | null>(null);
+  const bottomDrawerSuppressClickRef = useRef(false);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => {
     const saved = readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {});
     const legacyCollapsed = saved.collapsed === true || readJSON<boolean>(BOTTOM_STATUS_KEY, false);
@@ -4071,7 +4084,7 @@ function Workspace({
   const fullscreenPageControlsShowNumber = fullscreenPageControlsLevel >= 1;
   const hasPageRotationControls = layer === 'page' && meta?.kind === 'pdf';
   const fullscreenPageControlsShowZoom = hasPageRotationControls
-    ? fullscreenPageControlsLevel === 1
+    ? fullscreenPageControlsLevel >= 1
     : fullscreenPageControlsLevel !== 0;
   const fullscreenPageControlsShowRotation = hasPageRotationControls && fullscreenPageControlsLevel === 2;
   useEffect(() => {
@@ -4201,6 +4214,76 @@ function Workspace({
     setZoomState(nextZoom);
   }, [pingZoomPill]);
   const [zoomPickMode, setZoomPickMode] = useState<PdfZoomPickMode>(null);
+  const startBottomDrawerPull = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    side: BottomDrawerSide,
+    startLevel: 0 | 1 | 2,
+    singleStage = false,
+  ) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    bottomDrawerPointerGestureRef.current = {
+      pointerId: event.pointerId,
+      side,
+      startX: event.clientX,
+      startY: event.clientY,
+      startLevel,
+      singleStage,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveBottomDrawerPull = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const gesture = bottomDrawerPointerGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const horizontalDelta = gesture.side === 'left'
+      ? event.clientX - gesture.startX
+      : gesture.startX - event.clientX;
+    const verticalDelta = Math.abs(event.clientY - gesture.startY);
+    if (Math.abs(horizontalDelta) > 12 && Math.abs(horizontalDelta) > verticalDelta) gesture.moved = true;
+    if (Math.abs(horizontalDelta) <= verticalDelta) return;
+    const pulledLevel = readerDrawerLevelFromPull(horizontalDelta, gesture.singleStage);
+    if (pulledLevel <= gesture.startLevel) return;
+    event.preventDefault();
+    gesture.moved = true;
+    if (gesture.side === 'left') {
+      setReaderControls((current) => ({
+        ...current,
+        collapseLevel: pulledLevel,
+        collapseDirection: pulledLevel === 2 ? 'collapse' : 'expand',
+        collapsed: pulledLevel < 2,
+      }));
+      if (pulledLevel === 2) setFullscreenPageControlsLevel(0);
+      return;
+    }
+    setFullscreenPageControlsLevel(pulledLevel);
+    if (pulledLevel !== 1) setZoomPickMode(null);
+    if (pulledLevel === 2) {
+      setReaderControls((current) => ({
+        ...current,
+        collapseLevel: 0,
+        collapseDirection: 'expand',
+        collapsed: true,
+      }));
+    }
+    setFullscreenCounterEditing(false);
+    setFullscreenCounterValue(String(page));
+  };
+  const finishBottomDrawerPull = (event: ReactPointerEvent<HTMLButtonElement>, cancelled = false) => {
+    const gesture = bottomDrawerPointerGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    bottomDrawerPointerGestureRef.current = null;
+    if (gesture.moved && !cancelled) {
+      bottomDrawerSuppressClickRef.current = true;
+      window.setTimeout(() => {
+        bottomDrawerSuppressClickRef.current = false;
+      }, 0);
+    }
+  };
+  const consumeBottomDrawerClick = () => {
+    if (!bottomDrawerSuppressClickRef.current) return false;
+    bottomDrawerSuppressClickRef.current = false;
+    return true;
+  };
   useEffect(() => {
     if (zoomLocked) setZoomPickMode(null);
   }, [zoomLocked]);
@@ -10585,26 +10668,36 @@ function Workspace({
       <div className="relative flex-1 min-h-0">
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
         {shortcutOwner && (
-          <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
+          <div data-testid="fullscreen-reader-controls" className={cn(
+            'pointer-events-auto absolute bottom-3 left-0 z-[45] w-fit',
+            readerControls.collapseLevel === 0 ? 'max-w-[calc(100%-1.5rem)]' : 'max-w-[min(82vw,420px)]',
+          )}
             style={{
-              bottom: readerControls.collapseLevel === 0
-                ? 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))'
-                : 'max(0.75rem, env(safe-area-inset-bottom))',
-              left: readerControls.collapseLevel === 0
-                ? 'max(0px, env(safe-area-inset-left))'
-                : 'max(0.75rem, env(safe-area-inset-left))',
+              bottom: 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))',
+              left: 'max(0px, env(safe-area-inset-left))',
             }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
-               dir="ltr" className="fullscreen-reader-controls-surface flex max-w-full flex-wrap items-center justify-start gap-0.5 rounded-xl border-0 p-0 shadow-none">
-              <div className="flex min-w-0 flex-wrap items-center gap-0.5" dir="ltr">
+               dir="ltr" className="fullscreen-reader-controls-surface flex w-fit max-w-full flex-nowrap items-center justify-start gap-0.5 overflow-hidden rounded-none border-0 p-0 shadow-none">
+              <div data-testid="fullscreen-reader-controls-scroll" dir="ltr"
+                className={cn(
+                  'flex w-max min-w-0 max-w-full flex-nowrap items-center gap-0.5 [scrollbar-width:none]',
+                  readerControls.collapseLevel === 2 ? 'overflow-x-auto' : 'overflow-x-hidden',
+                )}>
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
-                  onClick={() => setReaderControls((state) => {
+                  onPointerDown={(event) => startBottomDrawerPull(event, 'left', readerControls.collapseLevel)}
+                  onPointerMove={moveBottomDrawerPull}
+                  onPointerUp={(event) => finishBottomDrawerPull(event)}
+                  onPointerCancel={(event) => finishBottomDrawerPull(event, true)}
+                  onClick={() => {
+                    if (consumeBottomDrawerClick()) return;
+                    setReaderControls((state) => {
                     const next = nextReaderControlsVisibility(state);
                     if (next.collapseLevel === 2) setFullscreenPageControlsLevel(0);
                     return { ...state, ...next, collapsed: next.collapseLevel < 2 };
-                  })}
+                    });
+                  }}
                    className={cn(
-                    'group relative size-14 min-h-14 min-w-14 touch-manipulation p-0 text-current hover:bg-transparent focus-visible:outline-none',
+                    'group relative h-11 w-16 min-h-11 min-w-16 shrink-0 touch-none p-0 text-current hover:bg-transparent focus-visible:outline-none',
                      readerControls.collapseLevel === 0 ? 'rounded-none bg-transparent' : 'rounded-lg bg-transparent',
                    )}>
                     <span aria-hidden="true" className={cn(
@@ -10871,18 +10964,16 @@ function Workspace({
           <div data-testid="fullscreen-page-counter" dir="ltr"
             data-collapse-level={fullscreenPageControlsLevel}
             data-counter-attached={persistentPdfPageCounter ? 'true' : undefined}
-            data-counter-attached-layout={persistentPdfPageCounter && fullscreenPageControlsLevel === 0 ? 'counter-then-arrow' : undefined}
+            data-counter-side-drawer={persistentPdfPageCounter ? 'true' : undefined}
+            data-counter-attached-layout={persistentPdfPageCounter ? 'counter-then-arrow' : undefined}
             className={cn(
-              'fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 rounded-xl p-0',
+              'fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-0 z-[45] flex w-fit items-center gap-0.5 rounded-none p-0',
+              fullscreenPageControlsLevel === 0 ? 'max-w-[calc(100vw-1.5rem)]' : 'max-w-[min(82vw,420px)]',
               fullscreenPageControlsLevel === 0 && 'gap-0',
             )}
             style={{
-              bottom: fullscreenPageControlsLevel === 0
-                ? 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))'
-                : 'max(0.75rem, env(safe-area-inset-bottom))',
-              right: fullscreenPageControlsLevel === 0
-                ? 'max(0px, env(safe-area-inset-right))'
-                : 'max(0.75rem, env(safe-area-inset-right))',
+              bottom: 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))',
+              right: 'max(0px, env(safe-area-inset-right))',
             }}>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
               data-collapse-level={fullscreenPageControlsLevel}
@@ -11083,7 +11174,12 @@ function Workspace({
                  : fullscreenPageControlsLevel === 0
                    ? t('أدوات التكبير', 'Zoom controls')
                    : t('طي أدوات التكبير', 'Hide zoom controls')}
-              onClick={() => {
+               onPointerDown={(event) => startBottomDrawerPull(event, 'right', fullscreenPageControlsLevel, !hasPageRotationControls)}
+               onPointerMove={moveBottomDrawerPull}
+               onPointerUp={(event) => finishBottomDrawerPull(event)}
+               onPointerCancel={(event) => finishBottomDrawerPull(event, true)}
+               onClick={() => {
+                 if (consumeBottomDrawerClick()) return;
                 const next = nextFullscreenPageControlsLevel(fullscreenPageControlsLevel, !hasPageRotationControls);
                 setFullscreenPageControlsLevel(next);
                 if (next !== 1) setZoomPickMode(null);
@@ -11092,7 +11188,7 @@ function Workspace({
                 setFullscreenCounterValue(String(page));
               }}
               className={cn(
-                 'group relative grid h-14 w-14 shrink-0 touch-manipulation place-items-center text-current transition-colors active:scale-95 focus-visible:outline-none',
+                  'group relative grid h-11 w-11 shrink-0 touch-none place-items-center text-current transition-colors active:scale-95 focus-visible:outline-none',
                  fullscreenPageControlsLevel === 0 ? 'rounded-none hover:bg-transparent' : 'rounded-xl',
                )}>
                <span aria-hidden="true" className={cn(
@@ -12427,23 +12523,12 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     const source = sourceCanvasRef.current;
     const target = extendedCanvasRef.current;
     if (!hasMiniExtensions || !source || !target) return;
-    let composed: HTMLCanvasElement | null = null;
     try {
-      composed = composeMiniWhiteboardPageRaster(source, miniFlow, p.pageH);
-      const context = target.getContext('2d');
-      if (!context) return;
-      target.width = composed.width;
-      target.height = composed.height;
-      context.drawImage(composed, 0, 0);
+      drawMiniWhiteboardPageRaster(source, target, miniFlow, p.pageH);
       setExtendedCanvasReady(true);
       if (p.bookMode && p.current) captureBookSnapshot(target, bookSnapshotKey, true);
     } catch {
       // Keep the last completed composite visible if a replacement cannot be composed.
-    } finally {
-      if (composed) {
-        composed.width = 0;
-        composed.height = 0;
-      }
     }
   }, [bookSnapshotKey, captureBookSnapshot, hasMiniExtensions, miniFlow, p.bookMode, p.current, p.pageH, sourceCanvasRevision]);
 
@@ -12589,7 +12674,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
               className="pointer-events-none absolute inset-0 z-[1] size-full object-fill opacity-0"
             />
           )}
-          {extendedCanvasReady && miniFlow.extensions.map((extension) => (
+          {miniFlow.extensions.map((extension) => (
             <div key={extension.id} data-testid={`mini-whiteboard-extension-${extension.id}`}
               className="mini-whiteboard-extension-enter absolute left-0 z-[2] overflow-hidden border-y border-[hsl(var(--petrol)/0.25)] shadow-sm"
               style={{
@@ -12928,9 +13013,26 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
   );
 });
 
-function IconBtn({ children, label, onClick, disabled, active, testId, expanded, className }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; active?: boolean; testId: string; expanded?: boolean; className?: string }) {
+function IconBtn({
+  children, label, onClick, disabled, active, testId, expanded, className,
+  onPointerDown, onPointerMove, onPointerUp, onPointerCancel,
+}: {
+  children: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  testId: string;
+  expanded?: boolean;
+  className?: string;
+  onPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerMove?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerUp?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onPointerCancel?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+}) {
   return (
     <button type="button" data-testid={testId} title={label} aria-label={label} aria-expanded={expanded} onClick={onClick} disabled={disabled}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
       className={cn('size-8 grid place-items-center rounded-md transition-colors disabled:opacity-30 disabled:pointer-events-none',
         active ? 'bg-primary/90 text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary', className)}>
       {children}

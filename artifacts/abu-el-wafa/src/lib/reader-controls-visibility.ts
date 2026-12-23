@@ -1,6 +1,17 @@
 export type ReaderCollapseLevel = 0 | 1 | 2;
 export type ReaderCollapseDirection = 'expand' | 'collapse';
 export type FullscreenPageControlsLevel = 0 | 1 | 2;
+export const READER_DRAWER_PULL_FIRST_STAGE_PX = 36;
+export const READER_DRAWER_PULL_SECOND_STAGE_PX = 128;
+
+export function readerDrawerLevelFromPull(
+  inwardDistancePx: number,
+  singleStage = false,
+): ReaderCollapseLevel {
+  if (!Number.isFinite(inwardDistancePx) || inwardDistancePx < READER_DRAWER_PULL_FIRST_STAGE_PX) return 0;
+  if (singleStage) return 2;
+  return inwardDistancePx < READER_DRAWER_PULL_SECOND_STAGE_PX ? 1 : 2;
+}
 
 export function normalizeFullscreenPageControlsLevel(value: unknown): FullscreenPageControlsLevel {
   return value === 1 || value === 2 ? value : 0;

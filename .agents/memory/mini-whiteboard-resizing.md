@@ -22,3 +22,9 @@ In Write mode, single-finger ink on the Mini Whiteboard stays with its annotatio
 **Why:** The user needs to return to earlier PDF content after extending the Mini Whiteboard, while preserving single-finger ink in Pen + Finger mode and keeping resize gestures separate.
 
 **How to apply:** Test single-finger ink without page motion, two-finger pan/pinch inside the Mini Whiteboard, single-finger scroll in resolved Scroll mode, crossing between the extension and PDF, shortcut isolation, selected-mark movement, and resize without changing the viewport.
+
+When a PDF page contains a Mini Whiteboard extension, show its background immediately instead of waiting for the extended PDF raster. Draw the separated PDF page slices directly into the final canvas; do not allocate an intermediate full-page canvas.
+
+**Why:** The user noticed slow page movement and a temporarily black Mini Whiteboard while its extended PDF page was being prepared. The intermediate full-page canvas caused an avoidable extra allocation and copy.
+
+**How to apply:** Keep the board background visible during raster refreshes and draw only the source-page slices needed around extensions into the final page canvas. Preserve cached/raster content until a replacement is ready.
