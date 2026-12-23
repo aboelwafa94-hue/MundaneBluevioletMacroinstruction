@@ -124,7 +124,8 @@ test('Huawei radial keeps one stable first-arc geometry while the concentric sec
   assert.match(geometry, /const fixedArcRadius = toolArcRadius \+ radialGap/);
   assert.match(component, /resolveMatepadStackedArcGeometry\(\{[\s\S]*?toolOffset:[\s\S]*?fixedOffset:/);
   assert.match(component, /mateCanvasViewportLimit/);
-  assert.match(component, /radialIconVisual\(entry\.id,[\s\S]*?radialIconVisual\(centerToolIconId/);
+  assert.match(component, /radialIconVisual\(entry\.id/);
+  assert.match(component, /const centerToolArtwork = radialIconVisual\(centerToolIconId/);
   assert.match(css, /\.radial-modern-icon-frame\[data-image-failed="true"\] \.radial-modern-3d-icon/);
   assert.match(css, /\.radial-c-center-surface/);
 });
@@ -136,6 +137,17 @@ test('Huawei center icon stays at one point while opening both arcs and closing'
   assert.match(component, /mateClosingLevelRef\.current = mateLastOpenLevelRef\.current;\s*wasMateFullOpenRef\.current = false;\s*setMateArcsClosing\(true\)/);
   assert.match(component, /const mateSecondArcVisible = isMate && \(mateRadialLevel === 2\s*\|\|\s*\(mateArcsClosing && mateClosingLevelRef\.current === 2\)\)/);
   assert.match(component, /style=\{\{ left: radialCanvasSize \/ 2 - 24, top: radialCanvasSize \/ 2 - 24 \}\}/);
+});
+
+test('Huawei center keeps its 48px surface and fixed artwork frame in closed and open states', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  const css = await readFile(resolve(appRoot, 'src/index.css'), 'utf8');
+  assert.match(component, /transform: `scale\(\$\{1 \/ closedMateScale\}\)`,\s*transformOrigin: 'center'/);
+  assert.match(component, /const centerToolArtwork = radialIconVisual\(centerToolIconId,[\s\S]*?isModern3D \? 13 : 16\);/);
+  assert.equal((component.match(/\{centerToolArtwork\}/g) ?? []).length, 2);
+  assert.match(component, /className=\{cn\('radial-closed-center radial-c-center-surface[^']*size-12/);
+  assert.match(component, /className="grid size-7 place-items-center">\{centerToolArtwork\}/);
+  assert.match(css, /\.radial-c-center-surface\s*\{[^}]*width:\s*48px;[^}]*height:\s*48px;/s);
 });
 
 test.skip('legacy Huawei radial keeps scrollable tools separate from fixed controls', async () => {

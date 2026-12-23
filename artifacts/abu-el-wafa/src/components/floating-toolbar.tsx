@@ -3960,6 +3960,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     ? t(SHAPE_META[p.tool as ShapeTool].ar, SHAPE_META[p.tool as ShapeTool].en)
     : p.tool === 'pen' || p.tool === 'pencil' ? t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)
       : t(TOOL_META[p.tool as ToolbarItem].ar, TOOL_META[p.tool as ToolbarItem].en);
+  const centerToolArtwork = radialIconVisual(centerToolIconId,
+    <CenterToolIcon aria-hidden="true" className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
+    isModern3D ? 13 : 16);
   const triggerRadialRipple = (level: 1 | 2) => {
     if (animationMs <= 0 || p.presentation.matepadArcOpenAnimation !== 'ripple') return;
     setRadialRippleLevel(level);
@@ -5089,9 +5092,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 className="radial-c-center-button grid size-7 place-items-center rounded-full">
                 <span aria-hidden="true" className="radial-c-center-ring" />
                 <span aria-hidden="true" className="radial-c-center-tool-icon absolute grid size-7 place-items-center">
-                  {radialIconVisual(centerToolIconId,
-                    <CenterToolIcon className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
-                    isModern3D ? 13 : 16)}
+                  {centerToolArtwork}
                 </span>
                 <X aria-hidden="true" className="radial-c-center-x absolute size-4" />
                 {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
@@ -5253,10 +5254,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
           onKeyDown={onGripKey}
           className={cn('radial-closed-center radial-c-center-surface pointer-events-auto absolute z-[3] grid size-12 place-items-center rounded-full border touch-none',
             p.presentation.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing')}
-          style={{ left: closedMateCenterX - 24, top: closedMateCenterY - 24 }}>
-          {radialIconVisual(centerToolIconId,
-            <CenterToolIcon aria-hidden="true" className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
-            isModern3D ? 13 : 16)}
+          style={{
+            left: closedMateCenterX - 24,
+            top: closedMateCenterY - 24,
+            transform: `scale(${1 / closedMateScale})`,
+            transformOrigin: 'center',
+          }}>
+          <span aria-hidden="true" className="grid size-7 place-items-center">{centerToolArtwork}</span>
           {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
             className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}
         </button>

@@ -10588,7 +10588,7 @@ function Workspace({
           <div data-testid="fullscreen-reader-controls" className="pointer-events-auto absolute bottom-3 left-3 z-[45] w-fit max-w-[calc(100%-1.5rem)]"
             style={{
               bottom: readerControls.collapseLevel === 0
-                ? 'max(0px, env(safe-area-inset-bottom))'
+                ? 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))'
                 : 'max(0.75rem, env(safe-area-inset-bottom))',
               left: readerControls.collapseLevel === 0
                 ? 'max(0px, env(safe-area-inset-left))'
@@ -10871,13 +10871,14 @@ function Workspace({
           <div data-testid="fullscreen-page-counter" dir="ltr"
             data-collapse-level={fullscreenPageControlsLevel}
             data-counter-attached={persistentPdfPageCounter ? 'true' : undefined}
+            data-counter-attached-layout={persistentPdfPageCounter && fullscreenPageControlsLevel === 0 ? 'counter-then-arrow' : undefined}
             className={cn(
               'fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-3 z-[45] flex max-w-[calc(100vw-1.5rem)] items-center gap-0.5 rounded-xl p-0',
               fullscreenPageControlsLevel === 0 && 'gap-0',
             )}
             style={{
               bottom: fullscreenPageControlsLevel === 0
-                ? 'max(0px, env(safe-area-inset-bottom))'
+                ? 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))'
                 : 'max(0.75rem, env(safe-area-inset-bottom))',
               right: fullscreenPageControlsLevel === 0
                 ? 'max(0px, env(safe-area-inset-right))'
@@ -11018,7 +11019,7 @@ function Workspace({
                     setFullscreenCounterEditing(false);
                   }} className={cn(
                     'flex h-14 items-center gap-1 rounded-xl px-2',
-                    persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'fullscreen-counter-attached-leading border border-border/80 bg-card/95 shadow-md',
+                    persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'fullscreen-counter-attached-leading',
                   )}>
                     <PageNumberInput autoFocus testId="input-fullscreen-page-counter"
                       label={t('رقم الصفحة للانتقال إليها', 'Page number to jump to')}
@@ -11051,7 +11052,6 @@ function Workspace({
                     className={cn(
                       'aew-motion-page-counter fullscreen-page-counter-number flex h-14 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary',
                       persistentPdfPageCounter && 'w-max shrink-0 whitespace-nowrap',
-                      persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'border border-border/80 bg-card/95 shadow-md',
                       persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'fullscreen-counter-attached-leading',
                     )}
                     style={persistentPdfPageCounter ? { width: 'max-content' } : undefined}>
@@ -11091,7 +11091,7 @@ function Workspace({
                 setFullscreenCounterEditing(false);
                 setFullscreenCounterValue(String(page));
               }}
-               className={cn(
+              className={cn(
                  'group relative grid h-14 w-14 shrink-0 touch-manipulation place-items-center text-current transition-colors active:scale-95 focus-visible:outline-none',
                  fullscreenPageControlsLevel === 0 ? 'rounded-none hover:bg-transparent' : 'rounded-xl',
                )}>
@@ -11104,7 +11104,7 @@ function Workspace({
                    : 'size-8 rounded-full',
                )}>
               {fullscreenPageControlsLevel === 0
-                 ? <ChevronRight className="size-4" />
+                ? persistentPdfPageCounter ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />
                  : <ChevronLeft className="size-4" />}
               </span>
             </button>
