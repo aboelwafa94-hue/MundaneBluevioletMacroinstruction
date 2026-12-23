@@ -1546,6 +1546,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       observedElements.add(element);
       resizeObserver?.observe(element);
     };
+    const mainToolbarToggle = !p.fullscreen
+      ? document.querySelector<HTMLElement>('[data-testid="button-toggle-main-toolbar"]')
+      : null;
     const updateInsets = () => {
       const fullscreenLeftControls = p.fullscreen
         ? document.querySelector<HTMLElement>('[data-testid="fullscreen-top-utility-controls"]')
@@ -1575,6 +1578,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       observeSize(surface);
       observeSize(rootRef.current);
       observeSize(fullscreenLeftControls);
+      observeSize(mainToolbarToggle);
       observeSize(normalFullscreenToggle);
       mainToolbars.forEach(observeSize);
       mainToolbarFixedGroups().forEach(observeSize);
@@ -1587,6 +1591,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         && rect.bottom > toolbarBand.top && rect.top < toolbarBand.bottom;
       const centerX = bounds.left + bounds.width / 2;
       const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
+      const mainToolbarToggleRect = mainToolbarToggle?.getAttribute('aria-expanded') === 'false'
+        ? mainToolbarToggle.getBoundingClientRect()
+        : null;
       const normalFullscreenToggleRect = normalFullscreenToggle?.getBoundingClientRect();
       const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect())
         .filter(overlapsToolbarBand);
@@ -1594,6 +1601,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         .filter(overlapsToolbarBand);
       const leftRects = [
         ...(fixedLeftRect && overlapsToolbarBand(fixedLeftRect) ? [{ rect: fixedLeftRect, minimum: 208 }] : []),
+        ...(mainToolbarToggleRect ? [{ rect: mainToolbarToggleRect, minimum: 0 }] : []),
         ...mainToolbarGroupRects
           .filter((rect) => rect.left + rect.width / 2 < centerX)
           .map((rect) => ({ rect, minimum: 0 })),
@@ -1631,10 +1639,17 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     updateInsets();
     const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(updateInsets);
     mutations?.observe(portalHost, { childList: true });
+    const toggleStateMutations = typeof MutationObserver === 'undefined' || !mainToolbarToggle
+      ? null
+      : new MutationObserver(updateInsets);
+    if (toggleStateMutations && mainToolbarToggle) {
+      toggleStateMutations.observe(mainToolbarToggle, { attributes: true, attributeFilter: ['aria-expanded'] });
+    }
     window.addEventListener('resize', updateInsets);
     return () => {
       resizeObserver?.disconnect();
       mutations?.disconnect();
+      toggleStateMutations?.disconnect();
       window.removeEventListener('resize', updateInsets);
       surface.style.removeProperty('--fullscreen-toolbar-left-reserve');
       surface.style.removeProperty('--fullscreen-toolbar-right-reserve');

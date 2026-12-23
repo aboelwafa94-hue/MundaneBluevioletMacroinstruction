@@ -217,7 +217,8 @@ test('top docking shares a centered scroll lane in fullscreen and normal mode', 
   assert.match(component, /mainToolbarGroupRects[\s\S]*filter\(\(rect\) => rect\.left \+ rect\.width \/ 2 < centerX\)/);
   assert.match(component, /document\.querySelector<HTMLElement>\('\[data-testid="button-header-fullscreen"\]'\)/);
   assert.match(component, /const overlapsToolbarBand = \(rect: DOMRect\)[\s\S]*?rect\.bottom > toolbarBand\.top && rect\.top < toolbarBand\.bottom/);
-  assert.doesNotMatch(component, /mainToolbarToggleRect/);
+  assert.match(component, /const mainToolbarToggleRect = mainToolbarToggle\?\.getAttribute\('aria-expanded'\) === 'false'[\s\S]*?mainToolbarToggle\.getBoundingClientRect\(\)/);
+  assert.match(component, /\.\.\.\(mainToolbarToggleRect \? \[\{ rect: mainToolbarToggleRect, minimum: 0 \}\] : \[\]\)/);
   assert.match(component, /mainToolbarControls\(\)\.map\(\(element\) => element\.getBoundingClientRect\(\)\)\s*\.filter\(overlapsToolbarBand\)/);
   assert.match(component, /rightControls\.map\(\(element\) => element\.getBoundingClientRect\(\)\)\.filter\(overlapsToolbarBand\)/);
   assert.match(component, /fullscreen-toolbar-left-reserve/);
@@ -229,7 +230,7 @@ test('top docking shares a centered scroll lane in fullscreen and normal mode', 
   assert.match(styles, /data-toolbar-top-safe-insets="true"\]:not\(\[data-top-docked-merged="true"\]\)\s*\{[^}]*padding-left:\s*var\(--fullscreen-toolbar-left-reserve, 0px\);[^}]*padding-right:\s*var\(--fullscreen-toolbar-right-reserve, 144px\)/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-top-docked-merged="true"\]\s*\{[^}]*--fullscreen-toolbar-left-reserve:\s*0px;[^}]*--fullscreen-toolbar-right-reserve:\s*0px;[^}]*margin-left:\s*var\(--fullscreen-toolbar-left-reserve, 0px\);[^}]*margin-right:\s*var\(--fullscreen-toolbar-right-reserve, 0px\);/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-fullscreen-top-merged="true"\]\s*\{[^}]*--fullscreen-toolbar-left-reserve:\s*208px;[^}]*--fullscreen-toolbar-right-reserve:\s*144px;/s);
-  assert.doesNotMatch(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\)[\s\S]*--fullscreen-toolbar-left-reserve:\s*48px/);
+  assert.match(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\[aria-expanded="false"\]\)[\s\S]*data-top-docked-merged="true"[\s\S]*--fullscreen-toolbar-left-reserve:\s*56px/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-tools-viewport\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;/s);
   assert.match(styles, /\.floating-toolbar-root\[data-top-docked-merged="true"\]::before\s*\{[^}]*pointer-events:\s*none;/s);
   assert.match(styles, /\.floating-toolbar-root\[data-top-docked-merged="true"\]\s*\{[^}]*pointer-events:\s*none;/s);
