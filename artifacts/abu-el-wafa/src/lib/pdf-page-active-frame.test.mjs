@@ -5,8 +5,10 @@ import test from 'node:test';
 
 const workspace = readFileSync(fileURLToPath(new URL('../pages/workspace.tsx', import.meta.url)), 'utf8');
 
-test('active PDF pages keep their shadow without a colored frame', () => {
-  assert.match(workspace, /p\.current && !p\.bookMode && !p\.fullBleed && 'shadow-\[0_18px_50px_-18px_hsl\(222_60%_2%\/0\.9\)\]'/);
-  assert.match(workspace, /softenAndroidFullscreenPdfEdge[\s\S]*?p\.current[\s\S]*?'0 3px 14px -10px hsl\(222 60% 2% \/ 0\.3\)'/);
-  assert.doesNotMatch(workspace, /p\.current && !p\.bookMode && !p\.fullBleed && 'shadow-\[[^\n]*hsl\(var\(--petrol\)/);
+test('PDF page surfaces render without a frame or drop shadow', () => {
+  assert.match(workspace, /const isPdfPageSurface = p\.kind === 'pdf' && p\.layer === 'page'/);
+  assert.match(workspace, /: isPdfPageSurface\s*\? 'rounded-\[2px\] shadow-none'/);
+  assert.match(workspace, /boxShadow: isPdfPageSurface \? 'none' : undefined/);
+  assert.match(workspace, /p\.current && !isPdfPageSurface && !p\.bookMode && !p\.fullBleed/);
+  assert.doesNotMatch(workspace, /softenAndroidFullscreenPdfEdge/);
 });
