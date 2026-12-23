@@ -331,12 +331,12 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /readerDrawerLevelFromPull\(horizontalDelta, gesture\.singleStage\)/);
   assert.match(workspace, /max-w-\[min\(82vw,420px\)\]/);
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
-  assert.match(workspace, /data-testid="fullscreen-reader-controls-scroll"[\s\S]*?'absolute inset-y-0 left-14 flex min-w-0 flex-nowrap items-center gap-0\.5 \[scrollbar-width:none\]'[\s\S]*?readerControls\.collapseLevel === 0[\s\S]*?'hidden'[\s\S]*?'right-7 overflow-x-auto'/);
+  assert.match(workspace, /data-testid="fullscreen-reader-controls-scroll"[\s\S]*?'absolute inset-y-0 left-14 flex min-w-0 flex-nowrap items-center gap-0\.5 \[scrollbar-width:none\]'[\s\S]*?readerControls\.collapseLevel === 0[\s\S]*?'hidden'[\s\S]*?'right-0 overflow-x-auto'/);
   assert.match(workspace, /testId="button-reader-controls-toggle"[\s\S]*?className="group absolute left-0 top-0 z-20 grid h-11 w-11/);
   assert.match(workspace, /onPointerDown=\{beginReaderControlsScroll\}[\s\S]*?onPointerMove=\{moveReaderControlsScroll\}[\s\S]*?onClickCapture=\{suppressReaderControlsDragClick\}/);
   assert.match(workspace, /gesture\.dragging = true;[\s\S]*?setPointerCapture\(event\.pointerId\)[\s\S]*?scrollLeft = gesture\.startScrollLeft - deltaX/);
   assert.match(workspace, /event\.target\.closest\('\[data-testid="fullscreen-reader-controls"\], \[data-testid="fullscreen-page-counter"\]'\)\) return;/);
-  assert.match(workspace, /data-testid="fullscreen-reader-controls-scroll-hint"/);
+  assert.doesNotMatch(workspace, /fullscreen-reader-controls-scroll-hint/);
   assert.match(workspace, /width: readerControls\.collapseLevel === 0\s*\? '44px'\s*: readerControls\.collapseLevel === 1 \? '184px' : 'min\(82vw, 420px\)'/);
   assert.match(workspace, /h-14 w-14 shrink-0 touch-manipulation/);
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);

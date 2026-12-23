@@ -11048,7 +11048,7 @@ function Workspace({
                   'absolute inset-y-0 left-14 flex min-w-0 flex-nowrap items-center gap-0.5 [scrollbar-width:none]',
                   readerControls.collapseLevel === 0
                     ? 'hidden'
-                    : readerControls.collapseLevel === 2 ? 'right-7 overflow-x-auto' : 'right-0 overflow-x-hidden',
+                    : readerControls.collapseLevel === 2 ? 'right-0 overflow-x-auto' : 'right-0 overflow-x-hidden',
                 )}>
                 {readerControls.collapseLevel >= 1 && visibleReaderDrawerItems(readerDrawerSettings, 'leftQuick').map((item) => (
                   <ReaderDrawerSlot key={item} settings={readerDrawerSettings} section="leftQuick" item={item}>
@@ -11302,12 +11302,6 @@ function Workspace({
               </div>
               </ReaderDrawerSlot>}
               </div>
-              {readerControls.collapseLevel === 2 && (
-                <span data-testid="fullscreen-reader-controls-scroll-hint" aria-hidden="true"
-                  className="pointer-events-none absolute right-0 top-0 z-10 grid h-11 w-7 place-items-center border-s border-border/50 bg-[hsl(var(--sidebar)/0.94)] text-muted-foreground shadow-sm">
-                  <ChevronRight className="size-3.5" />
-                </span>
-              )}
               <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
                 onPointerDown={(event) => startBottomDrawerPull(event, 'left', readerControls.collapseLevel)}
                 onPointerMove={moveBottomDrawerPull}
