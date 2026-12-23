@@ -1586,14 +1586,21 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       rightControls.forEach(observeSize);
       const bounds = (p.fullscreen ? surface : rootRef.current)?.getBoundingClientRect()
         ?? surface.getBoundingClientRect();
+      const toolbarBand = surface.getBoundingClientRect();
+      const overlapsToolbarBand = (rect: DOMRect) => rect.width > 0 && rect.height > 0
+        && rect.bottom > toolbarBand.top && rect.top < toolbarBand.bottom;
       const centerX = bounds.left + bounds.width / 2;
       const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
-      const mainToolbarToggleRect = mainToolbarToggle?.getBoundingClientRect();
-      const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect());
+      const mainToolbarToggleBounds = mainToolbarToggle?.getBoundingClientRect();
+      const mainToolbarToggleRect = mainToolbarToggleBounds && overlapsToolbarBand(mainToolbarToggleBounds)
+        ? mainToolbarToggleBounds : null;
+      const normalFullscreenToggleRect = normalFullscreenToggle?.getBoundingClientRect();
+      const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect())
+        .filter(overlapsToolbarBand);
       const mainToolbarGroupRects = mainToolbarFixedGroups().map((element) => element.getBoundingClientRect())
-        .filter((rect) => rect.width > 0 && rect.height > 0);
+        .filter(overlapsToolbarBand);
       const leftRects = [
-        ...(fixedLeftRect ? [{ rect: fixedLeftRect, minimum: 208 }] : []),
+        ...(fixedLeftRect && overlapsToolbarBand(fixedLeftRect) ? [{ rect: fixedLeftRect, minimum: 208 }] : []),
         ...(mainToolbarToggleRect ? [{ rect: mainToolbarToggleRect, minimum: 0 }] : []),
         ...mainToolbarGroupRects
           .filter((rect) => rect.left + rect.width / 2 < centerX)
@@ -1607,15 +1614,16 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         return Math.max(reserve, minimum, rect.right - bounds.left + 16);
       }, p.fullscreen || sharedPaneNormalTopDocked ? 208 : 0);
       const rightRects = [
-        ...rightControls.map((element) => element.getBoundingClientRect()),
+        ...rightControls.map((element) => element.getBoundingClientRect()).filter(overlapsToolbarBand),
+        ...(normalFullscreenToggleRect && overlapsToolbarBand(normalFullscreenToggleRect)
+          ? [normalFullscreenToggleRect] : []),
         ...mainToolbarGroupRects.filter((rect) => rect.left + rect.width / 2 >= centerX),
         ...mainToolbarButtonRects.filter((rect) => rect.width > 0 && rect.height > 0 && rect.right > centerX),
       ];
-      // Keep the existing right scroll lane when the normal-mode fullscreen toggle moves into the header.
       const requestedRightReserve = rightRects.reduce((reserve, rect) =>
         rect.width > 0 && rect.height > 0 && rect.right > centerX
           ? Math.max(reserve, bounds.right - rect.left + 16)
-          : reserve, p.fullscreen || sharedPaneNormalTopDocked ? 144 : normalFullscreenToggle ? 80 : 0);
+          : reserve, p.fullscreen || sharedPaneNormalTopDocked ? 144 : 0);
       const leftReserve = Math.ceil(Math.min(bounds.width, requestedLeftReserve));
       const rightReserve = Math.ceil(Math.min(bounds.width, requestedRightReserve));
       const leftValue = `${leftReserve}px`;
