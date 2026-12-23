@@ -35,11 +35,18 @@ test('pptx fullscreen reuses the PDF page scrubber as a slide scrubber', async (
   assert.doesNotMatch(workspace, /onRequestPageInput=/);
 });
 
-test('the scrubber keeps the page number in the rail for both kinds', async () => {
+test('PDF page count stays separate from the unchanged scrubber', async () => {
   const workspace = await readFile(workspaceUrl, 'utf8');
   assert.match(workspace, /const compactPageControls = pageScrubberEnabled \|\| !isFs;/);
+  assert.match(workspace, /const persistentPdfPageCounter = meta\?\.kind === 'pdf' && layer === 'page';/);
+  assert.match(
+    workspace,
+    /\(fullscreenPageControlsShowNumber && \(!pageScrubberEnabled \|\| fullscreenCounterEditing\) \|\| persistentPdfPageCounter\)/,
+    'PDF page count stays visible outside the edge scrubber',
+  );
+  assert.match(workspace, /!isFs && !persistentPdfPageCounter && !pdfPageScrubberEnabled/);
   const gatedCounter = workspace.match(/!pageScrubberEnabled \|\| fullscreenCounterEditing/g) ?? [];
-  assert.equal(gatedCounter.length, 2, 'Both the divider and the page number defer to the scrubber');
+  assert.equal(gatedCounter.length, 2, 'Non-PDF counters retain their existing scrubber behavior');
   assert.doesNotMatch(workspace, /!pdfPageScrubberEnabled \|\| fullscreenCounterEditing/);
 });
 

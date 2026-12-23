@@ -55,7 +55,9 @@ test('3D images replace only Huawei radial icons and keep their layout handlers 
   assert.match(toolbar, /radialIconVisual\(centerToolIconId/);
   assert.match(toolbar, /entry\.onClick\(\);\s*closeAfterSelection\(\)/);
   assert.match(toolbar, /const isModern3D = isMate && p\.presentation\.radialIconStyle === 'modern3d'/);
-  assert.match(toolbar, /Math\.round\(size \* 1\.75\)/);
+  assert.match(toolbar, /const iconSize = Math\.round\(size \* 1\.75\)/);
+  assert.match(toolbar, /className="radial-modern-icon-frame" data-radial-icon-frame=\{id\} style=\{\{ width: iconSize, height: iconSize \}\}/);
+  assert.match(toolbar, /style=\{\{ width: iconSize, height: iconSize, transform: radialModern3DIconIsMirrored\(id\) \? 'scaleX\(-1\)' : undefined \}\}/);
   assert.match(toolbar, /data-radial-modern-3d=\{isModern3D \? 'true' : undefined\}/);
   assert.match(toolbar, /radialIconVisual\(centerToolIconId,[\s\S]*?isModern3D \? 13 : 16/);
   assert.match(toolbar, /radial-c-center-tool-icon absolute grid size-7 place-items-center/);

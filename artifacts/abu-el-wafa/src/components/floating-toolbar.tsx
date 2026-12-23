@@ -3609,7 +3609,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     if (id === 'shape-triangle' || id === 'shape-polygon') return fallback;
     if (!(id in RADIAL_MODERN_3D_ASSET_NAMES)
       && !['ballpoint', 'laser', 'laser-pen', 'marker', 'input-mode-write'].includes(id)) return fallback;
-    return <span className="radial-modern-icon-frame" data-radial-icon-frame={id}>
+    const iconSize = Math.round(size * 1.75);
+    return <span className="radial-modern-icon-frame" data-radial-icon-frame={id} style={{ width: iconSize, height: iconSize }}>
       <img
         src={floatingBar3DIconUrl(id)}
         alt=""
@@ -3618,7 +3619,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
         data-radial-modern-icon={id}
         className="radial-modern-3d-icon"
         onError={(event) => event.currentTarget.parentElement?.setAttribute('data-image-failed', 'true')}
-        style={{ width: Math.round(size * 1.75), height: Math.round(size * 1.75), transform: radialModern3DIconIsMirrored(id) ? 'scaleX(-1)' : undefined }}
+        style={{ width: iconSize, height: iconSize, transform: radialModern3DIconIsMirrored(id) ? 'scaleX(-1)' : undefined }}
       />
       <span aria-hidden="true" className="radial-modern-icon-fallback">{fallback}</span>
     </span>;

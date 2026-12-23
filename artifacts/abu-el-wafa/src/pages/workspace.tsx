@@ -4067,6 +4067,7 @@ function Workspace({
   const [fullscreenPageControlsLevel, setFullscreenPageControlsLevel] = useState<FullscreenPageControlsLevel>(() =>
     normalizeFullscreenPageControlsLevel(readJSON<unknown>(FULLSCREEN_PAGE_CONTROLS_KEY, 0)),
   );
+  const persistentPdfPageCounter = meta?.kind === 'pdf' && layer === 'page';
   const fullscreenPageControlsShowNumber = fullscreenPageControlsLevel >= 1;
   const hasPageRotationControls = layer === 'page' && meta?.kind === 'pdf';
   const fullscreenPageControlsShowZoom = hasPageRotationControls
@@ -11027,11 +11028,11 @@ function Workspace({
                     </Popover>
                   </div>
                 )}
-                {fullscreenPageControlsShowNumber
-                  && (!pageScrubberEnabled || fullscreenCounterEditing)
+                {(fullscreenPageControlsShowNumber && (!pageScrubberEnabled || fullscreenCounterEditing) || persistentPdfPageCounter)
                   && mainToolbarItems.includes('zoom-controls')
                   && <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />}
-                {fullscreenPageControlsShowNumber && (!pageScrubberEnabled || fullscreenCounterEditing) && (fullscreenCounterEditing ? (
+              </>}
+              {(fullscreenPageControlsShowNumber && (!pageScrubberEnabled || fullscreenCounterEditing) || persistentPdfPageCounter) && (fullscreenCounterEditing ? (
                   <form dir="ltr" onSubmit={(event) => {
                     event.preventDefault();
                     const requestedPage = Number.parseInt(fullscreenCounterValue, 10);
@@ -11067,13 +11068,17 @@ function Workspace({
                     aria-label={t(`الصفحة ${page} من ${pageCount}، اضغط للانتقال إلى صفحة`, `Page ${page} of ${pageCount}; activate to jump to a page`)}
                     title={t('اضغط للانتقال إلى صفحة محددة', 'Click to jump to a specific page')}
                     onClick={() => { setFullscreenCounterValue(String(page)); setFullscreenCounterEditing(true); }}
-                    className="aew-motion-page-counter fullscreen-page-counter-number flex h-14 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary">
+                    className={cn(
+                      'aew-motion-page-counter fullscreen-page-counter-number flex h-14 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary',
+                      persistentPdfPageCounter && 'w-max shrink-0 whitespace-nowrap',
+                      persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'border border-border/80 bg-card/95 shadow-md',
+                    )}
+                    style={persistentPdfPageCounter ? { width: 'max-content' } : undefined}>
                     <span>{page}</span>
                     <span aria-hidden="true" className="fullscreen-page-counter-separator">/</span>
                     <span className="fullscreen-page-counter-total">{pageCount}</span>
                   </button>
                 ))}
-              </>}
             </div>
           </div>
         )}
@@ -11894,7 +11899,7 @@ function Workspace({
           pointerTypeFilter={presenterPointerTypeFilter}
         />
 
-        {!isFs && !pdfPageScrubberEnabled && pageSettings.pageNumberPosition !== 'hidden' && layout && (
+        {!isFs && !persistentPdfPageCounter && !pdfPageScrubberEnabled && pageSettings.pageNumberPosition !== 'hidden' && layout && (
           <div data-testid="page-number-indicator" aria-live="polite"
             className={cn('page-number-indicator-surface pointer-events-none absolute start-4 z-20 rounded-full border border-border/80 bg-card/95 px-3 py-1.5 text-xs font-mono-num text-card-foreground shadow-md backdrop-blur-sm',
               pageSettings.pageNumberPosition === 'top' ? 'top-14' : 'bottom-14')}>

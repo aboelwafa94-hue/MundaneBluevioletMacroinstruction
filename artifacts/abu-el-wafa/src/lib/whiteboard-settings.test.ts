@@ -316,9 +316,13 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
   assert.match(workspace, /group relative size-14 min-h-14 min-w-14 touch-manipulation/);
   assert.match(workspace, /h-14 w-14 shrink-0 touch-manipulation/);
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
-  assert.match(workspace, /h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num/);
+  assert.match(workspace, /fullscreen-page-counter-number flex h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num/);
   assert.match(workspace, /className="h-10 w-12 rounded-md border border-input bg-background text-center/);
-  assert.match(workspace, /className="(?:aew-motion-page-counter )?fullscreen-page-counter-number flex h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary"/);
+  assert.match(workspace, /className=\{cn\(\s*'aew-motion-page-counter fullscreen-page-counter-number flex h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary'/);
+  assert.match(workspace, /persistentPdfPageCounter && 'w-max shrink-0 whitespace-nowrap'/);
+  assert.match(workspace, /style=\{persistentPdfPageCounter \? \{ width: 'max-content' \} : undefined\}/);
+  assert.match(workspace, /persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'border border-border\/80 bg-card\/95 shadow-md'/);
+  assert.match(workspace, /const persistentPdfPageCounter = meta\?\.kind === 'pdf' && layer === 'page';/);
   assert.match(workspace, /fullscreen-page-counter-separator whitespace-nowrap text-xs font-mono-num/);
   assert.match(workspace, /<span>\{page\}<\/span>[\s\S]*?fullscreen-page-counter-separator[\s\S]*?fullscreen-page-counter-total/);
   assert.doesNotMatch(workspace, /\(\{page\} \/ \{pageCount\}\)/);
@@ -353,7 +357,7 @@ test('fullscreen page navigation and mode controls share one persisted collapsib
    assert.match(workspace, /pageSettingsTestId="button-open-page-settings-fullscreen"/);
   assert.doesNotMatch(workspace, /fullscreen-collapsed-page/);
   assert.match(workspace, /readerControls\.collapseLevel === 2 && \(\s*<>/);
-   assert.match(workspace, /!isFs && !pdfPageScrubberEnabled && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
+    assert.match(workspace, /!isFs && !persistentPdfPageCounter && !pdfPageScrubberEnabled && pageSettings\.pageNumberPosition !== 'hidden' && layout/);
   assert.doesNotMatch(workspace, /bottomStatusCollapsed/);
 });
 
