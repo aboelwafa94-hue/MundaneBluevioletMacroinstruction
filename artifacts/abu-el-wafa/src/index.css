@@ -2575,6 +2575,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 .fullscreen-page-counter-surface[data-counter-attached-layout="counter-then-arrow"] {
   flex-direction: row-reverse;
+  border-radius: 9999px 0 0 9999px;
 }
 .fullscreen-page-counter-surface[data-counter-side-drawer="true"] {
   flex-direction: row-reverse;

@@ -294,7 +294,7 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /absolute bottom-3 left-0/);
   assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+data-counter-attached=\{persistentPdfPageCounter \? 'true' : undefined\}\s+data-counter-side-drawer=\{persistentPdfPageCounter \? 'true' : undefined\}/);
   assert.match(workspace, /fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-0 z-\[45\] flex items-center/);
-  assert.match(workspace, /fullscreenPageControlsLevel === 0\s*\? persistentPdfPageCounter \? '160px' : '44px'\s*: fullscreenPageControlsLevel === 1 \? 'min\(82vw, 350px\)' : 'min\(82vw, 420px\)'/);
+  assert.match(workspace, /fullscreenPageControlsLevel === 0\s*\? persistentPdfPageCounter \? '140px' : '44px'\s*: fullscreenPageControlsLevel === 1 \? 'min\(82vw, 350px\)' : 'min\(82vw, 420px\)'/);
   assert.match(workspace, /fullscreenPageControlsLevel === 0 \? 'max-w-\[calc\(100vw-1\.5rem\)\]' : 'max-w-\[min\(82vw,420px\)\]'/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
@@ -343,6 +343,7 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /data-counter-attached-layout=\{persistentPdfPageCounter \? 'counter-then-arrow' : undefined\}/);
   assert.match(workspace, /persistentPdfPageCounter \? <ChevronLeft className="size-4" \/> : <ChevronRight className="size-4" \/>/);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\]\s*\{\s*flex-direction:\s*row-reverse;/);
+  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\]\s*\{[^}]*border-radius:\s*9999px 0 0 9999px;/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\]::before\s*\{[^}]*inset:\s*0;[^}]*border-right:\s*0;[^}]*border-radius:\s*9999px 0 0 9999px;/s);
   assert.match(workspace, /const persistentPdfPageCounter = meta\?\.kind === 'pdf' && layer === 'page';/);
   assert.match(workspace, /fullscreen-page-counter-separator whitespace-nowrap text-xs font-mono-num/);
