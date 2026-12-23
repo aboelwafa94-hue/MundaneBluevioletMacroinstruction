@@ -129,6 +129,15 @@ test('Huawei radial keeps one stable first-arc geometry while the concentric sec
   assert.match(css, /\.radial-c-center-surface/);
 });
 
+test('Huawei center icon stays at one point while opening both arcs and closing', async () => {
+  const component = await readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8');
+  assert.match(component, /if \(isMate && open\) captureMateCenterAnchor\(\)/);
+  assert.match(component, /const radialGeometryOpen = open \|\| \(isMate && mateArcsClosing\)/);
+  assert.match(component, /mateClosingLevelRef\.current = mateLastOpenLevelRef\.current;\s*wasMateFullOpenRef\.current = false;\s*setMateArcsClosing\(true\)/);
+  assert.match(component, /const mateSecondArcVisible = isMate && \(mateRadialLevel === 2\s*\|\|\s*\(mateArcsClosing && mateClosingLevelRef\.current === 2\)\)/);
+  assert.match(component, /style=\{\{ left: radialCanvasSize \/ 2 - 24, top: radialCanvasSize \/ 2 - 24 \}\}/);
+});
+
 test.skip('legacy Huawei radial keeps scrollable tools separate from fixed controls', async () => {
   const [component, settings, css] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),

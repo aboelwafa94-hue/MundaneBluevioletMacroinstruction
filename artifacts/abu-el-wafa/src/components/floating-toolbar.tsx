@@ -4885,7 +4885,9 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     const classicLabelSize = Math.max(8, Math.min(9, Math.round(openSize * 0.023)));
     const iconTint = radialIconTint(entry.id, p.presentation.theme, true);
     const showColorIndicator = Boolean(entry.active && radialEntryShowsColor(entry.id));
-    const activeMateIconSize = isMate && entry.active ? mateIconSize * 0.92 : mateIconSize;
+    const activeMateIconSize = isMate && entry.active
+      ? mateIconSize * (isModern3D ? 0.86 : 0.92)
+      : mateIconSize;
     if (entry.separator) {
       return <div key={entry.id} aria-hidden="true" className="pointer-events-none absolute"
         data-testid={entry.testId}

@@ -4063,6 +4063,19 @@ html[data-floating-bar-side="right"]::before {
 .radial-c-tool-button[data-radial-modern-3d="true"][data-active="true"]::before {
   border-color: hsl(var(--gold));
   box-shadow: 0 0 0 1px hsl(var(--gold) / .88);
+  transform: none;
+}
+
+/* Modern artwork and its selected marker must stay inside the existing touch target. */
+[data-radial-modern-3d="true"].radial-c-tool-button[data-active="true"] {
+  border-color: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+[data-radial-modern-3d="true"].radial-c-tool-button[data-active="true"]::before {
+  border-color: hsl(var(--gold));
+  box-shadow: 0 0 0 1px hsl(var(--gold) / .88);
+  transform: none;
 }
 
 /* The translator activates one page's selectable PDF.js text layer on demand. */

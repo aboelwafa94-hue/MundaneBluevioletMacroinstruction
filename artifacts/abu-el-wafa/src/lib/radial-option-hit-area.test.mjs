@@ -55,7 +55,12 @@ test('active radial tools use a soft highlight instead of concentric rings', () 
 });
 
 test('active Huawei icons render slightly smaller without shrinking the touch target', () => {
-  assert.match(component, /const activeMateIconSize = isMate && entry\.active \? mateIconSize \* 0\.92 : mateIconSize/);
+  assert.match(component, /const activeMateIconSize = isMate && entry\.active\s*\?\s*mateIconSize \* \(isModern3D \? 0\.86 : 0\.92\)\s*:\s*mateIconSize/);
   assert.match(component, /style=\{\{ width: `\$\{activeMateIconSize\}px`, height: `\$\{activeMateIconSize\}px`/);
   assert.match(component, /isMate \? MATEPAD_TOOL_HIT_SIZE : itemSize \+ 2/);
+});
+
+test('Modern 3D Huawei active artwork and gold marker stay inside the hit target', () => {
+  assert.match(styles, /\[data-radial-modern-3d="true"\]\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*box-shadow:\s*none !important;[^}]*transform:\s*none !important;/s);
+  assert.match(styles, /\[data-radial-modern-3d="true"\]\.radial-c-tool-button\[data-active="true"\]::before\s*\{[^}]*box-shadow:\s*0 0 0 1px hsl\(var\(--gold\) \/ \.88\);[^}]*transform:\s*none;/s);
 });

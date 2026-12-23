@@ -81,8 +81,8 @@ Apply at most one measured center correction per captured touch anchor. A screen
 
 **How to apply:** Reset the one-correction guard only when capturing a new anchor, and clear the correction on drag or viewport resize. Do not recursively retry the residual from the prior clamped layout.
 
-When both Huawei arcs are open, transparent full-canvas arc layers must not block taps on the other arc; only actual icon/settings buttons should capture pointer input. Keep the six-icon layout and make the selected gold halo compact enough to preserve a visible gap.
+When both Huawei arcs are open, transparent full-canvas arc layers must not block taps on the other arc; only actual icon/settings buttons should capture pointer input. Keep the six-icon layout and keep Modern 3D's selected icon and one-pixel gold marker inside the existing 36px touch target.
 
 **Why:** The user reported that the second arc made first-arc tools difficult to select and that the active gold outline crowded the neighboring arc.
 
-**How to apply:** Let empty arc-layer regions pass pointer events through, explicitly enable pointer events on each arc's real controls, and verify taps on both arcs with the second arc open. Preserve the hit-target diameter and icon count while reducing only the active visual halo.
+**How to apply:** Let empty arc-layer regions pass pointer events through, explicitly enable pointer events on each arc's real controls, and verify taps on both arcs with the second arc open. Preserve the 36px hit target; reduce only the Modern 3D selected art and its ring, and keep the center anchored through opening and closing both arcs.
