@@ -2704,10 +2704,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   box-shadow: none !important;
 }
 .fullscreen-page-counter-surface[data-counter-attached-layout="counter-then-arrow"] .fullscreen-counter-attached-chevron {
-  border: 0;
-  border-radius: 9999px;
-  background: transparent;
-  box-shadow: none;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }

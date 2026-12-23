@@ -343,8 +343,9 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /data-counter-attached-layout=\{persistentPdfPageCounter \? 'counter-then-arrow' : undefined\}/);
   assert.match(workspace, /persistentPdfPageCounter \? <ChevronLeft className="size-4" \/> : <ChevronRight className="size-4" \/>/);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\]\s*\{\s*flex-direction:\s*row-reverse;/);
+  assert.match(workspace, /persistentPdfPageCounter\s*\?\s*'fullscreen-counter-attached-chevron size-8'\s*:\s*fullscreenPageControlsLevel === 0/);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\]\s*\{[^}]*border-radius:\s*9999px 0 0 9999px;/s);
-  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\] \.fullscreen-counter-attached-chevron\s*\{[^}]*border-radius:\s*9999px;/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\] \.fullscreen-counter-attached-chevron\s*\{[^}]*border:\s*0 !important;[^}]*border-radius:\s*0 !important;[^}]*background:\s*transparent !important/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\]\[data-collapse-level="0"\] > \[data-testid="fullscreen-page-control-tools"\]\s*\{[^}]*gap:\s*0;/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\]\[data-collapse-level="0"\] \.fullscreen-counter-attached-leading\s*\{[^}]*padding-inline:\s*\.25rem;/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\]::before\s*\{[^}]*inset:\s*0;[^}]*border-right:\s*0;[^}]*border-radius:\s*9999px 0 0 9999px;/s);

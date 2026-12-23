@@ -11271,11 +11271,11 @@ function Workspace({
                )}>
                <span aria-hidden="true" className={cn(
                  'pointer-events-none absolute grid place-items-center transition-colors fullscreen-collapse-handle',
-                 fullscreenPageControlsLevel === 0
-                   ? persistentPdfPageCounter
-                     ? 'fullscreen-counter-attached-chevron size-8'
-                     : 'fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-right'
-                   : 'size-8 rounded-full',
+                  persistentPdfPageCounter
+                    ? 'fullscreen-counter-attached-chevron size-8'
+                    : fullscreenPageControlsLevel === 0
+                      ? 'fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-right'
+                      : 'size-8 rounded-full',
                )}>
               {fullscreenPageControlsLevel === 0
                 ? persistentPdfPageCounter ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />
