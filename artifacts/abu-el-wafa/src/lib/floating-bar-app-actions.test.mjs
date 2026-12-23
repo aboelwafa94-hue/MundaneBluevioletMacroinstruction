@@ -87,7 +87,7 @@ test('file-tools toggle stays available in radial mode and clear of the top-dock
   assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*hidden=\{!mainToolbarVisible\}/);
   assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*className="fixed left-2 z-\[80\]/);
   assert.match(workspace, /top: 'calc\(2\.75rem \+ env\(safe-area-inset-top, 0px\)\)'/);
-  assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 48 \} : undefined\}/);
+  assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 64 \} : undefined\}/);
   assert.match(floatingToolbar, /const mainToolbarToggle = !p\.fullscreen\s*\?\s*document\.querySelector<HTMLElement>\('\[data-testid="button-toggle-main-toolbar"\]'\)/);
   assert.match(floatingToolbar, /observeSize\(mainToolbarToggle\)/);
   assert.match(floatingToolbar, /\.\.\.\(mainToolbarToggleRect \? \[\{ rect: mainToolbarToggleRect, minimum: 0 \}\] : \[\]\)/);
