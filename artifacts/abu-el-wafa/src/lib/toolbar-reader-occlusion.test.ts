@@ -24,8 +24,10 @@ describe('docked Floating Bar reader insets', () => {
   it('fits a side-docked PDF to the reader width without an extra normal-mode gap', async () => {
     const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
     assert.match(workspace, /const hasSideDockedToolbar = toolbarReaderInsets\.left > 0 \|\| toolbarReaderInsets\.right > 0;/);
-    assert.match(workspace, /const horizontalInset = isFs \|\| hasSideDockedToolbar \? 0 : 24;/);
+    assert.match(workspace, /const fillsContinuousPdfReader = layer === 'page'[\s\S]*?activeTurnMode === 'continuous'[\s\S]*?const horizontalInset = fillsContinuousPdfReader \|\| isFs \|\| hasSideDockedToolbar \? 0 : 24;/);
     assert.match(workspace, /const horizontalFitInset = isFullscreenPptx \|\| hasSideDockedToolbar \? 0 : 24;/);
+    assert.match(workspace, /const horizontalFitInset = fit === 'width' \|\| isFs \? 0 : 24;[\s\S]*?viewportWidth: Math\.max\(1, box\.w - horizontalFitInset\)[\s\S]*?continuous\.totalWidth \+ horizontalFitInset/);
+    assert.match(workspace, /normalContinuousPdfFitWidth[\s\S]*?bg-\[#e8eaed\]/);
   });
 
   it('reserves only the covered edge for each dock direction', () => {

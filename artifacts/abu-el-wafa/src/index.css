@@ -2358,6 +2358,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-block: 6px;
   scrollbar-width: none;
   touch-action: pan-y;
   align-items: center;

@@ -56,6 +56,7 @@ test('Floating Bar keeps mode and presenter controls fixed outside its tool scro
   const viewportStart = component.indexOf('data-testid="toolbar-scroll-viewport"', fixedControlsStart);
   assert.ok(fixedControlsStart >= 0 && viewportStart > fixedControlsStart);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.floating-bar-palette\s*\{[^}]*grid-template-columns:\s*repeat\(1, 18px\)/s);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll\s*\{[^}]*padding-block:\s*6px;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-scroll \.floating-bar-palette\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*nowrap;/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-vertical-scroll \.toolbar-compact-width\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\.toolbar-vertical-shell \.toolbar-fixed-controls \.relative\.flex\.items-center[\s\S]*?flex-direction:\s*column/s);

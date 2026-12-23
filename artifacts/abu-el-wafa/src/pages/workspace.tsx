@@ -5682,6 +5682,7 @@ function Workspace({
     }
     if (layer === 'page' && meta?.kind === 'pdf' && activeTurnMode === 'continuous'
       && !horizontal && !spread && pages.length > 0 && (fit === 'width' || fit === null)) {
+      const horizontalFitInset = fit === 'width' || isFs ? 0 : 24;
       const referenceIndex = Math.max(0, Math.min(
         pages.length - 1,
         Math.floor(fitWidthReferencePage.current - 1),
@@ -5689,14 +5690,14 @@ function Workspace({
       const continuous = computePdfContinuousPageLayout({
         pages,
         referencePage: referenceIndex,
-        viewportWidth: Math.max(1, box.w - (isFs ? 0 : 24)),
+        viewportWidth: Math.max(1, box.w - horizontalFitInset),
         viewportHeight: 1,
         mode: fit === 'width' ? 'width' : 'manual',
         manualScale: zoom,
         normalizePageWidths: fit === null,
         gap: PDF_CONTINUOUS_PAGE_GAP,
       });
-      const totalWidth = continuous.totalWidth + 24 + 2 * freeSideRoom;
+      const totalWidth = continuous.totalWidth + horizontalFitInset + 2 * freeSideRoom;
       const innerWidth = Math.max(box.w, totalWidth);
       return {
         ...continuous,
@@ -5960,7 +5961,13 @@ function Workspace({
       const geometry = computePdfDisplayGeometry(pageWidth, pageHeight, box.w, box.h, displayMode);
       updateFittedZoom(Math.max(0.2, Math.min(12, geometry.scale)));
     } else if (fit === 'width') {
-      const horizontalInset = isFs || hasSideDockedToolbar ? 0 : 24;
+      const fillsContinuousPdfReader = layer === 'page'
+        && meta?.kind === 'pdf'
+        && activeTurnMode === 'continuous'
+        && !layout?.horizontal
+        && pageSettings.turnMode !== 'spread'
+        && !isPdfBookMode;
+      const horizontalInset = fillsContinuousPdfReader || isFs || hasSideDockedToolbar ? 0 : 24;
       const widthRefSource = sizes[fitWidthReferencePage.current - 1] ?? sizes[0];
       const widthRefBounds = widthRefSource
         ? rotatedPageBounds(widthRefSource.w, widthRefSource.h, pageRotationForPage(pageSettings, fitWidthReferencePage.current))
@@ -5984,7 +5991,7 @@ function Workspace({
     fitApplied.current = true;
     lastFitRequest.current = fitRequest;
     toolbarInsetReflowPending.current = false;
-  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, fullViewportPptxSlide, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pageSettings.turnMode, layout?.horizontal, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height, splitDividerDragging]);
+  }, [fit, fitRequest, isFs, isPdfFullscreen, isFullscreenPptx, fullViewportPptxSlide, preserveZoomOnResize, pageSettings.preserveViewOnResize, pageSettings.rotation, pageSettings.rotationByPage, sizes, box, toolbarReaderInsets, maxPtW, pageSettings.turnMode, layout?.horizontal, activeTurnMode, isPdfBookMode, meta?.kind, pagePad, bottomPad, layer, boardPageDimensions.width, boardPageDimensions.height, splitDividerDragging]);
 
   const queueZoomAnchor = useCallback((point?: { clientX: number; clientY: number }) => {
     const el = containerRef.current;
@@ -9816,6 +9823,12 @@ function Workspace({
   }
 
   const innerW = Math.max(box.w, layout?.totalWidth ?? 0);
+  const normalContinuousPdfFitWidth = !isPdfFullscreen
+    && layer === 'page'
+    && meta?.kind === 'pdf'
+    && activeTurnMode === 'continuous'
+    && fit === 'width'
+    && !layout?.horizontal;
   const documentSurfaceReady = !!meta && viewReady
     && (layer === 'board' || meta.kind === 'note' || renderedPageDocId === docId);
   const normalizedContinuousZoom = isPdfFullscreen && activeTurnMode === 'continuous'
@@ -11202,7 +11215,7 @@ function Workspace({
           }}
           className={cn(
             'absolute overflow-auto',
-            isPdfFullscreen ? 'bg-[#111821]' : 'bg-background',
+            isPdfFullscreen ? 'bg-[#111821]' : normalContinuousPdfFitWidth ? 'bg-[#e8eaed]' : 'bg-background',
             presenterOn && !androidSourceScopedPresenter && 'select-none [&_*]:!cursor-[inherit]',
           )}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
