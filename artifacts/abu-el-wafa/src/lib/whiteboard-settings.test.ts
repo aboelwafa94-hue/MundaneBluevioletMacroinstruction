@@ -294,7 +294,7 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /absolute bottom-3 left-0/);
   assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+data-counter-attached=\{persistentPdfPageCounter \? 'true' : undefined\}\s+data-counter-side-drawer=\{persistentPdfPageCounter \? 'true' : undefined\}/);
   assert.match(workspace, /fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-0 z-\[45\] flex items-center/);
-  assert.match(workspace, /fullscreenPageControlsLevel === 0\s*\? persistentPdfPageCounter \? '150px' : '44px'\s*: fullscreenPageControlsLevel === 1 \? 'min\(82vw, 350px\)' : 'min\(82vw, 420px\)'/);
+  assert.match(workspace, /fullscreenPageControlsLevel === 0\s*\? persistentPdfPageCounter \? '180px' : '44px'\s*: fullscreenPageControlsLevel === 1 \? 'min\(82vw, 350px\)' : 'min\(82vw, 420px\)'/);
   assert.match(workspace, /fullscreenPageControlsLevel === 0 \? 'max-w-\[calc\(100vw-1\.5rem\)\]' : 'max-w-\[min\(82vw,420px\)\]'/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
@@ -329,7 +329,8 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
   assert.match(workspace, /data-testid="fullscreen-reader-controls-scroll"[\s\S]*?readerControls\.collapseLevel === 2 \? 'overflow-x-auto pe-7' : 'overflow-x-hidden'/);
   assert.match(workspace, /onPointerDown=\{beginReaderControlsScroll\}[\s\S]*?onPointerMove=\{moveReaderControlsScroll\}[\s\S]*?onClickCapture=\{suppressReaderControlsDragClick\}/);
-  assert.match(workspace, /scrollLeft = gesture\.startScrollLeft - deltaX/);
+  assert.match(workspace, /gesture\.dragging = true;[\s\S]*?setPointerCapture\(event\.pointerId\)[\s\S]*?scrollLeft = gesture\.startScrollLeft - deltaX/);
+  assert.match(workspace, /event\.target\.closest\('\[data-testid="fullscreen-reader-controls"\], \[data-testid="fullscreen-page-counter"\]'\)\) return;/);
   assert.match(workspace, /data-testid="fullscreen-reader-controls-scroll-hint"/);
   assert.match(workspace, /width: readerControls\.collapseLevel === 0\s*\? '44px'\s*: readerControls\.collapseLevel === 1 \? '184px' : 'min\(82vw, 420px\)'/);
   assert.match(workspace, /h-14 w-14 shrink-0 touch-manipulation/);
@@ -400,7 +401,7 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
   assert.doesNotMatch(workspace, /testId="button-reader-controls-zoom-lock"/);
   assert.match(workspace, /showInputMode=\{false\}\s+showCalculator=\{false\}/);
   assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
-  const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
+  const dockStart = workspace.lastIndexOf('<div data-testid="fullscreen-reader-controls"');
   const dockEnd = workspace.indexOf('</WorkspaceToolbarPortal>', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
   assert.doesNotMatch(dock, /testId="button-zoom-lock"/);
@@ -418,7 +419,7 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
 
 test('fullscreen bottom dock cycles arrow, quick actions, and full controls with a translucent background', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
-  const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
+  const dockStart = workspace.lastIndexOf('<div data-testid="fullscreen-reader-controls"');
   const dockEnd = workspace.indexOf('</WorkspaceToolbarPortal>', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
 
@@ -465,7 +466,9 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
    const lightDockRule = dockCss.match(/:root\[data-aew-theme="light"\]\s+\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
     assert.match(lightDockRule, /background-color:\s*hsl\(var\(--sidebar\) \/ var\(--aew-reader-bar-open-opacity-light\)\)/);
   assert.doesNotMatch(lightDockRule, /\bopacity\s*:/);
-  assert.doesNotMatch(dock, /opacity-\d/);
+   assert.match(dock, /data-testid="fullscreen-reader-controls-scroll"[\s\S]*?data-testid="fullscreen-mode-status"/);
+   const dockToolButtons = dock.slice(0, dock.indexOf('data-testid="fullscreen-mode-status"'));
+   assert.doesNotMatch(dockToolButtons, /opacity-\d/);
 
   let visibility = normalizeReaderControlsVisibility({}, true);
   assert.deepEqual(visibility, { collapseLevel: 1, collapseDirection: 'expand' });

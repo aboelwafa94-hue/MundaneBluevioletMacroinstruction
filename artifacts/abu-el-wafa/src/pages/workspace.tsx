@@ -11050,7 +11050,7 @@ function Workspace({
               bottom: 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))',
               right: 'max(0px, env(safe-area-inset-right))',
               width: fullscreenPageControlsLevel === 0
-                ? persistentPdfPageCounter ? '150px' : '44px'
+                ? persistentPdfPageCounter ? '180px' : '44px'
                 : fullscreenPageControlsLevel === 1 ? 'min(82vw, 350px)' : 'min(82vw, 420px)',
             }}>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
