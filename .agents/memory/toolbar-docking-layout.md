@@ -67,23 +67,11 @@ Floating Bar settings should let users add, hide, and reorder utility actions al
 
 **How to apply:** Keep utility actions and separators independent from radial tool choices. The ruler opens the PDF geometry panel, undo/redo respect their available states, delete-selection remains disabled without a selection, and separators stay in the user's saved Floating Bar order.
 
-Keep the file-toolbar reveal/collapse button fixed at the physical upper-left of the screen, immediately below the workspace header. It must stay at that screen position when the Floating Bar moves or changes between collapsed and expanded states.
+Keep the file-tools reveal handle screen-anchored at the upper-left safe edge. If the Floating Bar occupies that lane, place the handle directly below it with a clear gap; otherwise keep it directly below the workspace header. Re-measure after toolbar resize, movement, docking, and transitions.
 
-**Why:** The user wants the control directly beneath the workspace mode row, not attached to or positioned by the Floating Bar.
+**Why:** The user approved moving the file-tools handle below the Floating Bar when the two would otherwise overlap.
 
-**How to apply:** Render one screen-anchored toggle outside the Floating Bar and preserve its position for open and close actions. While the file toolbar is collapsed, reserve the toggle's left-side zone from the Floating Bar's tools. While expanded, release that reserve because the file toolbar has its own row.
-
-Keep enough physical left padding in the opened file toolbar to leave a clear gap between its fixed toggle arrow and the first file-tool icon.
-
-**Why:** The user reported that the arrow overlaps the file-tool icons it reveals.
-
-**How to apply:** Keep the arrow fixed in the upper-left and reserve additional room in the file-toolbar row; do not move or hide the arrow.
-
-Render the file-tools toggle as a 40px half-pill attached to the upper-left safe edge, with a down chevron while closed and an up chevron while open.
-
-**Why:** The user approved a compact edge tab to make the open/close control distinct without losing its touch target.
-
-**How to apply:** Keep the full 40px hit area and safe-area inset, preserve the file-toolbar gap, and let the Floating Bar reserve the tab only while the file toolbar is closed.
+**How to apply:** Keep one screen-anchored 40px half-pill outside the Floating Bar. Open a left-edge drawer downward with a compact first stage and a taller second stage; taps cycle through both stages and closed, while vertical pulls expand or collapse it. Keep the drawer scrollable, preserve every file-tool action, and place it below any overlapping top-docked bar instead of reserving an empty toolbar lane.
 
 ## Floating Bar fullscreen icon
 

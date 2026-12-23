@@ -5,7 +5,7 @@ import {
   ANDROID_FULL_RENDER_RESUME_IDLE_MS, nextAndroidDragRenderActive, nextFlingRenderActive,
   SCROLL_SETTLE_IDLE_MS, scrollIdleFor,
 } from '@/lib/scroll-settle';
-import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import { listen } from '@tauri-apps/api/event';
@@ -3498,6 +3498,17 @@ function Workspace({
   const [mainToolbarExpanded, setMainToolbarExpanded] = useState(() =>
     readJSON<Partial<ToolbarState>>(TB_KEY, {}).style !== 'compact',
   );
+  const [mainToolbarDrawerStage, setMainToolbarDrawerStage] = useState(() =>
+    readJSON<Partial<ToolbarState>>(TB_KEY, {}).style !== 'compact' ? 2 : 0,
+  );
+  const [fileToolsToggleTop, setFileToolsToggleTop] = useState(44);
+  const fileToolsPullRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startStage: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressFileToolsToggleClickRef = useRef(false);
   const [toolbarViewportWidth, setToolbarViewportWidth] = useState(1440);
   const mainToolbarRef = useRef<HTMLElement>(null);
   const imageImportInputRef = useRef<HTMLInputElement>(null);
@@ -4562,18 +4573,84 @@ function Workspace({
   });
   const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && !tb.hidden;
   const mainToolbarVisible = !mainToolbarToggleAvailable || mainToolbarExpanded;
+  const applyMainToolbarDrawerStage = useCallback((stage: number) => {
+    const nextStage = Math.max(0, Math.min(2, stage));
+    setMainToolbarDrawerStage(nextStage);
+    setMainToolbarExpanded(nextStage > 0);
+  }, []);
+  useEffect(() => {
+    if (!mainToolbarToggleAvailable) return;
+    const updateTop = () => {
+      const workspaceHeader = document.querySelector<HTMLElement>(
+        '[data-testid="multi-pdf-workspace"] > header',
+      );
+      const toggle = document.querySelector<HTMLElement>(
+        '[data-testid="button-toggle-main-toolbar"]',
+      );
+      const baseTop = Math.max(44, Math.ceil(workspaceHeader?.getBoundingClientRect().bottom ?? 0));
+      const toggleLeft = toggle?.getBoundingClientRect().left ?? 0;
+      const floatingToolbar = document.querySelector<HTMLElement>('[data-testid="floating-toolbar"]');
+      const floatingRect = floatingToolbar?.getBoundingClientRect();
+      const overlapsToggleLane = !!floatingRect
+        && floatingRect.width > 0
+        && floatingRect.height > 0
+        && floatingRect.right > toggleLeft
+        && floatingRect.left < toggleLeft + 44
+        && floatingRect.bottom > baseTop
+        && floatingRect.top < baseTop + 44;
+      const nextTop = overlapsToggleLane
+        ? Math.ceil((floatingRect?.bottom ?? baseTop) + 6)
+        : baseTop;
+      setFileToolsToggleTop((current) => current === nextTop ? current : nextTop);
+    };
+    let frame = 0;
+    const scheduleUpdate = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateTop);
+    };
+    updateTop();
+    const floatingToolbar = document.querySelector<HTMLElement>('[data-testid="floating-toolbar"]');
+    const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(scheduleUpdate);
+    const workspaceHeader = document.querySelector<HTMLElement>(
+      '[data-testid="multi-pdf-workspace"] > header',
+    );
+    if (floatingToolbar) resizeObserver?.observe(floatingToolbar);
+    if (workspaceHeader) resizeObserver?.observe(workspaceHeader);
+    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(scheduleUpdate);
+    if (floatingToolbar) {
+      mutations?.observe(floatingToolbar, {
+        attributes: true,
+        attributeFilter: ['style', 'data-toolbar-dock', 'data-toolbar-collapsed', 'data-top-docked-merged'],
+      });
+    }
+    const onToolbarTransition = (event: TransitionEvent) => {
+      if (event.target !== floatingToolbar || !['top', 'right', 'bottom', 'left'].includes(event.propertyName)) return;
+      scheduleUpdate();
+    };
+    floatingToolbar?.addEventListener('transitionend', onToolbarTransition);
+    floatingToolbar?.addEventListener('transitioncancel', onToolbarTransition);
+    window.addEventListener('resize', scheduleUpdate);
+    return () => {
+      cancelAnimationFrame(frame);
+      resizeObserver?.disconnect();
+      mutations?.disconnect();
+      floatingToolbar?.removeEventListener('transitionend', onToolbarTransition);
+      floatingToolbar?.removeEventListener('transitioncancel', onToolbarTransition);
+      window.removeEventListener('resize', scheduleUpdate);
+    };
+  }, [mainToolbarToggleAvailable]);
   useEffect(() => {
     const element = mainToolbarRef.current;
     if (!element) return;
     const update = () => {
-      const width = element.getBoundingClientRect().width;
+      const width = mainToolbarToggleAvailable ? window.innerWidth : element.getBoundingClientRect().width;
       setToolbarViewportWidth(Math.round(width || window.innerWidth));
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [isFs, sharedPaneLayout, mainToolbarVisible]);
+  }, [isFs, sharedPaneLayout, mainToolbarVisible, mainToolbarToggleAvailable]);
   const [toolbarPresentation, setToolbarPresentation] = useState<ToolbarPresentation>(() =>
     normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
   const [smartDock, setSmartDockState] = useState<SmartDockConfig>(() =>
@@ -10676,10 +10753,21 @@ function Workspace({
         }}
       />
       {/* Header */}
-      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar" data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'} hidden={!mainToolbarVisible} style={mainToolbarToggleAvailable ? { paddingLeft: 'calc(env(safe-area-inset-left, 0px) + 64px)' } : undefined} className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
+      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar"
+        data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'}
+        data-file-tools-drawer={mainToolbarToggleAvailable ? 'true' : undefined}
+        data-file-tools-stage={mainToolbarToggleAvailable ? mainToolbarDrawerStage : undefined}
+        aria-hidden={mainToolbarToggleAvailable && !mainToolbarExpanded ? true : undefined}
+        inert={mainToolbarToggleAvailable && !mainToolbarExpanded ? true : undefined}
+        style={mainToolbarToggleAvailable ? {
+          top: `${fileToolsToggleTop + 40}px`,
+          left: 'env(safe-area-inset-left, 0px)',
+          '--file-tools-drawer-stage-two-height': `calc(100dvh - ${fileToolsToggleTop + 48}px - env(safe-area-inset-bottom, 0px) - 8px)`,
+        } as CSSProperties : undefined}
+        className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
         <div id="main-toolbar-controls" className="contents">
         {visibleMainToolbarItems.includes('library') && <div style={{ order: visibleMainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
-        <div style={{ order: 0 }} className="flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
+        <div style={{ order: 0 }} className="main-toolbar-document-info flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
           <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg',
             meta?.kind === 'pdf' ? 'document-kind-pdf' : meta?.kind === 'pptx' ? 'bg-[hsl(var(--petrol)/0.16)] text-[hsl(var(--petrol))]' : 'document-kind-note')}>
             {meta?.kind === 'note' ? <PenLine className="size-3.5" /> : meta?.kind === 'pptx' ? <Presentation className="size-3.5" /> : <FileText className="size-3.5" />}
@@ -10836,13 +10924,70 @@ function Workspace({
         </div>
       </header>}
       {mainToolbarToggleAvailable && <button type="button" data-testid="button-toggle-main-toolbar"
-        aria-controls="main-toolbar-controls" aria-expanded={mainToolbarExpanded}
-        aria-label={mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
-        title={mainToolbarExpanded ? t('إخفاء أدوات الملف', 'Hide file tools') : t('إظهار أدوات الملف', 'Show file tools')}
-        onClick={() => setMainToolbarExpanded((expanded) => !expanded)}
-        style={{ top: 'calc(2.75rem + env(safe-area-inset-top, 0px))', left: 'env(safe-area-inset-left, 0px)' }}
+        data-file-tools-stage={mainToolbarDrawerStage}
+        aria-controls="main-toolbar-controls" aria-expanded={mainToolbarDrawerStage > 0}
+        aria-label={mainToolbarDrawerStage === 0
+          ? t('إظهار أدوات الملف', 'Show file tools')
+          : mainToolbarDrawerStage === 1
+            ? t('توسيع درج أدوات الملف', 'Expand file tools drawer')
+            : t('طي درج أدوات الملف', 'Collapse file tools drawer')}
+        title={mainToolbarDrawerStage === 0
+          ? t('إظهار أدوات الملف', 'Show file tools')
+          : mainToolbarDrawerStage === 1
+            ? t('توسيع درج أدوات الملف', 'Expand file tools drawer')
+            : t('طي درج أدوات الملف', 'Collapse file tools drawer')}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          fileToolsPullRef.current = {
+            pointerId: event.pointerId,
+            startY: event.clientY,
+            startStage: mainToolbarDrawerStage,
+            moved: false,
+          };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const pull = fileToolsPullRef.current;
+          if (!pull || pull.pointerId !== event.pointerId) return;
+          const distance = event.clientY - pull.startY;
+          if (Math.abs(distance) > 8) pull.moved = true;
+          if (!pull.moved) return;
+          let nextStage = pull.startStage;
+          if (pull.startStage === 0) nextStage = distance >= 72 ? 2 : distance >= 28 ? 1 : 0;
+          else if (pull.startStage === 1) nextStage = distance >= 36 ? 2 : distance <= -36 ? 0 : 1;
+          else nextStage = distance <= -72 ? 0 : distance <= -28 ? 1 : 2;
+          applyMainToolbarDrawerStage(nextStage);
+        }}
+        onPointerUp={(event) => {
+          const pull = fileToolsPullRef.current;
+          if (!pull || pull.pointerId !== event.pointerId) return;
+          if (pull.moved) {
+            const distance = event.clientY - pull.startY;
+            let nextStage = pull.startStage;
+            if (pull.startStage === 0) nextStage = distance >= 72 ? 2 : distance >= 28 ? 1 : 0;
+            else if (pull.startStage === 1) nextStage = distance >= 36 ? 2 : distance <= -36 ? 0 : 1;
+            else nextStage = distance <= -72 ? 0 : distance <= -28 ? 1 : 2;
+            applyMainToolbarDrawerStage(nextStage);
+            suppressFileToolsToggleClickRef.current = true;
+          }
+          fileToolsPullRef.current = null;
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+        }}
+        onPointerCancel={(event) => {
+          if (fileToolsPullRef.current?.pointerId !== event.pointerId) return;
+          fileToolsPullRef.current = null;
+          suppressFileToolsToggleClickRef.current = false;
+        }}
+        onClick={() => {
+          if (suppressFileToolsToggleClickRef.current) {
+            suppressFileToolsToggleClickRef.current = false;
+            return;
+          }
+          applyMainToolbarDrawerStage(mainToolbarDrawerStage === 0 ? 1 : mainToolbarDrawerStage === 1 ? 2 : 0);
+        }}
+        style={{ top: fileToolsToggleTop, left: 'env(safe-area-inset-left, 0px)' }}
         className="fixed z-[80] grid size-10 place-items-center rounded-r-full rounded-l-none border border-l-0 border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {mainToolbarExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+        {mainToolbarDrawerStage === 2 ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
       </button>}
       <MainToolbarCustomizer
         open={mainToolbarCustomizeOpen}

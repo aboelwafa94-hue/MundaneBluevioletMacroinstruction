@@ -97,18 +97,22 @@ test('normal-mode fullscreen stays beside workspace modes while PowerPoint actio
 test('file-tools toggle stays available in radial mode and clear of the top-docked Floating Bar', () => {
   assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(\(\) =>\s*readJSON<Partial<ToolbarState>>\(TB_KEY, \{\}\)\.style !== 'compact'/);
   assert.match(workspace, /const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && !tb\.hidden/);
-  assert.match(workspace, /const mainToolbarVisible = !mainToolbarToggleAvailable \|\| mainToolbarExpanded/);
-  assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*hidden=\{!mainToolbarVisible\}/);
+  assert.match(workspace, /data-file-tools-drawer=\{mainToolbarToggleAvailable \? 'true' : undefined\}/);
+  assert.match(workspace, /data-file-tools-stage=\{mainToolbarToggleAvailable \? mainToolbarDrawerStage : undefined\}/);
+  assert.match(workspace, /mainToolbarDrawerStage === 0 \? 1 : mainToolbarDrawerStage === 1 \? 2 : 0/);
+  assert.match(workspace, /fileToolsToggleTop \+ 40/);
+  assert.match(workspace, /floatingRect\.bottom > baseTop[\s\S]*floatingRect\.top < baseTop \+ 44/);
   assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*left: 'env\(safe-area-inset-left, 0px\)'[\s\S]*className="fixed z-\[80\] grid size-10[\s\S]*rounded-r-full rounded-l-none/);
-  assert.match(workspace, /top: 'calc\(2\.75rem \+ env\(safe-area-inset-top, 0px\)\)'/);
-  assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 'calc\(env\(safe-area-inset-left, 0px\) \+ 64px\)' \} : undefined\}/);
+  assert.match(workspace, /onPointerMove=\{\(event\) => \{[\s\S]*pull\.startStage === 0[\s\S]*distance >= 28/);
   assert.match(floatingToolbar, /const mainToolbarToggle = !p\.fullscreen\s*\?\s*document\.querySelector<HTMLElement>\('\[data-testid="button-toggle-main-toolbar"\]'\)/);
   assert.match(floatingToolbar, /mainToolbarToggle\?\.getAttribute\('aria-expanded'\) === 'false'/);
   assert.match(floatingToolbar, /toggleStateMutations\.observe\(mainToolbarToggle, \{ attributes: true, attributeFilter: \['aria-expanded'\] \}\)/);
-  assert.match(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\[aria-expanded="false"\]\)[\s\S]*data-top-docked-merged="true"[\s\S]*--fullscreen-toolbar-left-reserve:\s*56px/);
+  assert.match(styles, /\.main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="1"\][\s\S]*height:\s*min\(42dvh, 320px\)/);
+  assert.match(styles, /\.main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="2"\][\s\S]*var\(--file-tools-drawer-stage-two-height/);
+  assert.doesNotMatch(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\[aria-expanded="false"\]\)[\s\S]*--fullscreen-toolbar-left-reserve:\s*56px/);
   assert.doesNotMatch(floatingToolbar, /<[^>]+data-testid="button-toggle-main-toolbar"/,
     'the toggle must not move with the Floating Bar');
   assert.doesNotMatch(floatingToolbar, /mainToolbarToggleStyle/);
-  assert.match(workspace, /aria-controls="main-toolbar-controls" aria-expanded=\{mainToolbarExpanded\}/);
+  assert.match(workspace, /aria-controls="main-toolbar-controls" aria-expanded=\{mainToolbarDrawerStage > 0\}/);
   assert.match(workspace, /id="main-toolbar-controls" className="contents"/);
 });

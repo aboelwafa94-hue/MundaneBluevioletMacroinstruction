@@ -1380,6 +1380,117 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .main-document-toolbar .main-toolbar-control-group {
   gap: 1px;
 }
+.main-document-toolbar[data-file-tools-drawer="true"] {
+  position: fixed;
+  z-index: 55;
+  box-sizing: border-box;
+  display: flex;
+  width: min(360px, calc(100vw - 12px - env(safe-area-inset-left, 0px)));
+  min-width: 0;
+  height: 0;
+  max-height: 0;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 4px;
+  overflow: hidden;
+  border: 1px solid hsl(var(--border) / .88);
+  border-top: 0;
+  border-radius: 0 0 14px 0;
+  padding: 0 8px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-8px);
+  visibility: hidden;
+  box-shadow: 0 12px 28px hsl(220 35% 4% / .3);
+  transition:
+    height 240ms cubic-bezier(.22, .72, .2, 1),
+    opacity 160ms ease,
+    padding 240ms cubic-bezier(.22, .72, .2, 1),
+    transform 240ms cubic-bezier(.22, .72, .2, 1),
+    visibility 0s linear 240ms;
+  touch-action: pan-y;
+}
+.main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="1"],
+.main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="2"] {
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-block: 8px;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+  visibility: visible;
+  transition:
+    height 240ms cubic-bezier(.22, .72, .2, 1),
+    opacity 160ms ease,
+    padding 240ms cubic-bezier(.22, .72, .2, 1),
+    transform 240ms cubic-bezier(.22, .72, .2, 1),
+    visibility 0s;
+}
+.main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="1"] {
+  height: min(42dvh, 320px);
+  max-height: min(42dvh, 320px);
+}
+.main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="2"] {
+  height: max(120px, var(--file-tools-drawer-stage-two-height, 70dvh));
+  max-height: var(--file-tools-drawer-stage-two-height, calc(100dvh - 48px - env(safe-area-inset-bottom, 0px)));
+}
+.main-document-toolbar[data-file-tools-drawer="true"] > #main-toolbar-controls {
+  display: contents;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] #main-toolbar-controls > * {
+  max-width: 100%;
+  flex: 0 0 auto;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] #main-toolbar-controls > div[style*="order"] {
+  width: max-content;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] #main-toolbar-controls > .main-toolbar-document-info {
+  width: 100%;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] > :not(#main-toolbar-controls) {
+  max-width: 100%;
+  flex: 0 0 auto;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] > div[style*="flex"],
+.main-document-toolbar[data-file-tools-drawer="true"] .main-toolbar-direct-action,
+.main-document-toolbar[data-file-tools-drawer="true"] .main-toolbar-control-group {
+  max-width: 100%;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] > div[style*="flex"] {
+  flex: 0 0 auto;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] .main-toolbar-document-info {
+  min-height: 44px;
+  flex: 0 0 auto;
+  border-inline-end: 0;
+  border-bottom: 1px solid hsl(var(--border) / .7);
+  padding: 0 0 7px;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] .main-toolbar-control-group {
+  align-self: flex-start;
+  overflow-x: auto;
+  border-radius: 9px;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] .main-toolbar-end {
+  align-self: stretch;
+  flex-wrap: wrap;
+  border-inline-start: 0;
+  border-top: 1px solid hsl(184 24% 38% / .55);
+  padding: 6px 0 0;
+}
+.main-document-toolbar[data-file-tools-drawer="true"] .main-toolbar-direct-action {
+  width: max-content;
+  flex: 0 0 auto;
+}
+[data-testid="button-toggle-main-toolbar"] {
+  touch-action: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .main-document-toolbar[data-file-tools-drawer="true"] {
+    transition-duration: 1ms;
+  }
+}
 .radial-classic-tool-label {
   max-width: 100%;
   overflow: hidden;
@@ -2852,10 +2963,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .toolbar-surface.floating-bar-capsule[data-shared-pane-top-merged="true"] {
   --fullscreen-toolbar-left-reserve: 208px;
   --fullscreen-toolbar-right-reserve: 144px;
-}
-:root:has([data-testid="button-toggle-main-toolbar"][aria-expanded="false"])
-.toolbar-surface.floating-bar-capsule[data-top-docked-merged="true"]:not([data-fullscreen-top-merged="true"]) {
-  --fullscreen-toolbar-left-reserve: 56px;
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-top-safe-insets="true"] .toolbar-tools-viewport:not(.toolbar-vertical-scroll) {
   width: 0;
