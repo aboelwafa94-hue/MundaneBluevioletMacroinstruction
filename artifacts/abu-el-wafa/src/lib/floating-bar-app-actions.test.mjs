@@ -12,7 +12,7 @@ const workspace = read('../pages/workspace.tsx');
 const styles = read('../index.css');
 
 test('Floating Bar can add or remove every main toolbar action, including Whiteboard and Calculator', () => {
-  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'sticker-library' \| MainToolbarItem/);
+  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'my-brushes' \| 'sticker-library' \| MainToolbarItem/);
   assert.match(floatingToolbar, /\.\.\.MAIN_TOOLBAR_CATALOG\.map\(\(\{ id \}\) => id\)/);
   assert.match(floatingToolbar, /MAIN_TOOLBAR_CATALOG\.map\(\(action\) =>/);
   assert.match(floatingToolbar, /floatingBarIcon\('whiteboard'/);
@@ -23,12 +23,14 @@ test('Floating Bar can add or remove every main toolbar action, including Whiteb
   assert.match(mainToolbarCatalog, /id: 'calculator'/);
   assert.match(mainToolbarCatalog, /id: 'inspiration'/);
   assert.match(mainToolbarCatalog, /id: 'insert-image'/);
-  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
-  assert.match(floatingToolbar, /value\?\.barToolsRevision === 4[\s\S]*?'pencil' as FloatingBarTool/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration', 'my-brushes', 'pen-settings', 'scroll-settings'\]/);
+  assert.match(floatingToolbar, /value\?\.barToolsRevision === 5[\s\S]*?'pencil' as FloatingBarTool/);
+  assert.match(floatingToolbar, /barToolsRevision \?\? 0\) < 5 \? \['my-brushes', 'pen-settings', 'scroll-settings'\]/);
   assert.match(floatingToolbar, /radialTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'\]/);
   assert.match(floatingToolbar, /'scroll-settings', 'pen-settings', 'shortcuts', 'toolbar-settings', 'insert-image'/);
   assert.match(toolbarSettings, /presentation\.barTools\.includes\(option\.tool\)/);
   assert.match(toolbarSettings, /toolbar-bar-tool-\$\{option\.tool\}/);
+  assert.match(toolbarSettings, /tool: 'my-brushes', icon: BrushIcon, ar: 'أقلامي وخطوطي'/);
   assert.match(settingsCenter, /MAIN_TOOLBAR_CATALOG\.map\(\(item\) => \[item\.id, item\.labelAr\]\)/);
   assert.match(workspace, /whiteboardOpen=\{layer === 'board'\}/);
   assert.match(workspace, /onMainToolbarAction=\{invokeMainToolbarAction\}/);
@@ -40,6 +42,18 @@ test('Floating Bar can add or remove every main toolbar action, including Whiteb
   assert.match(workspace, /case 'inspiration': void chooseAdvice\(\); break/);
   assert.match(workspace, /case 'insert-image':[\s\S]*?imageImportInputRef\.current\?\.click\(\)/);
   assert.match(workspace, /onSelectItem=\{selectAdvice\}/);
+});
+
+test('My brushes and settings can be hidden and reordered in the Floating Bar', () => {
+  assert.match(floatingToolbar, /barTools: \[[\s\S]*?'my-brushes', 'pen-settings', 'scroll-settings'\]/);
+  assert.match(floatingToolbar, /floatingBarToolVisible = \(item: FloatingBarTool\) => p\.state\.style !== 'compact' \|\| barToolVisible\(item\)/);
+  assert.match(floatingToolbar, /!floatingBarToolVisible\('my-brushes'\) && 'hidden'/);
+  assert.match(floatingToolbar, /barOrder\.indexOf\('my-brushes'\) \+ 1/);
+  assert.match(floatingToolbar, /MAIN_TOOLBAR_CATALOG\.map\(\(action\) =>/);
+  assert.match(floatingToolbar, /barOrder\.indexOf\(action\.id\) \+ 1/);
+  assert.match(settingsCenter, /'my-brushes': 'أقلامي وخطوطي'/);
+  assert.match(settingsCenter, /'pen-settings': 'إعدادات القلم'/);
+  assert.match(settingsCenter, /'scroll-settings': 'إعدادات سرعة التمرير'/);
 });
 
 test('page navigation, zoom, and quick controls remain functional as optional Floating Bar groups', () => {

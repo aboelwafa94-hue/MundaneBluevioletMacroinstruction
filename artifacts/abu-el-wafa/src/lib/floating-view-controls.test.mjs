@@ -11,7 +11,7 @@ const styles = read('../index.css');
 const mainToolbarCustomizer = read('../components/main-toolbar-customizer.tsx');
 
 test('view and navigation controls live inside the Floating Bar scroll area as an optional item', () => {
-  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'sticker-library' \| MainToolbarItem/);
+  assert.match(floatingToolbar, /export type FloatingBarTool = ToolbarItem \| 'undo' \| 'redo' \| 'ruler' \| 'delete' \| 'viewControls' \| 'my-brushes' \| 'sticker-library' \| MainToolbarItem/);
   assert.match(floatingToolbar, /className="toolbar-tools-content[^"]*"[\s\S]*?data-testid="floating-bar-view-controls"/);
   assert.match(floatingToolbar, /!barToolVisible\('viewControls'\) && 'hidden'/);
   assert.match(floatingToolbar, /barOrder\.indexOf\('viewControls'\)/);
@@ -25,7 +25,7 @@ test('view and navigation controls live inside the Floating Bar scroll area as a
   ]) {
     assert.ok(floatingToolbar.includes(`testId="${id}"`), `${id} must be available in the scroll group`);
   }
-  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'\]/);
+  assert.match(floatingToolbar, /barTools: \['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration', 'my-brushes', 'pen-settings', 'scroll-settings'\]/);
 });
 
 test('removes the classic right-side fullscreen icon without shifting Floating Bar controls', () => {

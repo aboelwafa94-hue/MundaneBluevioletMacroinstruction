@@ -61,7 +61,7 @@ export type RadialIconStyle = 'classic' | 'modern3d';
 export type ToolbarAnimation = 'fast' | 'normal' | 'slow';
 export type MatepadArcOpenAnimation = 'ripple' | 'expand' | 'accordion' | 'slide' | 'spring' | 'fade' | 'none';
 export type ToolbarItem = 'select' | 'pen' | 'pencil' | 'highlight' | 'eraser' | 'shapes' | 'text' | 'teacherTools';
-export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls' | 'sticker-library' | MainToolbarItem;
+export type FloatingBarTool = ToolbarItem | 'undo' | 'redo' | 'ruler' | 'delete' | 'viewControls' | 'my-brushes' | 'sticker-library' | MainToolbarItem;
 export type FloatingBarSeparator = 'separator1' | 'separator2' | 'separator3';
 export type FloatingBarItem = FloatingBarTool | FloatingBarSeparator | 'palette' | 'strokeWidth';
 export type RadialSeparator = 'radialSeparator1' | 'radialSeparator2' | 'radialSeparator3';
@@ -146,12 +146,12 @@ export const DEFAULT_TOOLBAR_PRESENTATION: ToolbarPresentation = {
   floatingBarAutoCollapse: true, floatingBarAutoCollapseDelay: 800,
   order: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'teacherTools'],
   radialOrder: RADIAL_TOOL_IDS.filter((item) => item !== 'scientific-library'),
-  floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'pencil', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls'],
+  floatingBarOrder: ['palette', 'strokeWidth', 'pen', 'pencil', 'my-brushes', 'highlight', 'eraser', 'select', 'shapes', 'text', 'teacherTools', 'undo', 'redo', 'ruler', 'delete', 'insert-image', 'sticker-library', 'inspiration', 'viewControls', 'pen-settings', 'scroll-settings'],
   radialTools: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'laser', 'insert-image'],
-  barTools: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration'],
+  barTools: ['select', 'pen', 'pencil', 'highlight', 'eraser', 'shapes', 'text', 'insert-image', 'sticker-library', 'inspiration', 'my-brushes', 'pen-settings', 'scroll-settings'],
   barVisibleCount: 8,
   barVisibleCountRevision: 0,
-  barToolsRevision: 4,
+  barToolsRevision: 5,
   radialToolsRevision: 2,
   closedRadialItems: ['quickColor1', 'quickColor2', 'quickColor3', 'inputMode', 'laser'],
   closedRadialItemsRevision: 1,
@@ -174,7 +174,7 @@ function normalizeMatepadArcItems(value: unknown, fallback: MatepadArcItem[]): M
 }
 export const FLOATING_BAR_TOOLS: FloatingBarTool[] = [
   ...TOOLBAR_ITEMS, 'undo', 'redo', 'ruler', 'delete', 'viewControls',
-  'sticker-library', ...MAIN_TOOLBAR_CATALOG.map(({ id }) => id),
+  'my-brushes', 'sticker-library', ...MAIN_TOOLBAR_CATALOG.map(({ id }) => id),
 ];
 export const FLOATING_BAR_SEPARATORS: FloatingBarSeparator[] = ['separator1', 'separator2', 'separator3'];
 export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation> | null | undefined): ToolbarPresentation {
@@ -227,14 +227,15 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
   const floatingBarOrderBase: FloatingBarItem[] = insertAfterItem(hasFloatingBarOrder
     ? floatingBarOrder
     : [...DEFAULT_TOOLBAR_PRESENTATION.floatingBarOrder], 'pencil', 'pen');
-  const firstFloatingToolIndex = floatingBarOrderBase.findIndex((item) => FLOATING_BAR_TOOLS.includes(item as FloatingBarTool));
+  const floatingBarOrderWithBrushes = insertAfterItem(floatingBarOrderBase, 'my-brushes', 'pencil');
+  const firstFloatingToolIndex = floatingBarOrderWithBrushes.findIndex((item) => FLOATING_BAR_TOOLS.includes(item as FloatingBarTool));
   const missingFloatingControls: FloatingBarItem[] = (['palette', 'strokeWidth'] as const)
-    .filter((item) => !floatingBarOrderBase.includes(item));
+    .filter((item) => !floatingBarOrderWithBrushes.includes(item));
   const normalizedFloatingBarOrder: FloatingBarItem[] = [
-    ...floatingBarOrderBase.slice(0, firstFloatingToolIndex < 0 ? floatingBarOrderBase.length : firstFloatingToolIndex),
+    ...floatingBarOrderWithBrushes.slice(0, firstFloatingToolIndex < 0 ? floatingBarOrderWithBrushes.length : firstFloatingToolIndex),
     ...missingFloatingControls,
-    ...floatingBarOrderBase.slice(firstFloatingToolIndex < 0 ? floatingBarOrderBase.length : firstFloatingToolIndex),
-    ...FLOATING_BAR_TOOLS.filter((item) => !floatingBarOrderBase.includes(item)),
+    ...floatingBarOrderWithBrushes.slice(firstFloatingToolIndex < 0 ? floatingBarOrderWithBrushes.length : firstFloatingToolIndex),
+    ...FLOATING_BAR_TOOLS.filter((item) => !floatingBarOrderWithBrushes.includes(item)),
   ];
   const normalizedOrder = insertAfterItem(
     [...order, ...TOOLBAR_ITEMS.filter((item) => !order.includes(item))],
@@ -260,12 +261,13 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
     : storedBarVisibleCount === 6 ? 8
       : storedBarVisibleCount === 10 ? 12
         : storedBarVisibleCount;
-  const migratedBarTools: FloatingBarTool[] = value?.barToolsRevision === 4
+  const migratedBarTools: FloatingBarTool[] = value?.barToolsRevision === 5
     ? (hasBarTools ? barTools : [...DEFAULT_TOOLBAR_PRESENTATION.barTools])
     : [...(hasBarTools ? barTools : DEFAULT_TOOLBAR_PRESENTATION.barTools),
         ...(Number(value?.barToolsRevision ?? 0) < 1 ? ['inspiration' as FloatingBarTool] : []),
         ...(Number(value?.barToolsRevision ?? 0) < 2 ? ['insert-image' as FloatingBarTool] : []),
         ...(Number(value?.barToolsRevision ?? 0) < 4 ? ['pencil' as FloatingBarTool] : []),
+        ...(Number(value?.barToolsRevision ?? 0) < 5 ? ['my-brushes', 'pen-settings', 'scroll-settings'] as FloatingBarTool[] : []),
         'sticker-library' as FloatingBarTool]
       .filter((item, index, items) => items.indexOf(item) === index);
   const migratedRadialTools: RadialToolItem[] = value?.radialToolsRevision === 2
@@ -344,7 +346,7 @@ export function normalizeToolbarPresentation(value: Partial<ToolbarPresentation>
       ? hasRadialOrder ? migratedRadialTools : [...new Set([...migratedRadialTools, 'laser' as RadialToolItem])]
       : [...migratedRadialTools],
     barTools: migratedBarTools,
-    barToolsRevision: 4,
+    barToolsRevision: 5,
     radialToolsRevision: 2,
     barVisibleCount: Math.max(3, Math.min(12, updatedBarVisibleCount)),
     barVisibleCountRevision: 2,
@@ -2010,6 +2012,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     </Tooltip>
   );
   const barToolVisible = (item: FloatingBarTool) => p.presentation.barTools.includes(item);
+  const floatingBarToolVisible = (item: FloatingBarTool) => p.state.style !== 'compact' || barToolVisible(item);
   const barOrder = p.presentation.floatingBarOrder;
   const Sep = () => <div aria-hidden className={cn('toolbar-separator bg-[hsl(218_30%_24%)] shrink-0', vertical ? 'h-px w-6 my-1' : 'w-px h-6 mx-1')} />;
   const toggle = (f: Fly) => {
@@ -2341,7 +2344,8 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           {p.presentation.floatingBarIconStyle !== 'modern3d' && <button type="button" data-testid="options-highlight" aria-label={t('خيارات التظليل', 'Highlighter options')} aria-expanded={fly === 'highlight'} onClick={() => toggle('highlight')} className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-secondary"><ChevronDown className="size-3" /></button>}
           {fly === 'highlight' && <Flyout theme={toolbarTheme} style={flyPos} label={t('إعدادات التظليل', 'Highlighter settings')} anchorToTrigger={compactScroll} toolSettings onClose={() => setFly(null)}><DrawingToolOptionsPanel p={p} profileKind="highlight" onClose={() => setFly(null)} /></Flyout>}
         </div>
-        <div className="relative shrink-0">
+        <div className={cn('relative shrink-0', !floatingBarToolVisible('my-brushes') && 'hidden')}
+          style={p.state.style === 'compact' ? { order: barOrder.indexOf('my-brushes') + 1 } : undefined}>
           <TBtn side={tipSide} testId="tool-my-brushes" label={t('أقلامي وخطوطي', 'My pens and strokes')}
             active={!!p.activeBrushPresetId} expanded={fly === 'brushes'} onClick={() => toggle('brushes')}>
             <BrushIcon className="size-[18px] toolbar-scalable-icon" />
@@ -2772,10 +2776,10 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           <PanelTop className="size-[17px] toolbar-scalable-icon" />
         </TBtn>
         <TBtn side={tipSide} testId="button-toolbar-shortcuts" label={t('الاختصارات والريموت والمؤشر', 'Shortcuts, remote & pointer')} onClick={() => { setFly(null); p.onOpenSettings(); }} className="toolbar-classic-only floating-bar-shortcuts-access"><Keyboard className="size-[17px] toolbar-scalable-icon" /></TBtn>
-        <TBtn side={tipSide} testId="button-toolbar-pen-settings" label={p.androidRuntime
+        {p.state.style !== 'compact' && <TBtn side={tipSide} testId="button-toolbar-pen-settings" label={p.androidRuntime
           ? t('إعدادات القلم واختباره', 'Pen settings and test')
-          : t('إعدادات قلم TACT واختباره', 'TACT pen settings and test')} onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="toolbar-classic-only"><PenTool className="size-[17px] toolbar-scalable-icon" /></TBtn>
-        <TBtn side={tipSide} testId="button-toolbar-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => p.onOpenScrollSettings()} className="toolbar-classic-only toolbar-classic-essential"><MoveVertical className="size-[17px] toolbar-scalable-icon" /></TBtn>
+          : t('إعدادات قلم TACT واختباره', 'TACT pen settings and test')} onClick={() => { setFly(null); p.onOpenPenSettings(); }} className="toolbar-classic-only"><PenTool className="size-[17px] toolbar-scalable-icon" /></TBtn>}
+        {p.state.style !== 'compact' && <TBtn side={tipSide} testId="button-toolbar-scroll-settings" label={t('إعدادات سرعة التمرير', 'Scroll speed settings')} onClick={() => p.onOpenScrollSettings()} className="toolbar-classic-only toolbar-classic-essential"><MoveVertical className="size-[17px] toolbar-scalable-icon" /></TBtn>}
         {dock === 'float' && <TBtn side={tipSide} testId="button-toolbar-collapse" label={t('طي شريط الأدوات', 'Collapse toolbar')}
           onClick={() => p.onState({ ...p.state, collapsed: true })}
           className={horizontalScroll ? 'toolbar-horizontal-fixed-collapse' : verticalScroll ? 'toolbar-vertical-fixed-collapse' : undefined}>
