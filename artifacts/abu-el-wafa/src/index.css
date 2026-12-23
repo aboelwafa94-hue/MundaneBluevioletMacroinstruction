@@ -2717,6 +2717,10 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .fullscreen-page-counter-surface[data-counter-attached-layout="counter-then-arrow"][data-collapse-level="0"] .fullscreen-counter-attached-leading {
   padding-inline: .25rem;
 }
+.fullscreen-page-counter-surface[data-counter-attached-layout="counter-then-arrow"][data-collapse-level="0"] .fullscreen-counter-compact {
+  gap: 4px;
+  padding-inline: 2px !important;
+}
 .fullscreen-page-counter-surface[data-counter-attached="true"][data-collapse-level="0"] [data-testid="button-fullscreen-page-controls-toggle"]:hover {
   background: hsl(var(--secondary)) !important;
 }

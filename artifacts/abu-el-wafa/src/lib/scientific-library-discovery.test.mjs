@@ -11,7 +11,7 @@ const { SCIENTIFIC_DIAGRAMS, countScientificDiagramsByCategory } = await import(
 
 test('scientific library is an optional toolbar action with a bottom-left shortcut', () => {
   assert.match(toolbarCatalog, /id: 'scientific-library'[\s\S]*group: 'teaching'/);
-  assert.match(toolbarCatalog, /data-testid="switch-bottom-left-scientific-library"/);
+  assert.match(toolbarCatalog, /data-testid=\{`switch-drawer-\$\{section\}-\$\{id\}`\}/);
   assert.match(workspace, /testId="button-open-scientific-library-bottom-left"/);
   assert.match(workspace, /const openScientificLibrary = useCallback\(async \(\) => \{[\s\S]*await flushWorkspacePanes\(\)[\s\S]*persistSessionSnapshotNow\(\)[\s\S]*navigate\(scientificLibraryHref\(currentLocation,[\s\S]*\}\, \[/);
   assert.doesNotMatch(workspace, /button-workspace-open-scientific-library/);

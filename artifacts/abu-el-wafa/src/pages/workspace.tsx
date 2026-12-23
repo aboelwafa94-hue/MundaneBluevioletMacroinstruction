@@ -5,7 +5,7 @@ import {
   ANDROID_FULL_RENDER_RESUME_IDLE_MS, nextAndroidDragRenderActive, nextFlingRenderActive,
   SCROLL_SETTLE_IDLE_MS, scrollIdleFor,
 } from '@/lib/scroll-settle';
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useLocation, useParams } from 'wouter';
 import { listen } from '@tauri-apps/api/event';
@@ -275,6 +275,15 @@ import {
   type FullscreenPageControlsLevel, type ReaderControlsVisibility,
 } from '@/lib/reader-controls-visibility';
 import {
+  DEFAULT_READER_DRAWER_SETTINGS,
+  normalizeReaderDrawerSettings,
+  setReaderDrawerItemVisible,
+  visibleReaderDrawerItems,
+  type ReaderDrawerItemId,
+  type ReaderDrawerSectionId,
+  type ReaderDrawerSettings,
+} from '@/lib/reader-drawer-settings';
+import {
   computeToolbarReaderInsets,
   NO_TOOLBAR_READER_INSETS,
   observeToolbarPositionTransitions,
@@ -442,6 +451,7 @@ const ZOOM_LOCK_KEY = 'aew:zoom-lock';
 const BOTTOM_STATUS_KEY = 'aew:bottom-status-collapsed';
 const MAIN_TOOLBAR_KEY = 'aew:main-document-toolbar';
 const MAIN_TOOLBAR_ITEMS_REVISION_KEY = 'aew:main-document-toolbar-revision';
+const READER_DRAWER_SETTINGS_KEY = 'aew:reader-drawer-settings';
 const FLOATING_MODE_CONTROL_VISIBLE_KEY = 'aew:show-floating-input-mode-control';
 const WORKSPACE_CIRCUIT_LAB_SHORTCUT_DISMISSED_KEY = 'aew:workspace-circuit-lab-shortcut-dismissed';
 // Hidden by default; the user turns it on in Settings > General.
@@ -818,9 +828,13 @@ export default function WorkspaceRoute() {
     }
     return items;
   });
-  const [showScientificLibraryShortcut, setShowScientificLibraryShortcut] = useState(() =>
-    readJSON<boolean>(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, false),
-  );
+  const [readerDrawerSettings, setReaderDrawerSettings] = useState<ReaderDrawerSettings>(() => {
+    const saved = readJSON<unknown>(READER_DRAWER_SETTINGS_KEY, null);
+    const normalized = normalizeReaderDrawerSettings(saved ?? DEFAULT_READER_DRAWER_SETTINGS);
+    return saved == null
+      ? setReaderDrawerItemVisible(normalized, 'leftFull', 'scientific-library', readJSON<boolean>(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, false))
+      : normalized;
+  });
   const [libraryDocs, setLibraryDocs] = useState<DocMeta[]>([]);
   const [libraryFolders, setLibraryFolders] = useState<Folder[]>([]);
   const [libraryDocsLoaded, setLibraryDocsLoaded] = useState(false);
@@ -1021,7 +1035,7 @@ export default function WorkspaceRoute() {
   }, [persistSessionSnapshotNow]);
   useEffect(() => { writeJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, fileDrawerSettings); }, [fileDrawerSettings]);
   useEffect(() => { writeJSON(MAIN_TOOLBAR_KEY, mainToolbarItems); }, [mainToolbarItems]);
-  useEffect(() => { writeJSON(SCIENTIFIC_LIBRARY_SHORTCUT_KEY, showScientificLibraryShortcut); }, [showScientificLibraryShortcut]);
+  useEffect(() => { writeJSON(READER_DRAWER_SETTINGS_KEY, readerDrawerSettings); }, [readerDrawerSettings]);
   useEffect(() => {
     let alive = true;
     const refresh = () => {
@@ -1984,8 +1998,7 @@ export default function WorkspaceRoute() {
         onPrimaryPdfSurfaceInteract={pane === 'primary' ? collapseFloatingWindowsFromPrimaryPdf : undefined}
         onLibraryFileDrag={handleLibraryFileDrag} isLibraryFileDragActive={!!libraryFileDrag}
         mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
-        showScientificLibraryShortcut={showScientificLibraryShortcut}
-        onShowScientificLibraryShortcutChange={setShowScientificLibraryShortcut}
+        readerDrawerSettings={readerDrawerSettings} onReaderDrawerSettingsChange={setReaderDrawerSettings}
         onOpenScientificLibrary={openScientificLibrary}
         onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
       {layout.mode !== 'single' && !isFullscreen && !sharedWhiteboardPane && (
@@ -2571,7 +2584,8 @@ function Workspace({
   splitDividerDragging = false,
   zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
-  showScientificLibraryShortcut, onShowScientificLibraryShortcutChange, onOpenScientificLibrary, onRegisterFlush,
+  readerDrawerSettings, onReaderDrawerSettingsChange,
+  onOpenScientificLibrary, onRegisterFlush,
   toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, edgeHandleAvoidance, onWorkspaceWhiteboardChange, sharedWhiteboardId, sharedWhiteboardDocuments,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
@@ -2597,8 +2611,8 @@ function Workspace({
   onSyncScroll?: (pane: WorkspacePane, node: HTMLDivElement) => void;
   mainToolbarItems: MainToolbarItem[];
   onMainToolbarItemsChange(items: MainToolbarItem[]): void;
-  showScientificLibraryShortcut: boolean;
-  onShowScientificLibraryShortcutChange(visible: boolean): void;
+  readerDrawerSettings: ReaderDrawerSettings;
+  onReaderDrawerSettingsChange(settings: ReaderDrawerSettings): void;
   onOpenScientificLibrary(): Promise<void>;
   onRegisterFlush?: (pane: WorkspacePane, flush: (() => Promise<void>) | null) => void;
   toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
@@ -4090,7 +4104,8 @@ function Workspace({
   );
   const persistentPdfPageCounter = meta?.kind === 'pdf' && layer === 'page';
   const fullscreenPageControlsShowNumber = fullscreenPageControlsLevel >= 1;
-  const hasPageRotationControls = layer === 'page' && meta?.kind === 'pdf';
+  const hasPageRotationControls = layer === 'page' && meta?.kind === 'pdf'
+    && visibleReaderDrawerItems(readerDrawerSettings, 'rightRotation').length > 0;
   const fullscreenPageControlsShowZoom = hasPageRotationControls
     ? fullscreenPageControlsLevel >= 1
     : fullscreenPageControlsLevel !== 0;
@@ -6024,6 +6039,10 @@ function Workspace({
   const pageScrubberEnabled = pdfPageScrubberEnabled || pptxSlideScrubberEnabled;
   const compactPageControls = pageScrubberEnabled || !isFs;
   const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom;
+  const showFullscreenPageCounter = readerDrawerSettings.showPageNumber && (
+    (fullscreenPageControlsShowNumber && (!pageScrubberEnabled || fullscreenCounterEditing)) || persistentPdfPageCounter
+  );
+  const compactPageCounterWidth = `${72 + (String(page).length + String(pageCount).length) * 8}px`;
   const currentPdfSourcePage = Math.max(1, Math.min(
     sourcePdfPageCount || 1,
     layerViewsRef.current.page?.page ?? initialView.layerViews?.page?.page ?? meta?.lastPage ?? 1,
@@ -10512,6 +10531,134 @@ function Workspace({
     shortcutOwner, chooseAdvice,
   ]);
 
+  const renderLeftQuickControl = (item: ReaderDrawerItemId) => {
+    switch (item) {
+      case 'whiteboard':
+        return <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>;
+      case 'mini-whiteboard':
+        return <IconBtn testId="button-mini-whiteboard-place"
+          label={miniWhiteboardPlacementActive ? t('إيقاف إضافة مساحة سبورة مصغرة', 'Stop adding a Mini Whiteboard') : t('إضافة مساحة سبورة مصغرة إلى الصفحة', 'Add a Mini Whiteboard to this page')}
+          active={miniWhiteboardPlacementActive}
+          disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
+          onClick={() => {
+            setTeacherSelectionMode(null);
+            setMiniWhiteboardPlacementActive((active) => !active);
+          }}>
+          <Plus className="size-4" />
+        </IconBtn>;
+      case 'calculator':
+        return <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>;
+      case 'stickers':
+        return <IconBtn testId="button-open-sticker-library-fullscreen" label={t('مكتبة الملصقات', 'Sticker library')} disabled={!meta} onClick={() => setStickerLibraryOpen(true)}><Sticker className="size-4" /></IconBtn>;
+      default:
+        return null;
+    }
+  };
+
+  const renderFullscreenZoomControl = (item: ReaderDrawerItemId) => {
+    switch (item) {
+      case 'zoom-in':
+        return <button type="button" data-testid="button-fullscreen-zoom-in"
+          aria-label={isPdfFullscreen ? zoomPickMode === 'in' ? t('إلغاء وضع التكبير عند نقطة', 'Cancel zoom-in point mode') : t('اختر نقطة لتكبيرها', 'Choose a point to zoom in') : t('تكبير الصفحة', 'Zoom in')}
+          aria-description={isPdfFullscreen && zoomPickMode === 'in' ? t('المس نقطة في الصفحة للتكبير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
+          aria-pressed={isPdfFullscreen ? zoomPickMode === 'in' : undefined}
+          title={isPdfFullscreen ? zoomPickMode === 'in' ? t('المس نقطة للتكبير · Escape للإلغاء', 'Tap a point to zoom in · Escape to cancel') : t('تكبير حول نقطة تختارينها', 'Zoom in around a point you choose') : t('تكبير الصفحة', 'Zoom in')}
+          onClick={() => isPdfFullscreen ? setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'in')) : zoomBy(1.15)}
+          disabled={zoomLocked}
+          className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95', zoomPickMode === 'in' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
+          <ZoomIn className="size-[22px] fullscreen-page-counter-icon" />
+        </button>;
+      case 'zoom-out':
+        return <button type="button" data-testid="button-fullscreen-zoom-out"
+          aria-label={isPdfFullscreen ? zoomPickMode === 'out' ? t('إلغاء وضع التصغير عند نقطة', 'Cancel zoom-out point mode') : t('اختر نقطة لتصغيرها', 'Choose a point to zoom out') : t('تصغير الصفحة', 'Zoom out')}
+          aria-description={isPdfFullscreen && zoomPickMode === 'out' ? t('المس نقطة في الصفحة للتصغير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
+          aria-pressed={isPdfFullscreen ? zoomPickMode === 'out' : undefined}
+          title={isPdfFullscreen ? zoomPickMode === 'out' ? t('المس نقطة للتصغير · Escape للإلغاء', 'Tap a point to zoom out · Escape to cancel') : t('تصغير حول نقطة تختارينها', 'Zoom out around a point you choose') : t('تصغير الصفحة', 'Zoom out')}
+          onClick={() => isPdfFullscreen ? setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'out')) : zoomBy(1 / 1.15)}
+          disabled={zoomLocked}
+          className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95', zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
+          <ZoomOut className="size-[22px] fullscreen-page-counter-icon" />
+        </button>;
+      case 'zoom-lock':
+        return <button type="button" data-testid="button-fullscreen-zoom-lock" aria-pressed={zoomLocked}
+          aria-label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+          title={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
+          onClick={toggleZoomLock}
+          className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95', zoomLocked ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
+          {zoomLocked ? <Lock className="size-[22px] fullscreen-page-counter-icon" /> : <Unlock className="size-[22px] fullscreen-page-counter-icon" />}
+        </button>;
+      case 'fit-width':
+        return <button type="button" data-testid="button-fullscreen-fit-page" aria-label={t('ملاءمة العرض', 'Fit width')}
+          title={t('ملاءمة عرض الصفحة الحالية', 'Fit the current page to width')}
+          onClick={() => isPdfFullscreen ? fitCurrentPdfWidth() : applyFitMode('width')}
+          disabled={zoomLocked}
+          className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
+          <ArrowLeftRight className="size-[22px] fullscreen-page-counter-icon" />
+        </button>;
+      default:
+        return null;
+    }
+  };
+
+  const renderFullscreenRotationControl = (item: ReaderDrawerItemId) => {
+    switch (item) {
+      case 'rotate-left':
+      case 'rotate-right': {
+        const degrees = item === 'rotate-left' ? -90 : 90;
+        return <button type="button" data-testid={item === 'rotate-left' ? 'button-page-rotate-left' : 'button-page-rotate-right'}
+          aria-label={item === 'rotate-left' ? t('تدوير الصفحة 90 درجة لليسار', 'Rotate page 90 degrees left') : t('تدوير الصفحة 90 درجة لليمين', 'Rotate page 90 degrees right')}
+          title={t('ضغطة: الصفحة الحالية · ضغط مطوّل: كل الصفحات', 'Tap: current page · hold: all pages')}
+          onPointerDown={(event) => beginRotationPress(degrees, event)}
+          onPointerMove={moveRotationPress}
+          onPointerUp={() => endRotationPress()}
+          onPointerCancel={() => endRotationPress(true)}
+          onContextMenu={(event) => event.preventDefault()}
+          onClick={() => clickRotation(degrees)}
+          className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
+          {item === 'rotate-left' ? <RotateCcw className="size-[22px] fullscreen-page-counter-icon" /> : <RotateCw className="size-[22px] fullscreen-page-counter-icon" />}
+        </button>;
+      }
+      case 'rotate-custom':
+        return <Popover key="rotate-custom">
+          <PopoverTrigger asChild>
+            <button type="button" data-testid="button-page-custom-rotation"
+              aria-label={t('زاوية دوران مخصصة', 'Custom page rotation')}
+              title={t(`زاوية الدوران ${currentPageRotation} درجة`, `Page rotation ${currentPageRotation} degrees`)}
+              className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
+              <span className="relative grid place-items-center"><RotateCw className="size-[22px] fullscreen-page-counter-icon" /><span className="absolute -end-2 -bottom-2 rounded-full bg-background px-1 text-[9px] font-semibold">{currentPageRotation}°</span></span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent side="top" align="end" dir="rtl" className="w-64 space-y-3">
+            <div>
+              <p className="text-sm font-semibold">{t('تدوير مخصص', 'Custom rotation')}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t('أدخل زاوية من 0 إلى 359.9 درجة.', 'Enter an angle from 0 to 359.9 degrees.')}</p>
+            </div>
+            <label className="flex items-center gap-2">
+              <input data-testid="input-page-custom-rotation" type="number" min="0" max="359.9" step="1"
+                value={pageRotationDraft}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  if (Number.isFinite(value)) setPageRotationDraft(Math.max(0, Math.min(359.9, value)));
+                }}
+                onBlur={() => setPageRotation(pageRotationDraft)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') event.currentTarget.blur();
+                  if (event.key === 'Escape') setPageRotationDraft(currentPageRotation);
+                }}
+                className="h-10 min-w-0 flex-1 rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none focus:border-ring" />
+              <span className="text-sm text-muted-foreground">°</span>
+            </label>
+            <button type="button" data-testid="button-page-rotation-reset" onClick={() => setPageRotation(0)}
+              className="h-10 w-full rounded-lg border border-border bg-background text-sm font-medium hover:bg-secondary">
+              {t('إعادة الدوران إلى 0°', 'Reset rotation')}
+            </button>
+          </PopoverContent>
+        </Popover>;
+      default:
+        return null;
+    }
+  };
+
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
       <input
@@ -10704,8 +10851,8 @@ function Workspace({
         onItemsChange={onMainToolbarItemsChange}
         floatingInputControlVisible={floatingInputControlVisible}
         onFloatingInputControlVisibleChange={setFloatingInputControlVisible}
-        showScientificLibraryShortcut={showScientificLibraryShortcut}
-        onShowScientificLibraryShortcutChange={onShowScientificLibraryShortcutChange}
+        readerDrawerSettings={readerDrawerSettings}
+        onReaderDrawerSettingsChange={onReaderDrawerSettingsChange}
         t={t}
       />
       {closedDialogLayer}
@@ -10778,53 +10925,45 @@ function Workspace({
                       {readerControls.collapseLevel < 2 ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
                    </span>
                 </IconBtn>
-                {readerControls.collapseLevel >= 1 && <>
-                  <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>
-                  <IconBtn testId="button-mini-whiteboard-place"
-                    label={miniWhiteboardPlacementActive
-                      ? t('إيقاف إضافة مساحة سبورة مصغرة', 'Stop adding a Mini Whiteboard')
-                      : t('إضافة مساحة سبورة مصغرة إلى الصفحة', 'Add a Mini Whiteboard to this page')}
-                    active={miniWhiteboardPlacementActive}
-                    disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
-                    onClick={() => {
-                      setTeacherSelectionMode(null);
-                      setMiniWhiteboardPlacementActive((active) => !active);
-                    }}>
-                    <Plus className="size-4" />
-                  </IconBtn>
-                  <IconBtn testId="button-open-calculator" label={t('الآلة الحاسبة', 'Calculator')} active={calc.open} onClick={calc.toggle}><CalcIcon className="size-4" /></IconBtn>
-                   <IconBtn testId="button-open-sticker-library-fullscreen" label={t('مكتبة الملصقات', 'Sticker library')}
-                     disabled={!meta} onClick={() => setStickerLibraryOpen(true)}><Sticker className="size-4" /></IconBtn>
-                </>}
+                {readerControls.collapseLevel >= 1 && visibleReaderDrawerItems(readerDrawerSettings, 'leftQuick').map((item) => (
+                  <ReaderDrawerSlot key={item} settings={readerDrawerSettings} section="leftQuick" item={item}>
+                    {renderLeftQuickControl(item)}
+                  </ReaderDrawerSlot>
+                ))}
                 {readerControls.collapseLevel === 2 && (
                   <>
-                    <MiniWhiteboardControls
-                      page={page}
-                      disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
-                      preset={miniWhiteboardPreset}
-                      extensions={miniWhiteboardExtensions}
-                      canUndoDelete={!!deletedMiniWhiteboard && deletedMiniWhiteboard.docId === docId}
-                      exportBusy={pdfAnnotationExportBusy}
-                      onPresetChange={setMiniWhiteboardPreset}
-                      onToggleCollapse={toggleMiniWhiteboardCollapse}
-                      onDeleteExtension={deleteMiniWhiteboard}
-                      onResizeExtension={resizeMiniWhiteboard}
-                      onClearInk={clearMiniWhiteboardInk}
-                      onUndoDelete={undoDeleteMiniWhiteboard}
-                      onExport={() => { void exportMiniWhiteboardPdf(); }}
-                    />
-                  {showScientificLibraryShortcut && <IconBtn testId="button-open-scientific-library-bottom-left"
-                    label={t('المكتبة العلمية', 'Scientific library')}
-                    onClick={() => { void onOpenScientificLibrary(); }}>
-                    <BookOpen className="size-4" />
-                  </IconBtn>}
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="mini-whiteboard-tools">
+                      <MiniWhiteboardControls
+                        page={page}
+                        disabled={!meta || meta.kind !== 'pdf' || !miniWhiteboardState.hydrated}
+                        preset={miniWhiteboardPreset}
+                        extensions={miniWhiteboardExtensions}
+                        canUndoDelete={!!deletedMiniWhiteboard && deletedMiniWhiteboard.docId === docId}
+                        exportBusy={pdfAnnotationExportBusy}
+                        onPresetChange={setMiniWhiteboardPreset}
+                        onToggleCollapse={toggleMiniWhiteboardCollapse}
+                        onDeleteExtension={deleteMiniWhiteboard}
+                        onResizeExtension={resizeMiniWhiteboard}
+                        onClearInk={clearMiniWhiteboardInk}
+                        onUndoDelete={undoDeleteMiniWhiteboard}
+                        onExport={() => { void exportMiniWhiteboardPdf(); }}
+                      />
+                    </ReaderDrawerSlot>
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="scientific-library">
+                      <IconBtn testId="button-open-scientific-library-bottom-left" label={t('المكتبة العلمية', 'Scientific library')}
+                        onClick={() => { void onOpenScientificLibrary(); }}>
+                        <BookOpen className="size-4" />
+                      </IconBtn>
+                    </ReaderDrawerSlot>
                    {layer === 'board' ? (
-                     <IconBtn testId="button-add-whiteboard-page-quick" label={isAddingWhiteboardPage ? t('جارٍ إضافة الصفحة', 'Adding page') : t('إضافة صفحة بعد الصفحة الحالية', 'Add a page after the current page')}
-                       onClick={addNextWhiteboardPage} disabled={!canAddNextWhiteboardPage || isAddingWhiteboardPage}>
-                       {isAddingWhiteboardPage ? <Loader2 className="size-4 animate-spin" /> : <FilePlus2 className="size-4" />}
-                     </IconBtn>
+                      <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="board-add-page">
+                       <IconBtn testId="button-add-whiteboard-page-quick" label={isAddingWhiteboardPage ? t('جارٍ إضافة الصفحة', 'Adding page') : t('إضافة صفحة بعد الصفحة الحالية', 'Add a page after the current page')}
+                         onClick={addNextWhiteboardPage} disabled={!canAddNextWhiteboardPage || isAddingWhiteboardPage}>
+                         {isAddingWhiteboardPage ? <Loader2 className="size-4 animate-spin" /> : <FilePlus2 className="size-4" />}
+                       </IconBtn>
+                      </ReaderDrawerSlot>
                    ) : (
-                     <>
+                      <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="document-tools" className="gap-0.5">
                        <IconBtn testId="button-reader-controls-pan-lock" label={horizontalPanLocked ? t('إلغاء قفل التحريك الأفقي', 'Unlock horizontal pan') : t('قفل التحريك الأفقي وتوسيط الصفحة', 'Lock horizontal pan and center the page')}
                          active={horizontalPanLocked} onClick={toggleHorizontalPanLock}>
                          {horizontalPanLocked ? <Lock className="size-4" /> : <ArrowLeftRight className="size-4" />}
@@ -10839,26 +10978,33 @@ function Workspace({
                          active={studentMode} onClick={toggleStudentMode}>
                          <EyeOff className="size-4" />
                        </IconBtn>
-                     </>
+                      </ReaderDrawerSlot>
                    )}
-                    <span className="mx-0.5 h-6 w-px bg-border" />
-                    <IconBtn testId="button-insert-image-current-page" label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
-                      disabled={!meta || imageInsertBusy} onClick={() => imageImportInputRef.current?.click()}>
-                      {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
-                    </IconBtn>
-                    <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
-                    <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
-                      <PageNumberInput testId="input-page-number" label={t('رقم الصفحة', 'Page number')}
-                        value={pageInput} onChange={setPageInput} onBlur={() => setPageInput(String(page))}
-                        className="w-10 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
-                      <span data-testid="text-page-count" className="text-muted-foreground px-0.5">/ {pageCount}</span>
-                    </form>
-                    <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
-                    <span className="mx-0.5 h-6 w-px bg-border" />
-                    <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
-                    <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{zoomLabel}</span>
-                    <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)} disabled={zoomLocked}><Plus className="size-4" /></IconBtn>
-                    <DropdownMenu>
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="insert-image">
+                      <IconBtn testId="button-insert-image-current-page" label={layer === 'board' ? t('إدراج صورة من الجهاز إلى صفحة السبورة الحالية', 'Insert an image from this device on the current whiteboard page') : t('إدراج صورة من الجهاز إلى الصفحة الحالية', 'Insert an image from this device on the current page')}
+                        disabled={!meta || imageInsertBusy} onClick={() => imageImportInputRef.current?.click()}>
+                        {imageInsertBusy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+                      </IconBtn>
+                    </ReaderDrawerSlot>
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="page-navigation" className="gap-1">
+                      <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-border" />
+                      <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
+                      <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-1 text-sm font-mono-num">
+                        <PageNumberInput testId="input-page-number" label={t('رقم الصفحة', 'Page number')}
+                          value={pageInput} onChange={setPageInput} onBlur={() => setPageInput(String(page))}
+                          className="w-10 h-7 text-center rounded bg-background border border-input outline-none focus:border-ring" />
+                        <span data-testid="text-page-count" className="text-muted-foreground px-0.5">/ {pageCount}</span>
+                      </form>
+                      <IconBtn testId="button-next-page" label={t('الصفحة التالية', 'Next page')} onClick={() => stepPage(1)} disabled={!canGoNext}><ChevronLeft className="size-4" /></IconBtn>
+                    </ReaderDrawerSlot>
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="zoom-controls" className="gap-0.5">
+                      <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-border" />
+                      <IconBtn testId="button-zoom-out" label={t('تصغير', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
+                      <span data-testid="text-zoom" className="w-10 text-center text-xs font-mono-num">{zoomLabel}</span>
+                      <IconBtn testId="button-zoom-in" label={t('تكبير', 'Zoom in')} onClick={() => zoomBy(1.15)} disabled={zoomLocked}><Plus className="size-4" /></IconBtn>
+                    </ReaderDrawerSlot>
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="page-settings">
+                      <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button type="button" data-testid="button-reader-page-settings" aria-label={t('إعدادات الصفحة: الملاءمة والتوسيط', 'Page settings: fit and recenter')}
                           title={t('الملاءمة والعرض', 'Fit and view')}
@@ -10886,12 +11032,13 @@ function Workspace({
                           </DropdownMenuItem>
                         </>}
                       </DropdownMenuContent>
-                    </DropdownMenu>
+                      </DropdownMenu>
+                    </ReaderDrawerSlot>
                   </>
                 )}
-                {!readerControls.collapsed && <span className="mx-0.5 h-6 w-px bg-border" />}
-                {!readerControls.collapsed && <>
-                  {layer === 'board' && <>
+                {!readerControls.collapsed && layer === 'board' && <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="board-tools">
+                  <>
+                    <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-border" />
                     <IconBtn testId="button-manage-whiteboard-pages" label={t('إدارة صفحات السبورة والصور والقوالب', 'Manage board pages, photos and templates')}
                       active={whiteboardPageManagerOpen} onClick={() => setWhiteboardPageManagerOpen(true)}>
                       <FilePlus2 className="size-4" />
@@ -10935,7 +11082,10 @@ function Workspace({
                       onOpenExport={() => setWhiteboardExportOpen(true)}
                       onOpenAppSettings={() => goSettings('whiteboard')}
                     />
-                  </>}
+                  </>
+                </ReaderDrawerSlot>}
+                {!readerControls.collapsed && <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="workspace-tools">
+                  <>
                   <span data-testid="separator-whiteboard-document-settings" aria-hidden="true" className="mx-0.5 h-6 w-px bg-border" />
                   <WorkspaceSettingsMenu
                     triggerTestId="button-open-workspace-settings-fullscreen"
@@ -10967,8 +11117,10 @@ function Workspace({
                     showInputMode={false}
                     showCalculator={false}
                   />
-                </>}
-              {!readerControls.collapsed && <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
+                  </>
+                </ReaderDrawerSlot>}
+              {!readerControls.collapsed && <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="workspace-status">
+              <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
                 <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
                 {layer === 'board' && <span className="text-[10px] font-semibold">{t('سبورة', 'Board')}</span>}
                 <button type="button" data-testid="button-quick-input-mode" data-input-mode={inputMode}
@@ -11022,7 +11174,8 @@ function Workspace({
                     </span>
                   )}
                 </>}
-              </div>}
+              </div>
+              </ReaderDrawerSlot>}
               {readerControls.collapseLevel === 2 && (
                 <span data-testid="fullscreen-reader-controls-scroll-hint" aria-hidden="true"
                   className="pointer-events-none absolute right-0 top-0 z-10 grid h-11 w-7 place-items-center border-s border-border/50 bg-[hsl(var(--sidebar)/0.94)] text-muted-foreground shadow-sm">
@@ -11050,70 +11203,23 @@ function Workspace({
               bottom: 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))',
               right: 'max(0px, env(safe-area-inset-right))',
               width: fullscreenPageControlsLevel === 0
-                ? persistentPdfPageCounter ? '128px' : '44px'
+                ? showFullscreenPageCounter ? fullscreenCounterEditing ? '196px' : compactPageCounterWidth : '44px'
                 : fullscreenPageControlsLevel === 1 ? 'min(82vw, 350px)' : 'min(82vw, 420px)',
             }}>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
               data-collapse-level={fullscreenPageControlsLevel}
               className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
               {fullscreenPageControlsLevel !== 0 && <>
-                {showFullscreenPageZoomControls && mainToolbarItems.includes('zoom-controls') && (
-                  <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex items-center gap-0.5">
-                    <button type="button" data-testid="button-fullscreen-zoom-in"
-                      aria-label={isPdfFullscreen
-                        ? zoomPickMode === 'in' ? t('إلغاء وضع التكبير عند نقطة', 'Cancel zoom-in point mode') : t('اختر نقطة لتكبيرها', 'Choose a point to zoom in')
-                        : t('تكبير الصفحة', 'Zoom in')}
-                      aria-description={isPdfFullscreen && zoomPickMode === 'in' ? t('المس نقطة في الصفحة للتكبير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
-                      aria-pressed={isPdfFullscreen ? zoomPickMode === 'in' : undefined}
-                      title={isPdfFullscreen
-                        ? zoomPickMode === 'in' ? t('المس نقطة للتكبير · Escape للإلغاء', 'Tap a point to zoom in · Escape to cancel') : t('تكبير حول نقطة تختارينها', 'Zoom in around a point you choose')
-                        : t('تكبير الصفحة', 'Zoom in')}
-                      onClick={() => isPdfFullscreen
-                        ? setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'in'))
-                        : zoomBy(1.15)}
-                      disabled={zoomLocked}
-                      className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
-                        zoomPickMode === 'in' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
-                      <ZoomIn className="size-[22px] fullscreen-page-counter-icon" />
-                    </button>
-                    <button type="button" data-testid="button-fullscreen-zoom-out"
-                      aria-label={isPdfFullscreen
-                        ? zoomPickMode === 'out' ? t('إلغاء وضع التصغير عند نقطة', 'Cancel zoom-out point mode') : t('اختر نقطة لتصغيرها', 'Choose a point to zoom out')
-                        : t('تصغير الصفحة', 'Zoom out')}
-                      aria-description={isPdfFullscreen && zoomPickMode === 'out' ? t('المس نقطة في الصفحة للتصغير حولها. اضغط Escape أو الزر مرة أخرى للإلغاء.', 'Tap a page point to zoom around it. Press Escape or this button again to cancel.') : undefined}
-                      aria-pressed={isPdfFullscreen ? zoomPickMode === 'out' : undefined}
-                      title={isPdfFullscreen
-                        ? zoomPickMode === 'out' ? t('المس نقطة للتصغير · Escape للإلغاء', 'Tap a point to zoom out · Escape to cancel') : t('تصغير حول نقطة تختارينها', 'Zoom out around a point you choose')
-                        : t('تصغير الصفحة', 'Zoom out')}
-                      onClick={() => isPdfFullscreen
-                        ? setZoomPickMode((mode) => togglePdfZoomPickMode(mode, 'out'))
-                        : zoomBy(1 / 1.15)}
-                      disabled={zoomLocked}
-                      className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
-                        zoomPickMode === 'out' ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
-                      <ZoomOut className="size-[22px] fullscreen-page-counter-icon" />
-                    </button>
-                    <button type="button" data-testid="button-fullscreen-zoom-lock" aria-pressed={zoomLocked}
-                      aria-label={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
-                      title={zoomLocked ? t('فتح قفل التكبير', 'Unlock zoom') : t('تثبيت التكبير الحالي', 'Lock current zoom')}
-                      onClick={toggleZoomLock}
-                      className={cn('grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors active:scale-95',
-                        zoomLocked ? 'bg-[hsl(var(--gold)/0.2)] text-[hsl(var(--gold))]' : 'hover:bg-secondary hover:text-[hsl(var(--gold))]')}>
-                      {zoomLocked ? <Lock className="size-[22px] fullscreen-page-counter-icon" /> : <Unlock className="size-[22px] fullscreen-page-counter-icon" />}
-                    </button>
-                    <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />
-                    <button type="button" data-testid="button-fullscreen-fit-page"
-                      aria-label={t('ملاءمة العرض', 'Fit width')}
-                      title={t('ملاءمة عرض الصفحة الحالية', 'Fit the current page to width')}
-                      onClick={() => isPdfFullscreen ? fitCurrentPdfWidth() : applyFitMode('width')}
-                      disabled={zoomLocked}
-                      className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
-                      <ArrowLeftRight className="size-[22px] fullscreen-page-counter-icon" />
-                    </button>
+                {showFullscreenPageZoomControls && mainToolbarItems.includes('zoom-controls') && visibleReaderDrawerItems(readerDrawerSettings, 'rightZoom').length > 0 && (
+                  <div role="group" aria-label={t('تكبير وتصغير الصفحة', 'Page zoom controls')} className="flex shrink-0 items-center gap-0.5">
+                    {visibleReaderDrawerItems(readerDrawerSettings, 'rightZoom').map((item) => (
+                      <Fragment key={item}>{renderFullscreenZoomControl(item)}</Fragment>
+                    ))}
                   </div>
                 )}
-                {fullscreenPageControlsShowRotation && mainToolbarItems.includes('zoom-controls') && (
+                {fullscreenPageControlsShowRotation && mainToolbarItems.includes('zoom-controls') && visibleReaderDrawerItems(readerDrawerSettings, 'rightRotation').length > 0 && (
                   <div role="group" aria-label={t('تدوير الصفحة', 'Page rotation controls')} className="flex items-center gap-0.5">
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="rightRotation" item="rotate-left">
                     <button type="button" data-testid="button-page-rotate-left"
                       aria-label={t('تدوير الصفحة 90 درجة لليسار', 'Rotate page 90 degrees left')}
                       title={t('ضغطة: الصفحة الحالية · ضغط مطوّل: كل الصفحات', 'Tap: current page · hold: all pages')}
@@ -11126,6 +11232,8 @@ function Workspace({
                       className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
                       <RotateCcw className="size-[22px] fullscreen-page-counter-icon" />
                     </button>
+                    </ReaderDrawerSlot>
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="rightRotation" item="rotate-right">
                     <button type="button" data-testid="button-page-rotate-right"
                       aria-label={t('تدوير الصفحة 90 درجة لليمين', 'Rotate page 90 degrees right')}
                       title={t('ضغطة: الصفحة الحالية · ضغط مطوّل: كل الصفحات', 'Tap: current page · hold: all pages')}
@@ -11138,6 +11246,8 @@ function Workspace({
                       className="grid h-14 w-14 shrink-0 touch-manipulation place-items-center rounded-xl text-current transition-colors hover:bg-secondary hover:text-[hsl(var(--gold))] active:scale-95">
                       <RotateCw className="size-[22px] fullscreen-page-counter-icon" />
                     </button>
+                    </ReaderDrawerSlot>
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="rightRotation" item="rotate-custom">
                     <Popover>
                       <PopoverTrigger asChild>
                         <button type="button" data-testid="button-page-custom-rotation"
@@ -11173,13 +11283,14 @@ function Workspace({
                         </button>
                       </PopoverContent>
                     </Popover>
+                    </ReaderDrawerSlot>
                   </div>
                 )}
-                {(fullscreenPageControlsShowNumber && (!pageScrubberEnabled || fullscreenCounterEditing) || persistentPdfPageCounter)
+                {showFullscreenPageCounter
                   && mainToolbarItems.includes('zoom-controls')
                   && <span aria-hidden="true" className="fullscreen-page-counter-divider mx-0.5 h-8 w-px" />}
               </>}
-              {(fullscreenPageControlsShowNumber && (!pageScrubberEnabled || fullscreenCounterEditing) || persistentPdfPageCounter) && (fullscreenCounterEditing ? (
+              {showFullscreenPageCounter && (fullscreenCounterEditing ? (
                   <form dir="ltr" onSubmit={(event) => {
                     event.preventDefault();
                     const requestedPage = Number.parseInt(fullscreenCounterValue, 10);
@@ -11221,7 +11332,7 @@ function Workspace({
                     className={cn(
                       'aew-motion-page-counter fullscreen-page-counter-number flex h-14 items-center gap-1.5 rounded-xl px-2 text-sm font-mono-num transition-colors hover:bg-secondary',
                       persistentPdfPageCounter && 'w-max shrink-0 whitespace-nowrap',
-                      persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'fullscreen-counter-attached-leading',
+                      persistentPdfPageCounter && fullscreenPageControlsLevel === 0 && 'fullscreen-counter-attached-leading fullscreen-counter-compact',
                     )}
                     style={persistentPdfPageCounter ? { width: 'max-content' } : undefined}>
                     <span>{page}</span>
@@ -11278,7 +11389,7 @@ function Workspace({
                       : 'size-8 rounded-full',
                )}>
               {fullscreenPageControlsLevel === 0
-                ? persistentPdfPageCounter ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />
+                 ? persistentPdfPageCounter ? <ChevronLeft className="size-3.5" /> : <ChevronRight className="size-4" />
                  : <ChevronLeft className="size-4" />}
               </span>
             </button>
@@ -13120,6 +13231,27 @@ function IconBtn({
         active ? 'bg-primary/90 text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-secondary', className)}>
       {children}
     </button>
+  );
+}
+
+function ReaderDrawerSlot({
+  settings, section, item, children, className,
+}: {
+  settings: ReaderDrawerSettings;
+  section: ReaderDrawerSectionId;
+  item: ReaderDrawerItemId;
+  children: ReactNode;
+  className?: string;
+}) {
+  const sectionSettings = settings[section];
+  if (sectionSettings.hidden.includes(item)) return null;
+  const order = sectionSettings.order.indexOf(item) + (section === 'leftFull' ? 100 : 0);
+  return (
+    <div data-reader-drawer-item={item}
+      className={cn('flex shrink-0 items-center gap-0.5', className)}
+      style={{ order }}>
+      {children}
+    </div>
   );
 }
 

@@ -32,6 +32,15 @@ import {
 import { ToolSettingsPanel } from '@/components/tool-settings-panel';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import {
+  DEFAULT_READER_DRAWER_SETTINGS,
+  moveReaderDrawerItem,
+  READER_DRAWER_CATALOG,
+  READER_DRAWER_SECTION_META,
+  setReaderDrawerItemVisible,
+  type ReaderDrawerSectionId,
+  type ReaderDrawerSettings,
+} from '@/lib/reader-drawer-settings';
 
 export type MainToolbarItem =
   | 'library'
@@ -295,8 +304,8 @@ export type MainToolbarCustomizerProps = {
   onItemsChange(items: MainToolbarItem[]): void;
   floatingInputControlVisible: boolean;
   onFloatingInputControlVisibleChange(visible: boolean): void;
-  showScientificLibraryShortcut: boolean;
-  onShowScientificLibraryShortcutChange(visible: boolean): void;
+  readerDrawerSettings: ReaderDrawerSettings;
+  onReaderDrawerSettingsChange(settings: ReaderDrawerSettings): void;
   t(ar: string, en: string): string;
 };
 
@@ -319,8 +328,8 @@ export function MainToolbarCustomizer({
   onItemsChange,
   floatingInputControlVisible,
   onFloatingInputControlVisibleChange,
-  showScientificLibraryShortcut,
-  onShowScientificLibraryShortcutChange,
+  readerDrawerSettings,
+  onReaderDrawerSettingsChange,
   t,
 }: MainToolbarCustomizerProps) {
   const isArabic = t('تخصيص شريط التحكم', 'Customize toolbar') === 'تخصيص شريط التحكم';
@@ -338,6 +347,56 @@ export function MainToolbarCustomizer({
     const next = [...currentItems];
     [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
     updateItems(next);
+  };
+  const updateDrawerVisibility = (
+    section: ReaderDrawerSectionId,
+    item: (typeof READER_DRAWER_CATALOG)[ReaderDrawerSectionId][number]['id'],
+    visible: boolean,
+  ) => onReaderDrawerSettingsChange(
+    setReaderDrawerItemVisible(readerDrawerSettings, section, item, visible),
+  );
+  const renderDrawerSection = (section: ReaderDrawerSectionId) => {
+    const meta = READER_DRAWER_SECTION_META[section];
+    const catalog = READER_DRAWER_CATALOG[section];
+    const order = readerDrawerSettings[section].order;
+    const hidden = new Set(readerDrawerSettings[section].hidden);
+    return (
+      <section key={section} aria-labelledby={`drawer-settings-${section}`} data-testid={`drawer-settings-section-${section}`} className="rounded-xl border border-border/80 bg-background/45 p-3">
+        <div className="mb-3">
+          <h4 id={`drawer-settings-${section}`} className="text-sm font-semibold">{t(meta.labelAr, meta.labelEn)}</h4>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">{t(meta.descriptionAr, meta.descriptionEn)}</p>
+        </div>
+        <ol className="space-y-2">
+          {order.map((id, index) => {
+            const entry = catalog.find((item) => item.id === id);
+            if (!entry) return null;
+            const visible = !hidden.has(id);
+            return (
+              <li key={id} data-testid={`row-drawer-${section}-${id}`} className="flex items-center gap-2 rounded-lg border border-border/70 bg-card/70 px-2.5 py-2">
+                <span className="min-w-0 flex-1 text-sm">{t(entry.labelAr, entry.labelEn)}</span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button type="button" size="icon" variant="ghost" data-testid={`button-move-drawer-${section}-${id}-up`}
+                    aria-label={t(`نقل ${entry.labelAr} لأعلى`, `Move ${entry.labelEn} up`)} disabled={index === 0}
+                    onClick={() => onReaderDrawerSettingsChange(moveReaderDrawerItem(readerDrawerSettings, section, id, -1))}
+                    className="size-8 rounded-lg text-muted-foreground hover:text-foreground">
+                    <ChevronUp className="size-4" aria-hidden="true" />
+                  </Button>
+                  <Button type="button" size="icon" variant="ghost" data-testid={`button-move-drawer-${section}-${id}-down`}
+                    aria-label={t(`نقل ${entry.labelAr} لأسفل`, `Move ${entry.labelEn} down`)} disabled={index === order.length - 1}
+                    onClick={() => onReaderDrawerSettingsChange(moveReaderDrawerItem(readerDrawerSettings, section, id, 1))}
+                    className="size-8 rounded-lg text-muted-foreground hover:text-foreground">
+                    <ChevronDown className="size-4" aria-hidden="true" />
+                  </Button>
+                  <Switch data-testid={`switch-drawer-${section}-${id}`} checked={visible}
+                    onCheckedChange={(checked) => updateDrawerVisibility(section, id, checked)}
+                    aria-label={visible ? t(`إخفاء ${entry.labelAr}`, `Hide ${entry.labelEn}`) : t(`إظهار ${entry.labelAr}`, `Show ${entry.labelEn}`)} />
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+    );
   };
 
   const renderEntry = (item: MainToolbarItem, position: number, inCurrent: boolean) => {
@@ -488,23 +547,40 @@ export function MainToolbarCustomizer({
             </div>
           </section>
 
-          <section aria-labelledby="scientific-library-shortcut-heading" className="mb-5 rounded-xl border border-border/80 bg-background/55 p-3">
-            <div className="flex items-center justify-between gap-4">
+          <section aria-labelledby="bottom-drawers-heading" data-testid="section-bottom-drawer-customization" className="mb-5 rounded-xl border border-border/80 bg-background/55 p-3">
+            <div className="mb-4">
+              <h3 id="bottom-drawers-heading" className="text-sm font-semibold">
+                {t('تخصيص اللسانين السفليين', 'Customize bottom tongues')}
+              </h3>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                {t(
+                  'اختر الأدوات الظاهرة ورتّبها لكل فتحة. يبقى مقبض الفتح ثابتًا، ويبقى سهم ورقم اللسان الأيمن في مكانهما.',
+                  'Choose and reorder tools for each opening. The reveal handles and the right tongue arrow stay fixed.',
+                )}
+              </p>
+            </div>
+            <div className="space-y-3">
+              {(['leftQuick', 'leftFull', 'rightZoom', 'rightRotation'] as const).map(renderDrawerSection)}
+            </div>
+            <section aria-labelledby="right-page-counter-heading" className="mt-3 flex items-center justify-between gap-4 rounded-xl border border-border/70 bg-card/70 px-3 py-3">
               <div className="min-w-0">
-                <h3 id="scientific-library-shortcut-heading" className="text-sm font-semibold">
-                  {t('اختصار المكتبة العلمية أسفل اليسار', 'Bottom-left scientific library shortcut')}
-                </h3>
+                <h4 id="right-page-counter-heading" className="text-sm font-medium">
+                  {t('رقم الصفحة في اللسان الأيمن', 'Page number in the right tongue')}
+                </h4>
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                  {t('اختياري، ويظهر مع اختصارات السبورة والحاسبة دون حجز مساحة من المستند.', 'Optional; appears with the whiteboard and calculator shortcuts without reserving document space.')}
+                  {t('يمكن إخفاء الرقم دون إخفاء السهم أو تغيير مكانه.', 'Hide the number without hiding or moving the arrow.')}
                 </p>
               </div>
-              <Switch
-                data-testid="switch-bottom-left-scientific-library"
-                checked={showScientificLibraryShortcut}
-                onCheckedChange={onShowScientificLibraryShortcutChange}
-                aria-label={t('إظهار اختصار المكتبة العلمية أسفل اليسار', 'Show the bottom-left scientific library shortcut')}
-              />
-            </div>
+              <Switch data-testid="switch-drawer-right-page-number" checked={readerDrawerSettings.showPageNumber}
+                onCheckedChange={(showPageNumber) => onReaderDrawerSettingsChange({ ...readerDrawerSettings, showPageNumber })}
+                aria-label={readerDrawerSettings.showPageNumber ? t('إخفاء رقم الصفحة', 'Hide page number') : t('إظهار رقم الصفحة', 'Show page number')} />
+            </section>
+            <Button type="button" variant="ghost" size="sm" data-testid="button-restore-bottom-drawer-defaults"
+              onClick={() => onReaderDrawerSettingsChange(DEFAULT_READER_DRAWER_SETTINGS)}
+              className="mt-3 h-8 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:text-foreground">
+              <RotateCcw className="size-3.5" aria-hidden="true" />
+              <span>{t('استعادة ترتيب اللسانين', 'Restore tongue defaults')}</span>
+            </Button>
           </section>
 
           <section aria-labelledby="current-toolbar-heading">

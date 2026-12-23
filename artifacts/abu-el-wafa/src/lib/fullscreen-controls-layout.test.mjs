@@ -132,7 +132,7 @@ test('the page-controls drawer adds rotation tools to zoom tools, then closes', 
   const fitIndex = workspaceSource.indexOf('data-testid="button-fullscreen-fit-page"');
   assert.ok(zoomInIndex >= 0 && zoomOutIndex > zoomInIndex, 'zoom in and zoom out lead the zoom group');
   assert.ok(fitIndex > zoomOutIndex && fitIndex < rotateIndex, 'fit belongs to zoom, before the separate rotation group');
-  assert.match(workspaceSource, /\{fullscreenPageControlsShowRotation && mainToolbarItems\.includes\('zoom-controls'\) && \(\s*<div role="group" aria-label=\{t\('تدوير الصفحة', 'Page rotation controls'\)/);
+   assert.match(workspaceSource, /\{fullscreenPageControlsShowRotation && mainToolbarItems\.includes\('zoom-controls'\) && visibleReaderDrawerItems\(readerDrawerSettings, 'rightRotation'\)\.length > 0 && \(\s*<div role="group" aria-label=\{t\('تدوير الصفحة', 'Page rotation controls'\)/);
 });
 
 test('zoom lock lives in the right fullscreen zoom strip next to zoom in/out, not in the left reader bar', () => {
@@ -143,20 +143,33 @@ test('zoom lock lives in the right fullscreen zoom strip next to zoom in/out, no
   assert.doesNotMatch(workspaceSource, /button-reader-controls-zoom-lock/);
 });
 
-test('reader bar: level 1 shows exactly whiteboard, calculator and sticker library; the rest and page settings are level 2', () => {
-  const start = workspaceSource.indexOf('{readerControls.collapseLevel >= 1 && <>');
-  const level2Start = workspaceSource.indexOf('{readerControls.collapseLevel === 2 && (', start);
-  assert.ok(start > 0 && level2Start > start);
-  const level1 = workspaceSource.slice(start, level2Start);
-  const level2End = workspaceSource.indexOf('{!readerControls.collapsed && <span', level2Start);
-  const level2 = workspaceSource.slice(level2Start, level2End);
-  for (const id of ['button-toggle-whiteboard', 'button-open-calculator', 'button-open-sticker-library-fullscreen']) assert.ok(level1.includes(id), id);
+test('reader bar shortcuts and full-stage groups are independently configurable', () => {
+  assert.match(workspaceSource, /readerControls\.collapseLevel >= 1 && visibleReaderDrawerItems\(readerDrawerSettings, 'leftQuick'\)/);
+  for (const id of ['whiteboard', 'mini-whiteboard', 'calculator', 'stickers']) {
+    assert.match(workspaceSource, new RegExp(`case '${id}'`));
+  }
+  for (const id of ['mini-whiteboard-tools', 'scientific-library', 'document-tools', 'board-add-page',
+    'insert-image', 'page-navigation', 'zoom-controls', 'page-settings', 'board-tools', 'workspace-tools', 'workspace-status']) {
+    assert.match(workspaceSource, new RegExp(`section="leftFull" item="${id}"`), `${id} belongs to the configurable second opening`);
+  }
+  assert.match(workspaceSource, /readerControls\.collapseLevel === 2 && \(/);
   for (const id of ['button-open-scientific-library-bottom-left', 'button-add-whiteboard-page-quick', 'button-reader-controls-pan-lock',
     'button-reader-controls-magnifier', 'button-toggle-student-mode', 'button-fit-width', 'button-fit-page']) {
-    assert.ok(!level1.includes(id), `${id} must not be in level 1`);
-    assert.ok(level2.includes(id), `${id} must be in level 2`);
+    assert.ok(workspaceSource.includes(id), id);
   }
   // Fit modes sit inside one page-settings menu.
-  const menu = level2.slice(level2.indexOf('button-reader-page-settings'));
+  const menu = workspaceSource.slice(workspaceSource.indexOf('button-reader-page-settings'));
   for (const id of ['button-fit-width', 'button-fit-page', 'button-fit-fill', 'button-fit-stretch', 'button-fullscreen-recenter']) assert.ok(menu.includes(id), id);
+});
+
+test('bottom drawer preferences persist locally without making handles reorderable', () => {
+  assert.match(workspaceSource, /const READER_DRAWER_SETTINGS_KEY = 'aew:reader-drawer-settings'/);
+  assert.match(workspaceSource, /writeJSON\(READER_DRAWER_SETTINGS_KEY, readerDrawerSettings\)/);
+  assert.match(toolbarCustomizerSource, /'leftQuick', 'leftFull', 'rightZoom', 'rightRotation'\] as const\)\.map\(renderDrawerSection\)/);
+  assert.match(toolbarCustomizerSource, /moveReaderDrawerItem\(readerDrawerSettings, section, id, -1\)/);
+  assert.match(toolbarCustomizerSource, /moveReaderDrawerItem\(readerDrawerSettings, section, id, 1\)/);
+  assert.match(toolbarCustomizerSource, /switch-drawer-right-page-number/);
+  assert.match(workspaceSource, /const showFullscreenPageCounter = readerDrawerSettings\.showPageNumber &&/);
+  assert.match(workspaceSource, /testId="button-reader-controls-toggle"/);
+  assert.match(workspaceSource, /data-testid="button-fullscreen-page-controls-toggle"/);
 });

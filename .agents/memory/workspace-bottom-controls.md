@@ -9,6 +9,12 @@ In fullscreen, combine the page navigation/zoom dock and WRITE/SCROLL status int
 
 **How to apply:** In fullscreen, keep the lower drawers over the viewport, preserve navigation, zoom, board, calculator, quick controls, and fullscreen exit, and do not add reader insets or fit/zoom adjustments. Keep normal-workspace page-number placement unchanged.
 
+For the closed right PDF counter, size the tongue to its page-number digits so long counts (including four-digit pages) fit without blank space before the arrow. Keep the right edge anchored, preserve the 44px arrow touch target, and shrink only its glyph or internal spacing.
+
+**Why:** The user wants the counter-and-arrow tongue shorter while retaining room for books with 1000+ pages and easy arrow taps.
+
+**How to apply:** Keep the number and arrow visually connected, let width respond to current/total digits, and do not reduce the touch target.
+
 In side-by-side split and compare modes, hide only the quick input-mode button in the inactive pane's bottom status row because it changes sides as focus changes and can overlap that pane's dock. Keep the active pane's floating pen/touch toggle and all single-pane and floating-mode controls.
 
 **Why:** The user approved hiding the duplicate bottom shortcut only in split mode; they still need the active pane's floating toggle to switch pen/touch behavior.
@@ -20,3 +26,9 @@ For the fullscreen top-left utility buttons and the top-right back button, keep 
 **Why:** The user asked for a more balanced appearance across Android, Windows, and web without making the controls harder to reach.
 
 **How to apply:** Adjust icon and surface styling independently; do not shrink the buttons or fade their glyphs.
+
+Bottom-tongue tool visibility and order are independently customizable for the left first/second openings and right zoom/rotation openings. Keep both reveal handles fixed, keep left page navigation as one group, and keep the right arrow and page-counter position fixed; the page number itself may be hidden.
+
+**Why:** The user approved per-side, per-stage customization while preserving the established drawer and counter geometry.
+
+**How to apply:** Persist visibility/order locally, preserve current defaults, and do not make the arrow, handle, or page-navigation group reorderable.
