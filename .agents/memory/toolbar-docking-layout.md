@@ -71,7 +71,7 @@ Keep the file-toolbar reveal/collapse button fixed at the physical upper-left of
 
 **Why:** The user wants the control directly beneath the workspace mode row, not attached to or positioned by the Floating Bar.
 
-**How to apply:** Render one screen-anchored toggle outside the Floating Bar, preserve its position for open and close actions, and measure its actual bounds into the top-docked Floating Bar's left scroll reserve even when the file toolbar itself is hidden.
+**How to apply:** Render one screen-anchored toggle outside the Floating Bar and preserve its position for open and close actions. Give the file-toolbar row its own left-side gap; do not reserve that space inside the top-docked Floating Bar.
 
 Keep enough physical left padding in the opened file toolbar to leave a clear gap between its fixed toggle arrow and the first file-tool icon.
 

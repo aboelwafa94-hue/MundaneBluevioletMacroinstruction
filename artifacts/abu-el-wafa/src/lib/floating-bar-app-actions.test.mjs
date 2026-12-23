@@ -88,10 +88,8 @@ test('file-tools toggle stays available in radial mode and clear of the top-dock
   assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*className="fixed left-2 z-\[80\]/);
   assert.match(workspace, /top: 'calc\(2\.75rem \+ env\(safe-area-inset-top, 0px\)\)'/);
   assert.match(workspace, /style=\{mainToolbarToggleAvailable \? \{ paddingLeft: 64 \} : undefined\}/);
-  assert.match(floatingToolbar, /const mainToolbarToggle = !p\.fullscreen\s*\?\s*document\.querySelector<HTMLElement>\('\[data-testid="button-toggle-main-toolbar"\]'\)/);
-  assert.match(floatingToolbar, /observeSize\(mainToolbarToggle\)/);
-  assert.match(floatingToolbar, /\.\.\.\(mainToolbarToggleRect \? \[\{ rect: mainToolbarToggleRect, minimum: 0 \}\] : \[\]\)/);
-  assert.match(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\)[\s\S]*data-top-docked-merged="true"[\s\S]*--fullscreen-toolbar-left-reserve: 48px/);
+  assert.doesNotMatch(floatingToolbar, /mainToolbarToggleRect/);
+  assert.doesNotMatch(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\)[\s\S]*--fullscreen-toolbar-left-reserve:\s*48px/);
   assert.doesNotMatch(floatingToolbar, /<[^>]+data-testid="button-toggle-main-toolbar"/,
     'the toggle must not move with the Floating Bar');
   assert.doesNotMatch(floatingToolbar, /mainToolbarToggleStyle/);

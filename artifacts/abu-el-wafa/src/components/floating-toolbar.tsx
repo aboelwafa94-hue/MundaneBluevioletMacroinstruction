@@ -1553,9 +1553,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       const mainToolbars = !p.fullscreen
         ? Array.from(document.querySelectorAll<HTMLElement>('[data-testid="main-document-toolbar"]'))
         : [];
-      const mainToolbarToggle = !p.fullscreen
-        ? document.querySelector<HTMLElement>('[data-testid="button-toggle-main-toolbar"]')
-        : null;
       const normalFullscreenToggle = !p.fullscreen
         ? document.querySelector<HTMLElement>('[data-testid="button-workspace-fullscreen-toggle"]')
         : null;
@@ -1578,7 +1575,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       observeSize(surface);
       observeSize(rootRef.current);
       observeSize(fullscreenLeftControls);
-      observeSize(mainToolbarToggle);
       observeSize(normalFullscreenToggle);
       mainToolbars.forEach(observeSize);
       mainToolbarFixedGroups().forEach(observeSize);
@@ -1591,9 +1587,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         && rect.bottom > toolbarBand.top && rect.top < toolbarBand.bottom;
       const centerX = bounds.left + bounds.width / 2;
       const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
-      // This fixed file-toolbar toggle shares the Floating Bar's horizontal
-      // lane even when its own button is in the row above it.
-      const mainToolbarToggleRect = mainToolbarToggle?.getBoundingClientRect();
       const normalFullscreenToggleRect = normalFullscreenToggle?.getBoundingClientRect();
       const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect())
         .filter(overlapsToolbarBand);
@@ -1601,7 +1594,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         .filter(overlapsToolbarBand);
       const leftRects = [
         ...(fixedLeftRect && overlapsToolbarBand(fixedLeftRect) ? [{ rect: fixedLeftRect, minimum: 208 }] : []),
-        ...(mainToolbarToggleRect ? [{ rect: mainToolbarToggleRect, minimum: 0 }] : []),
         ...mainToolbarGroupRects
           .filter((rect) => rect.left + rect.width / 2 < centerX)
           .map((rect) => ({ rect, minimum: 0 })),
