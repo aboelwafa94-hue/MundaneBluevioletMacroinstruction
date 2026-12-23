@@ -294,7 +294,7 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /absolute bottom-3 left-0/);
   assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+data-counter-attached=\{persistentPdfPageCounter \? 'true' : undefined\}\s+data-counter-side-drawer=\{persistentPdfPageCounter \? 'true' : undefined\}/);
   assert.match(workspace, /fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-0 z-\[45\] flex items-center/);
-  assert.match(workspace, /fullscreenPageControlsLevel === 0\s*\? persistentPdfPageCounter \? '180px' : '44px'\s*: fullscreenPageControlsLevel === 1 \? 'min\(82vw, 350px\)' : 'min\(82vw, 420px\)'/);
+  assert.match(workspace, /fullscreenPageControlsLevel === 0\s*\? persistentPdfPageCounter \? '160px' : '44px'\s*: fullscreenPageControlsLevel === 1 \? 'min\(82vw, 350px\)' : 'min\(82vw, 420px\)'/);
   assert.match(workspace, /fullscreenPageControlsLevel === 0 \? 'max-w-\[calc\(100vw-1\.5rem\)\]' : 'max-w-\[min\(82vw,420px\)\]'/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
