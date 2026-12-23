@@ -102,7 +102,8 @@ test('file-tools toggle stays available in radial mode and clear of the top-dock
   assert.match(workspace, /mainToolbarDrawerStage === 0 \? 1 : mainToolbarDrawerStage === 1 \? 2 : 0/);
   assert.match(workspace, /top: fileToolsToggleTop/);
   assert.match(workspace, /floatingRect\.bottom > baseTop[\s\S]*floatingRect\.top < baseTop \+ 44/);
-  assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*left: 'env\(safe-area-inset-left, 0px\)'[\s\S]*className="fixed z-\[80\] grid size-10[\s\S]*rounded-r-full rounded-l-none/);
+  assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*left: 'env\(safe-area-inset-left, 0px\)'[\s\S]*'fixed z-\[80\] grid size-11/);
+  assert.match(workspace, /mainToolbarDrawerStage > 0\s*\?\s*'rounded-none border-0 bg-transparent shadow-none hover:bg-transparent'/);
   assert.match(workspace, /startX: event\.clientX/);
   assert.match(workspace, /const distance = event\.clientX - pull\.startX/);
   assert.match(workspace, /onPointerMove=\{\(event\) => \{[\s\S]*pull\.startStage === 0[\s\S]*distance >= 28/);
@@ -111,7 +112,8 @@ test('file-tools toggle stays available in radial mode and clear of the top-dock
   assert.match(floatingToolbar, /toggleStateMutations\.observe\(mainToolbarToggle, \{ attributes: true, attributeFilter: \['aria-expanded'\] \}\)/);
   assert.match(styles, /\.main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="1"\][\s\S]*width:\s*min\(460px, calc\(72vw -/);
   assert.match(styles, /\.main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="2"\][\s\S]*width:\s*min\(900px, calc\(94vw -/);
-  assert.match(styles, /main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="1"\][\s\S]*overflow-x:\s*auto;[\s\S]*padding-left:\s*48px/);
+  assert.match(styles, /main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="1"\][\s\S]*overflow-x:\s*auto;[\s\S]*padding-left:\s*56px/);
+  assert.match(styles, /\[data-testid="button-toggle-main-toolbar"\]\[data-file-tools-stage="1"\][\s\S]*border:\s*0 !important;[^}]*border-radius:\s*0 !important;[^}]*background:\s*transparent !important;[^}]*box-shadow:\s*none !important/s);
   assert.doesNotMatch(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\[aria-expanded="false"\]\)[\s\S]*--fullscreen-toolbar-left-reserve:\s*56px/);
   assert.doesNotMatch(floatingToolbar, /<[^>]+data-testid="button-toggle-main-toolbar"/,
     'the toggle must not move with the Floating Bar');

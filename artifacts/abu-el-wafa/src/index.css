@@ -1433,7 +1433,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="2"] {
   overflow-x: auto;
   overflow-y: hidden;
-  padding-left: 48px;
+  padding-left: 56px;
   padding-right: 8px;
   opacity: 1;
   pointer-events: auto;
@@ -1477,6 +1477,17 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 [data-testid="button-toggle-main-toolbar"] {
   touch-action: none;
+}
+[data-testid="button-toggle-main-toolbar"][data-file-tools-stage="1"],
+[data-testid="button-toggle-main-toolbar"][data-file-tools-stage="2"] {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+[data-testid="button-toggle-main-toolbar"][data-file-tools-stage="1"]:hover,
+[data-testid="button-toggle-main-toolbar"][data-file-tools-stage="2"]:hover {
+  background: transparent !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .main-document-toolbar[data-file-tools-drawer="true"] {

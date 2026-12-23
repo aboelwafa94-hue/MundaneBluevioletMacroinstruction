@@ -10984,8 +10984,13 @@ function Workspace({
           }
           applyMainToolbarDrawerStage(mainToolbarDrawerStage === 0 ? 1 : mainToolbarDrawerStage === 1 ? 2 : 0);
         }}
-        style={{ top: fileToolsToggleTop, left: 'env(safe-area-inset-left, 0px)' }}
-        className="fixed z-[80] grid size-10 place-items-center rounded-r-full rounded-l-none border border-l-0 border-[hsl(var(--petrol)/0.65)] bg-background/95 text-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        style={{ top: fileToolsToggleTop + 2, left: 'env(safe-area-inset-left, 0px)' }}
+        className={cn(
+          'fixed z-[80] grid size-11 place-items-center text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          mainToolbarDrawerStage > 0
+            ? 'rounded-none border-0 bg-transparent shadow-none hover:bg-transparent'
+            : 'rounded-r-full rounded-l-none border border-l-0 border-[hsl(var(--petrol)/0.65)] bg-background/95 shadow-md hover:bg-secondary',
+        )}>
         {mainToolbarDrawerStage === 2 ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
       </button>}
       <MainToolbarCustomizer
