@@ -293,7 +293,8 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /safe-area-inset-left/);
   assert.match(workspace, /absolute bottom-3 left-0/);
   assert.match(workspace, /data-testid="fullscreen-page-counter" dir="ltr"\s+data-collapse-level=\{fullscreenPageControlsLevel\}\s+data-counter-attached=\{persistentPdfPageCounter \? 'true' : undefined\}\s+data-counter-side-drawer=\{persistentPdfPageCounter \? 'true' : undefined\}/);
-  assert.match(workspace, /fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-0 z-\[45\] flex w-fit items-center/);
+  assert.match(workspace, /fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-0 z-\[45\] flex items-center/);
+  assert.match(workspace, /fullscreenPageControlsLevel === 0\s*\? persistentPdfPageCounter \? '150px' : '44px'\s*: fullscreenPageControlsLevel === 1 \? 'min\(82vw, 350px\)' : 'min\(82vw, 420px\)'/);
   assert.match(workspace, /fullscreenPageControlsLevel === 0 \? 'max-w-\[calc\(100vw-1\.5rem\)\]' : 'max-w-\[min\(82vw,420px\)\]'/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-in"/);
   assert.match(workspace, /data-testid="button-fullscreen-zoom-out"/);
@@ -320,7 +321,7 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-right/);
   assert.match(workspace, /fullscreen-counter-attached-chevron/);
   assert.match(workspace, /bottom: 'max\(0\.5rem, calc\(env\(safe-area-inset-bottom\) \+ 0\.5rem\)\)'/);
-  assert.match(workspace, /group relative h-11 w-16 min-h-11 min-w-16 shrink-0 touch-none/);
+  assert.match(workspace, /group relative h-11 w-11 min-h-11 min-w-11 shrink-0 touch-none/);
   assert.match(workspace, /onPointerDown=\{\(event\) => startBottomDrawerPull\(event, 'left', readerControls\.collapseLevel\)\}/);
   assert.match(workspace, /onPointerDown=\{\(event\) => startBottomDrawerPull\(event, 'right', fullscreenPageControlsLevel, !hasPageRotationControls\)\}/);
   assert.match(workspace, /readerDrawerLevelFromPull\(horizontalDelta, gesture\.singleStage\)/);
@@ -400,7 +401,7 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
   assert.match(workspace, /showInputMode=\{false\}\s+showCalculator=\{false\}/);
   assert.match(workspace, /if \(item === 'fullscreen'\) return ordered\(<IconBtn testId="button-header-fullscreen"/);
   const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
-  const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
+  const dockEnd = workspace.indexOf('</WorkspaceToolbarPortal>', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
   assert.doesNotMatch(dock, /testId="button-zoom-lock"/);
   assert.match(dock, /testId="button-toggle-whiteboard"[\s\S]*?testId="button-open-calculator"/);
@@ -418,7 +419,7 @@ test('shared bottom dock keeps its collapse layout and removes only its duplicat
 test('fullscreen bottom dock cycles arrow, quick actions, and full controls with a translucent background', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const dockStart = workspace.lastIndexOf('data-testid="fullscreen-reader-controls"');
-  const dockEnd = workspace.indexOf('data-testid="fullscreen-mode-status"', dockStart);
+  const dockEnd = workspace.indexOf('</WorkspaceToolbarPortal>', dockStart);
   const dock = workspace.slice(dockStart, dockEnd);
 
   assert.match(workspace, /type ReaderControlsState = \{ collapsed: boolean; position: 'top-right' \| 'bottom-right'; direction: 'left' \| 'down' \} & ReaderControlsVisibility/);
