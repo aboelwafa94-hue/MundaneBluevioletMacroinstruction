@@ -1395,6 +1395,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   width: 20px;
   height: 20px;
 }
+.main-document-toolbar[data-file-tools-drawer="true"]:is([data-file-tools-stage="1"], [data-file-tools-stage="2"]) #main-toolbar-controls button[data-testid]:not(:disabled):not([aria-pressed="true"]):not([class~="bg-primary/90"]) {
+  color: hsl(var(--muted-foreground)) !important;
+}
 .main-document-toolbar .main-toolbar-control-group {
   gap: 1px;
 }
