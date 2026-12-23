@@ -1431,10 +1431,8 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 .main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="1"],
 .main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="2"] {
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-left: 56px;
-  padding-right: 8px;
+  overflow: hidden;
+  padding: 0;
   opacity: 1;
   pointer-events: auto;
   transform: translateX(0);
@@ -1445,7 +1443,6 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     padding 240ms cubic-bezier(.22, .72, .2, 1),
     transform 240ms cubic-bezier(.22, .72, .2, 1),
     visibility 0s;
-  scrollbar-width: none;
 }
 .main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="1"] {
   width: min(460px, calc(72vw - env(safe-area-inset-left, 0px)));
@@ -1454,13 +1451,25 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   width: min(900px, calc(94vw - env(safe-area-inset-left, 0px) - 8px));
 }
 .main-document-toolbar[data-file-tools-drawer="true"] > #main-toolbar-controls {
-  display: contents;
+  position: absolute;
+  inset-block: 0;
+  left: 56px;
+  right: 8px;
+  display: flex;
+  min-width: 0;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  direction: ltr;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
 }
 .main-document-toolbar[data-file-tools-drawer="true"] #main-toolbar-controls > * {
   flex: 0 0 auto;
-}
-.main-document-toolbar[data-file-tools-drawer="true"] #main-toolbar-controls > div[style*="order"] {
-  width: max-content;
+  direction: rtl;
 }
 .main-document-toolbar[data-file-tools-drawer="true"] > :not(#main-toolbar-controls) {
   flex: 0 0 auto;
@@ -1472,7 +1481,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 .main-document-toolbar[data-file-tools-drawer="true"] .main-toolbar-control-group {
   border-radius: 9px;
 }
-.main-document-toolbar[data-file-tools-drawer="true"]::-webkit-scrollbar {
+.main-document-toolbar[data-file-tools-drawer="true"] #main-toolbar-controls::-webkit-scrollbar {
   display: none;
 }
 [data-testid="button-toggle-main-toolbar"] {

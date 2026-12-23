@@ -112,7 +112,7 @@ test('file-tools toggle stays available in radial mode and clear of the top-dock
   assert.match(floatingToolbar, /toggleStateMutations\.observe\(mainToolbarToggle, \{ attributes: true, attributeFilter: \['aria-expanded'\] \}\)/);
   assert.match(styles, /\.main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="1"\][\s\S]*width:\s*min\(460px, calc\(72vw -/);
   assert.match(styles, /\.main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="2"\][\s\S]*width:\s*min\(900px, calc\(94vw -/);
-  assert.match(styles, /main-document-toolbar\[data-file-tools-drawer="true"\]\[data-file-tools-stage="1"\][\s\S]*overflow-x:\s*auto;[\s\S]*padding-left:\s*56px/);
+  assert.match(styles, /\.main-document-toolbar\[data-file-tools-drawer="true"\] > #main-toolbar-controls\s*\{[^}]*left:\s*56px;[^}]*right:\s*8px;[^}]*overflow-x:\s*auto;[^}]*direction:\s*ltr;/s);
   assert.match(styles, /\[data-testid="button-toggle-main-toolbar"\]\[data-file-tools-stage="1"\][\s\S]*border:\s*0 !important;[^}]*border-radius:\s*0 !important;[^}]*background:\s*transparent !important;[^}]*box-shadow:\s*none !important/s);
   assert.doesNotMatch(styles, /:root:has\(\[data-testid="button-toggle-main-toolbar"\]\[aria-expanded="false"\]\)[\s\S]*--fullscreen-toolbar-left-reserve:\s*56px/);
   assert.doesNotMatch(floatingToolbar, /<[^>]+data-testid="button-toggle-main-toolbar"/,

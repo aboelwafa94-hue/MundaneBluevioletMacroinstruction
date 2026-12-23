@@ -71,7 +71,7 @@ Keep the file-tools reveal handle screen-anchored at the upper-left safe edge. I
 
 **Why:** The user approved moving the file-tools handle below the Floating Bar when the two would otherwise overlap.
 
-**How to apply:** Keep one screen-anchored 40px half-pill outside the Floating Bar. Open a left-edge horizontal drawer with a narrower first stage and a wider second stage; taps cycle through both stages and closed, while horizontal pulls expand or collapse it. Keep the row horizontally scrollable, preserve every file-tool action, and place it below any overlapping top-docked bar instead of reserving an empty toolbar lane.
+**How to apply:** Keep one screen-anchored 44px half-pill outside the Floating Bar; blend its open state into the drawer surface. Open a left-edge horizontal drawer with a narrower first stage and a wider second stage; taps cycle through both stages and closed, while horizontal pulls expand or collapse it. Start the horizontal scroll viewport beyond the handle's 56px lane so RTL overflow and scrolling never place icons beneath the arrow. Preserve every file-tool action, and place the drawer below any overlapping top-docked bar instead of reserving an empty toolbar lane.
 
 ## Floating Bar fullscreen icon
 
