@@ -64,3 +64,11 @@ test('Modern 3D Huawei active artwork and gold marker stay inside the hit target
   assert.match(styles, /\[data-radial-modern-3d="true"\]\.radial-c-tool-button\[data-active="true"\]\s*\{[^}]*box-shadow:\s*none !important;[^}]*transform:\s*none !important;/s);
   assert.match(styles, /\[data-radial-modern-3d="true"\]\.radial-c-tool-button\[data-active="true"\]::before\s*\{[^}]*box-shadow:\s*0 0 0 1px hsl\(var\(--gold\) \/ \.88\);[^}]*transform:\s*none;/s);
 });
+
+test('Huawei radial names show for mouse hover only while accessible labels remain', () => {
+  assert.match(component, /const showRadialTooltip = !radialMotionSuppressed && \(!isMate \|\| radialTooltipPointerType === 'mouse'\)/);
+  assert.match(component, /const updateRadialTooltipPointer = \(event: React\.PointerEvent<HTMLDivElement>\) => \{\s*if \(isMate\) setRadialTooltipPointerType\(event\.pointerType === 'mouse' \? 'mouse' : 'other'\);\s*\}/);
+  assert.match(component, /onPointerMoveCapture=\{updateRadialTooltipPointer\} onPointerDownCapture=\{updateRadialTooltipPointer\}/);
+  assert.equal((component.match(/\{showRadialTooltip && <TooltipContent/g) ?? []).length, 3);
+  assert.match(component, /aria-label=\{entry\.label\}/);
+});

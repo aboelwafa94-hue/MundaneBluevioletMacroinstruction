@@ -359,7 +359,7 @@ test('Huawei radial keeps arc changes together and suppresses tooltips during ge
   assert.match(component, /mateArcsClosing && 'pointer-events-none'/);
   assert.match(component, /if \(nextLevel > mateRadialLevel\) triggerRadialRipple\(nextLevel\)/);
   assert.match(component, /data-testid="radial-opening-ripple"/);
-  assert.match(component, /\{!radialMotionSuppressed && <TooltipContent/);
+  assert.match(component, /\{showRadialTooltip && <TooltipContent/);
   assert.doesNotMatch(component, /data-radial-pop-in/);
   assert.doesNotMatch(css, /radial-icon-pop-in|data-radial-pop-in/);
   assert.match(css, /\[data-radial-gesture-active="true"\] \.radial-tool-motion-icon/);

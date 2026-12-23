@@ -3371,6 +3371,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const { t } = useSettings();
   const isMate = p.state.style === 'matepad';
   const [open, setOpen] = useState(false);
+  const [radialTooltipPointerType, setRadialTooltipPointerType] = useState<'mouse' | 'other'>('other');
   const [mateCenterScreenAnchor, setMateCenterScreenAnchor] = useState<{ x: number; y: number } | null>(null);
   const [mateCenterCorrection, setMateCenterCorrection] = useState({ x: 0, y: 0 });
   const mateCenterCorrectionAppliedRef = useRef(false);
@@ -3602,8 +3603,12 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   if (isMate && open) mateLastOpenLevelRef.current = mateRadialLevel;
   const radialFlyoutVisible = open || (isMate && mateRadialLevel === 1);
   const radialMotionSuppressed = radialSwipeActive || Boolean(drag);
+  const showRadialTooltip = !radialMotionSuppressed && (!isMate || radialTooltipPointerType === 'mouse');
   const isModern3D = isMate && p.presentation.radialIconStyle === 'modern3d';
   const isClassic = p.state.style === 'classic';
+  const updateRadialTooltipPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (isMate) setRadialTooltipPointerType(event.pointerType === 'mouse' ? 'mouse' : 'other');
+  };
   const radialIconVisual = (id: string, fallback: ReactNode, size: number, enabled = isMate): ReactNode => {
     if (!enabled || p.presentation.radialIconStyle !== 'modern3d') return fallback;
     if (id === 'shape-triangle' || id === 'shape-polygon') return fallback;
@@ -4959,7 +4964,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                     activeMateIconSize)}</span>}
           </button>
         </TooltipTrigger>
-        {!radialMotionSuppressed && <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{entry.label}</TooltipContent>}
+        {showRadialTooltip && <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{entry.label}</TooltipContent>}
       </Tooltip>
       {entry.option && <Tooltip>
         <TooltipTrigger asChild>
@@ -4975,12 +4980,13 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
             <ChevronDown className="size-2.5" />
           </button>
         </TooltipTrigger>
-        {!radialMotionSuppressed && <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{`${entry.label} ${t('خيارات', 'options')}`}</TooltipContent>}
+        {showRadialTooltip && <TooltipContent side={y > 0 ? 'top' : 'bottom'}>{`${entry.label} ${t('خيارات', 'options')}`}</TooltipContent>}
       </Tooltip>}
     </div>;
   };
   return <>
-    <div ref={rootRef} className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none',
+    <div ref={rootRef} onPointerMoveCapture={updateRadialTooltipPointer} onPointerDownCapture={updateRadialTooltipPointer}
+      className={cn(p.presentation.theme === 'dark' && 'dark-fixed-surface', 'absolute select-none',
       isMate && mateRadialLevel === 0 ? 'pointer-events-none' : 'pointer-events-auto',
       mateArcsClosing && 'pointer-events-none',
       fly ? 'z-[70]' : (edgeTuckGeom || edgeTuckExpanded) ? 'z-[85]' : 'z-30',
@@ -5231,7 +5237,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 <Icon style={{ width: mateIconSize, height: mateIconSize, color: radialIconTint(entry.id, p.presentation.theme, true), strokeWidth: 2.9, opacity: 1 }} strokeWidth={2.9} />, mateIconSize)}</span>
               </button>
             </TooltipTrigger>
-             {!radialMotionSuppressed && <TooltipContent side={position.top > closedMateCenterY ? 'top' : 'bottom'}>{entry.label}</TooltipContent>}
+             {showRadialTooltip && <TooltipContent side={position.top > closedMateCenterY ? 'top' : 'bottom'}>{entry.label}</TooltipContent>}
           </Tooltip>;
         })}
         </div>

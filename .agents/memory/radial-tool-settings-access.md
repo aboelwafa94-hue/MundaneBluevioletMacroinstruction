@@ -86,3 +86,9 @@ When both Huawei arcs are open, transparent full-canvas arc layers must not bloc
 **Why:** The user reported that the second arc made first-arc tools difficult to select and that the active gold outline crowded the neighboring arc.
 
 **How to apply:** Let empty arc-layer regions pass pointer events through, explicitly enable pointer events on each arc's real controls, and verify taps on both arcs with the second arc open. Preserve the 36px hit target; reduce only the Modern 3D selected art and its ring, and keep the center anchored through opening and closing both arcs.
+
+In Huawei Radial, show tool-name tooltips only for mouse input. Hide them for touch and pen interaction while retaining each control's accessible name.
+
+**Why:** The user reported that labels appearing while touching the radial tools made selection confusing.
+
+**How to apply:** Track pointer type on the radial surface and render its tool and options tooltip only while the current pointer is a mouse; keep `aria-label` values on every control.
