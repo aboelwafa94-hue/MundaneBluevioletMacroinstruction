@@ -3504,7 +3504,7 @@ function Workspace({
   const [fileToolsToggleTop, setFileToolsToggleTop] = useState(44);
   const fileToolsPullRef = useRef<{
     pointerId: number;
-    startY: number;
+    startX: number;
     startStage: number;
     moved: boolean;
   } | null>(null);
@@ -10760,9 +10760,8 @@ function Workspace({
         aria-hidden={mainToolbarToggleAvailable && !mainToolbarExpanded ? true : undefined}
         inert={mainToolbarToggleAvailable && !mainToolbarExpanded ? true : undefined}
         style={mainToolbarToggleAvailable ? {
-          top: `${fileToolsToggleTop + 40}px`,
+          top: fileToolsToggleTop,
           left: 'env(safe-area-inset-left, 0px)',
-          '--file-tools-drawer-stage-two-height': `calc(100dvh - ${fileToolsToggleTop + 48}px - env(safe-area-inset-bottom, 0px) - 8px)`,
         } as CSSProperties : undefined}
         className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
         <div id="main-toolbar-controls" className="contents">
@@ -10940,7 +10939,7 @@ function Workspace({
           if (event.button !== 0) return;
           fileToolsPullRef.current = {
             pointerId: event.pointerId,
-            startY: event.clientY,
+            startX: event.clientX,
             startStage: mainToolbarDrawerStage,
             moved: false,
           };
@@ -10949,7 +10948,7 @@ function Workspace({
         onPointerMove={(event) => {
           const pull = fileToolsPullRef.current;
           if (!pull || pull.pointerId !== event.pointerId) return;
-          const distance = event.clientY - pull.startY;
+          const distance = event.clientX - pull.startX;
           if (Math.abs(distance) > 8) pull.moved = true;
           if (!pull.moved) return;
           let nextStage = pull.startStage;
@@ -10962,7 +10961,7 @@ function Workspace({
           const pull = fileToolsPullRef.current;
           if (!pull || pull.pointerId !== event.pointerId) return;
           if (pull.moved) {
-            const distance = event.clientY - pull.startY;
+            const distance = event.clientX - pull.startX;
             let nextStage = pull.startStage;
             if (pull.startStage === 0) nextStage = distance >= 72 ? 2 : distance >= 28 ? 1 : 0;
             else if (pull.startStage === 1) nextStage = distance >= 36 ? 2 : distance <= -36 ? 0 : 1;
@@ -11065,7 +11064,7 @@ function Workspace({
                       'pointer-events-none grid place-items-center transition-colors fullscreen-collapse-handle',
                       readerControls.collapseLevel === 0
                         ? 'fullscreen-bottom-edge-tab fullscreen-bottom-edge-tab-left'
-                        : 'size-8 rounded-full',
+                        : 'fullscreen-counter-attached-chevron size-8',
                     )}>
                       {readerControls.collapseLevel < 2 ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
                    </span>

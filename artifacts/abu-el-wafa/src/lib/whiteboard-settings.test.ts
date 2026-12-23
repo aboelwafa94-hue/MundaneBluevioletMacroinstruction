@@ -460,6 +460,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(workspace, /updates\.set\(annotationKeyFor\('board', boardPage\), \[\]\)/);
   assert.match(dock, /fullscreen-reader-controls-surface/);
   assert.doesNotMatch(dock, /className="theme-chrome fullscreen-reader-controls-surface/);
+  assert.match(dock, /readerControls\.collapseLevel === 0[\s\S]*fullscreen-bottom-edge-tab-left[\s\S]*fullscreen-counter-attached-chevron size-8/);
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
     assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*0;[^}]*border-radius:\s*0 9999px 9999px 0;[^}]*background-color:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
     assert.match(dockCss, /\.fullscreen-reader-controls-surface > div > :not\(\[data-testid="button-reader-controls-toggle"\]\)\s*\{[^}]*flex:\s*0 0 auto;/s);
@@ -471,6 +472,8 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
    assert.doesNotMatch(fullscreenBarRule, /\bborder\s*:/, 'The expanded left bar keeps its theme background without an outline frame');
    assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none !important;/);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface \[data-testid="button-reader-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
+    assert.match(dockCss, /\.fullscreen-reader-controls-surface \.fullscreen-counter-attached-chevron\s*\{[^}]*border:\s*0 !important;[^}]*border-radius:\s*0 !important;[^}]*background:\s*transparent !important;[^}]*box-shadow:\s*none !important/s);
+    assert.match(dockCss, /\.fullscreen-reader-controls-surface \[data-testid="button-reader-controls-toggle"\]:hover \.fullscreen-counter-attached-chevron\s*\{[^}]*background:\s*transparent !important/);
     assert.match(dockCss, /\.fullscreen-collapse-handle\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ \.34\)/s);
     assert.match(dockCss, /\.fullscreen-reader-controls-surface \[data-testid="button-reader-controls-toggle"\]:hover \.fullscreen-collapse-handle/);
    assert.match(dockCss, /\.fullscreen-reader-controls-surface > div > button:not\(\[data-testid="button-reader-controls-toggle"\]\)\s*\{[^}]*background:\s*transparent !important/);
