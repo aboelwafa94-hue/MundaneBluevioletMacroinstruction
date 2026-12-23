@@ -104,6 +104,7 @@ test('file-tools toggle stays available in radial mode and clear of the top-dock
   assert.match(workspace, /floatingRect\.bottom > baseTop[\s\S]*floatingRect\.top < baseTop \+ 44/);
   assert.match(workspace, /data-testid="button-toggle-main-toolbar"[\s\S]*left: 'env\(safe-area-inset-left, 0px\)'[\s\S]*'fixed z-\[80\] grid size-11/);
   assert.match(workspace, /mainToolbarDrawerStage > 0\s*\?\s*'rounded-none border-0 bg-transparent shadow-none hover:bg-transparent'/);
+  assert.match(workspace, /mainToolbarDrawerStage === 2 \? <ChevronLeft className="size-4" \/> : <ChevronRight className="size-4" \/>/);
   assert.match(workspace, /startX: event\.clientX/);
   assert.match(workspace, /const distance = event\.clientX - pull\.startX/);
   assert.match(workspace, /onPointerMove=\{\(event\) => \{[\s\S]*pull\.startStage === 0[\s\S]*distance >= 28/);

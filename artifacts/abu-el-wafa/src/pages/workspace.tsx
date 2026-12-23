@@ -10991,7 +10991,7 @@ function Workspace({
             ? 'rounded-none border-0 bg-transparent shadow-none hover:bg-transparent'
             : 'rounded-r-full rounded-l-none border border-l-0 border-[hsl(var(--petrol)/0.65)] bg-background/95 shadow-md hover:bg-secondary',
         )}>
-        {mainToolbarDrawerStage === 2 ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+        {mainToolbarDrawerStage === 2 ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}
       </button>}
       <MainToolbarCustomizer
         open={mainToolbarCustomizeOpen}
