@@ -203,6 +203,8 @@ test('top docking shares a centered scroll lane in fullscreen and normal mode', 
   assert.match(component, /fullscreen-top-utility-controls/);
   assert.match(component, /fullscreen-right-utility-controls/);
   assert.match(component, /p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="fullscreen-right-utility-controls"\]'\)/);
+  assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-edge-fill="top"\]\s*\{[^}]*border-radius:\s*0 !important;/s);
+  assert.match(styles, /\.floating-toolbar-root\[data-top-docked-merged="true"\]::before\s*\{[^}]*border-radius:\s*0;/s);
   assert.match(component, /normalFullscreenToggle = !p\.fullscreen[\s\S]*button-workspace-fullscreen-toggle/);
   assert.match(component, /observeSize\(normalFullscreenToggle\)/);
   assert.doesNotMatch(component, /!p\.fullscreen \? document\.querySelector<HTMLElement>\('\[data-testid="button-fullscreen-toggle-pinned"\]'\)/);

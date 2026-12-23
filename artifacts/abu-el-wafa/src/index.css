@@ -2335,7 +2335,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   border-radius: 0 !important;
 }
 .toolbar-surface.floating-bar-capsule[data-toolbar-edge-fill="top"] {
-  border-radius: 0 0 16px 16px !important;
+  border-radius: 0 !important;
   border-bottom: 0 !important;
   box-shadow: none !important;
 }
@@ -2684,7 +2684,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   inset: 0;
   z-index: 0;
   border-bottom: 1px solid hsl(190 26% 35% / .48);
-  border-radius: 0 0 16px 16px;
+  border-radius: 0;
   background: hsl(220 39% 10% / var(--toolbar-surface-opacity, .88));
   box-shadow: 0 8px 22px hsl(222 60% 2% / .22);
   backdrop-filter: blur(10px);

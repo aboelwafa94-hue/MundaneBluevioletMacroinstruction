@@ -13,6 +13,12 @@ For a bottom-docked horizontal Floating Bar, keep its drag handle visible and re
 
 **How to apply:** Keep the touch target on the workspace side of the bottom edge and align the visible grip with the bar's inner edge; do not increase the docked bar's height or cover its tools.
 
+Keep top-docked horizontal bar corners square so the background reaches both screen edges, matching the bottom dock.
+
+**Why:** The user asked for the top bar's rounded side corners to match the bottom bar's flush edge.
+
+**How to apply:** Square both the top bar surface and its merged background layer without changing the inset tool lane.
+
 **Why:** The user expects the visible Floating Bar itself to be the scroll surface, not only its central tool viewport.
 
 **How to apply:** Route pointer gestures from the whole surface to the actual scroll viewport. Capture the pointer only after the drag threshold, suppress the resulting click only after a real pan, and retain the existing axis, RTL, pen, and touch behavior.
