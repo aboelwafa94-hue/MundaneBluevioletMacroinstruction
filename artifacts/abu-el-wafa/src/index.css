@@ -2845,8 +2845,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   gap: 4px;
   padding-inline: 2px !important;
 }
-.fullscreen-page-counter-surface[data-counter-attached="true"][data-collapse-level="0"] [data-testid="button-fullscreen-page-controls-toggle"]:hover {
-  background: hsl(var(--secondary)) !important;
+.fullscreen-page-counter-surface[data-counter-attached-layout="counter-then-arrow"] [data-testid="button-fullscreen-page-controls-toggle"]:is(:hover, :active) {
+  background: transparent !important;
+  color: inherit !important;
 }
 .toolbar-surface.floating-bar-capsule .toolbar-tools-content > * {
   flex-shrink: 0;

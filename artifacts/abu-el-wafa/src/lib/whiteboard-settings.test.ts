@@ -367,6 +367,7 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(appCss, /\.fullscreen-page-counter-surface \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\] \.fullscreen-counter-attached-leading\s*\{[^}]*border:\s*0 !important;[^}]*background:\s*transparent !important/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\] \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*border:\s*0 !important;[^}]*background:\s*transparent !important/s);
+  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\] \[data-testid="button-fullscreen-page-controls-toggle"\]:is\(:hover, :active\)\s*\{[^}]*background:\s*transparent !important;[^}]*color:\s*inherit !important;/s);
   assert.match(appCss, /\.fullscreen-reader-controls-surface \.fullscreen-bottom-edge-tab-left\s*\{[^}]*left:\s*0;[^}]*border-left:\s*0;[^}]*border-radius:\s*0 9999px 9999px 0;/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface \.fullscreen-bottom-edge-tab-right\s*\{[^}]*right:\s*0;[^}]*border-right:\s*0;[^}]*border-radius:\s*9999px 0 0 9999px;/s);
   assert.match(appCss, /:root\[data-aew-theme="light"\] \.fullscreen-page-counter-surface::before\s*\{[^}]*background:\s*hsl\(var\(--sidebar\) \/ var\(--aew-reader-bar-open-opacity-light\)\)/s);
