@@ -3489,6 +3489,14 @@ function Workspace({
   const imageImportInputRef = useRef<HTMLInputElement>(null);
   const bottomDrawerPointerGestureRef = useRef<BottomDrawerPointerGesture | null>(null);
   const bottomDrawerSuppressClickRef = useRef(false);
+  const readerControlsScrollGestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startScrollLeft: number;
+    dragging: boolean;
+  } | null>(null);
+  const readerControlsScrollSuppressClickRef = useRef(false);
   const [readerControls, setReaderControls] = useState<ReaderControlsState>(() => {
     const saved = readJSON<Partial<ReaderControlsState>>(READER_CONTROLS_KEY, {});
     const legacyCollapsed = saved.collapsed === true || readJSON<boolean>(BOTTOM_STATUS_KEY, false);
@@ -4283,6 +4291,57 @@ function Workspace({
     if (!bottomDrawerSuppressClickRef.current) return false;
     bottomDrawerSuppressClickRef.current = false;
     return true;
+  };
+  const beginReaderControlsScroll = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (readerControls.collapseLevel !== 2
+      || event.pointerType === 'mouse' && event.button !== 0
+      || event.target instanceof Element && event.target.closest('[data-testid="button-reader-controls-toggle"]')) return;
+    if (event.currentTarget.scrollWidth <= event.currentTarget.clientWidth + 2) return;
+    readerControlsScrollGestureRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startScrollLeft: event.currentTarget.scrollLeft,
+      dragging: false,
+    };
+  };
+  const moveReaderControlsScroll = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = readerControlsScrollGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    const deltaX = event.clientX - gesture.startX;
+    const deltaY = event.clientY - gesture.startY;
+    if (!gesture.dragging) {
+      if (Math.abs(deltaY) >= Math.abs(deltaX) && Math.abs(deltaY) > 8) {
+        readerControlsScrollGestureRef.current = null;
+        return;
+      }
+      if (Math.abs(deltaX) < 8 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+      gesture.dragging = true;
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Continue with bubbling pointer events. */ }
+    }
+    event.preventDefault();
+    event.currentTarget.scrollLeft = gesture.startScrollLeft - deltaX;
+  };
+  const finishReaderControlsScroll = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = readerControlsScrollGestureRef.current;
+    if (!gesture || gesture.pointerId !== event.pointerId) return;
+    readerControlsScrollGestureRef.current = null;
+    if (gesture.dragging) {
+      event.preventDefault();
+      readerControlsScrollSuppressClickRef.current = true;
+      window.setTimeout(() => {
+        readerControlsScrollSuppressClickRef.current = false;
+      }, 0);
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    }
+  };
+  const suppressReaderControlsDragClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!readerControlsScrollSuppressClickRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    readerControlsScrollSuppressClickRef.current = false;
   };
   useEffect(() => {
     if (zoomLocked) setZoomPickMode(null);
@@ -10669,19 +10728,29 @@ function Workspace({
         <WorkspaceToolbarPortal host={toolbarPortalHost} enabled={toolbarPortalEnabled}>
         {shortcutOwner && (
           <div data-testid="fullscreen-reader-controls" className={cn(
-            'pointer-events-auto absolute bottom-3 left-0 z-[45] w-fit',
-            readerControls.collapseLevel === 0 ? 'max-w-[calc(100%-1.5rem)]' : 'max-w-[min(82vw,420px)]',
+            'pointer-events-auto absolute bottom-3 left-0 z-[45] max-w-[min(82vw,420px)] overflow-hidden transition-[width] duration-240 ease-out motion-reduce:transition-none',
           )}
             style={{
               bottom: 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))',
               left: 'max(0px, env(safe-area-inset-left))',
+              width: readerControls.collapseLevel === 0
+                ? '44px'
+                : readerControls.collapseLevel === 1 ? '184px' : 'min(82vw, 420px)',
             }}>
             <div data-testid="fullscreen-page-controls" data-collapsed={readerControls.collapsed ? 'true' : 'false'} data-collapse-level={readerControls.collapseLevel} data-collapse-direction={readerControls.collapseDirection}
-               dir="ltr" className="fullscreen-reader-controls-surface flex w-fit max-w-full flex-nowrap items-center justify-start gap-0.5 overflow-hidden rounded-none border-0 p-0 shadow-none">
+               dir="ltr" className="fullscreen-reader-controls-surface flex w-full max-w-full flex-nowrap items-center justify-start gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none">
               <div data-testid="fullscreen-reader-controls-scroll" dir="ltr"
+                aria-label={readerControls.collapseLevel === 2 ? t('اسحب لليسار لعرض بقية الأدوات', 'Swipe left to reveal remaining tools') : undefined}
+                title={readerControls.collapseLevel === 2 ? t('اسحب داخل الشريط لعرض بقية الأدوات', 'Drag inside the bar to reveal remaining tools') : undefined}
+                onPointerDown={beginReaderControlsScroll}
+                onPointerMove={moveReaderControlsScroll}
+                onPointerUp={finishReaderControlsScroll}
+                onPointerCancel={finishReaderControlsScroll}
+                onLostPointerCapture={finishReaderControlsScroll}
+                onClickCapture={suppressReaderControlsDragClick}
                 className={cn(
                   'flex w-max min-w-0 max-w-full flex-nowrap items-center gap-0.5 [scrollbar-width:none]',
-                  readerControls.collapseLevel === 2 ? 'overflow-x-auto' : 'overflow-x-hidden',
+                  readerControls.collapseLevel === 2 ? 'overflow-x-auto pe-7' : 'overflow-x-hidden',
                 )}>
                 <IconBtn testId="button-reader-controls-toggle" label={readerControls.collapseLevel === 0 ? t('إظهار ثلاثة اختصارات', 'Show three shortcuts') : readerControls.collapseLevel === 1 ? t('إظهار كل أدوات التحكم', 'Show all controls') : t('طي الشريط بالكامل', 'Collapse the entire bar')} active={readerControls.collapseLevel > 0} expanded={readerControls.collapseLevel > 0}
                   onPointerDown={(event) => startBottomDrawerPull(event, 'left', readerControls.collapseLevel)}
@@ -10697,7 +10766,7 @@ function Workspace({
                     });
                   }}
                    className={cn(
-                    'group relative h-11 w-16 min-h-11 min-w-16 shrink-0 touch-none p-0 text-current hover:bg-transparent focus-visible:outline-none',
+                    'group relative h-11 w-11 min-h-11 min-w-11 shrink-0 touch-none p-0 text-current hover:bg-transparent focus-visible:outline-none',
                      readerControls.collapseLevel === 0 ? 'rounded-none bg-transparent' : 'rounded-lg bg-transparent',
                    )}>
                     <span aria-hidden="true" className={cn(
@@ -10899,7 +10968,6 @@ function Workspace({
                     showCalculator={false}
                   />
                 </>}
-              </div>
               {!readerControls.collapsed && <div data-testid="fullscreen-mode-status" className="flex shrink-0 flex-wrap items-center gap-1 border-s border-border/70 ps-2" dir="rtl">
                 <span className={cn('size-1.5 rounded-full', layer === 'board' ? 'bg-[hsl(var(--gold))]' : 'bg-[hsl(var(--petrol))]')} />
                 {layer === 'board' && <span className="text-[10px] font-semibold">{t('سبورة', 'Board')}</span>}
@@ -10955,6 +11023,13 @@ function Workspace({
                   )}
                 </>}
               </div>}
+              {readerControls.collapseLevel === 2 && (
+                <span data-testid="fullscreen-reader-controls-scroll-hint" aria-hidden="true"
+                  className="pointer-events-none absolute right-0 top-0 z-10 grid h-11 w-7 place-items-center border-s border-border/50 bg-[hsl(var(--sidebar)/0.94)] text-muted-foreground shadow-sm">
+                  <ChevronRight className="size-3.5" />
+                </span>
+              )}
+              </div>
             </div>
           </div>
         )}
@@ -10966,14 +11041,17 @@ function Workspace({
             data-counter-attached={persistentPdfPageCounter ? 'true' : undefined}
             data-counter-side-drawer={persistentPdfPageCounter ? 'true' : undefined}
             data-counter-attached-layout={persistentPdfPageCounter ? 'counter-then-arrow' : undefined}
-            className={cn(
-              'fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-0 z-[45] flex w-fit items-center gap-0.5 rounded-none p-0',
+             className={cn(
+               'fullscreen-page-counter-surface pointer-events-auto absolute bottom-3 right-0 z-[45] flex items-center gap-0.5 overflow-hidden rounded-none p-0 transition-[width] duration-240 ease-out motion-reduce:transition-none',
               fullscreenPageControlsLevel === 0 ? 'max-w-[calc(100vw-1.5rem)]' : 'max-w-[min(82vw,420px)]',
               fullscreenPageControlsLevel === 0 && 'gap-0',
             )}
             style={{
               bottom: 'max(0.5rem, calc(env(safe-area-inset-bottom) + 0.5rem))',
               right: 'max(0px, env(safe-area-inset-right))',
+              width: fullscreenPageControlsLevel === 0
+                ? persistentPdfPageCounter ? '150px' : '44px'
+                : fullscreenPageControlsLevel === 1 ? 'min(82vw, 350px)' : 'min(82vw, 420px)',
             }}>
             <div id="fullscreen-page-control-tools" data-testid="fullscreen-page-control-tools"
               data-collapse-level={fullscreenPageControlsLevel}
@@ -11281,6 +11359,7 @@ function Workspace({
         )}
         <div ref={containerRef} dir="ltr" onPointerDownCapture={(event) => {
           if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+          if (event.target instanceof Element && event.target.closest('[data-testid="fullscreen-reader-controls"], [data-testid="fullscreen-page-counter"]')) return;
           if (consumePdfZoomPickPointer({
             isFullscreenPdf: isPdfFullscreen,
             mode: zoomPickMode,
@@ -11300,6 +11379,7 @@ function Workspace({
         }} onScroll={(event) => { onScroll(); onSyncScroll?.(pane, event.currentTarget); }} {...surfaceHandlersWithoutPointerDownCapture}
           onPointerMoveCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+            if (event.target instanceof Element && event.target.closest('[data-testid="fullscreen-reader-controls"], [data-testid="fullscreen-page-counter"]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary)
               && !shouldCapturePresenterPointer(event.pointerType, event.isPrimary) && !yieldToTeacherSelection) {
@@ -11308,6 +11388,7 @@ function Workspace({
           }}
           onPointerUpCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+            if (event.target instanceof Element && event.target.closest('[data-testid="fullscreen-reader-controls"], [data-testid="fullscreen-page-counter"]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             finishPptxTouchSwipe(event);
             if (isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary)) return;
@@ -11316,6 +11397,7 @@ function Workspace({
           }}
           onPointerCancelCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+            if (event.target instanceof Element && event.target.closest('[data-testid="fullscreen-reader-controls"], [data-testid="fullscreen-page-counter"]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             if (shouldCapturePresenterPointer(event.pointerType, event.isPrimary)) stopPress(event);
             else if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary) && !yieldToTeacherSelection) pointerHandlers.onPointerCancelCapture(event);
@@ -11323,6 +11405,7 @@ function Workspace({
           }}
           onLostPointerCapture={(event) => {
             if (event.target instanceof Element && event.target.closest('[data-pdf-text-selection]')) return;
+            if (event.target instanceof Element && event.target.closest('[data-testid="fullscreen-reader-controls"], [data-testid="fullscreen-page-counter"]')) return;
             if (isPdfBookMode && isPdfBookFlipGestureEvent(event.nativeEvent)) return;
             if (shouldCapturePresenterPointer(event.pointerType, event.isPrimary)) stopPress(event);
             else if (!isMiniWhiteboardDirectManipulationTarget(event.target, event.pointerType, event.isPrimary) && !yieldToTeacherSelection) pointerHandlers.onLostPointerCapture(event);

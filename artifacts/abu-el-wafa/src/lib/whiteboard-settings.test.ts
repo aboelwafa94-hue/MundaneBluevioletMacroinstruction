@@ -288,7 +288,7 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /data-testid="fullscreen-page-controls" data-collapsed=\{readerControls\.collapsed \? 'true' : 'false'\}/);
   assert.match(workspace, /data-testid="fullscreen-mode-status"/);
   assert.match(workspace, /testId="button-reader-controls-toggle"/);
-  assert.match(workspace, /group relative h-11 w-16 min-h-11 min-w-16 shrink-0 touch-none/);
+  assert.match(workspace, /group relative h-11 w-11 min-h-11 min-w-11 shrink-0 touch-none/);
   assert.match(workspace, /safe-area-inset-bottom/);
   assert.match(workspace, /safe-area-inset-left/);
   assert.match(workspace, /absolute bottom-3 left-0/);
@@ -326,7 +326,11 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.match(workspace, /readerDrawerLevelFromPull\(horizontalDelta, gesture\.singleStage\)/);
   assert.match(workspace, /max-w-\[min\(82vw,420px\)\]/);
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
-  assert.match(workspace, /data-testid="fullscreen-reader-controls-scroll"[\s\S]*?readerControls\.collapseLevel === 2 \? 'overflow-x-auto' : 'overflow-x-hidden'/);
+  assert.match(workspace, /data-testid="fullscreen-reader-controls-scroll"[\s\S]*?readerControls\.collapseLevel === 2 \? 'overflow-x-auto pe-7' : 'overflow-x-hidden'/);
+  assert.match(workspace, /onPointerDown=\{beginReaderControlsScroll\}[\s\S]*?onPointerMove=\{moveReaderControlsScroll\}[\s\S]*?onClickCapture=\{suppressReaderControlsDragClick\}/);
+  assert.match(workspace, /scrollLeft = gesture\.startScrollLeft - deltaX/);
+  assert.match(workspace, /data-testid="fullscreen-reader-controls-scroll-hint"/);
+  assert.match(workspace, /width: readerControls\.collapseLevel === 0\s*\? '44px'\s*: readerControls\.collapseLevel === 1 \? '184px' : 'min\(82vw, 420px\)'/);
   assert.match(workspace, /h-14 w-14 shrink-0 touch-manipulation/);
   assert.match(workspace, /fullscreenPageControlsLevel >= 1/);
   assert.match(workspace, /fullscreen-page-counter-number flex h-14 items-center gap-1\.5 rounded-xl px-2 text-sm font-mono-num/);
@@ -346,6 +350,7 @@ test('fullscreen page controls stay edge-attached and expand as compact drawers'
   assert.doesNotMatch(workspace, /fullscreen-page-counter" dir="ltr"\s+className="[^"]*(?:bg-\[hsl\(221_46%_7%\/0\.78\)\]|backdrop-blur-md|shadow-lg)/);
   assert.match(appCss, /\.fullscreen-page-counter-surface::before\s*\{[^}]*inset:\s*5px 2px;[^}]*background(?:-color)?:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none;/);
+  assert.match(appCss, /\.fullscreen-page-counter-surface\[data-collapse-level="1"\],[\s\S]*?border-radius:\s*9999px 0 0 9999px;/);
   assert.match(appCss, /\.fullscreen-page-counter-surface \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*background:\s*transparent !important/);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\] \.fullscreen-counter-attached-leading\s*\{[^}]*border:\s*0 !important;[^}]*background:\s*transparent !important/s);
   assert.match(appCss, /\.fullscreen-page-counter-surface\[data-counter-attached-layout="counter-then-arrow"\] \[data-testid="button-fullscreen-page-controls-toggle"\]\s*\{[^}]*border:\s*0 !important;[^}]*background:\s*transparent !important/s);
@@ -444,7 +449,10 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   const dockCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');
     assert.match(dockCss, /\.fullscreen-reader-controls-surface::before\s*\{[^}]*inset:\s*0;[^}]*border-radius:\s*0 9999px 9999px 0;[^}]*background-color:\s*hsl\(221 46% 7% \/ var\(--aew-reader-bar-open-opacity\)\)/s);
     assert.match(dockCss, /\.fullscreen-reader-controls-surface > div > :not\(\[data-testid="button-reader-controls-toggle"\]\)\s*\{[^}]*flex:\s*0 0 auto;/s);
-    assert.match(dockCss, /fullscreen-edge-drawer-first-left 240ms[\s\S]*?fullscreen-edge-drawer-second-left 240ms/);
+    assert.match(dock, /transition-\[width\] duration-240 ease-out/);
+    assert.doesNotMatch(dockCss, /fullscreen-edge-drawer-(?:first|second)-(?:left|right)/,
+      'drawer stages should extend from their current width instead of restarting fixed reveal animations');
+    assert.match(dock, /readerControls\.collapseLevel === 0\s*\? '44px'\s*: readerControls\.collapseLevel === 1 \? '184px'/);
    const fullscreenBarRule = dockCss.match(/\.fullscreen-reader-controls-surface::before\s*\{([^}]*)\}/)?.[1] ?? '';
    assert.doesNotMatch(fullscreenBarRule, /\bborder\s*:/, 'The expanded left bar keeps its theme background without an outline frame');
    assert.match(dockCss, /\.fullscreen-reader-controls-surface\[data-collapse-level="0"\]::before\s*\{\s*display:\s*none !important;/);
