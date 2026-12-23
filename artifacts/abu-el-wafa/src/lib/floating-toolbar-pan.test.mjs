@@ -217,6 +217,8 @@ test('top docking shares a centered scroll lane in fullscreen and normal mode', 
   assert.match(component, /mainToolbarGroupRects[\s\S]*filter\(\(rect\) => rect\.left \+ rect\.width \/ 2 < centerX\)/);
   assert.match(component, /document\.querySelector<HTMLElement>\('\[data-testid="button-header-fullscreen"\]'\)/);
   assert.match(component, /const overlapsToolbarBand = \(rect: DOMRect\)[\s\S]*?rect\.bottom > toolbarBand\.top && rect\.top < toolbarBand\.bottom/);
+  assert.match(component, /const mainToolbarToggleRect = mainToolbarToggle\?\.getBoundingClientRect\(\)/);
+  assert.match(component, /\.\.\.\(mainToolbarToggleRect \? \[\{ rect: mainToolbarToggleRect, minimum: 0 \}\] : \[\]\)/);
   assert.match(component, /mainToolbarControls\(\)\.map\(\(element\) => element\.getBoundingClientRect\(\)\)\s*\.filter\(overlapsToolbarBand\)/);
   assert.match(component, /rightControls\.map\(\(element\) => element\.getBoundingClientRect\(\)\)\.filter\(overlapsToolbarBand\)/);
   assert.match(component, /fullscreen-toolbar-left-reserve/);

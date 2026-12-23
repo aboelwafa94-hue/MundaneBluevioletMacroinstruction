@@ -1591,9 +1591,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         && rect.bottom > toolbarBand.top && rect.top < toolbarBand.bottom;
       const centerX = bounds.left + bounds.width / 2;
       const fixedLeftRect = fullscreenLeftControls?.getBoundingClientRect();
-      const mainToolbarToggleBounds = mainToolbarToggle?.getBoundingClientRect();
-      const mainToolbarToggleRect = mainToolbarToggleBounds && overlapsToolbarBand(mainToolbarToggleBounds)
-        ? mainToolbarToggleBounds : null;
+      // This fixed file-toolbar toggle shares the Floating Bar's horizontal
+      // lane even when its own button is in the row above it.
+      const mainToolbarToggleRect = mainToolbarToggle?.getBoundingClientRect();
       const normalFullscreenToggleRect = normalFullscreenToggle?.getBoundingClientRect();
       const mainToolbarButtonRects = mainToolbarControls().map((element) => element.getBoundingClientRect())
         .filter(overlapsToolbarBand);
