@@ -1449,18 +1449,25 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     visibility 0s;
 }
 .main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="1"] {
-  width: min(460px, calc(72vw - env(safe-area-inset-left, 0px)));
+  --file-tools-drawer-max-width: min(460px, calc(72vw - env(safe-area-inset-left, 0px)));
+  width: max-content;
+  max-width: var(--file-tools-drawer-max-width);
+  padding-left: 56px;
 }
 .main-document-toolbar[data-file-tools-drawer="true"][data-file-tools-stage="2"] {
-  width: min(900px, calc(94vw - env(safe-area-inset-left, 0px) - 8px));
+  --file-tools-drawer-max-width: min(900px, calc(94vw - env(safe-area-inset-left, 0px) - 8px));
+  width: max-content;
+  max-width: var(--file-tools-drawer-max-width);
+  padding-left: 56px;
 }
 .main-document-toolbar[data-file-tools-drawer="true"] > #main-toolbar-controls {
-  position: absolute;
-  inset-block: 0;
-  left: 56px;
-  right: 8px;
+  position: relative;
+  inset: auto;
   display: flex;
   min-width: 0;
+  width: max-content;
+  max-width: calc(var(--file-tools-drawer-max-width) - 58px);
+  flex: 0 1 auto;
   flex-direction: row;
   flex-wrap: nowrap;
   align-items: center;
@@ -1484,6 +1491,11 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 .main-document-toolbar[data-file-tools-drawer="true"] .main-toolbar-control-group {
   border-radius: 9px;
+}
+.main-document-toolbar[data-file-tools-drawer="true"]:is([data-file-tools-stage="1"], [data-file-tools-stage="2"]) .main-toolbar-control-group {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 .main-document-toolbar[data-file-tools-drawer="true"] #main-toolbar-controls::-webkit-scrollbar {
   display: none;
