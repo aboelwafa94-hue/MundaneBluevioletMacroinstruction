@@ -462,3 +462,17 @@ mtime_ms = 1798141014166
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/d78b58d6-0087-4a66-96b2-ad76d54cda3f/ef09554e-1f38-48ca-85e9-28a430b6ace7"
 storage_version_token = "1798141033450613"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "0C6DPH6m870g8_4sON3um"
+uri = "file://generated-artifacts/reference/android-run44.zip"
+type = "unspecified"
+title = "APK الجاهز — نسخة 19 ديسمبر R44"
+description = "أرشيف ZIP يحتوي على APK الأصلي من تشغيل GitHub رقم 44 بتاريخ 19 ديسمبر. هذه النسخة التي حددتها كنسخة كانت تعمل؛ لم أعد بناءها أو أغيّرها."
+logical_id = "8928c392-6f68-48d7-86e4-a4eeb83f077f"
+content_hash = "sha256:cd2384a646789b57c5f59dda4fee74deb6728b0edbb1064a2558253ae74b6153"
+size = 32405747
+mtime_ms = 1798142320033
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/8928c392-6f68-48d7-86e4-a4eeb83f077f/238a5327-a5a2-4952-bc85-d28fc4ed3e1a"
+storage_version_token = "1798142728315831"
+content_type = "application/octet-stream"
