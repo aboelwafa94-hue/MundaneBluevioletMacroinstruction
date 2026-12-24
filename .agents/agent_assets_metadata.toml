@@ -476,3 +476,17 @@ mtime_ms = 1798142320033
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/8928c392-6f68-48d7-86e4-a4eeb83f077f/238a5327-a5a2-4952-bc85-d28fc4ed3e1a"
 storage_version_token = "1798142728315831"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "gWW6-XP_aUlHPEdj_RA0Q"
+uri = "file://generated-artifacts/android-apk-run48.zip"
+type = "unspecified"
+title = "APK محدثة قابلة للتثبيت — R48"
+description = "نسخة R48 من آخر تحديثات الفرع، مع إعادة مسار PDF الخارجي إلى MainActivity كما في R44. فكّ ZIP ثم ثبّت APK. فحص APK وZIP والتوقيع نجح. SHA-256: 69c86fcdb0d9ffafb6f589bf525e8ec12715f58c699399bfac6c9a36305acaf5"
+logical_id = "b3a9f7db-9858-479b-aa58-0ceb35694df7"
+content_hash = "sha256:7267df9d2d95fde5e9aeddc4cf7de9747eed6e10983322d01fe67ad34b5a44c2"
+size = 32420575
+mtime_ms = 1798144979321
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/b3a9f7db-9858-479b-aa58-0ceb35694df7/ebfbd99c-6365-4c0b-be32-e0e073b508fb"
+storage_version_token = "1798145000472014"
+content_type = "application/octet-stream"
