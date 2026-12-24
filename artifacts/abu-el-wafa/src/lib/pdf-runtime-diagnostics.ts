@@ -115,6 +115,7 @@ export type AndroidPdfPageRenderPhase =
   | 'quality-recovery'
   | 'frame-stall'
   | 'started'
+  | 'render-complete'
   | 'rendered'
   | 'failed'
   | 'cancelled';
@@ -148,6 +149,12 @@ export interface AndroidPdfPageRenderEvent {
   canvasHeight?: number;
   visibleCanvasWidth?: number;
   visibleCanvasHeight?: number;
+  regionLeft?: number;
+  regionTop?: number;
+  regionRight?: number;
+  regionBottom?: number;
+  regionWidth?: number;
+  regionHeight?: number;
   drawTargetReady?: boolean;
   cacheHit?: boolean;
   nonWhitePixelRatio?: number;
@@ -530,7 +537,7 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     'scroll-summary', 'virtualization-check', 'main-thread-longtask',
     'geometry-change', 'placeholder-painted', 'preview-read',
     'preview-decoded', 'preview-decode-failed', 'preview-painted', 'quality-recovery', 'frame-stall',
-    'started', 'rendered', 'failed', 'cancelled',
+    'started', 'render-complete', 'rendered', 'failed', 'cancelled',
   ];
   const scaleIsValid = item.scale == null
     || (Number.isFinite(item.scale) && Number(item.scale) > 0 && Number(item.scale) <= 1000);
@@ -592,6 +599,12 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(optionalSize(item.canvasHeight) != null ? { canvasHeight: optionalSize(item.canvasHeight) } : {}),
     ...(optionalSize(item.visibleCanvasWidth) != null ? { visibleCanvasWidth: optionalSize(item.visibleCanvasWidth) } : {}),
     ...(optionalSize(item.visibleCanvasHeight) != null ? { visibleCanvasHeight: optionalSize(item.visibleCanvasHeight) } : {}),
+    ...(optionalCoordinate(item.regionLeft) != null ? { regionLeft: optionalCoordinate(item.regionLeft) } : {}),
+    ...(optionalCoordinate(item.regionTop) != null ? { regionTop: optionalCoordinate(item.regionTop) } : {}),
+    ...(optionalCoordinate(item.regionRight) != null ? { regionRight: optionalCoordinate(item.regionRight) } : {}),
+    ...(optionalCoordinate(item.regionBottom) != null ? { regionBottom: optionalCoordinate(item.regionBottom) } : {}),
+    ...(optionalSize(item.regionWidth) != null ? { regionWidth: optionalSize(item.regionWidth) } : {}),
+    ...(optionalSize(item.regionHeight) != null ? { regionHeight: optionalSize(item.regionHeight) } : {}),
     ...(typeof item.drawTargetReady === 'boolean' ? { drawTargetReady: item.drawTargetReady } : {}),
     ...(typeof item.cacheHit === 'boolean' ? { cacheHit: item.cacheHit } : {}),
     ...(Number.isFinite(item.nonWhitePixelRatio) && Number(item.nonWhitePixelRatio) >= 0 && Number(item.nonWhitePixelRatio) <= 1
@@ -837,7 +850,10 @@ export function clearAndroidPdfCanvasBoundsSamples() {
 export function recordAndroidPdfPageRenderEvent(
   event: Omit<AndroidPdfPageRenderEvent, 'occurredAt' | 'monotonicMs'>,
 ) {
-  if (!isAndroidTauriRuntime()) return;
+  const crossRuntimeCanvasPhases: AndroidPdfPageRenderPhase[] = [
+    'page-canvas-mounted', 'canvas-cleared', 'preview-painted', 'render-complete',
+  ];
+  if (!isAndroidTauriRuntime() && !crossRuntimeCanvasPhases.includes(event.phase)) return;
   try {
     const normalized = normalizeAndroidPdfPageRenderEvent({
       ...event,
@@ -941,17 +957,22 @@ export function subscribePdfRuntimeDiagnostics(listener: () => void) {
 }
 
 export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: PdfRuntimeReportPerformance) {
+  const pageCanvasLifecyclePhases = new Set<AndroidPdfPageRenderPhase>([
+    'page-canvas-mounted', 'canvas-cleared', 'preview-painted', 'render-complete',
+  ]);
+  const allPageRenderEvents = readAndroidPdfPageRenderEvents();
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: performanceSnapshot ? 7 : 1,
+    version: performanceSnapshot ? 8 : 2,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 7 adds scroll-to-full-quality recovery timing; version 6 added bounded page/canvas bounds and CSS clipping geometry samples.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 8 adds cross-runtime page-canvas lifecycle times and viewport bounds; version 7 adds scroll-to-full-quality recovery timing; version 6 added bounded page/canvas bounds and CSS clipping geometry samples.',
     runtime,
     ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),
+    pageCanvasLifecycle: allPageRenderEvents.filter((event) => pageCanvasLifecyclePhases.has(event.phase)),
     ...(runtime.appRuntime === 'tauri-android'
       ? {
-        androidPageRenders: readAndroidPdfPageRenderEvents(),
+        androidPageRenders: allPageRenderEvents,
         androidCanvasBounds: readAndroidPdfCanvasBoundsSamples(),
       }
       : {}),

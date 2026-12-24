@@ -594,6 +594,20 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
   const rasterScale = quantizePdfRasterScale(scale);
+  const canvasRegion = () => {
+    const rect = ref.current?.getBoundingClientRect();
+    if (!rect) return {};
+    return {
+      regionLeft: rect.left,
+      regionTop: rect.top,
+      regionRight: rect.right,
+      regionBottom: rect.bottom,
+      regionWidth: rect.width,
+      regionHeight: rect.height,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
+  };
 
   useLayoutEffect(() => {
     const canvas = ref.current;
@@ -603,30 +617,28 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     }
     paintedRasterKeyRef.current = null;
     paintedFrameRef.current = 'empty';
-    if (androidRuntime) {
+    recordAndroidPdfPageRenderEvent({
+      pageNumber,
+      phase: 'page-canvas-mounted',
+      scale: rasterScale,
+      devicePixelRatio: window.devicePixelRatio || 1,
+      maxDpr,
+      priority: priorityRef.current,
+      scrollHeld: isAppScrollRenderHeld(),
+      ...canvasRegion(),
+    });
+    return () => {
+      activePageEffectCancelRef.current?.();
       recordAndroidPdfPageRenderEvent({
         pageNumber,
-        phase: 'page-canvas-mounted',
+        phase: 'canvas-cleared',
         scale: rasterScale,
         devicePixelRatio: window.devicePixelRatio || 1,
         maxDpr,
         priority: priorityRef.current,
         scrollHeld: isAppScrollRenderHeld(),
+        ...canvasRegion(),
       });
-    }
-    return () => {
-      activePageEffectCancelRef.current?.();
-      if (androidRuntime) {
-        recordAndroidPdfPageRenderEvent({
-          pageNumber,
-          phase: 'canvas-cleared',
-          scale: rasterScale,
-          devicePixelRatio: window.devicePixelRatio || 1,
-          maxDpr,
-          priority: priorityRef.current,
-          scrollHeld: isAppScrollRenderHeld(),
-        });
-      }
       const currentCanvas = ref.current;
       if (currentCanvas) {
         currentCanvas.width = 0;
@@ -1063,6 +1075,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             maxDpr,
             priority: priorityRef.current,
             scrollHeld: isAppScrollRenderHeld(),
+            ...canvasRegion(),
           });
         }
       }
@@ -1231,6 +1244,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
             scrollHeld: isAppScrollRenderHeld(),
             source: 'disk-preview',
             durationMs: performance.now() - previewDrawStartedAt,
+            ...canvasRegion(),
           });
         } catch {
           image.close();
@@ -1266,25 +1280,36 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         canvasHeight?: number;
         visibleCanvasWidth?: number;
         visibleCanvasHeight?: number;
+        regionLeft?: number;
+        regionTop?: number;
+        regionRight?: number;
+        regionBottom?: number;
+        regionWidth?: number;
+        regionHeight?: number;
+        viewportWidth?: number;
+        viewportHeight?: number;
         drawTargetReady?: boolean;
         cacheHit?: boolean;
         nonWhitePixelRatio?: number;
         errorName?: string;
         cancellationReason?: AndroidPdfPageCancellationReason;
       }) => {
-        if (!androidDiagnosticsEnabled) return;
+        if (!androidDiagnosticsEnabled && event.phase !== 'rendered') return;
         const performanceWithMemory = performance as Performance & { memory?: { usedJSHeapSize?: number } };
         let heapUsed: number | undefined;
         try { heapUsed = performanceWithMemory.memory?.usedJSHeapSize; } catch { /* Optional WebView metric. */ }
         recordAndroidPdfPageRenderEvent({
-          pageNumber, scale, devicePixelRatio, maxDpr,
+          pageNumber,
+          scale, devicePixelRatio, maxDpr,
           priority: priorityRef.current,
           scrollHeld: isAppScrollRenderHeld(),
           durationMs: performance.now() - renderStartedAt,
           ...(Number.isFinite(heapUsed) ? { jsHeapUsedBytes: heapUsed } : {}),
           ...event,
+          phase: event.phase === 'rendered' ? 'render-complete' : event.phase,
+          ...canvasRegion(),
         });
-        if (event.phase === 'rendered' && event.drawTargetReady === true) {
+        if (androidDiagnosticsEnabled && event.phase === 'rendered' && event.drawTargetReady === true) {
           requestAnimationFrame((readyAtMs) => {
             noteAndroidPdfFullQualityReady(docId, pageNumber, scale, event.cacheHit === true, readyAtMs);
           });
@@ -1695,19 +1720,18 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
           paintedRasterKeyRef.current = null;
           paintedFrameRef.current = 'preview';
           setBusy(false);
-          if (androidDiagnosticsEnabled) {
-            recordAndroidPdfPageRenderEvent({
-              pageNumber,
-              phase: 'preview-painted',
-              scale: rasterScale,
-              devicePixelRatio: window.devicePixelRatio || 1,
-              maxDpr,
-              priority: priorityRef.current,
-              scrollHeld: isAppScrollRenderHeld(),
-              source: visibleMotionPreview ? 'motion-preview' : 'generated-preview',
-              durationMs: performance.now() - previewStartedAt,
-            });
-          }
+          recordAndroidPdfPageRenderEvent({
+            pageNumber,
+            phase: 'preview-painted',
+            scale: rasterScale,
+            devicePixelRatio: window.devicePixelRatio || 1,
+            maxDpr,
+            priority: priorityRef.current,
+            scrollHeld: isAppScrollRenderHeld(),
+            source: visibleMotionPreview ? 'motion-preview' : 'generated-preview',
+            durationMs: performance.now() - previewStartedAt,
+            ...canvasRegion(),
+          });
         }
         storePreview(previewKey, small, {
           docId,

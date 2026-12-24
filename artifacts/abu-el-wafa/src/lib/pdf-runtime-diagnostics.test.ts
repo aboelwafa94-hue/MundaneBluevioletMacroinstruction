@@ -283,7 +283,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     });
     assert.equal(report.androidPageRenders?.length, 11);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
-    assert.equal(report.version, 7);
+    assert.equal(report.version, 8);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
     assert.equal(report.performance?.frameTimingByQuality.balanced?.fps, balancedSample.fps);
     assert.equal(report.performance?.frameTimingByQuality.economy?.fps, economySample.fps);
@@ -309,6 +309,63 @@ test('Android page-render report is bounded, local, and excludes document identi
     assert.ok(readAndroidPdfPageRenderEvents().length <= 120);
     clearAndroidPdfPageRenderEvents();
     assert.equal(readAndroidPdfPageRenderEvents().length, 0);
+  } finally {
+    if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});
+
+test('browser PDF canvas lifecycle traces keep timestamps and affected canvas bounds locally', () => {
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const storage = new MemoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/133.0 Mobile Safari/537.36' },
+  });
+  try {
+    assert.equal(isAndroidTauriRuntime(), false);
+    for (const phase of ['canvas-cleared', 'page-canvas-mounted', 'preview-painted', 'render-complete'] as const) {
+      recordAndroidPdfPageRenderEvent({
+        pageNumber: 11,
+        phase,
+        regionLeft: -22.45,
+        regionTop: 80.26,
+        regionRight: 377.55,
+        regionBottom: 680.26,
+        regionWidth: 400,
+        regionHeight: 600,
+        viewportWidth: 1280,
+        viewportHeight: 720,
+      });
+    }
+    recordAndroidPdfPageRenderEvent({ pageNumber: 11, phase: 'started' });
+    const events = readAndroidPdfPageRenderEvents();
+    assert.deepEqual(events.map((event) => event.phase), [
+      'canvas-cleared', 'page-canvas-mounted', 'preview-painted', 'render-complete',
+    ]);
+    assert.equal(events[0]?.regionLeft, -22.4);
+    assert.equal(events[0]?.regionTop, 80.3);
+    assert.equal(events[0]?.regionRight, 377.6);
+    assert.equal(events[0]?.regionBottom, 680.3);
+    assert.equal(events[0]?.regionWidth, 400);
+    assert.equal(events[0]?.regionHeight, 600);
+    assert.ok(events.every((event) => Number.isFinite(event.monotonicMs)));
+    assert.equal(storage.writes, 1, 'lifecycle events are batched in local storage');
+    const report = pdfRuntimeReport({
+      appRuntime: 'web-preview', appVersion: '1.0.0', os: 'Android',
+      engine: 'Chrome', engineVersion: '133.0.0.0', pdfjsVersion: '6.4.299',
+      nativeUint8ArrayToHex: true, effectiveUint8ArrayToHex: true, uint8ArrayToHexWorks: true,
+      nativeMapGetOrInsertComputed: true, effectiveMapGetOrInsertComputed: true, mapGetOrInsertComputedWorks: true,
+    });
+    assert.equal(report.pageCanvasLifecycle.length, 4);
   } finally {
     if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
     else Reflect.deleteProperty(globalThis, 'localStorage');

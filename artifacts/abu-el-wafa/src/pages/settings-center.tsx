@@ -962,7 +962,7 @@ export default function SettingsCenterPage() {
     : '';
   const [pdfDiagnostics, setPdfDiagnostics] = useState(() => readPdfDiagnostics());
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<PdfRuntimeEvent[]>(() => readPdfRuntimeEvents());
-  const androidPageRenderEvents = isAndroidTauri ? readAndroidPdfPageRenderEvents() : [];
+  const pdfPageRenderEvents = readAndroidPdfPageRenderEvents();
   const androidCanvasBoundsSamples = isAndroidTauri ? readAndroidPdfCanvasBoundsSamples() : [];
   const [isolatedPdfTest, setIsolatedPdfTest] = useState<IsolatedPdfTest | null>(null);
   const [pdfRuntimeReportText, setPdfRuntimeReportText] = useState<string | null>(null);
@@ -3830,7 +3830,7 @@ export default function SettingsCenterPage() {
               <button type="button" data-testid="button-clear-pdf-diagnostics" onClick={clearPdfDiagnostics} className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">مسح القياسات</button>
             </div>
           </SettingCard>
-          <SettingCard id="pdf-runtime-check" title="تشخيص واستيراد PDF محلي" description="التقرير محلي على Android؛ يتضمن لمسًا وقلمًا وطابور الرسم وتوقيت نطاق الصفحات وفحوص Virtualization، دون إحداثيات لمس أو معرفات ملفات.">
+          <SettingCard id="pdf-runtime-check" title="تشخيص واستيراد PDF محلي" description="يُحفظ التقرير على هذا الجهاز فقط. يسجل مراحل رسم الصفحة وحدود مساحة Canvas، دون أسماء ملفات أو محتواها أو إحداثيات اللمس.">
             <div className="grid gap-2 sm:grid-cols-2">
               {[
                 ['التطبيق', getPdfRuntimeInfo().appRuntime === 'tauri-android' ? 'Android / Tauri'
@@ -3886,7 +3886,7 @@ export default function SettingsCenterPage() {
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 آخر أحداث محلية: {runtimeDiagnostics.length}
-                {isAndroidTauri ? ` · أحداث سجل الصفحات: ${androidPageRenderEvents.length}` : ''}
+                {` · أحداث سجل الصفحات: ${pdfPageRenderEvents.length}`}
                 {isAndroidTauri ? ` · عينات حدود Canvas: ${androidCanvasBoundsSamples.length}` : ''}
                 {' · لا تُسجل أسماء الملفات أو محتواها.'}
               </span>
@@ -3930,16 +3930,16 @@ export default function SettingsCenterPage() {
                 />
               </div>
             )}
-            {isAndroidTauri && androidPageRenderEvents.length > 0 && (
+            {pdfPageRenderEvents.length > 0 && (
               <div data-testid="android-pdf-page-render-events" className="mt-3 border-t border-border pt-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-muted-foreground">سجل محلي مرتب بالوقت لربط الصفحة والمعاينة والإطارات المتأخرة. الوقت الرتيب مشترك بين الأحداث.</p>
+                  <p className="text-xs text-muted-foreground">سجل محلي بالوقت وحدود Canvas لربط تنظيف الصفحة وتركيبها ورسم المعاينة واكتمال الرسم. الوقت الرتيب مشترك بين الأحداث.</p>
                   <button type="button" data-testid="button-clear-android-page-trace"
                     onClick={clearAndroidPdfPageRenderEvents}
                     className="min-h-8 rounded-lg border border-border px-2 text-xs hover:bg-secondary">مسح سجل الصفحات</button>
                 </div>
                 <ul className="space-y-1.5 text-xs">
-                  {androidPageRenderEvents.slice(-12).reverse().map((event, index) => (
+                  {pdfPageRenderEvents.slice(-12).reverse().map((event, index) => (
                     <li key={`${event.monotonicMs ?? event.occurredAt}-${index}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-muted-foreground">
                       <span>
                         {event.occurredAt.slice(11, 23)} · الصفحة {event.pageNumber} · {
@@ -3959,7 +3959,7 @@ export default function SettingsCenterPage() {
                                         : event.phase === 'quality-recovery' ? 'زمن استعادة الوضوح بعد السحب'
                                       : event.phase === 'frame-stall' ? 'إطار متأخر أثناء الحركة'
                                         : event.phase === 'started' ? 'بدأ الرسم الكامل'
-                                          : event.phase === 'rendered' ? 'اكتمل الرسم'
+                                          : event.phase === 'render-complete' || event.phase === 'rendered' ? 'اكتمل الرسم'
                                             : event.phase === 'cancelled'
                                               ? `أُلغي الرسم${event.cancellationReason
                                                 ? ` · ${event.cancellationReason === 'scroll-hold' ? 'أثناء الحركة'
@@ -3974,6 +3974,10 @@ export default function SettingsCenterPage() {
                               : event.source === 'white-background' ? 'خلفية بيضاء'
                                 : event.source === 'disk-miss' ? 'لا توجد معاينة' : 'معاينة مولّدة'}` : ''}
                         {event.scrollHeld ? ' · الحركة مستمرة' : ''}
+                        {event.monotonicMs != null ? ` · t+${event.monotonicMs}ms` : ''}
+                        {event.regionLeft != null && event.regionTop != null
+                          ? ` · Canvas (${event.regionLeft}, ${event.regionTop}) ${event.regionWidth ?? '—'}×${event.regionHeight ?? '—'}px`
+                          : ''}
                         {event.motionProfile
                           ? ` · ${event.motionProfile === 'slow' ? 'سحب بطيء' : event.motionProfile === 'fast' ? 'سحب سريع' : 'حركة مختلطة'}${event.scrollDirection ? ` ${event.scrollDirection}` : ''}`
                           : ''}
