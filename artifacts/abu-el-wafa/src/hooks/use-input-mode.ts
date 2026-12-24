@@ -7,7 +7,7 @@ import {
   accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
   didAndroidTwoFingerPanCrossSlop, pointerFlingVelocityAfterRelease,
   pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
-  ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
+  ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
   shouldStartAndroidTwoFingerReleaseFling, shouldUseAndroidTwoFingerPanMomentum, shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
   isPointerFlingActive, type PointerPanSample, type PointerPanDeltaAccumulator,
 } from '@/lib/pointer-pan';
@@ -557,7 +557,10 @@ export function useInputMode(
         elapsed,
         active.maxSpeed,
         active.decayMs,
-        { decayFromFullElapsed: androidTouchGlide },
+        {
+          decayFromFullElapsed: androidTouchGlide,
+          maxMovementMs: androidTouchGlide ? ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS : undefined,
+        },
       );
       const nextX = clampFlingPosition(active.positionX + step.deltaX, active.maxX);
       const nextY = clampFlingPosition(active.positionY + step.deltaY, active.maxY);

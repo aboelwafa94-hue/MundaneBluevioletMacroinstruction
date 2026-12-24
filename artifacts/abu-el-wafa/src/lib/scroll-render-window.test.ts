@@ -123,9 +123,10 @@ test('continuous PDF motion keeps a stable one-page preview window on each side'
     'the existing non-Android render-window path must stay unchanged');
 });
 
-test('Android motion previews retain detail under a bounded pixel budget', () => {
+test('Android motion previews stay within the 160px budget and a bounded pixel count', () => {
   const a4Scale = androidMotionPreviewScale(595, 842);
-  assert.ok(a4Scale && a4Scale > 160 / 595, 'motion previews exceed the persisted 160px thumbnail');
+  assert.equal(ANDROID_MOTION_PREVIEW_MAX_WIDTH, 160);
+  assert.ok(a4Scale && Math.floor(595 * a4Scale) <= 160, 'motion previews stay at thumbnail width while moving');
   const tallPageScale = androidMotionPreviewScale(300, 10_000);
   assert.ok(tallPageScale);
   assert.ok(Math.floor(300 * tallPageScale) <= ANDROID_MOTION_PREVIEW_MAX_WIDTH);

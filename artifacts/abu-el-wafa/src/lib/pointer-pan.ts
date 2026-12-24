@@ -69,6 +69,8 @@ export const POINTER_FLING_STOP_SPEED = 0.025;
 export const ANDROID_TOUCH_FLING_DECAY_MS = 420;
 export const ANDROID_TOUCH_FLING_MAX_MS = 3300;
 export const ANDROID_TOUCH_FLING_STOP_SPEED = 0.008;
+/** A delayed Android frame must not turn into a large visible post-release jump. */
+export const ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS = 24;
 /** Release velocity is measured over this much recent movement. */
 export const POINTER_VELOCITY_WINDOW_MS = 100;
 /** A frame that advances almost no time carries no movement; it must not consume the fling. */
@@ -246,12 +248,16 @@ export function pointerFlingStep(
   elapsedMs: number,
   maxSpeed = MAX_POINTER_FLING_SPEED,
   decayMs = POINTER_FLING_DECAY_MS,
-  options: { decayFromFullElapsed?: boolean } = {},
+  options: { decayFromFullElapsed?: boolean; maxMovementMs?: number } = {},
 ): PointerFlingStep {
   if (![velocityX, velocityY, elapsedMs, maxSpeed, decayMs].every(Number.isFinite) || decayMs <= 0) {
     return { deltaX: 0, deltaY: 0, velocityX: 0, velocityY: 0 };
   }
-  const elapsedForMovement = Math.max(0, Math.min(POINTER_FLING_MAX_FRAME_MS, elapsedMs));
+  const requestedMovementLimit = options.maxMovementMs ?? POINTER_FLING_MAX_FRAME_MS;
+  const movementLimit = Number.isFinite(requestedMovementLimit)
+    ? Math.max(0, requestedMovementLimit)
+    : POINTER_FLING_MAX_FRAME_MS;
+  const elapsedForMovement = Math.max(0, Math.min(movementLimit, elapsedMs));
   const elapsedForDecay = options.decayFromFullElapsed
     ? Math.max(0, elapsedMs)
     : elapsedForMovement;

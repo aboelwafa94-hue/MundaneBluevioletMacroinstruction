@@ -4,7 +4,7 @@ import {
   accumulatePointerPanDelta, applyPointerPan, carryFlingSpeed, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta,
   didAndroidTwoFingerPanCrossSlop, didTwoFingerGestureChangeZoom, flingAxisVelocity, isPointerFlingActive, pointerPanGain,
   pointerFlingStep, pointerFlingVelocityAfterRelease, shouldStartPointerFling, ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS,
-  ANDROID_TOUCH_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
+  ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS, ANDROID_TOUCH_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
   POINTER_FLING_CARRY_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_FRAME_MS, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_STOP_SPEED,
   shouldStartAndroidTwoFingerReleaseFling, shouldUseAndroidTwoFingerPanMomentum,
 } from './pointer-pan.ts';
@@ -244,6 +244,22 @@ test('Android deceleration uses full elapsed time while bounding a delayed-frame
   assert.ok(
     delayed.velocityX < boundedMovement.velocityX,
     'the Android velocity must still decay through the full time gap',
+  );
+});
+
+test('Android flings cap visible movement after a delayed frame without restarting speed', () => {
+  const delayed = pointerFlingStep(
+    0, 4, 133, MAX_POINTER_FLING_SPEED, ANDROID_TOUCH_FLING_DECAY_MS,
+    { decayFromFullElapsed: true, maxMovementMs: ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS },
+  );
+  const boundedMovement = pointerFlingStep(
+    0, 4, ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS, MAX_POINTER_FLING_SPEED, ANDROID_TOUCH_FLING_DECAY_MS,
+  );
+  assert.equal(ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS, 24);
+  assert.equal(delayed.deltaY, boundedMovement.deltaY, 'a late frame must move no farther than the Android cap');
+  assert.ok(
+    delayed.velocityY < boundedMovement.velocityY,
+    'velocity must still decay through the full frame gap',
   );
 });
 

@@ -4,9 +4,9 @@ export interface RenderWindowPadding { back: number; fwd: number }
 export const BASE_RENDER_PADDING = 1;
 export const MAX_RENDER_AHEAD = 5;
 export const ANDROID_MOTION_PREVIEW_PADDING: RenderWindowPadding = { back: 1, fwd: 1 };
-/** Motion previews preserve page detail without allocating full-resolution rasters. */
-export const ANDROID_MOTION_PREVIEW_MAX_WIDTH = 480;
-export const ANDROID_MOTION_PREVIEW_MAX_PIXELS = 460_800;
+/** Match the 160px Android preview budget so page changes do less work during a fling. */
+export const ANDROID_MOTION_PREVIEW_MAX_WIDTH = 160;
+export const ANDROID_MOTION_PREVIEW_MAX_PIXELS = 65_536;
 /** Enter fast scroll mode at or above this speed (px/ms). */
 export const FAST_SCROLL_SPEED = 0.8;
 /** Leave fast scroll mode below this speed to prevent quality flicker. */
