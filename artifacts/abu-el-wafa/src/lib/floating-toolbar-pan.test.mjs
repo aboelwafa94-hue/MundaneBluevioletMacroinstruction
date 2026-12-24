@@ -257,14 +257,16 @@ test('top docking remeasures late-mounted controls and clips scrolling between t
    assert.match(component, /\}, p\.fullscreen \|\| sharedPaneNormalTopDocked \? 208 : 0\)/);
    assert.match(component, /: reserve, p\.fullscreen \|\| sharedPaneNormalTopDocked \? 144 : 0\)/);
   assert.match(component, /new MutationObserver\(updateInsets\)/);
-  assert.match(component, /mutations\?\.observe\(portalHost, \{ childList: true \}\)/);
+  assert.match(component, /mutations\?\.observe\(portalHost, \{ childList: true, subtree: true \}\)/);
+  assert.match(component, /scheduleUpdateInsets = \(\) => \{\s*cancelAnimationFrame\(settledFrame\);\s*settledFrame = requestAnimationFrame\(updateInsets\);\s*\}/);
+  assert.match(component, /observeToolbarPositionTransitions\(root, scheduleUpdateInsets\)/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule\[data-toolbar-top-safe-insets="true"\] \.toolbar-tools-viewport:not\(\.toolbar-vertical-scroll\)\s*\{[^}]*width:\s*0;[^}]*flex:\s*1 1 0px;/s);
 });
 
 test('docked Floating Bar fills top and bottom edges; floating mode stays compact', () => {
   assert.match(component, /compactDockedExpanded = compactDockedHorizontal && !p\.state\.collapsed && !drag/);
   assert.match(component, /data-toolbar-edge-fill=\{compactDockedExpanded \? dock : undefined\}/);
-  assert.match(component, /width: topDockedMerged\s*\?[^:]+:\s*compactDockedExpanded \? '100%'/);
+  assert.match(component, /width: topDockedMerged\s*\?[^:]+:\s*bottomDockedExpanded\s*\?[^:]+:\s*compactDockedExpanded \? '100%'/);
   assert.match(component, /compactCollapsedEdge \? \{ left: '50%', right: 'auto', transform: 'translateX\(-50%\)' \}/);
   assert.match(component, /data-toolbar-flow-mode=\{dock === 'float' \|\| \(drag && compactDockedHorizontal\) \? 'floating' : 'docked'\}/);
   assert.match(styles, /data-toolbar-edge-fill\]\s*\{\s*width:\s*100%;\s*max-width:\s*100%;\s*justify-content:\s*center/s);
@@ -336,9 +338,9 @@ test('Floating Bar dividers can be added, reordered, removed, and rendered', () 
   assert.match(settingsCenter, /separator1: 'فاصل ١'/);
 });
 
-test('Floating Bar previews quick width with a stroke and marks only the active sample', () => {
+test('Floating Bar previews quick width with a wavy stroke and marks only the active sample', () => {
   assert.match(component, /data-testid=\{`quick-width-\$\{lv\}`\}[^]*?className="floating-bar-width-choice/s);
-  assert.match(component, /className="floating-bar-width-sample rounded-full" style=\{\{\s*width: 20,\s*height: `\$\{Math\.max\(1\.5, Math\.min\(18, p\.widths\[lv\]\)\)\}px`,\s*backgroundColor: p\.color,/);
+  assert.match(component, /className="floating-bar-width-sample rounded-full" aria-hidden="true"[^]*?<svg viewBox="0 0 28 18" width="28" height="18">[^]*?<path[^]*?stroke=\{p\.color\}[^]*?strokeWidth=\{Math\.max\(1\.5, Math\.min\(8, p\.widths\[lv\]\)\)\}/s);
   assert.doesNotMatch(component, /floating-bar-width-dot/);
   assert.doesNotMatch(component, /p\.level === lv && 'bg-secondary ring-1 ring-\[hsl\(var\(--gold\)\)\]'/);
   assert.match(styles, /\.floating-bar-width-choice\[aria-pressed="true"\] \.floating-bar-width-sample\s*\{[^}]*0 0 0 3px hsl\(var\(--gold\)\)/s);

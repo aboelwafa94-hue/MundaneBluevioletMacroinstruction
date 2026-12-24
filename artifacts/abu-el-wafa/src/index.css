@@ -3406,12 +3406,23 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     background-color var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
 }
 .floating-bar-width-sample {
-  display: block;
-  flex: 0 0 20px;
+  display: grid;
+  width: 28px;
+  height: 20px;
+  flex: 0 0 28px;
+  place-items: center;
   border-radius: 9999px;
-  transition: height var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
-    background-color var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
-    box-shadow var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
+  transition: box-shadow var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
+}
+.floating-bar-width-sample svg {
+  display: block;
+  width: 28px;
+  height: 18px;
+  overflow: visible;
+}
+.floating-bar-width-sample path {
+  transition: stroke var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
+    stroke-width var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
 }
 .floating-bar-width-choice[aria-pressed="true"] .floating-bar-width-sample {
   box-shadow: 0 0 0 1px hsl(0 0% 100% / .92), 0 0 0 3px hsl(var(--gold));

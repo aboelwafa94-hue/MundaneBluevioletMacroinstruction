@@ -15,8 +15,8 @@ Keep the selected tip indicator consistent between the collapsed Floating Bar an
 
 **How to apply:** Derive both controls from the active document/input profile without changing its saved tool settings; keep classic icon styling intact when Modern 3D is not selected.
 
-The Floating Bar's three quick-width choices should preview horizontal strokes whose visible thickness follows each saved width, rather than dots. Keep the same touch targets, values, labels, and active-selection treatment.
+The Floating Bar's three quick-width choices should preview short, gently wavy strokes like the user's visual reference, with color and thickness following the active tool. Keep the same touch targets, values, labels, and active-selection treatment.
 
-**Why:** The user wants to compare the three line weights at a glance without changing how width selection works.
+**Why:** The user prefers a small realistic ink-like sample over a straight mark or dot while still comparing the three widths at a glance.
 
-**How to apply:** Render each sample in the current tool color, preserve the actual saved width on selection, and keep very thin samples visible without changing their effective drawing values.
+**How to apply:** Render a single subtle wave in the current tool color, preserve the actual saved width on selection, and keep very thin samples visible without changing their effective drawing values.

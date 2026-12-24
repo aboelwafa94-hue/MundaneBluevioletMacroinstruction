@@ -29,6 +29,7 @@ import { radialSwipeStartThreshold, radialToolDragDelta, radialToolScrollDelta, 
 import {
   isRepeatedQuickColorTap, movePaletteColorSlot, replacePaletteColorSlot, replaceQuickColorSlot,
 } from '@/lib/radial-color-actions.mjs';
+import { observeToolbarPositionTransitions } from '@/lib/toolbar-reader-occlusion';
 import { closedRadialDragDelta, closedRadialOrbitRadius, normalizeClosedRadialItems, type ClosedRadialItem } from '@/lib/closed-radial-items.mjs';
 import { isEdgeRadialExpanded, radialEdgeHandleNudge, radialEdgeTuck } from '@/lib/edge-tuck';
 import { clampToolbarToBounds, mapToolbarDragOffset, resolveToolbarDragDrop, shouldExpandFloatingBarAfterDrop, toolbarDockAxis, toolbarPositionStyle, type ToolbarDock } from '@/lib/toolbar-position';
@@ -1539,10 +1540,12 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
 
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
-    if (!topDockedExpanded || !surface) return;
+    const root = rootRef.current;
+    if (!topDockedExpanded || !surface || !root) return;
     const portalHost = rootRef.current?.parentElement ?? surface.parentElement ?? document.body;
     const observedElements = new Set<HTMLElement>();
     let resizeObserver: ResizeObserver | null = null;
+    let settledFrame = 0;
     const observeSize = (element: HTMLElement | null | undefined) => {
       if (!element || observedElements.has(element)) return;
       observedElements.add(element);
@@ -1637,10 +1640,16 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
         surface.style.setProperty('--fullscreen-toolbar-right-reserve', rightValue);
       }
     };
+    const scheduleUpdateInsets = () => {
+      cancelAnimationFrame(settledFrame);
+      settledFrame = requestAnimationFrame(updateInsets);
+    };
     resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateInsets);
     updateInsets();
+    scheduleUpdateInsets();
+    const stopObservingToolbarPosition = observeToolbarPositionTransitions(root, scheduleUpdateInsets);
     const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(updateInsets);
-    mutations?.observe(portalHost, { childList: true });
+    mutations?.observe(portalHost, { childList: true, subtree: true });
     const toggleStateMutations = typeof MutationObserver === 'undefined' || !mainToolbarToggle
       ? null
       : new MutationObserver(updateInsets);
@@ -1649,9 +1658,11 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     }
     window.addEventListener('resize', updateInsets);
     return () => {
+      cancelAnimationFrame(settledFrame);
       resizeObserver?.disconnect();
       mutations?.disconnect();
       toggleStateMutations?.disconnect();
+      stopObservingToolbarPosition();
       window.removeEventListener('resize', updateInsets);
       surface.style.removeProperty('--fullscreen-toolbar-left-reserve');
       surface.style.removeProperty('--fullscreen-toolbar-right-reserve');
@@ -2691,11 +2702,18 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           {quickSizeIndexes.map((lv) => (
             <button key={lv} type="button" data-testid={`quick-width-${lv}`} aria-label={`${t('السماكة', 'Width')} ${p.widths[lv]}`} aria-description={p.level === lv ? t('المس مرة أخرى لفتح إعدادات هذه الدرجة', 'Tap again to open settings for this size') : t('اختر الدرجة، ثم المسها مرة أخرى لتعديلها', 'Select this size, then tap again to adjust it')} aria-pressed={p.level === lv} onClick={() => selectQuickWidth(lv)}
               className="floating-bar-width-choice grid min-w-9 place-items-center gap-0.5 rounded-full px-1.5 py-1">
-              <span className="floating-bar-width-sample rounded-full" style={{
-                width: 20,
-                height: `${Math.max(1.5, Math.min(18, p.widths[lv]))}px`,
-                backgroundColor: p.color,
-              }} />
+              <span className="floating-bar-width-sample rounded-full" aria-hidden="true">
+                <svg viewBox="0 0 28 18" width="28" height="18">
+                  <path
+                    d="M3 12 C6 12 8 5.5 11.5 5.5 C14.5 5.5 15.5 12.5 18 12.5 C20.5 12.5 22 8.2 25 8.2"
+                    fill="none"
+                    stroke={p.color}
+                    strokeWidth={Math.max(1.5, Math.min(8, p.widths[lv]))}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
               <span className="floating-bar-width-label">{widthLabel(p.widths[lv])}</span>
             </button>
           ))}
