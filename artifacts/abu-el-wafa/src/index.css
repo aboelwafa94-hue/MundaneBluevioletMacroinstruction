@@ -3405,12 +3405,15 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
   transition: color var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
     background-color var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
 }
-.floating-bar-width-dot {
-  transition: width var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
-    height var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
+.floating-bar-width-sample {
+  display: block;
+  flex: 0 0 20px;
+  border-radius: 9999px;
+  transition: height var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
+    background-color var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
     box-shadow var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
 }
-.floating-bar-width-choice[aria-pressed="true"] .floating-bar-width-dot {
+.floating-bar-width-choice[aria-pressed="true"] .floating-bar-width-sample {
   box-shadow: 0 0 0 1px hsl(0 0% 100% / .92), 0 0 0 3px hsl(var(--gold));
 }
 .floating-bar-width-choice[aria-pressed="true"] .floating-bar-width-label {
@@ -3564,7 +3567,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
 }
 .radial-quick-color-fill,
 .radial-closed-width > span,
-.floating-bar-width-dot,
+.floating-bar-width-sample,
 .floating-bar-color-swatch,
 .toolbar-quick-color-slot,
 .drawing-options-panel :is(button[data-testid^="brush-"], button[data-testid^="pen-preset-"], button[data-testid*="quick-width"]) > svg {
@@ -3576,7 +3579,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     filter var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
 }
 .floating-bar-color-swatch,
-.floating-bar-width-dot,
+.floating-bar-width-sample,
 .toolbar-quick-color-slot,
 .drawing-options-panel :is(button[data-testid^="brush-"], button[data-testid^="pen-preset-"], button[data-testid*="quick-width"]) > svg {
   transition: transform var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease),
@@ -3641,7 +3644,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     transform: translateY(-1px) scale(1.1);
     filter: drop-shadow(0 2px 2px hsl(220 35% 10% / .28));
   }
-  .toolbar-surface .floating-bar-width-choice:not([aria-pressed="true"]):hover .floating-bar-width-dot,
+  .toolbar-surface .floating-bar-width-choice:not([aria-pressed="true"]):hover .floating-bar-width-sample,
   .toolbar-popover-surface :is(button[data-testid^="brush-"], button[data-testid^="pen-preset-"], button[data-testid*="quick-width"]):not([aria-pressed="true"]):hover > svg {
     transform: translateY(-1px) scale(1.08);
     filter: drop-shadow(0 1px 1px hsl(220 35% 10% / .2));
@@ -3967,11 +3970,11 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     display: none;
   }
   .floating-toolbar-root :is(.toolbar-action, .radial-tool-button, .radial-tool-motion-icon, .radial-quick-color-fill, .radial-closed-width > span, .floating-bar-3d-icon,
-    .floating-bar-width-choice, .floating-bar-width-dot, .floating-bar-color-swatch,
+    .floating-bar-width-choice, .floating-bar-width-sample, .floating-bar-color-swatch,
     .floating-bar-color-more, [data-testid^="brush-"], [data-testid^="pen-preset-"],
     [data-testid*="quick-width"]),
   [data-animation-speed] :is(.toolbar-action, .radial-tool-button, .radial-tool-motion-icon, .radial-quick-color-fill, .radial-closed-width > span, .floating-bar-3d-icon,
-    .floating-bar-width-choice, .floating-bar-width-dot, .floating-bar-color-swatch,
+    .floating-bar-width-choice, .floating-bar-width-sample, .floating-bar-color-swatch,
     .floating-bar-color-more, [data-testid^="brush-"], [data-testid^="pen-preset-"],
     [data-testid*="quick-width"]),
   .smart-dock-frame :is(.toolbar-action, .smart-dock-grip, .smart-dock-action, .smart-dock-children button > svg, .floating-bar-3d-icon) {

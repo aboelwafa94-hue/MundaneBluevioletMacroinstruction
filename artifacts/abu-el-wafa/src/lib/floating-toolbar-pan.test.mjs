@@ -336,10 +336,12 @@ test('Floating Bar dividers can be added, reordered, removed, and rendered', () 
   assert.match(settingsCenter, /separator1: 'فاصل ١'/);
 });
 
-test('Floating Bar marks only the active stroke dot with a compact ring', () => {
+test('Floating Bar previews quick width with a stroke and marks only the active sample', () => {
   assert.match(component, /data-testid=\{`quick-width-\$\{lv\}`\}[^]*?className="floating-bar-width-choice/s);
+  assert.match(component, /className="floating-bar-width-sample rounded-full" style=\{\{\s*width: 20,\s*height: `\$\{Math\.max\(1\.5, Math\.min\(18, p\.widths\[lv\]\)\)\}px`,\s*backgroundColor: p\.color,/);
+  assert.doesNotMatch(component, /floating-bar-width-dot/);
   assert.doesNotMatch(component, /p\.level === lv && 'bg-secondary ring-1 ring-\[hsl\(var\(--gold\)\)\]'/);
-  assert.match(styles, /\.floating-bar-width-choice\[aria-pressed="true"\] \.floating-bar-width-dot\s*\{[^}]*0 0 0 3px hsl\(var\(--gold\)\)/s);
+  assert.match(styles, /\.floating-bar-width-choice\[aria-pressed="true"\] \.floating-bar-width-sample\s*\{[^}]*0 0 0 3px hsl\(var\(--gold\)\)/s);
 });
 
 test('Floating Bar quick widths select first and open editing from the selected size', () => {
