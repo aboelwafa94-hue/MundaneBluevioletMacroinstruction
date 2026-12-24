@@ -55,6 +55,12 @@ The same PDF may occupy both split panes using one document/library ID. Keep pag
 
 **How to apply:** Drag the open PDF to a split edge, navigate and zoom each pane independently, switch the active pane and confirm its toolbar state, then close either pane and reopen the layout to verify the surviving view is restored.
 
+Put a dedicated “End split” action on the center divider. It closes only the pane opposite the active document and expands the active document to the full workspace; keep the source PDF, annotations, and saved pane positions. Flush pending annotation writes before changing the layout, and keep the action reachable when a divider has collapsed to an edge.
+
+**Why:** The user approved ending the split from the center divider, with the document they are using kept open.
+
+**How to apply:** In side-by-side, top-and-bottom, fullscreen, and edge-collapsed layouts, activate each pane in turn and confirm End split keeps that pane, closes only the other workspace tab, and restores its own reading position.
+
 When the same PDF is mounted in two panes, apply annotation-update events to the receiving pane's cache even if its lazy page read has not completed yet. If that pane already has a pending write for the page, replace its pending value with the latest complete annotation list so an older queued version cannot overwrite an undo or deletion.
 
 **Why:** A page can finish loading after its paired pane has already drawn, undone, or deleted a mark; ignoring that event leaves one pane stale.

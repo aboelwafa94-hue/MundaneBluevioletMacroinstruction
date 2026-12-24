@@ -1289,6 +1289,46 @@ export default function WorkspaceRoute() {
     const docId = pane === 'primary' ? layout.primaryId : layout.secondaryId;
     if (docId) closeDocument(docId);
   };
+  const endSplitKeepingActivePane = async () => {
+    if (!layout.secondaryId) return;
+    const keepPane: WorkspacePane = layout.ratio <= 0.06
+      ? 'secondary'
+      : layout.ratio >= 0.94
+        ? 'primary'
+        : layout.activePane === 'secondary' ? 'secondary' : 'primary';
+    const keepDocId = keepPane === 'secondary' ? layout.secondaryId : layout.primaryId;
+    const closeDocId = keepPane === 'secondary' ? layout.primaryId : layout.secondaryId;
+    if (!keepDocId || !closeDocId) return;
+    try {
+      await flushWorkspacePanes();
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل إنهاء التقسيم', 'Could not save annotations before ending split view'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    persistPaneView(layout.primaryId, 'primary');
+    persistPaneView(layout.secondaryId, 'secondary');
+    setSharedWhiteboardPane(null);
+    setLayout((current) => {
+      if (current.primaryId !== layout.primaryId || current.secondaryId !== layout.secondaryId) return current;
+      return {
+        ...current,
+        openIds: closeDocId === keepDocId
+          ? current.openIds
+          : current.openIds.filter((docId) => docId !== closeDocId),
+        primaryId: keepDocId,
+        secondaryId: null,
+        mode: 'single',
+        activePane: 'primary',
+        maximizedPane: null,
+        primaryViewSource: keepPane === 'secondary' ? 'secondary' : null,
+      };
+    });
+    navigate(`/document/${encodeURIComponent(keepDocId)}`);
+  };
   const paneFocus = (pane: WorkspacePane) => { if (layout.activePane !== pane) patchLayout({ activePane: pane }); };
   const handleSharedWhiteboardChange = useCallback((pane: WorkspacePane, open: boolean) => {
     if (layout.mode === 'single') return;
@@ -2390,7 +2430,7 @@ export default function WorkspaceRoute() {
                   layout.orientation === 'vertical' ? 'left-1/2 top-1/2 h-10 w-0.5 -translate-x-1/2 -translate-y-1/2' : 'left-1/2 top-1/2 h-0.5 w-10 -translate-x-1/2 -translate-y-1/2')} />
               </div>
               {/* Same small, faint icons as before; only the spacing between them changed so they never touch. */}
-              {layout.ratio > 0.06 && layout.ratio < 0.94 && <div data-testid="workspace-split-divider-controls" onPointerDownCapture={startDividerDrag}
+              {layout.secondaryId && <div data-testid="workspace-split-divider-controls" onPointerDownCapture={startDividerDrag}
                 onClickCapture={(event) => {
                   if (performance.now() <= dividerSuppressClickUntilRef.current) {
                     dividerSuppressClickUntilRef.current = 0;
@@ -2398,24 +2438,45 @@ export default function WorkspaceRoute() {
                     event.stopPropagation();
                   }
                 }}
-                className={cn('absolute left-1/2 top-1/2 z-30 flex -translate-x-1/2 -translate-y-1/2 touch-none items-center gap-12',
-                layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}>
-                <button type="button" data-testid="button-swap-panes-divider" disabled={!layout.secondaryId}
-                  aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
-                  title={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
-                  onClick={swapSplitPanes}
-                  className="grid size-12 shrink-0 touch-none place-items-center rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))] disabled:opacity-40">
-                  <ArrowLeftRight className="size-4" strokeWidth={2.9}
+                className={cn(
+                  'absolute left-1/2 top-1/2 z-30 flex touch-none items-center gap-12',
+                  layout.orientation === 'vertical'
+                    ? cn(
+                      'flex-col -translate-y-1/2',
+                      layout.ratio <= 0.06 ? 'translate-x-0' : layout.ratio >= 0.94 ? '-translate-x-full' : '-translate-x-1/2',
+                    )
+                    : cn(
+                      'flex-row -translate-x-1/2',
+                      layout.ratio <= 0.06 ? 'translate-y-0' : layout.ratio >= 0.94 ? '-translate-y-full' : '-translate-y-1/2',
+                    ),
+                )}>
+                {layout.ratio > 0.06 && layout.ratio < 0.94 && <>
+                  <button type="button" data-testid="button-swap-panes-divider"
+                    aria-label={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
+                    title={t('تبديل الملفين ومكانيهما', 'Swap documents and positions')}
+                    onClick={swapSplitPanes}
+                    className="grid size-12 shrink-0 touch-none place-items-center rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
+                    <ArrowLeftRight className="size-4" strokeWidth={2.9}
+                      style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />
+                  </button>
+                  <button type="button" data-testid="button-toggle-split-orientation-divider"
+                    aria-label={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
+                    title={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
+                    onClick={toggleSplitOrientation}
+                    className="grid size-12 shrink-0 touch-none place-items-center rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
+                    {layout.orientation === 'vertical'
+                      ? <PanelTop className="size-4" strokeWidth={2.9} style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />
+                      : <PanelLeft className="size-4" strokeWidth={2.9} style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />}
+                  </button>
+                </>}
+                <button type="button" data-testid="button-end-split-divider"
+                  aria-label={t('إنهاء التقسيم وإغلاق الملف الآخر', 'End split and close the other file')}
+                  title={t('إنهاء التقسيم وإغلاق الملف الآخر', 'End split and close the other file')}
+                  onClick={() => void endSplitKeepingActivePane()}
+                  className="flex size-12 shrink-0 touch-none flex-col items-center justify-center gap-0.5 rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
+                  <Minimize2 className="size-4" strokeWidth={2.9}
                     style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />
-                </button>
-                <button type="button" data-testid="button-toggle-split-orientation-divider"
-                  aria-label={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
-                  title={layout.orientation === 'vertical' ? t('تقسيم أفقي، فوق وتحت', 'Switch to top-and-bottom split') : t('تقسيم رأسي، جنبًا لجنب', 'Switch to side-by-side split')}
-                  onClick={toggleSplitOrientation}
-                  className="grid size-12 shrink-0 touch-none place-items-center rounded-full bg-transparent text-foreground transition-transform hover:bg-background/25 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--gold))]">
-                  {layout.orientation === 'vertical'
-                    ? <PanelTop className="size-4" strokeWidth={2.9} style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />
-                    : <PanelLeft className="size-4" strokeWidth={2.9} style={{ filter: 'drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0 1.5px rgba(0,0,0,.9))' }} />}
+                  <span className="text-[9px] leading-none">{t('إنهاء', 'End')}</span>
                 </button>
               </div>}
             </div>

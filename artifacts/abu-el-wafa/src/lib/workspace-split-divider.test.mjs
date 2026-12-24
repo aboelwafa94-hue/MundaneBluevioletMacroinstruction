@@ -6,12 +6,38 @@ test('the divider icons keep their small faint look and only gain spacing', asyn
   const source = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const start = source.indexOf('data-testid="workspace-split-divider-controls"');
   assert.notEqual(start, -1, 'the divider controls need a stable hook');
-  const groupClassStart = source.indexOf("className={cn('absolute left-1/2 top-1/2 z-30", start);
-  const groupClassEnd = source.indexOf("layout.orientation === 'vertical' ? 'flex-col' : 'flex-row')}", groupClassStart);
-  const group = source.slice(groupClassStart, groupClassEnd);
+  const group = source.slice(start).match(/className={cn\(\s*'absolute left-1\/2 top-1\/2 z-30 flex touch-none items-center gap-12'[\s\S]*?\)\}>/)?.[0] ?? '';
+  assert.notEqual(group, '', 'the divider controls keep a dedicated, unboxed control group');
   assert.match(group, /gap-12/, 'the icons sit well away from the centre drag handle');
   assert.doesNotMatch(group, /bg-\[hsl|shadow-lg|border-border|rounded-full/, 'no chip, shadow or background around the icons');
   assert.match(source, /data-testid="button-swap-panes-divider"[\s\S]{0,900}?<ArrowLeftRight className="size-4"/);
+  assert.match(source, /data-testid="button-end-split-divider"[\s\S]{0,500}?إنهاء التقسيم وإغلاق الملف الآخر/);
+  assert.match(source, /data-testid="button-end-split-divider"[\s\S]{0,900}<span className="text-\[9px\] leading-none">\{t\('إنهاء', 'End'\)\}<\/span>/);
+  assert.match(source, /layout\.secondaryId && <div data-testid="workspace-split-divider-controls"/,
+    'the end-split button remains available when one pane is collapsed');
+  assert.match(group, /layout\.ratio <= 0\.06 \? 'translate-x-0'/);
+  assert.match(group, /layout\.ratio >= 0\.94 \? '-translate-x-full'/);
+  assert.match(group, /layout\.ratio <= 0\.06 \? 'translate-y-0'/);
+  assert.match(group, /layout\.ratio >= 0\.94 \? '-translate-y-full'/);
+  assert.match(source, /data-testid="button-toggle-split-orientation-divider"[\s\S]{0,600}?onClick=\{toggleSplitOrientation\}/);
+});
+
+test('ending split keeps the active file and closes only the other workspace pane', async () => {
+  const source = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  const start = source.indexOf('const endSplitKeepingActivePane = async () => {');
+  const end = source.indexOf('const paneFocus =', start);
+  const action = source.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(action, /layout\.activePane === 'secondary' \? 'secondary' : 'primary'/);
+  assert.match(action, /const keepDocId = keepPane === 'secondary' \? layout\.secondaryId : layout\.primaryId/);
+  assert.match(action, /const closeDocId = keepPane === 'secondary' \? layout\.primaryId : layout\.secondaryId/);
+  assert.match(action, /await flushWorkspacePanes\(\)/);
+  assert.match(action, /persistPaneView\(layout\.primaryId, 'primary'\)/);
+  assert.match(action, /persistPaneView\(layout\.secondaryId, 'secondary'\)/);
+  assert.match(action, /primaryViewSource: keepPane === 'secondary' \? 'secondary' : null/);
+  assert.match(action, /mode: 'single',\s*activePane: 'primary',\s*maximizedPane: null/);
+  assert.match(action, /closeDocId === keepDocId[\s\S]*?current\.openIds\.filter\(\(docId\) => docId !== closeDocId\)/);
+  assert.doesNotMatch(action, /deleteBlob|clearPdfAnnotations|clearPresentationAnnotations|deleteDocument/);
 });
 
 test('the divider can collapse either pane fully and restore it without closing its document', async () => {
@@ -56,7 +82,7 @@ test('the divider can collapse either pane fully and restore it without closing 
     'the final ratio is committed once when the pointer is released');
   assert.match(endHandler, /applyDividerPointerAxis\(finalAxis\)/, 'the release position is applied even if the last frame has not run');
   assert.match(source, /window\.removeEventListener\('pointercancel', listeners\.cancel, true\)/);
-  assert.match(source, /layout\.ratio > 0\.06 && layout\.ratio < 0\.94 && <div data-testid="workspace-split-divider-controls"/);
+  assert.match(source, /layout\.secondaryId && <div data-testid="workspace-split-divider-controls"/);
   assert.match(source, /aria-valuemin=\{0\} aria-valuemax=\{100\}/);
   assert.match(source, /Math\.max\(0, Math\.min\(1, nextRatio\)\)/);
   assert.match(source, /style=\{\{ flex: `0 0 calc\(\$\{layout\.ratio \* 100\}% - \$\{layout\.ratio \* 6\}px\)` \}\}/);
