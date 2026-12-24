@@ -171,6 +171,17 @@ test('Floating Bar collapses to one draggable selected-tool icon and expands on 
   assert.doesNotMatch(component, /toolbar-collapsed-controls/);
 });
 
+test('collapsed Floating Bar shows the selected pen tip and its color/width sample', () => {
+  assert.match(component, /p\.brush === 'brush' \? 'brush'/);
+  assert.match(component, /p\.brush === 'felt-tip' \? 'felt-tip'/);
+  assert.match(component, /id === 'brush' \|\| id === 'felt-tip'/);
+  assert.match(component, /data-selected-brush=\{p\.tool === 'pen' \|\| p\.tool === 'pencil' \? p\.brush : undefined\}/);
+  assert.match(component, /data-testid="floating-bar-current-tool-sample"/);
+  assert.match(component, /backgroundColor: p\.penColor,[\s\S]*?Math\.min\(5, p\.preciseWidth\)/);
+  assert.match(styles, /\.floating-bar-current-tool-sample\s*\{[^}]*position:\s*absolute;[^}]*width:\s*22px;[^}]*border-radius:\s*999px;/s);
+  assert.match(styles, /\.floating-bar-collapsed-trigger \.floating-bar-3d-icon\s*\{[^}]*width:\s*38px;[^}]*height:\s*38px;/s);
+});
+
 test('Floating Bar auto-collapses only when it is free-floating', () => {
   assert.match(component, /testId="button-toolbar-collapse"/);
   assert.match(component, /toolbar-horizontal-fixed-collapse/);

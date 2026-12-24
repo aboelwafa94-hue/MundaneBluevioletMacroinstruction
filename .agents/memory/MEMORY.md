@@ -57,5 +57,5 @@
 - [Android external PDF sessions](android-external-pdf-sessions.md) — opening a PDF from Telegram must not replace the user's already-open app workspace; keep both Android tasks independently resumable.
 - [Android Presenter input scope](android-presenter-input-scope.md) — in Pen + Finger mode, laser follows only the input that enabled it; the other source keeps its own tool.
 - [Per-tool drawing settings](ink-nib-selection.md) — preserve ink and pencil tips, custom presets, and each tool’s own style across switches.
-- [Floating Bar tool customization](floating-bar-tool-customization.md) — keep My Pens and Strokes plus pen and scroll settings hideable and reorderable, visible by default.
+- [Floating Bar tool customization](floating-bar-tool-customization.md) — keep tool shortcuts configurable and show the collapsed active tip, color, and width at a glance.
 - [Active PDF page outline](active-pdf-page-outline.md) — keep the active page’s colored frame transparent while preserving its subtle depth shadow.

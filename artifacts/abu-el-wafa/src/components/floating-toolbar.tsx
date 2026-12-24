@@ -1993,9 +1993,12 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
   const MarkerIcon = BRUSH_META.marker.icon;
-  const barPenIconId = p.brush === 'fountain' ? 'fountain' : 'pen';
+  const barPenIconId = p.brush === 'fountain' ? 'fountain'
+    : p.brush === 'brush' ? 'brush'
+      : p.brush === 'felt-tip' ? 'felt-tip'
+        : p.brush === 'marker' ? 'marker' : 'pen';
   const floatingBarIcon = (id: string, fallback: ReactNode) => {
-    if (p.presentation.floatingBarIconStyle !== 'modern3d') return fallback;
+    if (p.presentation.floatingBarIconStyle !== 'modern3d' || id === 'brush' || id === 'felt-tip') return fallback;
     return <img src={floatingBar3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} className="floating-bar-3d-icon" />;
   };
   const widthLabel = (width: number) => Number.isInteger(width) ? String(width) : String(Number(width.toFixed(1)));
@@ -2107,6 +2110,17 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
               : p.tool === 'text' ? t('نص', 'Text')
                 : selectedShape ? t(SHAPE_META[p.tool as ShapeTool].ar, SHAPE_META[p.tool as ShapeTool].en)
                   : t('أداة الرسم', 'Drawing tool');
+    const selectedToolSample = p.tool === 'pen' || p.tool === 'pencil'
+      ? <span
+        data-testid="floating-bar-current-tool-sample"
+        aria-hidden="true"
+        className="floating-bar-current-tool-sample"
+        style={{
+          backgroundColor: p.penColor,
+          height: `${Number.isFinite(p.preciseWidth) ? Math.max(1.5, Math.min(5, p.preciseWidth)) : 2}px`,
+        }}
+      />
+      : null;
     return (
         <div
         ref={rootRef}
@@ -2127,6 +2141,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           type="button"
           data-testid="button-toolbar-expand"
           data-selected-tool={selectedToolId}
+          data-selected-brush={p.tool === 'pen' || p.tool === 'pencil' ? p.brush : undefined}
           aria-label={t(`فتح الشريط، الأداة الحالية: ${selectedToolLabel}`, `Expand floating bar; current tool: ${selectedToolLabel}`)}
           title={t(`اسحب لتحريك الشريط · ${selectedToolLabel}`, `Drag to move · ${selectedToolLabel}`)}
           onPointerDown={onGripDown}
@@ -2144,6 +2159,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
           className="floating-bar-collapsed-trigger touch-none cursor-grab active:cursor-grabbing"
         >
           {floatingBarIcon(selectedToolId, selectedToolFallback)}
+          {selectedToolSample}
         </button>
         <span data-testid="floating-bar-current-tool" className="floating-bar-current-tool-label" aria-hidden="true">
           {selectedToolLabel}
