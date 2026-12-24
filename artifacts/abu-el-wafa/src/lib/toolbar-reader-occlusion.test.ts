@@ -30,6 +30,14 @@ describe('docked Floating Bar reader insets', () => {
     assert.match(workspace, /normalContinuousPdfFitWidth[\s\S]*?bg-\[#e8eaed\]/);
   });
 
+  it('keeps fullscreen PDF gutters light and the page slot backed by white', async () => {
+    const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+    assert.match(workspace, /const isPdfFullscreen = isFs && layer === 'page' && meta\?\.kind === 'pdf';/);
+    assert.match(workspace, /isPdfFullscreen && 'bg-\[#e8eaed\]'/);
+    assert.match(workspace, /isPdfFullscreen \|\| normalContinuousPdfFitWidth \? 'bg-\[#e8eaed\]' : 'bg-background'/);
+    assert.match(workspace, /isPdfPageSurface && 'bg-white'/);
+  });
+
   it('reserves only the covered edge for each dock direction', () => {
     assert.deepEqual(computeToolbarReaderInsets({
       dock: 'top', reader, toolbar: { left: 0, top: 10, right: 1000, bottom: 72 },

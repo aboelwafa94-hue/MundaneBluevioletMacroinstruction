@@ -10737,7 +10737,7 @@ function Workspace({
   };
 
   return (
-      <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#111821]', embedded ? 'h-full' : 'h-[100dvh]')}>
+      <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#e8eaed]', embedded ? 'h-full' : 'h-[100dvh]')}>
       <input
         ref={imageImportInputRef}
         type="file"
@@ -11682,7 +11682,7 @@ function Workspace({
           }}
           className={cn(
             'absolute overflow-auto',
-            isPdfFullscreen ? 'bg-[#111821]' : normalContinuousPdfFitWidth ? 'bg-[#e8eaed]' : 'bg-background',
+            isPdfFullscreen || normalContinuousPdfFitWidth ? 'bg-[#e8eaed]' : 'bg-background',
             presenterOn && !androidSourceScopedPresenter && 'select-none [&_*]:!cursor-[inherit]',
           )}
           data-testid="workspace-scroll" data-view-ready={viewReady ? 'true' : 'false'} data-input-mode={inputMode}
@@ -13135,6 +13135,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       data-page-rotation={p.rotation}
       aria-label={`${p.layer === 'board' ? 'سبورة' : 'صفحة'} ${p.n}`}
       className={cn('absolute',
+        isPdfPageSurface && 'bg-white',
         p.bookMode
           ? 'overflow-hidden rounded-none shadow-none'
           : p.fullBleed
