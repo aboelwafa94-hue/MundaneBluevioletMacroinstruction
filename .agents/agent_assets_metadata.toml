@@ -448,3 +448,17 @@ mtime_ms = 1797467505302
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/2263d82f-5621-47e6-9b45-41267273369b/a16f8033-ba1b-441e-96ba-959d1a647f39"
 storage_version_token = "1797487867149616"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "GH43BDy_8JpE57U4DDY1J"
+uri = "file://generated-artifacts/android-apk-run47.zip"
+type = "unspecified"
+title = "نسخة Android موقّعة جديدة — R47"
+description = "ملف ZIP يحتوي على APK إصدار Android موقّع بمفتاح الإصدار. تم التحقق من سلامة ZIP وAPK، وSHA-256 لملف APK: 425bfdad583f9fb28c19e1c80c2ddc856e481167fefcabfe4be707b9d1eeb936"
+logical_id = "d78b58d6-0087-4a66-96b2-ad76d54cda3f"
+content_hash = "sha256:3f912713c4f50be9abf6d9d700cc13f23f9ff10100b3ea446bc417cd24aeca34"
+size = 32424272
+mtime_ms = 1798141014166
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/d78b58d6-0087-4a66-96b2-ad76d54cda3f/ef09554e-1f38-48ca-85e9-28a430b6ace7"
+storage_version_token = "1798141033450613"
+content_type = "application/octet-stream"
