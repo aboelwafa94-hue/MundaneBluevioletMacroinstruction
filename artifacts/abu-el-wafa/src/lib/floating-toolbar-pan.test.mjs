@@ -172,12 +172,11 @@ test('Floating Bar collapses to one draggable selected-tool icon and expands on 
 });
 
 test('collapsed Floating Bar shows the selected pen tip and its color/width sample', () => {
-  assert.match(component, /p\.brush === 'brush' \? 'brush'/);
-  assert.match(component, /p\.brush === 'felt-tip' \? 'felt-tip'/);
-  assert.match(component, /id === 'brush' \|\| id === 'felt-tip'/);
+  assert.match(component, /const barPenIconId = drawingTipIconId\(p\.brush\)/);
   assert.match(component, /data-selected-brush=\{p\.tool === 'pen' \|\| p\.tool === 'pencil' \? p\.brush : undefined\}/);
   assert.match(component, /data-testid="floating-bar-current-tool-sample"/);
   assert.match(component, /backgroundColor: p\.penColor,[\s\S]*?Math\.min\(5, p\.preciseWidth\)/);
+  assert.match(floatingBar3DAssets, /case 'felt-tip':[\s\S]*?case 'brush':[\s\S]*?return brush/);
   assert.match(styles, /\.floating-bar-current-tool-sample\s*\{[^}]*position:\s*absolute;[^}]*width:\s*22px;[^}]*border-radius:\s*999px;/s);
   assert.match(styles, /\.floating-bar-collapsed-trigger \.floating-bar-3d-icon\s*\{[^}]*width:\s*38px;[^}]*height:\s*38px;/s);
 });
@@ -456,7 +455,7 @@ test('every Modern 3D artwork used by Floating Bar resolves to a bundled asset',
   const assetIds = new Set([...modern3DAssets.matchAll(/^\s*(?:'([^']+)'|([A-Za-z][\w-]*)):\s*'/gm)]
     .map(([, quoted, plain]) => quoted ?? plain));
   const floatingBarIconIds = [
-    'input-mode-write', 'input-mode-scroll', 'pointer', 'select', 'pen', 'pencil', 'marker', 'fountain',
+    'input-mode-write', 'input-mode-scroll', 'pointer', 'select', 'pen', 'pencil', 'marker', 'fountain', 'brush', 'felt-tip',
     'highlight', 'eraser', 'shapes', 'text', 'teacher-tools', 'line', 'shape-arrow', 'rect', 'ellipse', 'circle', 'angle',
   ];
   for (const id of floatingBarIconIds) assert.ok(assetIds.has(id), `missing locally bundled 3D artwork mapping for ${id}`);

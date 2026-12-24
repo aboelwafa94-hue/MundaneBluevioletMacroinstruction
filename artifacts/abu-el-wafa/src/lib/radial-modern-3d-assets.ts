@@ -7,6 +7,8 @@ import eraserUrl from '../assets/radial-modern-3d/eraser.png?url';
 import eyeClosedUrl from '../assets/radial-modern-3d/eye-closed.png?url';
 import eyeOpenUrl from '../assets/radial-modern-3d/eye-open.png?url';
 import filesUrl from '../assets/radial-modern-3d/files.png?url';
+import brushUrl from '../assets/radial-modern-3d/brush.png?url';
+import feltTipUrl from '../assets/radial-modern-3d/felt-tip.png?url';
 import fountainUrl from '../assets/radial-modern-3d/fountain.png?url';
 import handUrl from '../assets/radial-modern-3d/hand.png?url';
 import highlighterUrl from '../assets/radial-modern-3d/highlighter.png?url';
@@ -28,6 +30,7 @@ import whiteboardUrl from '../assets/radial-modern-3d/whiteboard.png?url';
 
 const radial3dUrlByName = {
   angle: angleUrl,
+  brush: brushUrl,
   calculator: calculatorUrl,
   circle: circleUrl,
   'color-edit': colorEditUrl,
@@ -36,6 +39,7 @@ const radial3dUrlByName = {
   'eye-closed': eyeClosedUrl,
   'eye-open': eyeOpenUrl,
   files: filesUrl,
+  'felt-tip': feltTipUrl,
   fountain: fountainUrl,
   hand: handUrl,
   highlighter: highlighterUrl,
@@ -60,6 +64,8 @@ const assetNameByIconId = {
   select: 'select',
   pen: 'pen',
   pencil: 'pencil',
+  brush: 'brush',
+  'felt-tip': 'felt-tip',
   marker: 'highlighter',
   fountain: 'fountain',
   highlight: 'highlighter',

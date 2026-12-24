@@ -37,7 +37,7 @@ import { QuickControlCenter, type QuickControlCenterProps } from '@/components/q
 import { MAIN_TOOLBAR_CATALOG, type MainToolbarItem } from '@/components/main-toolbar-customizer';
 import type { QuickColorOpacities } from '@/lib/quick-colors';
 import { RADIAL_MODERN_3D_ASSET_NAMES, radialModern3DIconIsMirrored } from '@/lib/radial-modern-3d-assets';
-import { floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
+import { drawingTipIconId, floatingBar3DIconUrl } from '@/lib/floating-bar-3d-assets';
 import { nextRadialOpenLevel, radialNearScreenEdge, type RadialOpenLevel } from '@/lib/radial-open-level';
 import {
   matepadArcPathForRange, matepadArcRadiusForVisibleCount, matepadArcVisibleLayout, matepadRadialCanvasSize,
@@ -1993,12 +1993,9 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
   const ShapeIcon = SHAPE_META[p.shape].icon;
   const BrushI = BRUSH_META[p.brush].icon;
   const MarkerIcon = BRUSH_META.marker.icon;
-  const barPenIconId = p.brush === 'fountain' ? 'fountain'
-    : p.brush === 'brush' ? 'brush'
-      : p.brush === 'felt-tip' ? 'felt-tip'
-        : p.brush === 'marker' ? 'marker' : 'pen';
+  const barPenIconId = drawingTipIconId(p.brush);
   const floatingBarIcon = (id: string, fallback: ReactNode) => {
-    if (p.presentation.floatingBarIconStyle !== 'modern3d' || id === 'brush' || id === 'felt-tip') return fallback;
+    if (p.presentation.floatingBarIconStyle !== 'modern3d') return fallback;
     return <img src={floatingBar3DIconUrl(id)} alt="" aria-hidden="true" draggable={false} className="floating-bar-3d-icon" />;
   };
   const widthLabel = (width: number) => Number.isInteger(width) ? String(width) : String(Number(width.toFixed(1)));
@@ -3969,9 +3966,8 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
     ? SHAPE_META[p.tool as ShapeTool].icon
     : p.tool === 'pen' || p.tool === 'pencil' ? BRUSH_META[p.brush].icon : TOOL_META[p.tool as ToolbarItem].icon;
   const centerToolTint = radialIconTint(p.tool, p.presentation.theme);
-  const centerToolIconId = isShape ? `shape-${p.shape}` : p.tool === 'pen'
-    ? (p.brush === 'fountain' ? 'fountain' : 'pen')
-    : p.tool === 'pencil' ? 'pencil' : p.tool;
+  const centerToolIconId = isShape ? `shape-${p.shape}`
+    : p.tool === 'pen' || p.tool === 'pencil' ? drawingTipIconId(p.brush) : p.tool;
   const centerToolLabel = isShape
     ? t(SHAPE_META[p.tool as ShapeTool].ar, SHAPE_META[p.tool as ShapeTool].en)
     : p.tool === 'pen' || p.tool === 'pencil' ? t(BRUSH_META[p.brush].ar, BRUSH_META[p.brush].en)
@@ -3979,6 +3975,17 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
   const centerToolArtwork = radialIconVisual(centerToolIconId,
     <CenterToolIcon aria-hidden="true" className={cn('size-4', isModern3D && 'size-5')} style={{ color: centerToolTint }} />,
     isModern3D ? 13 : 16);
+  const radialToolSample = isModern3D && (p.tool === 'pen' || p.tool === 'pencil')
+    ? <span
+      data-testid="radial-current-tool-sample"
+      aria-hidden="true"
+      className="radial-current-tool-sample absolute"
+      style={{
+        backgroundColor: activeRadialColor,
+        height: `${Number.isFinite(p.preciseWidth) ? Math.max(1.5, Math.min(3.5, p.preciseWidth)) : 2}px`,
+      }}
+    />
+    : null;
   const triggerRadialRipple = (level: 1 | 2) => {
     if (animationMs <= 0 || p.presentation.matepadArcOpenAnimation !== 'ripple') return;
     setRadialRippleLevel(level);
@@ -5110,6 +5117,7 @@ function RadialToolbar({ p, rootRef, pos, drag, fly, setFly, onGripDown, onGripM
                 <span aria-hidden="true" className="radial-c-center-tool-icon absolute grid size-7 place-items-center">
                   {centerToolArtwork}
                 </span>
+                {radialToolSample}
                 <X aria-hidden="true" className="radial-c-center-x absolute size-4" />
                 {!isModern3D && <span aria-hidden="true" data-testid="radial-current-color"
                   className="radial-current-color-swatch absolute" style={{ backgroundColor: activeRadialColor }} />}

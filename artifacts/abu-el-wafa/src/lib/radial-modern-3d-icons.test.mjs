@@ -7,8 +7,8 @@ const appRoot = resolve(import.meta.dirname, '../..');
 const iconDirectory = resolve(appRoot, 'src/assets/radial-modern-3d');
 
 const expectedAssets = [
-  'angle', 'calculator', 'circle', 'color-edit', 'ellipse', 'eraser',
-  'eye-closed', 'eye-open', 'files', 'fountain', 'hand', 'highlighter',
+  'angle', 'brush', 'calculator', 'circle', 'color-edit', 'ellipse', 'eraser',
+  'eye-closed', 'eye-open', 'felt-tip', 'files', 'fountain', 'hand', 'highlighter',
   'history-arrow', 'line', 'more-dots', 'page-arrow', 'pen', 'pencil',
   'pointer', 'rectangle', 'select', 'shape-arrow', 'shapes', 'sliders',
   'teacher-tools', 'text', 'whiteboard',
@@ -22,6 +22,12 @@ test('Modern 3D radial actions resolve to locally bundled icon assets', async ()
   assert.match(registry, /import\s+\w+\s+from '\.\.\/assets\/radial-modern-3d\/[^']+\.png\?url'/);
   for (const name of expectedAssets) {
     assert.ok(registry.includes(`/radial-modern-3d/${name}?url'`), `missing static local import for ${name}`);
+  }
+  for (const name of ['brush.png', 'felt-tip.png']) {
+    const png = await readFile(resolve(iconDirectory, name));
+    assert.equal(png.readUInt32BE(16), 256, `${name} width`);
+    assert.equal(png.readUInt32BE(20), 256, `${name} height`);
+    assert.equal(png[25], 6, `${name} must keep a transparent RGBA channel`);
   }
 });
 
@@ -53,6 +59,8 @@ test('3D images replace only Huawei radial icons and keep their layout handlers 
   assert.match(toolbar, /data-radial-modern-icon=\{id\}/);
   assert.match(toolbar, /radialIconVisual\(entry\.id/);
   assert.match(toolbar, /radialIconVisual\(centerToolIconId/);
+  assert.match(toolbar, /p\.tool === 'pen' \|\| p\.tool === 'pencil' \? drawingTipIconId\(p\.brush\)/);
+  assert.match(toolbar, /data-testid="radial-current-tool-sample"/);
   assert.match(toolbar, /entry\.onClick\(\);\s*closeAfterSelection\(\)/);
   assert.match(toolbar, /const isModern3D = isMate && p\.presentation\.radialIconStyle === 'modern3d'/);
   assert.match(toolbar, /const iconSize = Math\.round\(size \* 1\.75\)/);
@@ -85,6 +93,11 @@ test('Huawei Modern 3D radial reuses Floating Bar artwork and safely covers shap
   assert.match(toolbar, /src=\{floatingBar3DIconUrl\(id\)\}/);
   assert.match(floatingAssets, /shapes:\s*shapeLibraryUrl/);
   assert.match(floatingAssets, /laser: laserPenUrl/);
+  assert.match(floatingAssets, /case 'felt-tip':[\s\S]*?case 'brush':[\s\S]*?return brush/);
+  assert.match(radialAssets, /brush: brushUrl/);
+  assert.match(radialAssets, /'felt-tip': feltTipUrl/);
+  assert.match(radialAssets, /brush: 'brush'/);
+  assert.match(radialAssets, /'felt-tip': 'felt-tip'/);
   assert.match(radialAssets, /'shape-triangle': 'shapes'/);
   assert.match(radialAssets, /'shape-polygon': 'shapes'/);
   assert.match(radialAssets, /assetNameByIconId\[id as RadialModern3DIconId\] \?\? 'shapes'/);

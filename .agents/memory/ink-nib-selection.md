@@ -8,3 +8,9 @@ Switching tools must not silently replace the user's selected ink or pencil tip,
 **Why:** A shared current-tool value or size level can make one tool overwrite another tool's choices, even when the style data itself is stored separately.
 
 **How to apply:** Store ink and pencil tip/preset choices independently, derive quick-size selection from the active tool's saved width, and verify the shared floating toolbar, overlay, radial, and document/input-profile persistence paths.
+
+Keep the selected tip indicator consistent between the collapsed Floating Bar and Huawei Radial. In Modern 3D mode, use one shared brush-tip icon mapping and matching bundled artwork for ballpoint, fountain, brush, felt-tip, and pencil; include the active color/width sample where the center control has room.
+
+**Why:** The user approved a single visual language and wants brush and felt-tip selections to remain identifiable in both toolbar layouts.
+
+**How to apply:** Derive both controls from the active document/input profile without changing its saved tool settings; keep classic icon styling intact when Modern 3D is not selected.
