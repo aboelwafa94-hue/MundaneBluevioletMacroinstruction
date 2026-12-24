@@ -4,8 +4,7 @@
   "description": "enables the default permissions",
   "windows": [
     "main",
-    "system-control-bar",
-    "external-pdf"
+    "system-control-bar"
   ],
   "permissions": [
     "core:default",

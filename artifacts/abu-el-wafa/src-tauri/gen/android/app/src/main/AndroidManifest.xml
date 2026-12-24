@@ -45,15 +45,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".ExternalPdfActivity"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-            android:launchMode="singleTask"
-            android:taskAffinity="${applicationId}.external-pdf"
-            android:label="@string/main_activity_title"
-            android:theme="@style/Theme.abu_el_wafa_launch"
-            android:exported="false" />
-
         <!-- Scientific Browser: separate screen, not exported. -->
         <activity
             android:name=".SciBrowserActivity"

@@ -57,10 +57,18 @@ open class MainActivity : TauriActivity() {
     }
   }
 
-  /** Tauri reads incoming PDF intents; the frontend opens those files in the dedicated external-PDF task. */
+  /** Keep externally shared PDFs in the main app task on older Android package managers. */
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    if (intent.action == Intent.ACTION_VIEW) bringTaskToFront()
+  }
+
+  private fun bringTaskToFront() {
+    runCatching {
+      val manager = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+      manager?.appTasks?.firstOrNull()?.moveToFront()
+    }.onFailure { Log.w("AEW_INTENT", "could not bring task to front: ${it.javaClass.simpleName}") }
   }
 
   /** Scientific Browser bridge: attached to the app's own local pages only. */
