@@ -10777,7 +10777,9 @@ function Workspace({
           </div>
         </div>
 
-        {visibleMainToolbarItems.includes('page-nav') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('page-nav') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
+        {visibleMainToolbarItems.includes('page-nav') && !floatingViewControlsEnabled
+          && !(mainToolbarToggleAvailable && mainToolbarDrawerStage > 0)
+          && <div style={{ order: visibleMainToolbarItems.indexOf('page-nav') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5" role="navigation" aria-label={t('التنقل بين الصفحات', 'Page navigation')}>
           <IconBtn testId="button-prev-page" label={t('الصفحة السابقة', 'Previous page') + hint('prevPage')} onClick={() => stepPage(-1)} disabled={!canGoPrevious}><ChevronRight className="size-4" /></IconBtn>
           <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(pageInput, 10); if (!Number.isNaN(n)) goPage(n); else setPageInput(String(page)); (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.blur(); }} className="flex items-center gap-0.5 text-xs font-mono-num">
             <PageNumberInput testId="input-page-number" label={t('رقم الصفحة', 'Page number')}

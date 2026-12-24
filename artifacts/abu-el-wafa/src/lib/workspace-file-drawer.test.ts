@@ -404,6 +404,15 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /isInwardEdgeSwipe\(active\.edge, dx, dy, tuning\.triggerDistance, tuning\.horizontalDominance\)/);
 });
 
+test('file-tools drawer hides the duplicate page-navigation group while retaining the regular toolbar control', async () => {
+  const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+  assert.match(
+    workspace,
+    /visibleMainToolbarItems\.includes\('page-nav'\) && !floatingViewControlsEnabled\s*&& !\(mainToolbarToggleAvailable && mainToolbarDrawerStage > 0\)\s*&& <div[^>]*role="navigation" aria-label=\{t\('التنقل بين الصفحات', 'Page navigation'\)\}/,
+  );
+  assert.match(workspace, /data-testid="fullscreen-page-counter"/);
+});
+
 test('whiteboard view does not wait for a document canvas and stable viewport sizes do not churn layout', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /const documentSurfaceReady = !!meta && viewReady\s*&& \(layer === 'board' \|\| meta\.kind === 'note' \|\| renderedPageDocId === docId\)/);
