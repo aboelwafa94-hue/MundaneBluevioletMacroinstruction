@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   clampToolbarToBounds,
+  expandCompactToolbarOnStartup,
   mapToolbarDragOffset,
   normalizeToolbarPosition,
   resolveToolbarDragDrop,
@@ -49,6 +50,15 @@ test('dropping a Floating Bar on an edge expands it, while free floating can sta
   }
   assert.equal(shouldExpandFloatingBarAfterDrop('compact', 'float'), false);
   assert.equal(shouldExpandFloatingBarAfterDrop('matepad', 'left'), false);
+});
+
+test('restoring the compact Floating Bar on app startup opens its saved collapsed state', () => {
+  assert.deepEqual(expandCompactToolbarOnStartup({
+    style: 'compact', collapsed: true, dock: 'float',
+  }), { style: 'compact', collapsed: false, dock: 'float' });
+  assert.deepEqual(expandCompactToolbarOnStartup({
+    style: 'matepad', collapsed: true, dock: 'top',
+  }), { style: 'matepad', collapsed: true, dock: 'top' });
 });
 
 test('default toolbar remains centered until the user moves it', () => {

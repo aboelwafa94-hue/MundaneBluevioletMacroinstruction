@@ -31,6 +31,12 @@ export function shouldExpandFloatingBarAfterDrop(style: string, dock: ToolbarDoc
   return style === 'compact' && dock !== 'float';
 }
 
+export function expandCompactToolbarOnStartup<T extends { style: string; collapsed: boolean }>(
+  state: T,
+): Omit<T, 'collapsed'> & { collapsed: boolean } {
+  return state.style === 'compact' ? { ...state, collapsed: false } : state;
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), Math.max(min, max));
 }

@@ -267,7 +267,7 @@ import {
 } from '@/lib/page-settings';
 import { pdfBookPageWindow } from '@/lib/pdf-book-mode';
 import { DEFAULT_SMART_DOCK, normalizeSmartDock, SMART_DOCK_KEY, type SmartDockConfig } from '@/lib/smart-dock-settings';
-import { normalizeToolbarPosition } from '@/lib/toolbar-position';
+import { expandCompactToolbarOnStartup, normalizeToolbarPosition } from '@/lib/toolbar-position';
 import { scientificLibraryHref, SCIENTIFIC_LIBRARY_SHORTCUT_KEY } from '@/lib/scientific-library-navigation';
 import {
   nextFullscreenPageControlsLevel, nextReaderControlsVisibility, normalizeFullscreenPageControlsLevel,
@@ -4630,8 +4630,9 @@ function Workspace({
   }, [androidAutoInputRouting, prefs.tool]);
   const [tb, setTb] = useState<ToolbarState>(() => {
     const saved = readJSON<Partial<ToolbarState>>(TB_KEY, {});
-    return { ...DEFAULT_TOOLBAR, ...saved, ...normalizeToolbarPosition(saved) };
+    return expandCompactToolbarOnStartup({ ...DEFAULT_TOOLBAR, ...saved, ...normalizeToolbarPosition(saved) });
   });
+  const hasRestoredToolbarForOwnerRef = useRef(false);
   const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && !tb.hidden;
   const mainToolbarVisible = !mainToolbarToggleAvailable || mainToolbarExpanded;
   const applyMainToolbarDrawerStage = useCallback((stage: number) => {
@@ -4720,7 +4721,11 @@ function Workspace({
   useLayoutEffect(() => {
     if (!shortcutOwner) return;
     const savedToolbar = readJSON<Partial<ToolbarState>>(TB_KEY, {});
-    setTb({ ...DEFAULT_TOOLBAR, ...savedToolbar, ...normalizeToolbarPosition(savedToolbar) });
+    const restoredToolbar = { ...DEFAULT_TOOLBAR, ...savedToolbar, ...normalizeToolbarPosition(savedToolbar) };
+    setTb(hasRestoredToolbarForOwnerRef.current
+      ? restoredToolbar
+      : expandCompactToolbarOnStartup(restoredToolbar));
+    hasRestoredToolbarForOwnerRef.current = true;
     setToolbarPresentation(normalizeToolbarPresentation(readJSON<Partial<ToolbarPresentation>>(TB_PRESENTATION_KEY, DEFAULT_TOOLBAR_PRESENTATION)));
     setSmartDockState(normalizeSmartDock(readJSON<Partial<SmartDockConfig>>(SMART_DOCK_KEY, DEFAULT_SMART_DOCK)));
   }, [shortcutOwner]);

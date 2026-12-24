@@ -33,6 +33,12 @@ When a top-docked bar's tools initially appear clipped but show after dragging, 
 
 **How to apply:** Keep the initial measurement, subtree insertion observation, and position-transition remeasurement together; do not require the user to drag the toolbar to trigger a correct layout.
 
+On app startup, restore a compact Floating Bar expanded even if its prior session ended collapsed. Preserve collapsing and auto-collapse choices during the current session; do not apply this reset to MatePad Radial or other toolbar styles.
+
+**Why:** The user expects the Floating Bar's full tool row to be available when reopening the workspace, rather than starting with only its compact collapsed controls.
+
+**How to apply:** Override only the restored `collapsed` flag for compact style during the initial load; keep saved dock, position, hidden state, and other toolbar styles unchanged.
+
 ## Huawei-style radial appearance
 
 For the preferred radial layout, closely follow the user's reference: a compact dark charcoal C-shaped ring open to the right, evenly spaced light icons, one colored swatch at the upper-right end, and a small circular center control for close/drag. Keep it as real interactive UI, not a static image.
