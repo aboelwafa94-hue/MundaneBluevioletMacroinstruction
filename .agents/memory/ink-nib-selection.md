@@ -20,3 +20,9 @@ The Floating Bar's three quick-width choices should preview short, gently wavy s
 **Why:** The user prefers a small realistic ink-like sample over a straight mark or dot while still comparing the three widths at a glance.
 
 **How to apply:** Render a single subtle wave in the current tool color, preserve the actual saved width on selection, and keep very thin samples visible without changing their effective drawing values.
+
+For the active quick-width choice, use only the soft light-blue background; remove the gold outer outline and halo.
+
+**Why:** The user approved the blue fill as sufficient and found the double gold emphasis too strong.
+
+**How to apply:** Keep the active label and wave legible, but do not add a gold border, inset stripe, or ring to quick-width buttons.

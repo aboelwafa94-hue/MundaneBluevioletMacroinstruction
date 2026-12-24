@@ -338,12 +338,13 @@ test('Floating Bar dividers can be added, reordered, removed, and rendered', () 
   assert.match(settingsCenter, /separator1: 'فاصل ١'/);
 });
 
-test('Floating Bar previews quick width with a wavy stroke and marks only the active sample', () => {
+test('Floating Bar previews quick width with a wavy stroke and blue-only active state', () => {
   assert.match(component, /data-testid=\{`quick-width-\$\{lv\}`\}[^]*?className="floating-bar-width-choice/s);
   assert.match(component, /className="floating-bar-width-sample rounded-full" aria-hidden="true"[^]*?<svg viewBox="0 0 28 18" width="28" height="18">[^]*?<path[^]*?stroke=\{p\.color\}[^]*?strokeWidth=\{Math\.max\(1\.5, Math\.min\(8, p\.widths\[lv\]\)\)\}/s);
   assert.doesNotMatch(component, /floating-bar-width-dot/);
   assert.doesNotMatch(component, /p\.level === lv && 'bg-secondary ring-1 ring-\[hsl\(var\(--gold\)\)\]'/);
-  assert.match(styles, /\.floating-bar-width-choice\[aria-pressed="true"\] \.floating-bar-width-sample\s*\{[^}]*0 0 0 3px hsl\(var\(--gold\)\)/s);
+  assert.match(styles, /\.floating-bar-width-choice\[aria-pressed="true"\] \.floating-bar-width-sample\s*\{\s*box-shadow:\s*none;\s*\}/);
+  assert.match(styles, /\.floating-bar-width-choice\[aria-pressed="true"\]\s*\{\s*border-color:\s*transparent;\s*background:\s*hsl\(var\(--petrol\) \/ \.16\);\s*box-shadow:\s*none;\s*\}/);
 });
 
 test('Floating Bar quick widths select first and open editing from the selected size', () => {

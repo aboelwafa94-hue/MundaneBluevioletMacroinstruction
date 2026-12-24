@@ -3425,7 +3425,7 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     stroke-width var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
 }
 .floating-bar-width-choice[aria-pressed="true"] .floating-bar-width-sample {
-  box-shadow: 0 0 0 1px hsl(0 0% 100% / .92), 0 0 0 3px hsl(var(--gold));
+  box-shadow: none;
 }
 .floating-bar-width-choice[aria-pressed="true"] .floating-bar-width-label {
   color: hsl(var(--petrol));
@@ -3597,9 +3597,9 @@ button[aria-pressed="true"] > svg.annotation-tool-icon {
     filter var(--toolbar-motion-duration, var(--studio-motion-normal)) var(--studio-motion-ease);
 }
 .floating-bar-width-choice[aria-pressed="true"] {
-  border-color: hsl(var(--gold) / .72);
+  border-color: transparent;
   background: hsl(var(--petrol) / .16);
-  box-shadow: inset 0 -2px 0 hsl(var(--gold) / .8);
+  box-shadow: none;
 }
 .toolbar-quick-color-slot[aria-pressed="true"] {
   transform: scale(1.08);
