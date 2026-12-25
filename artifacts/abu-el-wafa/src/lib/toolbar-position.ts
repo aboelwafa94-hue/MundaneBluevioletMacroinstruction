@@ -31,7 +31,7 @@ export function shouldExpandFloatingBarAfterDrop(style: string, dock: ToolbarDoc
   return style === 'compact' && dock !== 'float';
 }
 
-export function expandCompactToolbarOnStartup<T extends { style: string; collapsed: boolean }>(
+export function expandCompactToolbarForNormalView<T extends { style: string; collapsed: boolean }>(
   state: T,
 ): Omit<T, 'collapsed'> & { collapsed: boolean } {
   return state.style === 'compact' ? { ...state, collapsed: false } : state;

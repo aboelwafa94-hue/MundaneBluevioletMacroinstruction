@@ -33,11 +33,11 @@ When a top-docked bar's tools initially appear clipped but show after dragging, 
 
 **How to apply:** Keep the initial measurement, subtree insertion observation, and position-transition remeasurement together; do not require the user to drag the toolbar to trigger a correct layout.
 
-On app startup, restore a compact Floating Bar expanded even if its prior session ended collapsed. Preserve collapsing and auto-collapse choices during the current session; do not apply this reset to MatePad Radial or other toolbar styles.
+In normal view, restore a compact Floating Bar expanded even if its saved state was collapsed or fullscreen was just exited. Preserve its selected tools, order, dock, and position; do not apply this reset to MatePad Radial or other toolbar styles.
 
-**Why:** The user expects the Floating Bar's full tool row to be available when reopening the workspace, rather than starting with only its compact collapsed controls.
+**Why:** The user expects the normal reader view to retain the hand and laser controls and show the rest of the Floating Bar tools, matching fullscreen rather than restoring only the compact controls.
 
-**How to apply:** Override only the restored `collapsed` flag for compact style during the initial load; keep saved dock, position, hidden state, and other toolbar styles unchanged.
+**How to apply:** Override only the restored `collapsed` flag for compact style when normal view starts, regains toolbar ownership, or returns from fullscreen. Keep saved tools, order, dock, position, hidden state, and other toolbar styles unchanged.
 
 ## Huawei-style radial appearance
 
