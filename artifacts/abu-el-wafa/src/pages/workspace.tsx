@@ -4203,7 +4203,7 @@ function Workspace({
       getScrollDirection: () => scrollDirectionRef.current,
       getRotation: (pageNumber) => pageRotationForPage(pageSettings, pageNumber),
     });
-  }, [docId, meta?.kind, pageSettings, pdf]);
+  }, [docId, meta?.kind, page, pageSettings, pdf]);
   const adaptivePrefetchAheadRef = useRef(0);
   const recentPdfPageHistoryRef = useRef<{ docId: string; pages: number[] }>({ docId, pages: [] });
   const scrollPadResetRef = useRef<number | null>(null);

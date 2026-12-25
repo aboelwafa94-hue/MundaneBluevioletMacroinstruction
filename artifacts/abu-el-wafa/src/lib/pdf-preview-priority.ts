@@ -18,3 +18,21 @@ export function pdfPreviewPriorityOrder(
   }
   return result;
 }
+
+export function pdfQualityPreviewPriorityOrder(
+  currentPage: number,
+  direction: -1 | 1,
+  pageCount: number,
+): number[] {
+  if (!Number.isInteger(pageCount) || pageCount < 1) return [];
+  const current = Math.min(pageCount, Math.max(1, Math.floor(currentPage)));
+  return [
+    current,
+    current + direction,
+    current + direction * 2,
+    current - direction,
+    current - direction * 2,
+  ].filter((page, index, pages) =>
+    page >= 1 && page <= pageCount && pages.indexOf(page) === index,
+  ).slice(0, 3);
+}

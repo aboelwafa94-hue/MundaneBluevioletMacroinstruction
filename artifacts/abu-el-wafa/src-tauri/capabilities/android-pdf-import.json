@@ -11,21 +11,27 @@
       "identifier": "fs:allow-write-file",
       "allow": [
         { "path": "$APPLOCALDATA/pdf-page-previews" },
-        { "path": "$APPLOCALDATA/pdf-page-previews/**" }
+        { "path": "$APPLOCALDATA/pdf-page-previews/**" },
+        { "path": "$APPLOCALDATA/pdf-page-quality-previews" },
+        { "path": "$APPLOCALDATA/pdf-page-quality-previews/**" }
       ]
     },
     {
       "identifier": "fs:allow-mkdir",
       "allow": [
         { "path": "$APPLOCALDATA/pdf-page-previews" },
-        { "path": "$APPLOCALDATA/pdf-page-previews/**" }
+        { "path": "$APPLOCALDATA/pdf-page-previews/**" },
+        { "path": "$APPLOCALDATA/pdf-page-quality-previews" },
+        { "path": "$APPLOCALDATA/pdf-page-quality-previews/**" }
       ]
     },
     {
       "identifier": "fs:allow-remove",
       "allow": [
         { "path": "$APPLOCALDATA/pdf-page-previews" },
-        { "path": "$APPLOCALDATA/pdf-page-previews/**" }
+        { "path": "$APPLOCALDATA/pdf-page-previews/**" },
+        { "path": "$APPLOCALDATA/pdf-page-quality-previews" },
+        { "path": "$APPLOCALDATA/pdf-page-quality-previews/**" }
       ]
     }
   ]

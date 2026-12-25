@@ -2,7 +2,7 @@ import { registerPdfCacheInvalidator } from './pdf-cache-events';
 import { isAndroidTauriRuntime } from './pdf-runtime-diagnostics';
 
 export const PDF_DISK_PREVIEW_MAX_WIDTH = 160;
-export const PDF_PREVIEW_DISK_BUDGET_BYTES = 10 * 1024 * 1024 * 1024;
+export const PDF_PREVIEW_DISK_BUDGET_BYTES = 9 * 1024 * 1024 * 1024;
 
 const PREVIEW_ROOT = 'pdf-page-previews';
 const MANIFEST_PATH = `${PREVIEW_ROOT}/manifest.json`;
@@ -332,6 +332,19 @@ export async function persistPdfPreviewCanvas(input: {
     canvas.width = 0;
     canvas.height = 0;
   }
+}
+
+export async function enforcePdfPreviewDiskBudget(): Promise<void> {
+  if (!isAndroidTauriRuntime()) return;
+  await serialized(async () => {
+    const fs = await getFs();
+    if (!fs) return;
+    const current = await loadManifest(fs);
+    const totalBytes = current.entries.reduce((sum, entry) => sum + entry.bytes, 0);
+    if (totalBytes <= PDF_PREVIEW_DISK_BUDGET_BYTES) return;
+    await trimDiskCache(fs, current, '');
+    await saveManifest(fs, current);
+  });
 }
 
 export async function clearPersistentPdfPreviewCache(docId?: string): Promise<void> {

@@ -4,7 +4,11 @@ import {
 } from './app-render-holds';
 import { isAndroidTauriRuntime } from './pdf-runtime-diagnostics';
 import { listPersistentPdfPreviewPages } from './pdf-preview-storage';
-import { pdfPreviewPriorityOrder } from './pdf-preview-priority';
+import { pdfPreviewPriorityOrder, pdfQualityPreviewPriorityOrder } from './pdf-preview-priority';
+import {
+  listPersistentPdfQualityPreviewPages,
+  setPersistentPdfQualityPreviewWindow,
+} from './pdf-quality-preview-storage';
 import type { PDFDocumentProxy } from './pdf';
 
 const RETRY_DELAY_MS = 180;
@@ -90,15 +94,22 @@ export function startAndroidPdfPreviewIndexing(input: {
   if (!isAndroidTauriRuntime() || input.pdf.numPages < 1) return () => undefined;
   const controller = new AbortController();
   const ready = new Set<number>();
+  const qualityReady = new Set<number>();
   let sequentialCursor = 1;
 
   const run = async () => {
-    const stored = await listPersistentPdfPreviewPages(
-      input.docId,
+    const qualityWindow = () => pdfQualityPreviewPriorityOrder(
+      input.getCurrentPage(),
+      input.getScrollDirection(),
       input.pdf.numPages,
-      input.getRotation,
     );
+    setPersistentPdfQualityPreviewWindow(input.docId, qualityWindow());
+    const [stored, storedQuality] = await Promise.all([
+      listPersistentPdfPreviewPages(input.docId, input.pdf.numPages, input.getRotation),
+      listPersistentPdfQualityPreviewPages(input.docId, input.pdf.numPages, input.getRotation),
+    ]);
     stored.forEach((pageNumber) => ready.add(pageNumber));
+    storedQuality.forEach((pageNumber) => qualityReady.add(pageNumber));
 
     while (!controller.signal.aborted) {
       if (renderIsHeld()) {
@@ -110,6 +121,25 @@ export function startAndroidPdfPreviewIndexing(input: {
       // slice so bulk preview generation cannot contend with settled rasters.
       await waitForPreviewIdleSlot(controller.signal);
       if (controller.signal.aborted || renderIsHeld()) continue;
+
+      const currentQualityWindow = qualityWindow();
+      setPersistentPdfQualityPreviewWindow(input.docId, currentQualityWindow);
+      const nextQualityPage = currentQualityWindow.find((pageNumber) => !qualityReady.has(pageNumber));
+      if (nextQualityPage !== undefined) {
+        const rendered = await renderAndroidIndexedPdfPreview({
+          pdf: input.pdf,
+          docId: input.docId,
+          pageNumber: nextQualityPage,
+          rotation: input.getRotation(nextQualityPage),
+          signal: controller.signal,
+          qualityPreview: true,
+        });
+        if (rendered) {
+          qualityReady.add(nextQualityPage);
+          ready.add(nextQualityPage);
+        } else await abortableDelay(controller.signal, RETRY_DELAY_MS);
+        continue;
+      }
 
       const priorityPages = pdfPreviewPriorityOrder(
         input.getCurrentPage(),
