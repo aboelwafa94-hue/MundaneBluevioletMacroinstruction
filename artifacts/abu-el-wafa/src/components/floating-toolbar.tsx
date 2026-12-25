@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type SVGProps } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BookOpen, Brush as BrushIcon, Circle, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Eye, GripVertical, Hand, Highlighter, Minus, MousePointer2, Move, MoveUpRight,
@@ -1146,7 +1146,7 @@ function AnimatedPageCount({ currentPage, totalPages, testId }: {
   );
 }
 
-export function FloatingToolbar(p: FloatingToolbarProps) {
+export const FloatingToolbar = memo(function FloatingToolbar(p: FloatingToolbarProps) {
   const { t } = useSettings();
   const allowWindowsPenFallback = !p.androidRuntime && /windows/i.test(navigator.userAgent);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -2828,7 +2828,7 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       <BrushStudioHost p={p} onCloseFlyout={() => setFly(null)} />
     </div>
   );
-}
+});
 
 function Flyout({
   children, style, label, theme, portal = false, anchorToTrigger = false, toolSettings = false, bare = false, onClose,

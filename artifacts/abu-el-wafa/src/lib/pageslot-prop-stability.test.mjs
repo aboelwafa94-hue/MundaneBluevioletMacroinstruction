@@ -4,6 +4,7 @@ import test from 'node:test';
 
 const src = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const annotationSrc = readFileSync(new URL('../components/annotation-layer.tsx', import.meta.url), 'utf8');
+const floatingToolbarSrc = readFileSync(new URL('../components/floating-toolbar.tsx', import.meta.url), 'utf8');
 
 // PageSlot is memo() without a custom comparator: a single unstable prop
 // re-renders every visible page on each scroll-driven Workspace commit.
@@ -53,4 +54,20 @@ test('callbacks passed to PageSlot do not depend on the live page state', () => 
 test('annotation callbacks keep saved shapes memoized during preview updates', () => {
   assert.match(annotationSrc, /const commitObjects = useCallback\(/, 'commitObjects must keep its reference during draft renders');
   assert.match(annotationSrc, /const onExamChoice = useCallback\(/, 'AnnShape must not receive a new exam callback on each draft frame');
+});
+
+test('Floating Toolbar skips scroll-only Workspace renders without keeping stale handlers', () => {
+  assert.match(floatingToolbarSrc, /export const FloatingToolbar = memo\(function FloatingToolbar\(/,
+    'FloatingToolbar must be memoized');
+  assert.match(src, /function useStableEventHandlers<T extends Record<string, StableEventHandler>>\(handlers: T\): T/);
+  assert.match(src, /handlersRef\.current = handlers;/, 'stable handlers must always call the latest Workspace state');
+
+  const start = src.indexOf('<FloatingToolbar');
+  const end = src.indexOf('/>', start);
+  assert.ok(start >= 0 && end > start, 'FloatingToolbar JSX must exist');
+  const toolbarProps = src.slice(start, end);
+  assert.doesNotMatch(toolbarProps, /on[A-Z]\w+=\{\s*\([^}]*=>/,
+    'inline callbacks would defeat memo and redraw the toolbar on scroll');
+  assert.match(toolbarProps, /quickControlCenterProps=\{quickControlCenterProps\}/,
+    'nested quick controls must receive a stable props object');
 });

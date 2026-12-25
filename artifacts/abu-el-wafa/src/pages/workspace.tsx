@@ -38,7 +38,7 @@ import { AdvicePresentationDialog } from '@/components/advice-presentation-dialo
 const StickerLibraryDialog = lazy(() => import('@/components/sticker-library-dialog'));
 import { InspirationFloatingButton } from '@/components/inspiration-floating-button';
 import { chooseAdviceForDisplay, rememberAdviceForDisplay, type AdviceItem } from '@/lib/advice-library';
-import { QuickControlCenter } from '@/components/quick-control-center';
+import { QuickControlCenter, type QuickControlCenterProps } from '@/components/quick-control-center';
 import { WorkspaceSettingsMenu } from '@/components/workspace-settings-menu';
 import { WorkspaceEdgeZones } from '@/components/workspace-edge-zones';
 import { PageSettingsPanel } from '@/components/page-settings-panel';
@@ -67,7 +67,8 @@ import { GeometryToolDrawToggle, GeometryToolOverlay, GeometryToolPanel, type Ge
 import { canLockGeometryTool, geometryLockChange } from '@/lib/geometry-tools.mjs';
 import { ExamQuestionDialog, TeacherToolsMenu, type ExamQuestionDraft, type TeacherAction } from '@/components/teacher-tools';
 import { TeacherSelectionOverlay } from '@/components/teacher-selection-overlay';
-import { ACTIONS, useActionHandlers, useRemote, type ActionId } from '@/lib/remote';
+import { ACTIONS, useActionHandlers, useRemote, type ActionId, type PointerStyle } from '@/lib/remote';
+import type { ScrollPreset } from '@/lib/scroll-settings';
 import { useCalculator } from '@/components/calculator';
 import { useFloatingBubble } from '@/components/floating-bubble-stack';
 import {
@@ -664,6 +665,23 @@ function WorkspaceToolbarPortal({ host, enabled, children }: {
 }) {
   if (!enabled) return <>{children}</>;
   return host ? createPortal(children, host) : null;
+}
+
+type StableEventHandler = (...args: any[]) => any;
+
+function useStableEventHandlers<T extends Record<string, StableEventHandler>>(handlers: T): T {
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+  const stableHandlersRef = useRef<Partial<T>>({});
+  for (const key of Object.keys(handlers) as Array<keyof T>) {
+    if (!stableHandlersRef.current[key]) {
+      stableHandlersRef.current[key] = ((...args: Parameters<T[typeof key]>) => {
+        const currentHandler = handlersRef.current[key] as StableEventHandler;
+        return currentHandler(...args);
+      }) as T[typeof key];
+    }
+  }
+  return stableHandlersRef.current as T;
 }
 
 interface Layout {
@@ -10801,6 +10819,101 @@ function Workspace({
     }
   };
 
+  const toolbarEvents = useStableEventHandlers({
+    onPaletteChange: (colors: string[]) => updateActiveColorPalette(colors),
+    onPreciseWidth: (width: number) => pickPreciseWidth(width),
+    onQuickColor: (color: string, opacity?: number) => pickQuickColor(color, opacity),
+    onShapeToolStyleChange: (shape: ShapeTool, patch: Partial<ShapeToolStyle>) => updateShapeToolStyle(shape, patch),
+    onApplyShapeStyleToAll: (style: ShapeToolStyle) => applyShapeStyleToAll(style),
+    onDrawingProfileChange: (id: DrawingProfileId, patch: Partial<DrawingToolProfile>) => updateDrawingProfile(id, patch),
+    onProfileQuickSize: (id: DrawingProfileId, index: number) => pickProfileQuickSize(id, index),
+    onProfilePreciseWidth: (id: DrawingProfileId, width: number) => pickProfilePreciseWidth(id, width),
+    onOpenBrushStudio: (family: BrushStudioFamily | 'all') => openBrushStudio(family),
+    onBrushStudioFamilyFilterChange: (family: BrushStudioFamily | 'all') => changeBrushStudioFamily(family),
+    onAddBrushStudioPreset: (preset: BrushStudioPreset) => addBrushStudio(preset),
+    onRemoveBrushStudioPreset: (preset: BrushStudioPreset) => removeBrushStudio(preset),
+    onMoveBrushStudioPreset: (preset: BrushStudioPreset, direction: -1 | 1) => moveBrushStudio(preset, direction),
+    onUseBrushStudioPreset: (preset: BrushStudioPreset) => useBrushStudioPreset(preset),
+    onPenPreset: (index: number) => choosePenPreset(index),
+    onBrush: (brush: Brush) => pickBrush(brush),
+    onColor: (color: string) => pickColor(color),
+    onPenColor: (color: string) => pickPenColor(color),
+    onLevel: (level: number) => pickLevel(level),
+    onMainToolbarAction: (item: MainToolbarItem) => invokeMainToolbarAction(item),
+    onHighlightOpacity: (opacity: number) => updateActiveDrawingProfile({ opacity }),
+    onPresentation: (next: ToolbarPresentation) => setToolbarPresentation({
+      ...next,
+      theme: next.theme === resolvedToolbarPresentation.theme ? toolbarPresentation.theme : next.theme,
+    }),
+    onOpenCustomizeToolbar: () => goSettings('toolbar-customize'),
+    onTeacherTools: () => {
+      stopPresenter();
+      setTeacherMenuOpen((open) => !open);
+    },
+    onHideBrushStudioPreset: (preset: BrushStudioPreset) => hideBrushStudio(preset, true),
+    onUnhideBrushStudioPreset: (preset: BrushStudioPreset) => hideBrushStudio(preset, false),
+    onEraserMode: (mode: EraserMode) => setPrefs((current) => ({ ...current, eraserMode: mode })),
+    onEraserOnlyHighlighter: (enabled: boolean) => setPrefs((current) => ({ ...current, eraserOnlyHighlighter: enabled })),
+    onEraserSensitivity: (value: number) => setPrefs((current) => ({ ...current, eraserSensitivity: value })),
+    onEraserPressureEnabled: (enabled: boolean) => setPrefs((current) => ({
+      ...current, eraserPressureEnabled: pressureCapability === 'available' && enabled,
+    })),
+    onClearCurrentPageAnnotations: () => setAnnotationClearPrompt('page'),
+    onClearAllDocumentAnnotations: () => setAnnotationClearPrompt(meta?.kind === 'pdf' ? 'pdf' : 'document'),
+    onRestoreDocumentAnnotations: () => {
+      if (meta?.kind === 'pdf') void restoreClearedPdfAnnotations();
+      else void restoreDocumentAnnotations();
+    },
+    onExportAnnotatedPdf: () => setPdfAnnotationExportOpen(true),
+    onShape: (shape: ShapeTool) => setTool(shape),
+    onPresenterStyle: (style: PointerStyle) => remote.setPresenter({ style }),
+    onPresenterSize: (size: number) => remote.setPresenter({ size }),
+    onPresenterColor: (color: string) => remote.setPresenter({ color }),
+    onPresenterTrailDuration: (seconds: number) => remote.setPresenter({ trailDurationSeconds: seconds }),
+    onToggleDot: () => remote.setPresenter({ visible: !dotVisible }),
+    onToggleGeometryTools: () => setGeometryPanelOpen((open) => !open),
+    onZoomIn: () => zoomBy(1.15),
+    onZoomOut: () => zoomBy(1 / 1.15),
+    onFitWidth: () => applyFitMode('width'),
+    onFitPage: () => applyFitMode('page'),
+    onOpenSettings: () => goSettings('shortcuts'),
+    onOpenPenSettings: () => goSettings('tact'),
+    onOpenToolbarSettings: () => goSettings('radial'),
+    onToggleFiles: () => setFilesOpen((open) => !open),
+    onToggleBoard: () => switchLayer(layer === 'board' ? 'page' : 'board'),
+    onTogglePreviousTool: () => {
+      const next = toggleToolPair(toolSelectionPairRef.current);
+      if (next.current !== prefs.tool) setTool(next.current);
+    },
+    onOpenStickerLibrary: () => setStickerLibraryOpen(true),
+    onOpenScrollSettings: () => goSettings('pdf'),
+    onNextPage: () => stepPage(1),
+    onPrevPage: () => stepPage(-1),
+    onHideToolbar: () => setTb((current) => ({ ...current, hidden: true })),
+    onScrollPreset: (preset: ScrollPreset) => setScrollSettings({ ...scrollSettings, preset }),
+    onPenSize: (level: number) => setPrefs((current) => ({ ...current, level })),
+    onToolbarOpacity: (opacity: number) => setToolbarPresentation((current) => ({ ...current, opacity })),
+  });
+  const quickControlCenterProps = useMemo<QuickControlCenterProps>(() => ({
+    inputMode,
+    onInputMode: switchInputMode,
+    scrollPreset: scrollSettings.preset,
+    onScrollPreset: toolbarEvents.onScrollPreset,
+    penSize: prefs.level,
+    onPenSize: toolbarEvents.onPenSize,
+    toolbarOpacity: toolbarPresentation.opacity,
+    onToolbarOpacity: toolbarEvents.onToolbarOpacity,
+    calculatorVisible: calc.open,
+    onToggleCalculator: calc.toggle,
+    laserVisible: presenterOn,
+    onToggleLaser: togglePresenter,
+    onOpenSettings: goSettings,
+  }), [
+    inputMode, switchInputMode, scrollSettings.preset, toolbarEvents.onScrollPreset,
+    prefs.level, toolbarEvents.onPenSize, toolbarPresentation.opacity, toolbarEvents.onToolbarOpacity,
+    calc.open, calc.toggle, presenterOn, togglePresenter, goSettings,
+  ]);
+
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#e8eaed]', embedded ? 'h-full' : 'h-[100dvh]')}>
       <input
@@ -12255,33 +12368,33 @@ function Workspace({
             shape={prefs.shape}
             color={activeColor}
             palette={palette}
-            onPaletteChange={updateActiveColorPalette}
+            onPaletteChange={toolbarEvents.onPaletteChange}
             level={activeQuickLevel}
             widths={widths}
             preciseWidth={preciseWidth}
             widthMin={widthMin}
             widthMax={widthMax}
-            onPreciseWidth={pickPreciseWidth}
+            onPreciseWidth={toolbarEvents.onPreciseWidth}
             quickColors={quickColors}
             onQuickColors={setQuickColors}
             quickColorOpacities={quickColorOpacities}
             onQuickColorOpacities={setQuickColorOpacities}
-            onQuickColor={pickQuickColor}
+            onQuickColor={toolbarEvents.onQuickColor}
             drawingProfile={drawingProfile}
             drawingProfiles={drawingToolSettings.profiles}
             shapeOpacity={prefs.shapeOpacity}
             textOpacity={prefs.textOpacity}
             shapeToolSettings={shapeToolSettings}
-            onShapeToolStyleChange={updateShapeToolStyle}
+            onShapeToolStyleChange={toolbarEvents.onShapeToolStyleChange}
             onSetShapeDefault={setShapeStyleAsDefault}
-            onApplyShapeStyleToAll={applyShapeStyleToAll}
-            onDrawingProfileChange={updateDrawingProfile}
-            onProfileQuickSize={pickProfileQuickSize}
-            onProfilePreciseWidth={pickProfilePreciseWidth}
+            onApplyShapeStyleToAll={toolbarEvents.onApplyShapeStyleToAll}
+            onDrawingProfileChange={toolbarEvents.onDrawingProfileChange}
+            onProfileQuickSize={toolbarEvents.onProfileQuickSize}
+            onProfilePreciseWidth={toolbarEvents.onProfilePreciseWidth}
             pressureCapability={pressureCapability}
             pressureModeEnabled={penSettings.pressureMode === 'auto' && (!androidAutoInputRouting || activeAndroidInputSource === 'stylus')}
             highlightOpacity={drawingProfile.opacity}
-            onHighlightOpacity={(opacity) => updateActiveDrawingProfile({ opacity })}
+            onHighlightOpacity={toolbarEvents.onHighlightOpacity}
             selCount={sel.ids.length}
             canUndo={canUndo}
             canRedo={canRedo}
@@ -12290,16 +12403,13 @@ function Workspace({
             state={tb}
             onState={setTb}
             presentation={resolvedToolbarPresentation}
-            onPresentation={(next) => setToolbarPresentation({ ...next, theme: next.theme === resolvedToolbarPresentation.theme ? toolbarPresentation.theme : next.theme })}
+            onPresentation={toolbarEvents.onPresentation}
             smartDock={smartDock}
             onSmartDock={setSmartDock}
-            onOpenCustomizeToolbar={() => goSettings('toolbar-customize')}
+            onOpenCustomizeToolbar={toolbarEvents.onOpenCustomizeToolbar}
             canUseTeacherTools={canAccessTeacherTools}
             teacherToolsActive={teacherMenuOpen || !!teacherSelectionMode}
-            onTeacherTools={() => {
-              stopPresenter();
-              setTeacherMenuOpen((open) => !open);
-            }}
+            onTeacherTools={toolbarEvents.onTeacherTools}
             penPresets={penPresets}
             activePenPreset={activePenPreset}
             brushStudioState={brushStudioState}
@@ -12307,46 +12417,41 @@ function Workspace({
             brushStudioFamilyFilter={brushStudioFamilyFilter}
             brushStudioSelectionId={brushStudioSelectionId}
             activeBrushPresetId={activeBrushPresetId}
-            onOpenBrushStudio={openBrushStudio}
+            onOpenBrushStudio={toolbarEvents.onOpenBrushStudio}
             onBrushStudioOpenChange={setBrushStudioOpen}
-            onBrushStudioFamilyFilterChange={changeBrushStudioFamily}
+            onBrushStudioFamilyFilterChange={toolbarEvents.onBrushStudioFamilyFilterChange}
             onBrushStudioActivePresetChange={setBrushStudioSelectionId}
-            onAddBrushStudioPreset={addBrushStudio}
-            onRemoveBrushStudioPreset={removeBrushStudio}
-            onHideBrushStudioPreset={(preset) => hideBrushStudio(preset, true)}
-            onUnhideBrushStudioPreset={(preset) => hideBrushStudio(preset, false)}
-            onMoveBrushStudioPreset={moveBrushStudio}
-            onUseBrushStudioPreset={useBrushStudioPreset}
+            onAddBrushStudioPreset={toolbarEvents.onAddBrushStudioPreset}
+            onRemoveBrushStudioPreset={toolbarEvents.onRemoveBrushStudioPreset}
+            onHideBrushStudioPreset={toolbarEvents.onHideBrushStudioPreset}
+            onUnhideBrushStudioPreset={toolbarEvents.onUnhideBrushStudioPreset}
+            onMoveBrushStudioPreset={toolbarEvents.onMoveBrushStudioPreset}
+            onUseBrushStudioPreset={toolbarEvents.onUseBrushStudioPreset}
             penColor={drawingToolSettings.profiles[prefs.brush].color}
-            onPenPreset={choosePenPreset}
+            onPenPreset={toolbarEvents.onPenPreset}
             eraserMode={prefs.eraserMode}
-            onEraserMode={(mode) => setPrefs((current) => ({ ...current, eraserMode: mode }))}
+            onEraserMode={toolbarEvents.onEraserMode}
             eraserOnlyHighlighter={prefs.eraserOnlyHighlighter}
-            onEraserOnlyHighlighter={(enabled) => setPrefs((current) => ({ ...current, eraserOnlyHighlighter: enabled }))}
+            onEraserOnlyHighlighter={toolbarEvents.onEraserOnlyHighlighter}
             eraserSensitivity={prefs.eraserSensitivity}
-            onEraserSensitivity={(value) => setPrefs((current) => ({ ...current, eraserSensitivity: value }))}
+            onEraserSensitivity={toolbarEvents.onEraserSensitivity}
             eraserPressureEnabled={prefs.eraserPressureEnabled}
             eraserPressureAvailable={pressureCapability === 'available'
               && (!androidAutoInputRouting || activeAndroidInputSource === 'stylus')}
-            onEraserPressureEnabled={(enabled) => setPrefs((current) => ({
-              ...current, eraserPressureEnabled: pressureCapability === 'available' && enabled,
-            }))}
+            onEraserPressureEnabled={toolbarEvents.onEraserPressureEnabled}
             canManageDocumentAnnotations={!!meta}
             hasDocumentAnnotationRecovery={meta?.kind === 'pdf' ? hasPdfRecovery : hasDocumentRecovery}
             canExportAnnotatedPdf={meta?.kind === 'pdf' && layer === 'page'}
-            onClearCurrentPageAnnotations={() => setAnnotationClearPrompt('page')}
-            onClearAllDocumentAnnotations={() => setAnnotationClearPrompt(meta?.kind === 'pdf' ? 'pdf' : 'document')}
-            onRestoreDocumentAnnotations={() => {
-              if (meta?.kind === 'pdf') void restoreClearedPdfAnnotations();
-              else void restoreDocumentAnnotations();
-            }}
-            onExportAnnotatedPdf={() => setPdfAnnotationExportOpen(true)}
+            onClearCurrentPageAnnotations={toolbarEvents.onClearCurrentPageAnnotations}
+            onClearAllDocumentAnnotations={toolbarEvents.onClearAllDocumentAnnotations}
+            onRestoreDocumentAnnotations={toolbarEvents.onRestoreDocumentAnnotations}
+            onExportAnnotatedPdf={toolbarEvents.onExportAnnotatedPdf}
             onTool={setTool}
-            onBrush={pickBrush}
-            onShape={(shape) => setTool(shape)}
-            onColor={pickColor}
-            onPenColor={pickPenColor}
-            onLevel={pickLevel}
+            onBrush={toolbarEvents.onBrush}
+            onShape={toolbarEvents.onShape}
+            onColor={toolbarEvents.onColor}
+            onPenColor={toolbarEvents.onPenColor}
+            onLevel={toolbarEvents.onLevel}
             onUndo={undo}
             onRedo={redo}
             onDelete={deleteSelected}
@@ -12358,64 +12463,47 @@ function Workspace({
             presenterSize={remote.presenter.size}
             presenterColor={remote.presenter.color}
             presenterTrailDurationSeconds={remote.presenter.trailDurationSeconds}
-            onPresenterStyle={(style) => remote.setPresenter({ style })}
-            onPresenterSize={(size) => remote.setPresenter({ size })}
-            onPresenterColor={(color) => remote.setPresenter({ color })}
-            onPresenterTrailDuration={(seconds) => remote.setPresenter({ trailDurationSeconds: seconds })}
+            onPresenterStyle={toolbarEvents.onPresenterStyle}
+            onPresenterSize={toolbarEvents.onPresenterSize}
+            onPresenterColor={toolbarEvents.onPresenterColor}
+            onPresenterTrailDuration={toolbarEvents.onPresenterTrailDuration}
             onTogglePresenter={togglePresenter}
-            onToggleDot={() => remote.setPresenter({ visible: !dotVisible })}
+            onToggleDot={toolbarEvents.onToggleDot}
             canUseGeometryTools={meta?.kind === 'pdf' && layer === 'page'}
             geometryToolsActive={geometryPanelOpen || !!geometryTools?.tool}
-            onToggleGeometryTools={() => setGeometryPanelOpen((open) => !open)}
+            onToggleGeometryTools={toolbarEvents.onToggleGeometryTools}
             fullscreen={isFs}
             onFullscreen={toggleFullscreen}
             zoomLabel={zoomLabel}
             fitMode={fit === 'width' || fit === 'page' ? fit : null}
             zoomLocked={zoomLocked}
             onToggleZoomLock={toggleZoomLock}
-            onZoomIn={() => zoomBy(1.15)}
-            onZoomOut={() => zoomBy(1 / 1.15)}
-            onFitWidth={() => applyFitMode('width')}
-            onFitPage={() => applyFitMode('page')}
-            onOpenSettings={() => goSettings('shortcuts')}
-            onOpenPenSettings={() => goSettings('tact')}
-            onOpenToolbarSettings={() => goSettings('radial')}
+            onZoomIn={toolbarEvents.onZoomIn}
+            onZoomOut={toolbarEvents.onZoomOut}
+            onFitWidth={toolbarEvents.onFitWidth}
+            onFitPage={toolbarEvents.onFitPage}
+            onOpenSettings={toolbarEvents.onOpenSettings}
+            onOpenPenSettings={toolbarEvents.onOpenPenSettings}
+            onOpenToolbarSettings={toolbarEvents.onOpenToolbarSettings}
             filesOpen={filesOpen}
-            onToggleFiles={() => setFilesOpen((v) => !v)}
+            onToggleFiles={toolbarEvents.onToggleFiles}
             calculatorOpen={calc.open}
             onToggleCalculator={calc.toggle}
-            onToggleBoard={() => switchLayer(layer === 'board' ? 'page' : 'board')}
-            onTogglePreviousTool={() => {
-              const next = toggleToolPair(toolSelectionPairRef.current);
-              if (next.current !== prefs.tool) setTool(next.current);
-            }}
+            onToggleBoard={toolbarEvents.onToggleBoard}
+            onTogglePreviousTool={toolbarEvents.onTogglePreviousTool}
             whiteboardOpen={layer === 'board'}
-            onMainToolbarAction={invokeMainToolbarAction}
-            onOpenStickerLibrary={() => setStickerLibraryOpen(true)}
+            onMainToolbarAction={toolbarEvents.onMainToolbarAction}
+            onOpenStickerLibrary={toolbarEvents.onOpenStickerLibrary}
             imageInsertBusy={imageInsertBusy}
-            quickControlCenterProps={{
-              inputMode,
-              onInputMode: switchInputMode,
-              scrollPreset: scrollSettings.preset,
-              onScrollPreset: (preset) => setScrollSettings({ ...scrollSettings, preset }),
-              penSize: prefs.level,
-              onPenSize: (level) => setPrefs((current) => ({ ...current, level })),
-              toolbarOpacity: toolbarPresentation.opacity,
-              onToolbarOpacity: (opacity) => setToolbarPresentation((current) => ({ ...current, opacity })),
-              calculatorVisible: calc.open,
-              onToggleCalculator: calc.toggle,
-              laserVisible: presenterOn,
-              onToggleLaser: togglePresenter,
-              onOpenSettings: goSettings,
-            }}
+            quickControlCenterProps={quickControlCenterProps}
             androidRuntime={androidAutoInputRouting}
             edgeHandleAvoidance={edgeHandleAvoidance}
-            onOpenScrollSettings={() => goSettings('pdf')}
+            onOpenScrollSettings={toolbarEvents.onOpenScrollSettings}
             currentPage={page}
             totalPages={pageCount}
-            onNextPage={() => stepPage(1)}
-            onPrevPage={() => stepPage(-1)}
-            onHideToolbar={() => setTb((current) => ({ ...current, hidden: true }))}
+            onNextPage={toolbarEvents.onNextPage}
+            onPrevPage={toolbarEvents.onPrevPage}
+            onHideToolbar={toolbarEvents.onHideToolbar}
           />
           </WorkspaceToolbarPortal>
         )}
