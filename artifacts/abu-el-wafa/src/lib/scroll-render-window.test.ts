@@ -146,6 +146,15 @@ test('Android motion coalesces visible-range work to one display-frame measureme
   assert.match(workspace, /shouldSyncVisibleRangeImmediately\(\s*androidAutoInputRouting,\s*androidDragRenderHoldRef\.current,\s*androidFlingRenderHoldRef\.current,/);
 });
 
+test('Android fling measures page visibility in the same frame as its scroll write', () => {
+  assert.match(workspace, /const handleAndroidFlingFrame = useCallback\(\(\) => androidFlingFrameMeasureRef\.current\(\), \[\]\)/);
+  assert.match(workspace, /androidFlingFrameMeasureRef\.current = measureAndroidFlingFrame/);
+  assert.match(workspace, /if \(androidAutoInputRouting && androidFlingRenderHoldRef\.current\) return;\s*if \(rafId\.current\) return;/);
+  assert.match(workspace, /handleAndroidFlingFrame,\s*\n\s*\);/);
+  const hook = readFileSync(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
+  assert.match(hook, /if \(androidTouchGlide && \(movedX \|\| movedY\)\) onAndroidFlingFrameRef\.current\?\.\(\)/);
+});
+
 test('Android scroll settling waits for active contact release before resuming background work', () => {
   const start = workspace.indexOf('const updatePdfRenderMotion = useCallback(');
   const end = workspace.indexOf('renderMotionUpdateRef.current = updatePdfRenderMotion', start);

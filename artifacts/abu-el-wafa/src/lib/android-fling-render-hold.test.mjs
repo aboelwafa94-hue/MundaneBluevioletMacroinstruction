@@ -78,7 +78,7 @@ test('PDF prefetch and render holds adapt to current motion', () => {
   assert.match(workspace, /adaptivePagePadding\(/);
   assert.match(workspace, /updatePdfRenderMotion\('scroll', fastScroll\)/);
   assert.doesNotMatch(workspace, /MAX_FLING_PREVIEW_AHEAD|ANDROID_FLING_PREVIEW_LOOKAHEAD_MS/);
-  assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*handlePinchZoomStateChange,\s*\);/);
+  assert.match(workspace, /horizontalPanLockedRef,\s*handleScrollMotionStateChange,\s*handlePinchZoomStateChange,\s*handleAndroidFlingFrame,\s*\);/);
   assert.match(workspace, /scrollMotionRenderHoldRef\.current = false;\s*androidDragRenderHoldRef\.current = false;\s*androidFlingRenderHoldRef\.current = false;\s*setPdfRenderHold\(false\);/);
   assert.match(workspace, /A still finger is not motion/);
 });

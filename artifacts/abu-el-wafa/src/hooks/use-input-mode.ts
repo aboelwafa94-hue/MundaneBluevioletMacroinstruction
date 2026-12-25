@@ -341,6 +341,7 @@ export function useInputMode(
   horizontalPanLockedRef?: { current: boolean },
   onScrollMotionStateChange?: (state: 'drag' | 'fling' | null) => void,
   onPinchZoomStateChange?: (active: boolean) => void,
+  onAndroidFlingFrame?: () => void,
 ) {
   const [mode, setMode] = useState<InputMode>(() => readJSON(KEY, { mode: 'scroll' }).mode === 'write' ? 'write' : 'scroll');
   const [androidInputPreferences, setAndroidInputPreferences] = useState<AndroidInputPreferences>(() => {
@@ -379,6 +380,8 @@ export function useInputMode(
   const lastFling = useRef<{ velocityX: number; velocityY: number; endedAt: number } | null>(null);
   const onScrollMotionStateChangeRef = useRef(onScrollMotionStateChange);
   onScrollMotionStateChangeRef.current = onScrollMotionStateChange;
+  const onAndroidFlingFrameRef = useRef(onAndroidFlingFrame);
+  onAndroidFlingFrameRef.current = onAndroidFlingFrame;
   const recentGestureBurst = useRef({ value: 0, at: 0 });
   const scrollSettingsRef = useRef<ScrollSettings>(scrollSettings);
   scrollSettingsRef.current = scrollSettings;
@@ -572,6 +575,7 @@ export function useInputMode(
       // flings move in visible steps.
       if (movedX) surface.scrollLeft = nextX;
       if (movedY) surface.scrollTop = nextY;
+      if (androidTouchGlide && (movedX || movedY)) onAndroidFlingFrameRef.current?.();
       active.velocityX = flingAxisVelocity(step.velocityX, step.deltaX, movedX, nextX, active.maxX);
       active.velocityY = flingAxisVelocity(step.velocityY, step.deltaY, movedY, nextY, active.maxY);
       active.lastAt = now;

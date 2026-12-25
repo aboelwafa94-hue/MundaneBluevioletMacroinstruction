@@ -3289,6 +3289,8 @@ function Workspace({
   const scrollMotionRenderHoldRef = useRef(false);
   const androidDragRenderHoldRef = useRef(false);
   const androidFlingRenderHoldRef = useRef(false);
+  const androidFlingFrameMeasureRef = useRef<() => void>(() => {});
+  const handleAndroidFlingFrame = useCallback(() => androidFlingFrameMeasureRef.current(), []);
   const renderHoldReleaseTimerRef = useRef<number | null>(null);
   const renderMotionUpdateRef = useRef<(state: 'drag' | 'fling' | 'scroll' | null) => void>(() => {});
   const handleScrollMotionStateChange = useCallback((state: 'drag' | 'fling' | null) => {
@@ -3325,6 +3327,7 @@ function Workspace({
     horizontalPanLockedRef,
     handleScrollMotionStateChange,
     handlePinchZoomStateChange,
+    handleAndroidFlingFrame,
   );
   const inputModeButtonPressed = androidAutoInputRouting ? androidFingerWritingEnabled : inputMode === 'write';
   // Edge tuck for the pen/hand toggle: near a side edge it hides half past the edge; a tap slides it out first.
@@ -6612,6 +6615,21 @@ function Workspace({
       setPage(cur + 1);
     }
   }, [activeTurnMode, androidAutoInputRouting, isPdfFullscreen, page, meta?.kind, requestPptxTransition, scheduleAndroidPdfVirtualizationCheck]);
+  const measureAndroidFlingFrame = useCallback(() => {
+    measure();
+    const el = containerRef.current;
+    const currentLayout = layoutRef.current;
+    if (!el || !currentLayout) return;
+    viewDataRef.current = {
+      ...viewDataRef.current,
+      scrollTop: el.scrollTop,
+      scrollLeft: el.scrollLeft,
+      ...(isPdfFullscreen
+        ? { anchorPage: page, anchorOffset: fullscreenAnchor.current.y }
+        : viewAnchor(currentLayout, el.scrollTop, el.scrollLeft)),
+    };
+  }, [isPdfFullscreen, measure, page]);
+  androidFlingFrameMeasureRef.current = measureAndroidFlingFrame;
   const syncVisibleRangeOnScroll = useCallback(() => {
     const el = containerRef.current, Lo = layoutRef.current;
     if (!el || !Lo || !Lo.tops.length) return;
@@ -6899,6 +6917,10 @@ function Workspace({
       }
     }
     scheduleViewSave();
+    // The Android fling loop already writes scroll position in this frame and
+    // calls measureAndroidFlingFrame immediately afterward. Avoid queuing a
+    // second animation-frame measurement from the resulting scroll event.
+    if (androidAutoInputRouting && androidFlingRenderHoldRef.current) return;
     if (rafId.current) return;
     rafId.current = requestAnimationFrame(() => {
       rafId.current = 0;
