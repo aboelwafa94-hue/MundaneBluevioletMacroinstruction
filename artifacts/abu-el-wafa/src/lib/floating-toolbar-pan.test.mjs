@@ -181,14 +181,14 @@ test('collapsed Floating Bar shows the selected pen tip and its color/width samp
   assert.match(styles, /\.floating-bar-collapsed-trigger \.floating-bar-3d-icon\s*\{[^}]*width:\s*38px;[^}]*height:\s*38px;/s);
 });
 
-test('Floating Bar auto-collapses only when it is free-floating', () => {
+test('normal-view Floating Bar stays expanded; fullscreen may auto-collapse when floating', () => {
   assert.match(component, /testId="button-toolbar-collapse"/);
   assert.match(component, /toolbar-horizontal-fixed-collapse/);
   assert.match(component, /shouldExpandFloatingBarAfterDrop\(p\.state\.style, next\.dock\)/);
   assert.match(component, /compactFlushStyle/);
   assert.match(component, /\{dock === 'float' && <TBtn side=\{tipSide\} testId="button-toolbar-collapse"/);
-  assert.match(component, /if \(p\.state\.style !== 'compact' \|\| p\.state\.collapsed\s*\|\|\s*p\.state\.dock !== 'float' \|\| !p\.presentation\.floatingBarAutoCollapse\)/);
-  assert.match(component, /latest\.style === 'compact' && latest\.dock === 'float' && !latest\.hidden && !latest\.collapsed/);
+  assert.match(component, /if \(p\.state\.style !== 'compact' \|\| p\.state\.collapsed \|\| !p\.fullscreen\s*\|\|\s*p\.state\.dock !== 'float' \|\| !p\.presentation\.floatingBarAutoCollapse\)/);
+  assert.match(component, /p\.fullscreen && latest\.style === 'compact' && latest\.dock === 'float' && !latest\.hidden && !latest\.collapsed/);
   assert.match(styles, /\.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*position:\s*sticky;[^}]*right:\s*0;/s);
   assert.match(styles, /\[dir="rtl"\] \.toolbar-surface\.floating-bar-capsule \.toolbar-horizontal-fixed-collapse\s*\{[^}]*left:\s*0;[^}]*right:\s*auto;[^}]*box-shadow:\s*8px 0/s);
   assert.match(styles, /\[dir="rtl"\] \.toolbar-surface\.floating-bar-capsule\[data-toolbar-theme="dark"\] \.toolbar-horizontal-fixed-collapse\s*\{[^}]*box-shadow:\s*8px 0/s);
@@ -275,6 +275,8 @@ test('docked Floating Bar fills top and bottom edges; floating mode stays compac
   assert.match(component, /const floatingWidth = edgeFilled/);
   assert.match(component, /w: floatingWidth/);
   assert.match(component, /new ResizeObserver\(clampToViewport\)/);
+  assert.doesNotMatch(component, /observer\.observe\(element\);\s*if \(element\.offsetParent instanceof HTMLElement\)/);
+  assert.match(component, /if \(element\.offsetParent instanceof HTMLElement\) observer\.observe\(element\.offsetParent\)/);
 });
 
 test('Floating Bar ordering stays independent from radial ordering', () => {

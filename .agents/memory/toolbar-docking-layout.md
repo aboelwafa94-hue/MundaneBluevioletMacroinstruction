@@ -3,7 +3,7 @@ name: Toolbar docking layout
 description: Keep pinned annotation toolbars separate from the PDF scroll viewport.
 ---
 
-The annotation toolbar remains an overlay while freely floating or being dragged. When the compact Floating Bar is docked at an edge, reserve only the part of its measured footprint that overlaps the PDF reader so page content starts beyond it. Apply this in normal and fullscreen views, including each reader pane in split layouts. In compact Floating Bar, expanded top and bottom docks attach flush to the edge and fill the workspace width; dragging away from a full-width dock switches to a compact-width floating bar with the core tools visible. Side docks are vertical, narrow to approximately the horizontal bar height, stack internal groups vertically, and scroll within the screen. A docked bar remains expanded after tool selection; only a free-floating bar auto-collapses to the active-tool icon, and tapping that icon expands it in place. Keep the toolbar within the visible workspace bounds after dragging or resizing. Other toolbar layouts keep their own collapsed controls. Keep fullscreen page navigation at the lower left and a compact current/total page counter at the lower right, separate from the right-edge scrubber; avoid other duplicate counters.
+The annotation toolbar remains an overlay while freely floating or being dragged. When the compact Floating Bar is docked at an edge, reserve only the part of its measured footprint that overlaps the PDF reader so page content starts beyond it. Apply this in normal and fullscreen views, including each reader pane in split layouts. In compact Floating Bar, expanded top and bottom docks attach flush to the edge and fill the workspace width; dragging away from a full-width dock switches to a compact-width floating bar with the core tools visible. Side docks are vertical, narrow to approximately the horizontal bar height, stack internal groups vertically, and scroll within the screen. A compact Floating Bar remains expanded throughout normal view; in fullscreen, only a free-floating bar may auto-collapse to the active-tool icon, and tapping that icon expands it in place. Keep the toolbar within the visible workspace bounds after dragging or resizing. Other toolbar layouts keep their own collapsed controls. Keep fullscreen page navigation at the lower left and a compact current/total page counter at the lower right, separate from the right-edge scrubber; avoid other duplicate counters.
 
 In an overflowing compact Floating Bar, allow deliberate horizontal or vertical pan gestures to start anywhere on the bar surface, including over tool buttons. Keep a movement threshold so taps still activate their controls; preserve the mouse drag-to-reorder gesture for color swatches and the dedicated toolbar drag handle.
 
@@ -33,11 +33,11 @@ When a top-docked bar's tools initially appear clipped but show after dragging, 
 
 **How to apply:** Keep the initial measurement, subtree insertion observation, and position-transition remeasurement together; do not require the user to drag the toolbar to trigger a correct layout.
 
-In normal view, restore a compact Floating Bar expanded even if its saved state was collapsed or fullscreen was just exited. Preserve its selected tools, order, dock, and position; do not apply this reset to MatePad Radial or other toolbar styles.
+In normal view, keep a compact Floating Bar expanded even if its saved state was collapsed, a tool was selected, or fullscreen was just exited. Preserve its selected tools, order, dock, and position; do not apply this rule to MatePad Radial or other toolbar styles.
 
 **Why:** The user expects the normal reader view to retain the hand and laser controls and show the rest of the Floating Bar tools, matching fullscreen rather than restoring only the compact controls.
 
-**How to apply:** Override only the restored `collapsed` flag for compact style when normal view starts, regains toolbar ownership, or returns from fullscreen. Keep saved tools, order, dock, position, hidden state, and other toolbar styles unchanged.
+**How to apply:** Override only the `collapsed` flag for compact style when normal view starts, regains toolbar ownership, or returns from fullscreen, and do not schedule normal-view auto-collapse after tool selection. Keep saved tools, order, dock, position, hidden state, fullscreen behavior, and other toolbar styles unchanged.
 
 ## Huawei-style radial appearance
 

@@ -1227,18 +1227,18 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
     const selectionChanged = previousToolSelectionRef.current !== toolSelectionSignature;
     previousToolSelectionRef.current = toolSelectionSignature;
     if (!selectionChanged) return;
-    if (p.state.style !== 'compact' || p.state.collapsed
+    if (p.state.style !== 'compact' || p.state.collapsed || !p.fullscreen
       || p.state.dock !== 'float' || !p.presentation.floatingBarAutoCollapse) return;
     autoCollapseTimerRef.current = window.setTimeout(() => {
       const latest = toolbarStateRef.current;
-      if (latest.style === 'compact' && latest.dock === 'float' && !latest.hidden && !latest.collapsed) {
+      if (p.fullscreen && latest.style === 'compact' && latest.dock === 'float' && !latest.hidden && !latest.collapsed) {
         setFly(null);
         p.onState({ ...latest, collapsed: true });
       }
       autoCollapseTimerRef.current = null;
     }, p.presentation.floatingBarAutoCollapseDelay);
   }, [
-     p.onState, p.presentation.floatingBarAutoCollapse, p.presentation.floatingBarAutoCollapseDelay,
+     p.fullscreen, p.onState, p.presentation.floatingBarAutoCollapse, p.presentation.floatingBarAutoCollapseDelay,
       p.state.collapsed, p.state.dock, p.state.style, toolSelectionSignature,
   ]);
 
@@ -1527,7 +1527,6 @@ export function FloatingToolbar(p: FloatingToolbarProps) {
       });
     };
     const observer = new ResizeObserver(clampToViewport);
-    observer.observe(element);
     if (element.offsetParent instanceof HTMLElement) observer.observe(element.offsetParent);
     window.addEventListener('resize', clampToViewport);
     clampToViewport();
