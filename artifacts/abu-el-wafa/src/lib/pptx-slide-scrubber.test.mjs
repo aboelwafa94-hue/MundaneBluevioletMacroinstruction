@@ -18,7 +18,8 @@ test('pptx fullscreen reuses the PDF page scrubber as a slide scrubber', async (
     'The slide scrubber is fullscreen only, so windowed PPTX keeps its toolbar page input',
   );
   assert.match(workspace, /const pageScrubberEnabled = pdfPageScrubberEnabled \|\| pptxSlideScrubberEnabled;/);
-  assert.match(workspace, /\{pageScrubberEnabled && \(\s*<PdfPageScrubber/);
+  assert.match(workspace, /const pageScrubberVisible = pageScrubberEnabled && layout\?\.horizontal;/);
+  assert.match(workspace, /\{pageScrubberVisible && \(\s*<PdfPageScrubber/);
   assert.match(workspace, /revealOnPageChange=\{!pptxSlideScrubberEnabled\}/);
   assert.match(scrubber, /revealOnPageChange\?: boolean;/);
   assert.match(scrubber, /revealOnPageChange = true,/);
@@ -35,18 +36,18 @@ test('pptx fullscreen reuses the PDF page scrubber as a slide scrubber', async (
   assert.doesNotMatch(workspace, /onRequestPageInput=/);
 });
 
-test('PDF page count stays separate from the unchanged scrubber', async () => {
+test('PDF page count stays separate when the vertical scrubber is hidden', async () => {
   const workspace = await readFile(workspaceUrl, 'utf8');
   assert.match(workspace, /const compactPageControls = pageScrubberEnabled \|\| !isFs;/);
   assert.match(workspace, /const persistentPdfPageCounter = meta\?\.kind === 'pdf' && layer === 'page';/);
   assert.match(
     workspace,
-    /\(fullscreenPageControlsShowNumber && \(!pageScrubberEnabled \|\| fullscreenCounterEditing\) \|\| persistentPdfPageCounter\)/,
+    /\(fullscreenPageControlsShowNumber && \(!pageScrubberEnabled \|\| fullscreenCounterEditing\)\) \|\| persistentPdfPageCounter/,
     'PDF page count stays visible outside the edge scrubber',
   );
   assert.match(workspace, /!isFs && !persistentPdfPageCounter && !pdfPageScrubberEnabled/);
   const gatedCounter = workspace.match(/!pageScrubberEnabled \|\| fullscreenCounterEditing/g) ?? [];
-  assert.equal(gatedCounter.length, 2, 'Non-PDF counters retain their existing scrubber behavior');
+  assert.equal(gatedCounter.length, 1, 'Non-PDF counters retain their existing scrubber behavior');
   assert.doesNotMatch(workspace, /!pdfPageScrubberEnabled \|\| fullscreenCounterEditing/);
 });
 

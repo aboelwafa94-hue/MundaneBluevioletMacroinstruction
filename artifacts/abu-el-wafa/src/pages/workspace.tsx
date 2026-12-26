@@ -6671,6 +6671,7 @@ function Workspace({
   const pdfPageScrubberEnabled = meta?.kind === 'pdf' && layer === 'page' && pageCount > 1;
   const pptxSlideScrubberEnabled = meta?.kind === 'pptx' && layer === 'page' && pageCount > 1;
   const pageScrubberEnabled = pdfPageScrubberEnabled || pptxSlideScrubberEnabled;
+  const pageScrubberVisible = pageScrubberEnabled && layout?.horizontal;
   const compactPageControls = pageScrubberEnabled || !isFs;
   const showFullscreenPageZoomControls = fullscreenPageControlsShowZoom;
   const showFullscreenPageCounter = readerDrawerSettings.showPageNumber && (
@@ -12641,7 +12642,7 @@ function Workspace({
           )}
         </div>
 
-        {pageScrubberEnabled && (
+        {pageScrubberVisible && (
           <PdfPageScrubber
             page={page}
             pageCount={pageCount}
