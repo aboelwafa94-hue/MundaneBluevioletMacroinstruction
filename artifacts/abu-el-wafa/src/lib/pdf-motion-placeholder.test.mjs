@@ -156,13 +156,18 @@ test('Android motion renders bounded detailed previews for visible cache misses 
     'a preview cancelled by motion must retry after the hold ends');
 });
 
-test('Android delays every new page raster until its drag or fling ends', () => {
+test('Android renders bounded previews ahead of motion and delays full rasters until it ends', () => {
   assert.match(src, /const deferVisibleRaster = !androidDiagnosticsEnabled && shouldDeferVisiblePageRaster/);
   assert.match(src, /androidDiagnosticsEnabled && currentPriority <= 1\s*\?\s*0/);
   assert.match(src, /if \(androidDiagnosticsEnabled && isAppScrollRenderHeld\(\) && !pageJumpPreviewRef\.current\) \{\s*retryAfterHoldRef\.current = true;\s*return;\s*\}/);
   const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
   assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*if \(kind === 'motion-preview'\) return priority > 1 \|\| isAppInteractionRenderHeld\(\);\s*return true;/,
-    'Android allows only visible motion previews while pausing full and offscreen raster work');
+    'Android allows only the bounded current/neighbor motion preview window while pausing full raster work');
+});
+
+test('cached full-page rasters do not wait for DOM measurements during active scroll', () => {
+  assert.match(src, /const waitForCachedRasterGeometry = async[\s\S]*?if \(isAppScrollRenderHeld\(\) && !isAppPinchZoomActive\(\)\) return !signal\.aborted;\s*return waitForPageSize/);
+  assert.match(src, /waitForCachedRasterGeometry\(cached\.baseWidth, cached\.baseHeight, controller\.signal\)/);
 });
 
 test('obsolete Android zoom-tile jobs are cancelled when the viewport moves away', () => {

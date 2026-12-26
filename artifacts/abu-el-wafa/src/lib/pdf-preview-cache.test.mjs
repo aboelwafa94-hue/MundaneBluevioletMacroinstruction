@@ -11,6 +11,12 @@ const androidCapability = readFileSync(new URL('../../src-tauri/capabilities/and
 
 test('Android page previews use a small, byte-capped cache in app-local storage', () => {
   assert.match(storage, /PDF_DISK_PREVIEW_MAX_WIDTH = 160/);
+  assert.match(storage, /LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH = 240/,
+    'the current 160px reader must still load previews persisted by the earlier 240px build');
+  assert.match(storage, /const fallbackEntry = entry \?\? current\.entries\.find/);
+  assert.match(storage, /candidate\.previewSize \?\? PDF_DISK_PREVIEW_MAX_WIDTH\) === LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH/);
+  assert.match(storage, /normalizedRotation\(candidate\.rotation\) === normalizedRotation\(input\.rotation\)\)\)/,
+    'writing a 160px replacement must remove old-size metadata for the same file path');
   assert.match(storage, /PDF_PREVIEW_DISK_BUDGET_BYTES = 9 \* 1024 \* 1024 \* 1024/);
   assert.match(storage, /BaseDirectory\.AppLocalData/);
   assert.match(androidCapability, /"fs:allow-exists"/);
@@ -50,7 +56,7 @@ test('rendered previews persist and reload without changing the PDF source', () 
   assert.match(storage, /contentVersion\?: string/);
   assert.match(storage, /previewSize\?: number/);
   assert.match(storage, /entry\.contentVersion === contentVersion/);
-  assert.match(storage, /entry\.baseWidth, expectedBaseSize\.width/);
+  assert.match(storage, /fallbackEntry\.baseWidth, expectedBaseSize\.width/);
   assert.match(qualityStorage, /dimensionsMatch\(entry\.baseWidth, expectedBaseSize\.width/);
   assert.match(workspace, /contentVersion=\{p\.contentVersion\}/);
 });
