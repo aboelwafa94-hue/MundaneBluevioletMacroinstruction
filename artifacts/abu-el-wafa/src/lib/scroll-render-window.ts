@@ -59,11 +59,16 @@ export const NO_RENDER_PADDING: RenderWindowPadding = { back: 0, fwd: 0 };
 export function androidMotionRenderPadding(
   continuousPdfMotion: boolean,
   direction = 1,
+  ahead = 2,
 ): RenderWindowPadding {
   if (!continuousPdfMotion) return NO_RENDER_PADDING;
+  const safeAhead = Math.max(2, Math.min(
+    MAX_RENDER_AHEAD,
+    Math.floor(Number.isFinite(ahead) ? ahead : 2),
+  ));
   return direction < 0
-    ? { back: ANDROID_MOTION_PREVIEW_PADDING.fwd, fwd: ANDROID_MOTION_PREVIEW_PADDING.back }
-    : ANDROID_MOTION_PREVIEW_PADDING;
+    ? { back: safeAhead, fwd: BASE_RENDER_PADDING }
+    : { back: BASE_RENDER_PADDING, fwd: safeAhead };
 }
 
 /** Bounded raster scale for visible Android pages while finger/fling motion is active. */
@@ -126,12 +131,16 @@ export function pdfPageMotionPreviewPriority(
   currentPage: number,
   isVisible: boolean,
   direction = 1,
+  ahead = 2,
 ): number {
   if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
   if (pageNumber === currentPage) return 0;
   const signedDistance = (pageNumber - currentPage) * (direction < 0 ? -1 : 1);
-  if (signedDistance === 1) return 0.25;
-  if (signedDistance === 2) return 0.5;
+  const safeAhead = Math.max(2, Math.min(
+    MAX_RENDER_AHEAD,
+    Math.floor(Number.isFinite(ahead) ? ahead : 2),
+  ));
+  if (signedDistance > 0 && signedDistance <= safeAhead) return 0.5 * signedDistance / safeAhead;
   if (signedDistance === -1) return 0.75;
   if (isVisible) return 1;
   return 2;

@@ -4644,7 +4644,21 @@ function Workspace({
       setPdfRenderHold(true, fastScroll);
       scrollMotionRenderHoldRef.current = true;
       adaptivePrefetchAheadRef.current = 0;
-      setScrollPad(androidMotionRenderPadding(continuousPdfMotionRef.current, scrollDirectionRef.current));
+      const currentLayout = layoutRef.current;
+      const pageExtent = currentLayout
+        ? currentLayout.horizontal ? currentLayout.maxW : currentLayout.averagePageHeight
+        : 0;
+      const motionPadding = renderWindowPadding(
+        scrollSpeedRef.current.speed,
+        pageExtent,
+        MAX_RENDER_AHEAD,
+      );
+      const motionAhead = Math.max(2, motionPadding.back, motionPadding.fwd);
+      setScrollPad(androidMotionRenderPadding(
+        continuousPdfMotionRef.current,
+        scrollDirectionRef.current,
+        motionAhead,
+      ));
     }
 
     // Scroll silence during a slow finger drag must not resume PDF.js work
@@ -7010,9 +7024,15 @@ function Workspace({
       if (Math.abs(speed) >= 0.05) scrollDirectionRef.current = speed < 0 ? -1 : 1;
       const extent = Lo.horizontal ? Lo.maxW : Lo.averagePageHeight;
       const adaptivePdfWindow = layer === 'page' && meta?.kind === 'pdf';
+      const motionPadding = renderWindowPadding(speed, extent, MAX_RENDER_AHEAD);
+      const motionAhead = Math.max(2, motionPadding.back, motionPadding.fwd);
       const nextPad = adaptivePdfWindow
         ? scrollMotionRenderHoldRef.current
-          ? androidMotionRenderPadding(continuousPdfMotionRef.current, scrollDirectionRef.current)
+          ? androidMotionRenderPadding(
+            continuousPdfMotionRef.current,
+            scrollDirectionRef.current,
+            motionAhead,
+          )
           : expandedPdfPageWindowRef.current
             ? fitModeRenderPadding(
               true,
@@ -10735,6 +10755,19 @@ function Workspace({
   const frameTo = Math.min(pageCount - 1, rl + 2);
   const slots: number[] = [];
   if (layout && meta) for (let i = frameFrom; i <= frameTo; i++) slots.push(i);
+  if (layout && meta?.kind === 'pdf' && androidAutoInputRouting && pageJumpPreview !== null) {
+    const targetIndex = pageJumpPreview - 1;
+    if (targetIndex >= 0 && targetIndex < pageCount && !slots.includes(targetIndex)) slots.push(targetIndex);
+    slots.sort((a, b) => a - b);
+  }
+  const motionPreviewPadding = layout
+    ? renderWindowPadding(
+      scrollSpeedRef.current.speed,
+      layout.horizontal ? layout.maxW : layout.averagePageHeight,
+      MAX_RENDER_AHEAD,
+    )
+    : { back: 1, fwd: 1 };
+  const motionPreviewAhead = Math.max(2, motionPreviewPadding.back, motionPreviewPadding.fwd);
   const bookWindow = isPdfBookMode ? pdfBookPageWindow(page, pageCount) : { pageNumbers: [], initialIndex: 0 };
   const bookStageWidth = isPdfBookMode && layout
     ? Math.max(1, ...bookWindow.pageNumbers.map((pageNumber) => layout.ws[pageNumber - 1] ?? 1))
@@ -12500,10 +12533,17 @@ function Workspace({
                     isContinuousPdf,
                   );
                 const slotMotionPreviewPriority = isContinuousPdf
-                  ? pdfPageMotionPreviewPriority(n, page, pageIsVisible, scrollDirectionRef.current)
+                  ? pdfPageMotionPreviewPriority(
+                    n,
+                    page,
+                    pageIsVisible,
+                    scrollDirectionRef.current,
+                    motionPreviewAhead,
+                  )
                   : slotRenderPriority;
                 const k = annotationKeyFor(layer, n);
-                const live = i >= rf && i <= rl;
+                const live = (i >= rf && i <= rl)
+                  || (androidAutoInputRouting && meta!.kind === 'pdf' && pageJumpPreview === n);
                 const objs = cache.current.get(k);
                 const sz = layoutSizes![i];
                 const pageRotation = layer === 'board' ? 0 : pageRotationForPage(pageSettings, n);

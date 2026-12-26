@@ -110,18 +110,23 @@ test('fast-scroll previews prioritize the current page, two ahead, then one behi
   assert.equal(pdfPageMotionPreviewPriority(11, 12, false, -1), 0.25, 'reverse motion changes the lookahead');
   assert.equal(pdfPageMotionPreviewPriority(10, 12, false, -1), 0.5);
   assert.equal(pdfPageMotionPreviewPriority(13, 12, false, -1), 0.75);
+  assert.equal(pdfPageMotionPreviewPriority(17, 12, false, 1, 5), 0.5,
+    'speed-based lookahead stays ordered and bounded when it expands');
 });
 
 test('continuous PDF motion keeps one page behind and two ahead in its direction', () => {
   assert.deepEqual(androidMotionRenderPadding(true, 1), { back: 1, fwd: 2 });
   assert.deepEqual(androidMotionRenderPadding(true, -1), { back: 2, fwd: 1 });
+  assert.deepEqual(androidMotionRenderPadding(true, 1, 5), { back: 1, fwd: 5 });
+  assert.deepEqual(androidMotionRenderPadding(true, -1, 5), { back: 5, fwd: 1 });
+  assert.deepEqual(androidMotionRenderPadding(true, 1, 99), { back: 1, fwd: MAX_RENDER_AHEAD });
   assert.deepEqual(androidMotionRenderPadding(false), NO_RENDER_PADDING);
-  assert.match(workspace, /setScrollPad\(androidMotionRenderPadding\(continuousPdfMotionRef\.current,\s*scrollDirectionRef\.current\)\)/,
-    'the initial motion update must use the shared direction-aware motion window');
+  assert.match(workspace, /setScrollPad\(androidMotionRenderPadding\(\s*continuousPdfMotionRef\.current,\s*scrollDirectionRef\.current,\s*motionAhead,/,
+    'the initial motion update uses a speed-based, bounded directional window');
   const measureStart = workspace.indexOf('const measure = useCallback(');
   const measureEnd = workspace.indexOf('\n  }, [', measureStart);
   const measure = workspace.slice(measureStart, measureEnd);
-  assert.match(measure, /adaptivePdfWindow\s*\?\s*scrollMotionRenderHoldRef\.current\s*\?\s*androidMotionRenderPadding\(continuousPdfMotionRef\.current,\s*scrollDirectionRef\.current\)\s*:\s*expandedPdfPageWindowRef\.current[\s\S]*?:\s*adaptivePagePadding/,
+  assert.match(measure, /adaptivePdfWindow\s*\?\s*scrollMotionRenderHoldRef\.current\s*\?\s*androidMotionRenderPadding\(\s*continuousPdfMotionRef\.current,\s*scrollDirectionRef\.current,\s*motionAhead,[\s\S]*?:\s*expandedPdfPageWindowRef\.current[\s\S]*?:\s*adaptivePagePadding/,
     'measurement must not clear the preview window while motion is active');
   assert.match(measure, /:\s*renderWindowForNeighbors\(/,
     'the existing non-Android render-window path must stay unchanged');
@@ -176,9 +181,13 @@ test('workspace sizes the live window from scroll speed and ranks visible pages 
   assert.match(workspace, /MAX_RENDER_AHEAD/);
   assert.match(workspace, /const slotRenderPriority = fitModeNeighbors\s*\?\s*fitModePageRenderPriority\([\s\S]*?:\s*pdfPageRenderPriority/);
   assert.match(workspace, /renderPriority=\{slotRenderPriority\}/);
-  assert.match(workspace, /const slotMotionPreviewPriority = isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(n, page, pageIsVisible, scrollDirectionRef\.current\)/);
+  assert.match(workspace, /const slotMotionPreviewPriority = isContinuousPdf\s*\?\s*pdfPageMotionPreviewPriority\(\s*n,\s*page,\s*pageIsVisible,\s*scrollDirectionRef\.current,\s*motionPreviewAhead,/);
   assert.match(workspace, /motionPreviewPriority=\{slotMotionPreviewPriority\}/);
   assert.match(workspace, /pageJumpPreview=\{androidAutoInputRouting && pageJumpPreview === n\}/);
+  assert.match(workspace, /if \(layout && meta\?\.kind === 'pdf' && androidAutoInputRouting && pageJumpPreview !== null\)[\s\S]*?slots\.push\(targetIndex\)/,
+    'an offscreen page-jump target mounts early enough to generate its preview');
+  assert.match(workspace, /const live = \(i >= rf && i <= rl\)[\s\S]*?pageJumpPreview === n/,
+    'the forced jump target receives a PDF canvas before navigation finishes');
   assert.match(workspace, /pageJumpPreviewTargetRef\.current = next;\s*setPageJumpPreview\(next\);/);
   assert.match(workspace, /layer === 'page' && meta!\.kind === 'pdf' && activeTurnMode === 'continuous'/);
 });
