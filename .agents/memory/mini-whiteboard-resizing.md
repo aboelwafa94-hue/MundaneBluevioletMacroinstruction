@@ -17,6 +17,12 @@ Keep the resize hit area at 44 CSS pixels while showing only a narrow visual gri
 
 **How to apply:** preserve the extension's page-space anchor while changing only its height; verify the page-flow offsets above and below. Keep activation and settings in their requested toolbar openings. Apply the same chosen image-fit mode in the on-screen surface and exported PDF. Use frame-synchronized resizing and brief reduced-motion-aware visual feedback, without animating ink strokes or delaying stylus input.
 
+Keep pen-stroke persistence and Mini Whiteboard resize-handle responsiveness as separate concerns. A resize improvement must not change the pen save schedule, and pen saves must not be treated as the cause of handle latency without evidence.
+
+**Why:** the user clarified that these are two distinct problems.
+
+**How to apply:** trace pointer and layout work for the resize handle separately from annotation commit and save work.
+
 In Write mode, single-finger ink on the Mini Whiteboard stays with its annotation surface, while a second touch may route to workspace pan or pinch navigation. Do not start workspace tap shortcuts from Mini Whiteboard contacts. In Scroll mode, a single finger on blank Mini Whiteboard space may scroll the PDF; on Android Pen Only, finger navigation follows the resolved touch mode even while stylus ink stays active. Selected-object movement, placement, and resize remain local.
 
 **Why:** The user needs to return to earlier PDF content after extending the Mini Whiteboard, while preserving single-finger ink in Pen + Finger mode and keeping resize gestures separate.

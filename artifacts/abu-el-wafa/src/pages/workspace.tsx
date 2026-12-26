@@ -214,7 +214,7 @@ import { getScientificDiagramBlob, listScientificDiagramEntries } from '@/lib/sc
 import {
   createMiniWhiteboardExtension, MINI_WHITEBOARD_DEFAULTS, MINI_WHITEBOARD_DRAG_THRESHOLD_PX,
   MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX, MINI_WHITEBOARD_INITIAL_MIN_HEIGHT,
-  MINI_WHITEBOARD_MAX_HEIGHT, miniWhiteboardPageFlow, miniWhiteboardResizeScrollTop, resizeMiniWhiteboardExtension,
+  MINI_WHITEBOARD_MAX_HEIGHT, MINI_WHITEBOARD_MIN_HEIGHT, miniWhiteboardPageFlow, miniWhiteboardResizeScrollTop, resizeMiniWhiteboardExtension,
   miniWhiteboardSourceYAtDisplayY, resolveMiniWhiteboardPlacement, type MiniWhiteboardExtension,
 } from '@/lib/mini-whiteboard';
 import {
@@ -13613,6 +13613,22 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     onEnd: p.onMiniWhiteboardResizeEnd,
   };
   const [resizingExtensionId, setResizingExtensionId] = useState<string | null>(null);
+  const [resizePreview, setResizePreview] = useState<{ id: string; requestedHeight: number } | null>(null);
+  const resizePreviewExtension = resizePreview
+    ? miniFlow.extensions.find((extension) => extension.id === resizePreview.id)
+    : undefined;
+  const resizePreviewDisplayHeight = (extension: (typeof miniFlow.extensions)[number]) => {
+    if (resizePreview?.id !== extension.id) return extension.displayHeight;
+    return resizePreview.requestedHeight < MINI_WHITEBOARD_MIN_HEIGHT
+      ? MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX / Math.max(0.1, p.zoom)
+      : Math.max(MINI_WHITEBOARD_MIN_HEIGHT, Math.min(MINI_WHITEBOARD_MAX_HEIGHT, resizePreview.requestedHeight));
+  };
+  const resizePreviewExpanded = (extension: (typeof miniFlow.extensions)[number]) => resizePreview?.id === extension.id
+    ? resizePreview.requestedHeight >= MINI_WHITEBOARD_MIN_HEIGHT
+    : !extension.collapsed;
+  const visibleMiniFlowHeight = miniFlow.height + (resizePreviewExtension
+    ? resizePreviewDisplayHeight(resizePreviewExtension) - resizePreviewExtension.displayHeight
+    : 0);
   const placementDistance = placementDrag ? Math.abs(placementDrag.currentY - placementDrag.startY) : 0;
   const showPlacementPreview = !!placementDrag
     && placementDistance >= MINI_WHITEBOARD_DRAG_THRESHOLD_PX / Math.max(0.1, p.zoom);
@@ -13734,6 +13750,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       latestY: event.clientY,
       frame: 0,
     };
+    setResizePreview({
+      id: extension.id,
+      requestedHeight: extension.collapsed ? 0 : extension.height,
+    });
     setResizingExtensionId(extension.id);
     p.onMiniWhiteboardResizeStart(
       extension.id,
@@ -13749,10 +13769,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     resize.frame = requestAnimationFrame(() => {
       resize.frame = 0;
       if (resizeDragRef.current !== resize) return;
-      p.onMiniWhiteboardResize(
-        resize.id,
-        resize.startHeight + (resize.latestY - resize.startY) / Math.max(0.1, p.zoom),
-      );
+      const requestedHeight = resize.startHeight + (resize.latestY - resize.startY) / Math.max(0.1, p.zoom);
+      setResizePreview({ id: resize.id, requestedHeight });
     });
   };
   const finishMiniResize = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -13760,11 +13778,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     if (!resize || resize.pointerId !== event.pointerId) return;
     if (resize.frame) cancelAnimationFrame(resize.frame);
     const finalY = Number.isFinite(event.clientY) ? event.clientY : resize.latestY;
-    p.onMiniWhiteboardResize(
-      resize.id,
-      resize.startHeight + (finalY - resize.startY) / Math.max(0.1, p.zoom),
-    );
+    const requestedHeight = resize.startHeight + (finalY - resize.startY) / Math.max(0.1, p.zoom);
+    p.onMiniWhiteboardResize(resize.id, requestedHeight);
     resizeDragRef.current = null;
+    setResizePreview(null);
     setResizingExtensionId(null);
     p.onMiniWhiteboardResizeEnd();
   };
@@ -13831,7 +13848,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
               style={{
                 top: extension.displayTop * p.zoom,
                 width: p.pageW * p.zoom,
-                height: extension.displayHeight * p.zoom,
+                height: resizePreviewDisplayHeight(extension) * p.zoom,
               }}>
               <MiniWhiteboardBackground
                 template={extension.template}
@@ -13956,6 +13973,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
           : isPdfPageSurface
           ? 'rounded-[2px] shadow-none'
           : 'rounded-[2px] shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9),0_0_0_1px_hsl(220_30%_30%/0.4)]',
+        resizePreview && 'overflow-visible',
         p.layer === 'board' && 'ring-1 ring-[hsl(var(--gold)/0.6)]',
         p.current && !isPdfPageSurface && !p.bookMode && !p.fullBleed && 'shadow-[0_18px_50px_-18px_hsl(222_60%_2%/0.9)]')}
       style={{
@@ -13964,12 +13982,13 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
         width: p.cssW,
         height: p.cssH,
         contain: 'layout',
+        zIndex: resizePreview ? 5 : undefined,
         scrollSnapAlign: p.snap ? 'start' : undefined,
         boxShadow: isPdfPageSurface ? 'none' : undefined,
       }}
     >
       <div
-        className={cn('absolute', (p.sideRoom ?? 0) > 0 ? 'overflow-visible' : 'overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
+        className={cn('absolute', (p.sideRoom ?? 0) > 0 || resizePreview ? 'overflow-visible' : 'overflow-hidden', p.rotation === 0 ? 'inset-0' : '')}
         style={p.rotation === 0 ? undefined : {
           width: p.fullBleed && (p.rotation === 90 || p.rotation === 270) ? p.cssH : p.fullBleed ? p.cssW : p.pageW * p.zoom,
           height: p.fullBleed && (p.rotation === 90 || p.rotation === 270) ? p.cssW : p.fullBleed ? p.cssH : (p.kind === 'pdf' && p.layer === 'page' ? miniFlow.height : p.pageH) * p.zoom,
@@ -14024,7 +14043,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
       )}
       {showPptxAnnotations && p.live && p.objects ? (
         hasMiniExtensions ? (
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-[4]" style={{ height: miniFlow.height * p.zoom }}>
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-[4]"
+            style={{ height: visibleMiniFlowHeight * p.zoom, overflow: resizePreview ? 'visible' : undefined }}>
             {miniFlow.segments.map((segment, index) => (
               <div key={`pdf-annotation-segment-${index}`} className="pointer-events-auto absolute left-0 right-0 overflow-hidden"
                 style={{
@@ -14049,9 +14069,9 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
                   style={{
                     top: extension.displayTop * p.zoom,
                     width: p.pageW * p.zoom,
-                    height: extension.displayHeight * p.zoom,
+                   height: resizePreviewDisplayHeight(extension) * p.zoom,
                   }}>
-                  {!extension.collapsed && (
+                   {resizePreviewExpanded(extension) && (
                     <div className="absolute left-0 top-0"
                       style={{ width: p.pageW * p.zoom, height: extension.height * p.zoom }}>
                       {renderAnnotationLayer(annotationKey, p.miniExtensionInk[extension.id] ?? [], extension.height, `mini-${extension.id}`, true)}

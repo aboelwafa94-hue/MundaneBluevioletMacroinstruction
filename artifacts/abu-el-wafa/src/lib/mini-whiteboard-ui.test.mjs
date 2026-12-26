@@ -2,19 +2,21 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { miniWhiteboardBackgroundStyle, miniWhiteboardImageBounds } from './mini-whiteboard-render.ts';
+import { DEFAULT_READER_DRAWER_SETTINGS, visibleReaderDrawerItems } from './reader-drawer-settings.ts';
 
 test('Mini Whiteboard activation stays first while settings move to the second opening', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const inputMode = await readFile(new URL('../hooks/use-input-mode.ts', import.meta.url), 'utf8');
-  const whiteboard = workspace.indexOf('data-testid="button-toggle-whiteboard"');
-  const mini = workspace.indexOf('testId="button-mini-whiteboard-place"');
-  const firstOpening = workspace.indexOf('{readerControls.collapseLevel >= 1 && <>', whiteboard);
+  const quickItems = visibleReaderDrawerItems(DEFAULT_READER_DRAWER_SETTINGS, 'leftQuick');
+  const whiteboard = quickItems.indexOf('whiteboard');
+  const mini = quickItems.indexOf('mini-whiteboard');
+  const firstOpening = workspace.indexOf('{readerControls.collapseLevel >= 1 && visibleReaderDrawerItems(readerDrawerSettings, \'leftQuick\')');
   const secondOpening = workspace.indexOf('{readerControls.collapseLevel === 2 && (', firstOpening);
   const settings = workspace.indexOf('<MiniWhiteboardControls', secondOpening);
-  assert.ok(whiteboard >= 0 && mini > whiteboard && mini < secondOpening && settings > secondOpening);
+  assert.ok(whiteboard >= 0 && mini > whiteboard && firstOpening >= 0 && secondOpening > firstOpening && settings > secondOpening);
   assert.doesNotMatch(workspace.slice(firstOpening, secondOpening), /<MiniWhiteboardControls/,
     'the first opening keeps activation only, not settings');
-  assert.match(workspace.slice(mini, secondOpening), /onClick=\{\(\) => \{\s*setTeacherSelectionMode\(null\);\s*setMiniWhiteboardPlacementActive/);
+  assert.match(workspace, /case 'mini-whiteboard':[\s\S]{0,500}testId="button-mini-whiteboard-place"[\s\S]{0,500}setMiniWhiteboardPlacementActive/);
   assert.match(workspace, /miniPlacementActive=\{miniWhiteboardPlacementActive && layer === 'page' && meta!\.kind === 'pdf'\}/);
   assert.match(workspace, /onMiniWhiteboardCreate=\{createMiniWhiteboard\}/);
   assert.match(workspace, /\[data-testid\^="mini-whiteboard-placement-"\], \[data-testid\^="mini-whiteboard-resize-"\]/,
@@ -29,9 +31,9 @@ test('Mini Whiteboard activation stays first while settings move to the second o
   assert.match(inputMode, /&& !miniWhiteboardInkTarget\s*&& canStartTactGesture/,
     'Mini Whiteboard touch gestures stay out of workspace shortcut handling');
   assert.match(workspace, /mini-whiteboard-placement-hint-\$\{p\.n\}/);
-  assert.match(workspace, /onPointerMoveCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,220}if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType, event\.isPrimary\)[\s\S]{0,300}pointerHandlers\.onPointerMoveCapture\(event\);/,
+  assert.match(workspace, /onPointerMoveCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,500}if \(isPdfBookMode && isPdfBookFlipGestureEvent\(event\.nativeEvent\)\) return;\s*if \(!isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType, event\.isPrimary\)[\s\S]{0,300}pointerHandlers\.onPointerMoveCapture\(event\);/,
     'the reader must not steal resize movement after the handle captures the pointer');
-  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,180}finishPptxTouchSwipe\(event\);[\s\S]{0,180}if \(isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType, event\.isPrimary\)\) return;/);
+  assert.match(workspace, /onPointerUpCapture=\{\(event\) => \{\s*if \(event\.target instanceof Element && event\.target\.closest\('\[data-pdf-text-selection\]'\)\) return;[\s\S]{0,500}finishPptxTouchSwipe\(event\);[\s\S]{0,300}if \(isMiniWhiteboardDirectManipulationTarget\(event\.target, event\.pointerType, event\.isPrimary\)\) return;/);
   const createStart = workspace.indexOf('const createMiniWhiteboard = useCallback');
   const createEnd = workspace.indexOf('const resizeMiniWhiteboard = useCallback', createStart);
   assert.match(workspace.slice(createStart, createEnd), /updateMiniWhiteboardState[\s\S]*setMiniWhiteboardPlacementActive\(false\)/,
@@ -44,8 +46,8 @@ test('collapsed Mini Whiteboards keep a draggable handle and hide, but retain, t
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(workspace, /startHeight: extension\.collapsed \? 0 : extension\.height/,
     'dragging down from a collapsed handle should size from zero');
-  assert.match(workspace, /!extension\.collapsed && \(\s*<div className="absolute left-0 top-0"/,
-    'collapsed spaces must hide the annotation layer without deleting its stored objects');
+  assert.match(workspace, /resizePreviewExpanded\(extension\) && \(\s*<div className="absolute left-0 top-0"/,
+    'collapsed spaces hide stored ink except while that same space is actively reopening');
   assert.match(workspace, /data-testid=\{`mini-whiteboard-resize-\$\{extension\.id\}`\}[\s\S]{0,500}extension\.collapsed \? 'اسحب لفتح مساحة السبورة المصغرة/,
     'the collapsed grip remains available and explains how to restore the space');
   assert.match(workspace, /MINI_WHITEBOARD_COLLAPSED_HANDLE_HEIGHT_PX \/ Math\.max\(0\.1, p\.zoom\)/,
@@ -129,6 +131,16 @@ test('Mini Whiteboard background fit modes cover, contain, stretch, and preserve
 test('Mini Whiteboard resizing preserves the reader anchor and animates lightly', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const stylesheet = await readFile(new URL('../index.css', import.meta.url), 'utf8');
+  const resizeMoveStart = workspace.indexOf('const moveMiniResize');
+  const resizeFinishStart = workspace.indexOf('const finishMiniResize', resizeMoveStart);
+  const resizeMove = workspace.slice(resizeMoveStart, resizeFinishStart);
+  assert.match(resizeMove, /setResizePreview\(\{ id: resize\.id, requestedHeight \}\)/,
+    'pointer movement updates a local visual preview instead of rebuilding document layout');
+  assert.doesNotMatch(resizeMove, /p\.onMiniWhiteboardResize\(/,
+    'the persistent page height is not committed on every movement frame');
+  assert.match(workspace.slice(resizeFinishStart, workspace.indexOf('useEffect(() => () => {', resizeFinishStart)),
+    /p\.onMiniWhiteboardResize\(resize\.id, requestedHeight\)/,
+    'the final page height is committed when the pointer is released');
   assert.match(workspace, /overflowAnchor: miniWhiteboardResizeActive \? 'none' : undefined/,
     'the reader must not scroll-anchor the page while its Mini Whiteboard grows');
   assert.match(workspace, /scrollSnapType: miniWhiteboardResizeActive \|\|[\s\S]{0,180}\? 'none'/,
