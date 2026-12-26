@@ -160,6 +160,10 @@ export interface AndroidPdfPageRenderEvent {
   cacheHit?: boolean;
   nonWhitePixelRatio?: number;
   durationMs?: number;
+  fastScrollDrawImageCount?: number;
+  fastScrollDrawImageTotalMs?: number;
+  fastScrollDrawImageMaxMs?: number;
+  fastScrollPreviewOnlyExperiment?: boolean;
   queueWaitMs?: number;
   pageLookupMs?: number;
   rasterDurationMs?: number;
@@ -257,6 +261,20 @@ type AndroidPdfQualityRecoveryProbe = {
 const androidPdfQualityRecoveryProbes = new Map<string, AndroidPdfQualityRecoveryProbe>();
 const androidPdfQualityReadyAt = new Map<string, { atMs: number; cacheHit: boolean }>();
 const MAX_ANDROID_PDF_QUALITY_RECOVERY_PROBES = 32;
+let fastScrollDrawImageMetrics = { count: 0, totalMs: 0, maxMs: 0 };
+
+export function recordAndroidPdfFastScrollDrawImage(durationMs: number) {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return;
+  fastScrollDrawImageMetrics.count += 1;
+  fastScrollDrawImageMetrics.totalMs += durationMs;
+  fastScrollDrawImageMetrics.maxMs = Math.max(fastScrollDrawImageMetrics.maxMs, durationMs);
+}
+
+export function consumeAndroidPdfFastScrollDrawImageMetrics() {
+  const metrics = fastScrollDrawImageMetrics;
+  fastScrollDrawImageMetrics = { count: 0, totalMs: 0, maxMs: 0 };
+  return metrics;
+}
 
 function androidPdfQualityKey(scope: string, pageNumber: number, scale: number) {
   return `${scope}\u0000${pageNumber}\u0000${Math.round(scale * 1000) / 1000}`;
@@ -618,6 +636,14 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(Number.isFinite(item.nonWhitePixelRatio) && Number(item.nonWhitePixelRatio) >= 0 && Number(item.nonWhitePixelRatio) <= 1
       ? { nonWhitePixelRatio: Math.round(Number(item.nonWhitePixelRatio) * 1000) / 1000 } : {}),
     ...(boundedDuration(item.durationMs) != null ? { durationMs: boundedDuration(item.durationMs) } : {}),
+    ...(bounded(item.fastScrollDrawImageCount, 100_000) != null
+      ? { fastScrollDrawImageCount: bounded(item.fastScrollDrawImageCount, 100_000) } : {}),
+    ...(boundedDuration(item.fastScrollDrawImageTotalMs) != null
+      ? { fastScrollDrawImageTotalMs: boundedDuration(item.fastScrollDrawImageTotalMs) } : {}),
+    ...(boundedDuration(item.fastScrollDrawImageMaxMs) != null
+      ? { fastScrollDrawImageMaxMs: boundedDuration(item.fastScrollDrawImageMaxMs) } : {}),
+    ...(typeof item.fastScrollPreviewOnlyExperiment === 'boolean'
+      ? { fastScrollPreviewOnlyExperiment: item.fastScrollPreviewOnlyExperiment } : {}),
     ...(boundedDuration(item.queueWaitMs) != null ? { queueWaitMs: boundedDuration(item.queueWaitMs) } : {}),
     ...(boundedDuration(item.pageLookupMs) != null ? { pageLookupMs: boundedDuration(item.pageLookupMs) } : {}),
     ...(boundedDuration(item.rasterDurationMs) != null ? { rasterDurationMs: boundedDuration(item.rasterDurationMs) } : {}),
@@ -899,6 +925,7 @@ export function recordAndroidPdfPageRenderEvent(
 
 export function clearAndroidPdfPageRenderEvents() {
   pendingAndroidPageRenderEvents = [];
+  fastScrollDrawImageMetrics = { count: 0, totalMs: 0, maxMs: 0 };
   androidPdfQualityRecoveryProbes.clear();
   androidPdfQualityReadyAt.clear();
   if (androidPageRenderFlushTimer !== null) clearTimeout(androidPageRenderFlushTimer);

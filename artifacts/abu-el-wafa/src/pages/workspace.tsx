@@ -3,7 +3,7 @@ import { freeSideRoomPx } from '@/lib/free-side-room';
 import { isUsablePageSize, lookaheadPages, mergeLookaheadTargets, mergeMeasuredSizes, retryDelayAfterFailure, roundPageSize, shouldApplyMeasurement, shouldPauseLookahead, type CachedPageSize } from '@/lib/page-size-cache';
 import {
   ANDROID_FULL_RENDER_RESUME_IDLE_MS, nextAndroidDragRenderActive, nextFlingRenderActive,
-  SCROLL_SETTLE_IDLE_MS, scrollIdleFor,
+  SCROLL_SETTLE_IDLE_MS, scrollIdleFor, shouldWaitForPageLayoutAfterMotion,
 } from '@/lib/scroll-settle';
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
@@ -16,7 +16,10 @@ import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, ScanText,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap, Sun,
 } from 'lucide-react';
-import { getPdfLiveCanvasBytes, getPdfRenderQueueSnapshot, PdfCanvas, setPdfRenderHold, type PdfPageSizeOptions } from '@/components/pdf-canvas';
+import {
+  getPdfLiveCanvasBytes, getPdfRenderQueueSnapshot, isAndroidFastScrollPreviewOnlyExperimentEnabled,
+  PdfCanvas, setPdfRenderHold, type PdfPageSizeOptions,
+} from '@/components/pdf-canvas';
 import {
   startAndroidPdfPreviewIndexing,
 } from '@/lib/pdf-preview-indexer';
@@ -139,12 +142,14 @@ import {
   type DrawingProfileId, type DrawingToolProfile, type DrawingToolSettings,
 } from '@/lib/drawing-tool-settings';
 import {
-  cancelAndroidPdfQualityRecoveryProbe, isAndroidDeviceRuntime, isAndroidTauriRuntime,
-  recordAndroidPdfPageRenderEvent, recordPdfImportFailure, recordPdfRuntimeEvent,
+  cancelAndroidPdfQualityRecoveryProbe, consumeAndroidPdfFastScrollDrawImageMetrics,
+  isAndroidDeviceRuntime, isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent,
+  recordPdfImportFailure, recordPdfRuntimeEvent,
   startAndroidPdfQualityRecoveryProbe,
 } from '@/lib/pdf-runtime-diagnostics';
 import {
   isAppFastScrollActive, isAppScrollRenderHeld, setAppInteractionRenderHold,
+  subscribeAppRenderHolds,
   setAppPinchZoomHold,
 } from '@/lib/app-render-holds';
 import { cn } from '@/lib/utils';
@@ -6094,17 +6099,50 @@ function Workspace({
 
     await new Promise<void>((resolve) => {
       let frame = 0;
+      let settleTimer = 0;
+      let unsubscribeRenderHolds: (() => void) | null = null;
       let settled = false;
       const finish = () => {
         if (settled) return;
         settled = true;
         if (frame) window.cancelAnimationFrame(frame);
+        if (settleTimer) window.clearTimeout(settleTimer);
+        unsubscribeRenderHolds?.();
+        unsubscribeRenderHolds = null;
         options.signal?.removeEventListener('abort', finish);
         resolve();
       };
+      const scheduleCheckAfterSettle = () => {
+        if (settled) return;
+        const delay = Math.max(0, SCROLL_SETTLE_IDLE_MS - scrollIdleFor(performance.now()));
+        if (delay > 0) {
+          settleTimer = window.setTimeout(() => {
+            settleTimer = 0;
+            if (!settled) frame = window.requestAnimationFrame(checkAppliedLayout);
+          }, delay);
+          return;
+        }
+        frame = window.requestAnimationFrame(checkAppliedLayout);
+      };
+      const waitForMotionRelease = () => {
+        if (unsubscribeRenderHolds) return;
+        unsubscribeRenderHolds = subscribeAppRenderHolds(() => {
+          if (isAppScrollRenderHeld()) return;
+          unsubscribeRenderHolds?.();
+          unsubscribeRenderHolds = null;
+          scheduleCheckAfterSettle();
+        });
+      };
       const checkAppliedLayout = () => {
+        frame = 0;
         if (options.signal?.aborted) {
           finish();
+          return;
+        }
+        const idleFor = scrollIdleFor(performance.now());
+        if (shouldWaitForPageLayoutAfterMotion(isAppScrollRenderHeld(), idleFor)) {
+          if (isAppScrollRenderHeld()) waitForMotionRelease();
+          else scheduleCheckAfterSettle();
           return;
         }
         const applied = sizesRef.current?.[i];
@@ -7199,6 +7237,7 @@ function Workspace({
       androidPdfScrollTraceRef.current = null;
       const motionProfile = pending.fastScrollEventCount > 0 && pending.slowScrollEventCount > 0
         ? 'mixed' : pending.fastScrollEventCount > 0 ? 'fast' : 'slow';
+      const drawImageMetrics = consumeAndroidPdfFastScrollDrawImageMetrics();
       startAndroidPdfQualityRecoveryProbe({
         scope: docId,
         pageNumber: pending.endPageNumber,
@@ -7225,6 +7264,10 @@ function Workspace({
           / Math.max(1, pending.lastAt - pending.startedAt),
         slowScrollEventCount: pending.slowScrollEventCount,
         fastScrollEventCount: pending.fastScrollEventCount,
+        fastScrollDrawImageCount: drawImageMetrics.count,
+        fastScrollDrawImageTotalMs: drawImageMetrics.totalMs,
+        fastScrollDrawImageMaxMs: drawImageMetrics.maxMs,
+        fastScrollPreviewOnlyExperiment: isAndroidFastScrollPreviewOnlyExperimentEnabled(),
         rangeSyncCount: pending.rangeSyncCount,
         rangeSyncTotalMs: pending.rangeSyncTotalMs,
         rangeSyncMaxMs: pending.rangeSyncMaxMs,

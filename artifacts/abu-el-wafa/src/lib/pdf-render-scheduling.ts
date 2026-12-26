@@ -4,6 +4,32 @@ import {
 
 export type PdfRenderKind = 'full' | 'preview' | 'motion-preview' | 'page-jump' | 'tile';
 
+export function shouldPauseFastScrollExperimentRaster(
+  experimentEnabled: boolean,
+  androidRuntime: boolean,
+  fastScroll: boolean,
+  fullRaster: boolean,
+): boolean {
+  return experimentEnabled && androidRuntime && fastScroll && fullRaster;
+}
+
+export function shouldThrottleSettledFullRasterStart(input: {
+  experimentEnabled: boolean;
+  androidRuntime: boolean;
+  scrollHeld: boolean;
+  fullRaster: boolean;
+  priority: number;
+  frameGatePending: boolean;
+}): boolean {
+  return input.experimentEnabled
+    && input.androidRuntime
+    && !input.scrollHeld
+    && input.fullRaster
+    && Number.isFinite(input.priority)
+    && input.priority <= 1
+    && input.frameGatePending;
+}
+
 export function shouldPreemptPdfRenderForVisiblePage(
   active: { kind: PdfRenderKind; priority: number },
   waiting: { kind: PdfRenderKind; priority: number },

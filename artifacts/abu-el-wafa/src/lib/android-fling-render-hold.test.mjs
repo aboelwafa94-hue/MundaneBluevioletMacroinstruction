@@ -45,12 +45,12 @@ test('Android yields visible cache-miss previews during motion and prioritizes c
   assert.match(canvas, /flight\?\.complete\(cacheReady\)/);
   assert.match(canvas, /export function setPdfRenderHold\(hold: boolean, fast\?: boolean\)/);
   assert.match(canvas, /isAppFastScrollActive\(\)/);
-  assert.match(canvas, /shouldPausePdfRender\(render\.priority\(\), androidRuntime, render\.kind\)/);
-  assert.match(canvas, /!shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\), kind\)/);
+  assert.match(canvas, /pauseRenderJob\(render\.priority\(\), render\.kind, render\.fullRaster, androidRuntime\)/);
+  assert.match(canvas, /!pauseRenderJob\(priority\(\), kind, fullRaster, isAndroidTauriRuntime\(\)\)/);
   assert.match(canvas, /if \(isAppScrollRenderHeld\(\)\)/);
-  assert.match(canvas, /queue\.findIndex\(\(job\) => !job\.cancelled\s*&& !shouldPausePdfRender/);
+  assert.match(canvas, /queue\.findIndex\(\(job\) => !job\.cancelled\s*&& !pauseRenderJob/);
   assert.match(canvas, /onScrollHoldCancel\?: \(\) => void/);
-  assert.match(canvas, /isAppScrollRenderHeld\(\)\s*&&\s*shouldPausePdfRender\(priority\(\), isAndroidTauriRuntime\(\), kind\)/);
+  assert.match(canvas, /isAppScrollRenderHeld\(\)\s*&&\s*pauseRenderJob\(priority\(\), kind, fullRaster, isAndroidTauriRuntime\(\)\)/);
   assert.match(renderScheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*if \(kind === 'motion-preview'\) return priority > 1 \|\| isAppInteractionRenderHeld\(\);\s*return true;/);
   assert.match(canvas, /if \(androidDiagnosticsEnabled && isAppScrollRenderHeld\(\) && !pageJumpPreviewRef\.current\) \{\s*retryAfterHoldRef\.current = true;\s*return;\s*\}/);
   assert.match(canvas, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&& \(motionRequested \|\| isAppScrollRenderHeld\(\)\)\s*&& motionPreviewPriorityRef\.current <= 1/);

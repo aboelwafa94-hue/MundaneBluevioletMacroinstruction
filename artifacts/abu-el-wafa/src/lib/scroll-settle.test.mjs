@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   ANDROID_FULL_RENDER_RESUME_IDLE_MS, nextAndroidDragRenderActive, nextFlingRenderActive,
   SCROLL_SETTLE_IDLE_MS, SCROLL_SETTLE_MAX_WAIT_MS, deferredRenderDelay, noteScrollActivity, scrollIdleFor,
-  shouldDeferVisiblePageRaster, shouldUseRenderedPageCache,
+  shouldDeferVisiblePageRaster, shouldUseRenderedPageCache, shouldWaitForPageLayoutAfterMotion,
 } from './scroll-settle.ts';
 
 const workspaceSource = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
@@ -26,6 +26,12 @@ test('a moving reader holds the raster until the surface settles, capped', () =>
   assert.equal(deferredRenderDelay(1050, 120), 210);
   noteScrollActivity(2000);
   assert.equal(deferredRenderDelay(2000, 120), Math.min(SCROLL_SETTLE_MAX_WAIT_MS, 120 + SCROLL_SETTLE_IDLE_MS));
+});
+
+test('page layout checks pause during motion and wait out the shared settle window', () => {
+  assert.equal(shouldWaitForPageLayoutAfterMotion(true, 1000), true);
+  assert.equal(shouldWaitForPageLayoutAfterMotion(false, 50), true);
+  assert.equal(shouldWaitForPageLayoutAfterMotion(false, SCROLL_SETTLE_IDLE_MS), false);
 });
 
 test('scroll events cannot release Android raster hold before the fling ends', () => {
@@ -77,4 +83,15 @@ test('Android PDF motion diagnostics observe inputs passively and never take ove
   assert.match(body, /getPdfRenderQueueSnapshot\(\)/);
   assert.match(body, /phase: 'main-thread-longtask'/);
   assert.match(workspaceSource, /phase: 'virtualization-check'/);
+});
+
+test('page-size layout wait subscribes to motion release before reading DOM geometry', () => {
+  const start = workspaceSource.indexOf('const reportSize = useCallback(async');
+  const end = workspaceSource.indexOf('const onPageRendered = useCallback', start);
+  assert.ok(start >= 0 && end > start, 'page-size report callback must exist');
+  const body = workspaceSource.slice(start, end);
+  const waitGate = body.indexOf('shouldWaitForPageLayoutAfterMotion(');
+  const domRead = body.indexOf('getBoundingClientRect()');
+  assert.ok(waitGate >= 0 && domRead > waitGate, 'motion must be checked before reading slot geometry');
+  assert.match(body, /subscribeAppRenderHolds/);
 });

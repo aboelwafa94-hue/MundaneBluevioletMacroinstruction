@@ -50,6 +50,11 @@ export function scrollIdleFor(now: number) {
   return lastScrollAt === 0 ? Number.POSITIVE_INFINITY : now - lastScrollAt;
 }
 
+/** Avoid polling page geometry while motion is active or has not settled yet. */
+export function shouldWaitForPageLayoutAfterMotion(scrollHeld: boolean, idleForMs: number) {
+  return scrollHeld || idleForMs < SCROLL_SETTLE_IDLE_MS;
+}
+
 /**
  * Delay before rasterising a page that is not the visible one: the base delay,
  * extended until the surface has been still for SCROLL_SETTLE_IDLE_MS, capped so

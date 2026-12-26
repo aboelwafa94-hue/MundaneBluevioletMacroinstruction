@@ -8,6 +8,7 @@ import {
   cancelAndroidPdfQualityRecoveryProbe,
   clearAndroidPdfCanvasBoundsSamples,
   clearAndroidPdfPageRenderEvents,
+  consumeAndroidPdfFastScrollDrawImageMetrics,
   isAndroidTauriRuntime,
   noteAndroidPdfFullQualityReady,
   pdfRuntimeReport,
@@ -15,6 +16,7 @@ import {
   readAndroidPdfPageRenderEvents,
   readPdfRuntimeEvents,
   recordAndroidPdfCanvasBoundsSample,
+  recordAndroidPdfFastScrollDrawImage,
   recordAndroidPdfPageRenderEvent,
   recordPdfImportFailure,
   startAndroidPdfQualityRecoveryProbe,
@@ -30,6 +32,22 @@ class MemoryStorage {
   setItem(key: string, value: string) { this.writes++; this.values.set(key, String(value)); }
   removeItem(key: string) { this.values.delete(key); }
 }
+
+test('fast-scroll image diagnostics aggregate count and draw duration without per-draw events', () => {
+  consumeAndroidPdfFastScrollDrawImageMetrics();
+  recordAndroidPdfFastScrollDrawImage(2.4);
+  recordAndroidPdfFastScrollDrawImage(1.1);
+  assert.deepEqual(consumeAndroidPdfFastScrollDrawImageMetrics(), {
+    count: 2,
+    totalMs: 3.5,
+    maxMs: 2.4,
+  });
+  assert.deepEqual(consumeAndroidPdfFastScrollDrawImageMetrics(), {
+    count: 0,
+    totalMs: 0,
+    maxMs: 0,
+  });
+});
 
 test('PDF import diagnostics identify the fingerprint byte type without storing filename or file contents', () => {
   const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -202,6 +220,8 @@ test('Android page-render report is bounded, local, and excludes document identi
       motionProfile: 'slow', scrollDirection: 'down', maxScrollSpeedPxPerMs: 0.42,
       rangeSyncCount: 24, rangeSyncTotalMs: 3.2, frameMeasureCount: 24, frameMeasureTotalMs: 4.1,
       virtualizationCheckCount: 3, virtualizationTransientMissingPages: 1,
+      fastScrollDrawImageCount: 7, fastScrollDrawImageTotalMs: 4.6, fastScrollDrawImageMaxMs: 1.7,
+      fastScrollPreviewOnlyExperiment: true,
       pageLeftStart: 80, pageLeftEnd: 80, pageWidthStart: 720, pageWidthEnd: 720,
       pageHeightStart: 960, pageHeightEnd: 960, viewportWidth: 900, viewportHeight: 600,
       horizontalPanLocked: false, dragHeld: true, flingHeld: true,
@@ -233,6 +253,11 @@ test('Android page-render report is bounded, local, and excludes document identi
     assert.equal(renderEvents[1]?.rasterDurationMs, 42);
     assert.equal(renderEvents[1]?.queueWaitMs, 13);
     assert.equal(renderEvents[2]?.cancellationReason, 'scroll-hold');
+    const scrollSummary = renderEvents.find((event) => event.phase === 'scroll-summary');
+    assert.equal(scrollSummary?.fastScrollDrawImageCount, 7);
+    assert.equal(scrollSummary?.fastScrollDrawImageTotalMs, 4.6);
+    assert.equal(scrollSummary?.fastScrollDrawImageMaxMs, 1.7);
+    assert.equal(scrollSummary?.fastScrollPreviewOnlyExperiment, true);
     const previewRead = renderEvents.find((event) => event.phase === 'preview-read');
     assert.equal(previewRead?.source, 'disk-preview');
     assert.equal(previewRead?.durationMs, 2.3);
@@ -245,7 +270,6 @@ test('Android page-render report is bounded, local, and excludes document identi
     assert.equal(pageSlotCommit?.pageSlotSurface, 'primary');
     const frameStall = renderEvents.find((event) => event.phase === 'frame-stall');
     assert.ok(Number.isFinite(frameStall?.monotonicMs));
-    const scrollSummary = renderEvents.find((event) => event.phase === 'scroll-summary');
     assert.equal(scrollSummary?.scrollMinLeft, -0.5);
     assert.equal(scrollSummary?.scrollMaxLeft, 2.4);
     assert.equal(scrollSummary?.flingHeld, true);

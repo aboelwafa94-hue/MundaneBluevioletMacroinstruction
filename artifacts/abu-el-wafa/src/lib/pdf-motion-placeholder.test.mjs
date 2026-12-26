@@ -2,30 +2,39 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-// During active scrolling a mounting page must not pay a full-resolution
-// bitmap copy as its placeholder: the measured scroll-stall contributor.
-// It shows the tiny thumbnail instead and sharpens via the deferred render.
+// The fast-scroll preview-only path is opt-in for a controlled device trial.
 const src = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const cache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.url), 'utf8');
 const budget = readFileSync(new URL('./pdf-memory-budget.ts', import.meta.url), 'utf8');
 
-const start = src.indexOf('const paintPlaceholder = () => {');
+const start = src.indexOf('const paintPlaceholder = async () => {');
 assert.notEqual(start, -1, 'paintPlaceholder must exist');
-const end = src.indexOf('paintPlaceholder();', start);
+const end = src.indexOf('void paintPlaceholder().catch', start);
 assert.ok(end > start, 'paintPlaceholder body must end before its call site');
 const body = src.slice(start, end);
 
 test('a cached full raster is reused before falling back to a low-resolution thumbnail', () => {
-  const fullCopy = body.indexOf('context.drawImage(cached.image, 0, 0);');
-  const thumbnailCopy = body.indexOf('context.drawImage(thumb.image, 0, 0);');
+  const fullCopy = body.indexOf('drawVisiblePdfImage(context, cached.image, 0, 0);');
+  const thumbnailCopy = body.indexOf('drawVisiblePdfImage(context, thumb.image, 0, 0);');
   assert.ok(fullCopy !== -1, 'the full-resolution cache path must exist');
   assert.ok(thumbnailCopy !== -1, 'a low-resolution fallback must still exist');
   assert.ok(fullCopy < thumbnailCopy, 'cached full-quality pixels must win over the thumbnail');
-  assert.match(body, /if \(cached\) \{[\s\S]*?setBusy\(false\);[\s\S]*?return;\s*\}\s*const thumb = getCachedPdfPreview/,
-    'a full cached page must be painted and returned before looking up its thumbnail');
-  assert.match(body, /context\.drawImage\(thumb\.image, 0, 0\);[\s\S]*?setBusy\(false\);/,
+  assert.match(body, /const cached = cacheAllowed && !ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT/,
+    'the experiment leaves the full cache path available in control mode');
+  assert.match(body, /if \(cached\) \{[\s\S]*?if \(!isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\)[\s\S]*?return;\s*\}\s*\}\s*const thumb = getCachedPdfPreview/,
+    'the experiment chooses a preview instead of a full cache blit during fast motion');
+  assert.match(body, /drawVisiblePdfImage\(context, thumb\.image, 0, 0\);[\s\S]*?setBusy\(false\);/,
     'a thumbnail is still visible when no matching full raster is cached');
+});
+
+test('the preview-only experiment preserves an already painted full raster and queues cache hits', () => {
+  assert.match(src, /cacheInvalidated && !pageChanged\s*&& !\(isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\) && paintedFrameRef\.current === 'raster'\)/,
+    'fast motion must not clear a full raster already on the page canvas');
+  assert.match(src, /if \(!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT\s*&& canUseFullRasterCache\(\) && await drawCached\(\)\) return;/,
+    'experiment cache hits skip the placeholder path and go through the render queue');
+  assert.match(src, /const ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY = 'aew:android-fast-scroll-preview-only'/);
+  assert.match(src, /if \(isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\) \{\s*retryAfterHoldRef\.current = true;\s*return;\s*\}/);
 });
 
 test('Android canvas starts empty and uses explicit painted state for placeholders', () => {
@@ -54,7 +63,7 @@ test('PDF pages without cached pixels keep a white fallback behind the target pa
     'loading shimmer remains browser-only so Android page brightness does not change');
   assert.doesNotMatch(src, /pdf-motion-dimmer|bg-black\/15/,
     'Android must not place a dark overlay over rendered PDF pixels');
-  assert.match(body, /if \(cached\) \{[\s\S]*?context\.drawImage\(cached\.image, 0, 0\)/,
+  assert.match(body, /if \(cached\) \{[\s\S]*?drawVisiblePdfImage\(context, cached\.image, 0, 0\)/,
     'a full-resolution cached copy is reused before considering thumbnails');
 });
 
@@ -67,7 +76,7 @@ test('page identity changes cancel old work and clear pixels before the next pai
   'the previous PDF task is cancelled before the old canvas is cleared');
   assert.match(layoutEffect, /phase: 'canvas-cleared'/,
     'the previous pixels are timestamped before clearing');
-  assert.match(src, /recordAndroidPageEvent\(\{\s*phase: 'started',\s*renderScale: actualRenderScale,\s*queueWaitMs,\s*pageLookupMs,/,
+  assert.match(src, /recordAndroidPageEvent\(\{\s*phase: 'started',\s*renderScale: actualRenderScale,[\s\S]*?queueWaitMs,\s*pageLookupMs,/,
     'the full-render start event follows queue wait and page lookup');
 });
 
@@ -158,7 +167,7 @@ test('obsolete Android zoom-tile jobs are cancelled when the viewport moves away
 });
 
 test('zoom and rotation keep the last complete page visible until the replacement raster is ready', () => {
-  assert.match(src, /if \(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\) \{\s*\/\/ Keep the last complete raster[\s\S]*?if \(cacheInvalidated && !pageChanged\) \{\s*const c = ref\.current;\s*if \(c\) \{ c\.width = 0; c\.height = 0; \}/);
+  assert.match(src, /if \(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\) \{\s*\/\/ Keep the last complete raster[\s\S]*?if \(cacheInvalidated && !pageChanged[\s\S]*?const c = ref\.current;\s*if \(c\) \{ c\.width = 0; c\.height = 0; \}/);
 });
 
 test('PDF page fallback is white while browser loading treatment stays separate', () => {
@@ -171,7 +180,7 @@ test('a successfully painted quick preview is visible before the full raster fin
   const start = src.indexOf('const quickPreview = async (motionRequested = false) => {');
   const end = src.indexOf('    // During Android motion, fill visible cache misses', start);
   const body = src.slice(start, end);
-  assert.match(body, /context\.drawImage\(small, 0, 0\);[\s\S]*?setBusy\(false\);/);
+  assert.match(body, /drawVisiblePdfImage\(context, small, 0, 0\);[\s\S]*?setBusy\(false\);/);
 });
 
 test('a preview claims one render slot and releases that same slot once', () => {

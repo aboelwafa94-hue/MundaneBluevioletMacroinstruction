@@ -4,8 +4,33 @@ import {
   setAppInteractionRenderHold, setAppPinchZoomHold, setAppScrollRenderHold,
 } from './app-render-holds';
 import {
-  schedulePdfRenderContinuation, shouldPausePdfRender, shouldPreemptPdfRenderForVisiblePage,
+  schedulePdfRenderContinuation, shouldPauseFastScrollExperimentRaster, shouldPausePdfRender,
+  shouldPreemptPdfRenderForVisiblePage, shouldThrottleSettledFullRasterStart,
 } from './pdf-render-scheduling';
+
+test('preview-only experiment pauses only Android full rasters during fast scroll', () => {
+  assert.equal(shouldPauseFastScrollExperimentRaster(true, true, true, true), true);
+  assert.equal(shouldPauseFastScrollExperimentRaster(true, true, true, false), false);
+  assert.equal(shouldPauseFastScrollExperimentRaster(true, true, false, true), false);
+  assert.equal(shouldPauseFastScrollExperimentRaster(true, false, true, true), false);
+  assert.equal(shouldPauseFastScrollExperimentRaster(false, true, true, true), false);
+});
+
+test('settled visible full rasters wait for the next frame only in the experiment', () => {
+  const input = {
+    experimentEnabled: true,
+    androidRuntime: true,
+    scrollHeld: false,
+    fullRaster: true,
+    priority: 0,
+    frameGatePending: true,
+  };
+  assert.equal(shouldThrottleSettledFullRasterStart(input), true);
+  assert.equal(shouldThrottleSettledFullRasterStart({ ...input, scrollHeld: true }), false);
+  assert.equal(shouldThrottleSettledFullRasterStart({ ...input, priority: 2 }), false);
+  assert.equal(shouldThrottleSettledFullRasterStart({ ...input, fullRaster: false }), false);
+  assert.equal(shouldThrottleSettledFullRasterStart({ ...input, experimentEnabled: false }), false);
+});
 
 test('a visible page in either split pane preempts a lower-priority Android raster', () => {
   assert.equal(shouldPreemptPdfRenderForVisiblePage(

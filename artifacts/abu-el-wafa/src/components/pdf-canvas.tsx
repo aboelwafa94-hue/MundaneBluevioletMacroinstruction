@@ -35,12 +35,13 @@ import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import { ANDROID_PDF_CACHE_MAX_BYTES } from '@/lib/pdf-memory-budget';
 import {
   isAndroidTauriRuntime, noteAndroidPdfFullQualityReady, recordAndroidPdfPageRenderEvent,
-  recordPdfRenderFailure, type AndroidPdfPageCancellationReason,
+  recordAndroidPdfFastScrollDrawImage, recordPdfRenderFailure, type AndroidPdfPageCancellationReason,
 } from '@/lib/pdf-runtime-diagnostics';
 import { recordPdfRenderDuration } from '@/lib/pdf-render-pressure';
 import { joinPdfRenderFlight, type PdfRenderFlight } from '@/lib/pdf-render-inflight';
 import {
-  schedulePdfRenderContinuation, shouldPausePdfRender, shouldPreemptPdfRenderForVisiblePage,
+  schedulePdfRenderContinuation, shouldPauseFastScrollExperimentRaster, shouldPausePdfRender,
+  shouldPreemptPdfRenderForVisiblePage, shouldThrottleSettledFullRasterStart,
   type PdfRenderKind,
 } from '@/lib/pdf-render-scheduling';
 import {
@@ -66,6 +67,49 @@ const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() 
 // Full rasters and small previews share one memory-aware LRU budget.
 const THUMB_MAX_WIDTH = 320;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
+/** Set this local key to "1" and reload to run the reversible Android trial. */
+export const ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY = 'aew:android-fast-scroll-preview-only';
+const ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT = (() => {
+  try {
+    return typeof window !== 'undefined'
+      && window.localStorage.getItem(ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+let settledFullRasterStartFramePending = false;
+
+export function isAndroidFastScrollPreviewOnlyExperimentEnabled() {
+  return isAndroidTauriRuntime() && ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT;
+}
+
+function isFastScrollPreviewOnlyActive(androidRuntime = isAndroidTauriRuntime()) {
+  return shouldPauseFastScrollExperimentRaster(
+    ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT,
+    androidRuntime,
+    isAppFastScrollActive(),
+    true,
+  );
+}
+
+function drawVisiblePdfImage(
+  context: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  dx: number,
+  dy: number,
+  dWidth?: number,
+  dHeight?: number,
+) {
+  const measure = isAndroidTauriRuntime() && isAppFastScrollActive();
+  const startedAt = measure ? performance.now() : 0;
+  try {
+    if (dWidth != null && dHeight != null) context.drawImage(source, dx, dy, dWidth, dHeight);
+    else context.drawImage(source, dx, dy);
+  } finally {
+    if (measure) recordAndroidPdfFastScrollDrawImage(performance.now() - startedAt);
+  }
+}
+
 export type PdfPageSizeOptions = {
   waitForLayout?: boolean;
   signal?: AbortSignal;
@@ -102,7 +146,7 @@ function PdfTileCanvas({ tile, scaleX, scaleY }: {
     if (!canvas || !context || !tile.width || !tile.height) return;
     try {
       context.clearRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(tile.image, 0, 0, canvas.width, canvas.height);
+      drawVisiblePdfImage(context, tile.image, 0, 0, canvas.width, canvas.height);
     } catch {
       // A cache trim can release a source image between lookup and React commit.
     }
@@ -194,6 +238,7 @@ function sampleNonWhitePixelRatio(source: HTMLCanvasElement): number | undefined
 type RenderJob = {
   priority: () => number;
   kind: PdfRenderKind;
+  fullRaster: boolean;
   sequence: number;
   cancelled: boolean;
   start: () => void;
@@ -202,6 +247,7 @@ type RenderJob = {
 type ActivePageRender = {
   priority: () => number;
   kind: PdfRenderKind;
+  fullRaster: boolean;
   cancelForHold: () => void;
   cancelForPriority?: () => void;
 };
@@ -211,6 +257,16 @@ const activePageRenders = new Set<ActivePageRender>();
 let queueSequence = 0;
 let queueDraining = false;
 let queueDrainRequested = false;
+function pauseRenderJob(priority: number, kind: PdfRenderKind, fullRaster: boolean, androidRuntime: boolean) {
+  return shouldPausePdfRender(priority, androidRuntime, kind)
+    || shouldPauseFastScrollExperimentRaster(
+      ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT,
+      androidRuntime,
+      isAppFastScrollActive(),
+      fullRaster,
+    );
+}
+
 export function getPdfRenderQueueSnapshot() {
   const activeKinds = [...activePageRenders].map((task) => task.kind);
   const queuedKinds = queue.filter((job) => !job.cancelled).map((job) => job.kind);
@@ -263,22 +319,44 @@ function drainQueue() {
         }
       }
       for (const render of activePageRenders) {
-        if (shouldPausePdfRender(render.priority(), androidRuntime, render.kind)) render.cancelForHold();
+        if (pauseRenderJob(render.priority(), render.kind, render.fullRaster, androidRuntime)) render.cancelForHold();
       }
       // Android drag/fling holds cancel queued rasters and previews. A direct
       // jump may finish its current page; other new page work waits for settle.
       if (isAppScrollRenderHeld()) {
         for (const job of [...queue]) {
-          if (shouldPausePdfRender(job.priority(), androidRuntime, job.kind)) job.cancel();
+          if (pauseRenderJob(job.priority(), job.kind, job.fullRaster, androidRuntime)) job.cancel();
         }
       }
       queue.sort((left, right) => left.priority() - right.priority() || left.sequence - right.sequence);
       while (active < MAX_CONCURRENT && queue.length) {
         const nextIndex = queue.findIndex((job) => !job.cancelled
-          && !shouldPausePdfRender(job.priority(), androidRuntime, job.kind));
+          && !pauseRenderJob(job.priority(), job.kind, job.fullRaster, androidRuntime));
         if (nextIndex < 0) break;
+        const next = queue[nextIndex]!;
+        const throttleVisibleRaster = androidRuntime
+          && ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT
+          && next.fullRaster
+          && next.priority() <= 1
+          && !isAppScrollRenderHeld();
+        if (shouldThrottleSettledFullRasterStart({
+          experimentEnabled: ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT,
+          androidRuntime,
+          scrollHeld: isAppScrollRenderHeld(),
+          fullRaster: next.fullRaster,
+          priority: next.priority(),
+          frameGatePending: settledFullRasterStartFramePending,
+        })) break;
         const job = queue.splice(nextIndex, 1)[0]!;
         job.start();
+        if (throttleVisibleRaster) {
+          settledFullRasterStartFramePending = true;
+          window.requestAnimationFrame(() => {
+            settledFullRasterStartFramePending = false;
+            drainQueue();
+          });
+          break;
+        }
       }
     } while (queueDrainRequested);
   } finally {
@@ -293,6 +371,7 @@ function acquire(
   signal: AbortSignal,
   onScrollHoldCancel?: () => void,
   kind: PdfRenderKind = 'full',
+  fullRaster = false,
 ): Promise<() => void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -303,6 +382,7 @@ function acquire(
     const job: RenderJob = {
       priority,
       kind,
+      fullRaster,
       sequence,
       cancelled: false,
       start: () => {
@@ -324,7 +404,7 @@ function acquire(
         // ever becomes an ActivePageRender. Mark that work for retry when the
         // hold ends; component cleanup must not schedule a replacement.
         if (!signal.aborted && isAppScrollRenderHeld()
-          && shouldPausePdfRender(priority(), isAndroidTauriRuntime(), kind)) {
+          && pauseRenderJob(priority(), kind, fullRaster, isAndroidTauriRuntime())) {
           onScrollHoldCancel?.();
         }
         const index = queue.indexOf(job);
@@ -335,7 +415,10 @@ function acquire(
       },
     };
     signal.addEventListener('abort', job.cancel, { once: true });
-    if (active < MAX_CONCURRENT && !shouldPausePdfRender(priority(), isAndroidTauriRuntime(), kind)) job.start();
+    const routeThroughExperimentQueue = ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT && fullRaster;
+    if (active < MAX_CONCURRENT
+      && !routeThroughExperimentQueue
+      && !pauseRenderJob(priority(), kind, fullRaster, isAndroidTauriRuntime())) job.start();
     else {
       queue.push(job);
       queue.sort((a, b) => a.priority() - b.priority() || a.sequence - b.sequence);
@@ -489,6 +572,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
     activeTask = {
       priority,
       kind: 'preview',
+      fullRaster: false,
       cancelForHold: () => {
         if (cancelledForHold) return;
         cancelledForHold = true;
@@ -902,6 +986,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         activeTask = {
           priority,
           kind: 'tile',
+          fullRaster: false,
           cancelForHold: () => {
             if (cancelledForHold) return;
             cancelledForHold = true;
@@ -1140,7 +1225,8 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       // replacement renders offscreen. Clearing it here caused a blank flash
       // during pinch and page adjustments. Identity changes are cleared in a
       // layout effect before paint; a same-page invalidation clears here.
-      if (cacheInvalidated && !pageChanged) {
+      if (cacheInvalidated && !pageChanged
+        && !(isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled) && paintedFrameRef.current === 'raster')) {
         const c = ref.current;
         if (c) { c.width = 0; c.height = 0; }
         paintedRasterKeyRef.current = null;
@@ -1167,32 +1253,36 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         : canvas.width > 0 && canvas.height > 0)) return;
       const placeholderStartedAt = performance.now();
       const cacheAllowed = canUseFullRasterCache();
-      const cached = cacheAllowed ? getCachedPdfRaster(key, true) : undefined;
+      const cached = cacheAllowed && !ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT
+        ? getCachedPdfRaster(key, true)
+        : undefined;
       if (cached) {
         if (!await waitForPageSize(cached.baseWidth, cached.baseHeight, controller.signal)) return;
-        canvas.width = cached.width;
-        canvas.height = cached.height;
-        const context = canvas.getContext('2d');
-        if (context) {
-          context.drawImage(cached.image, 0, 0);
-          paintedRasterKeyRef.current = key;
-          paintedFrameRef.current = 'raster';
-          setBusy(false);
-          if (androidDiagnosticsEnabled) {
-            recordAndroidPdfPageRenderEvent({
-              pageNumber,
-              phase: 'placeholder-painted',
-              scale: rasterScale,
-              devicePixelRatio: window.devicePixelRatio || 1,
-              maxDpr,
-              priority: priorityRef.current,
-              scrollHeld: isAppScrollRenderHeld(),
-              source: 'raster-cache',
-              durationMs: performance.now() - placeholderStartedAt,
-            });
+        if (!isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) {
+          canvas.width = cached.width;
+          canvas.height = cached.height;
+          const context = canvas.getContext('2d');
+          if (context) {
+            drawVisiblePdfImage(context, cached.image, 0, 0);
+            paintedRasterKeyRef.current = key;
+            paintedFrameRef.current = 'raster';
+            setBusy(false);
+            if (androidDiagnosticsEnabled) {
+              recordAndroidPdfPageRenderEvent({
+                pageNumber,
+                phase: 'placeholder-painted',
+                scale: rasterScale,
+                devicePixelRatio: window.devicePixelRatio || 1,
+                maxDpr,
+                priority: priorityRef.current,
+                scrollHeld: isAppScrollRenderHeld(),
+                source: 'raster-cache',
+                durationMs: performance.now() - placeholderStartedAt,
+              });
+            }
           }
+          return;
         }
-        return;
       }
       const thumb = getCachedPdfPreview(previewKey);
       if (thumb?.width) {
@@ -1201,7 +1291,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         canvas.height = thumb.height;
         const context = canvas.getContext('2d');
         if (context) {
-          context.drawImage(thumb.image, 0, 0);
+          drawVisiblePdfImage(context, thumb.image, 0, 0);
           paintedRasterKeyRef.current = null;
           paintedFrameRef.current = 'preview';
           setBusy(false);
@@ -1320,7 +1410,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
             return;
           }
           const previewDrawStartedAt = performance.now();
-          context.drawImage(image, 0, 0);
+          drawVisiblePdfImage(context, image, 0, 0);
           paintedRasterKeyRef.current = null;
           paintedFrameRef.current = 'preview';
           setBusy(false);
@@ -1443,10 +1533,12 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       let baseHeight = 0;
       try {
         const drawCached = async () => {
+          if (isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) return false;
           const cached = getCachedPdfRaster(key, true);
           const canvas = ref.current;
           if (!cached || !canvas) return false;
           if (!await waitForPageSize(cached.baseWidth, cached.baseHeight, controller.signal)) return false;
+          if (isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) return false;
           const alreadyPainted = androidDiagnosticsEnabled
             && paintedRasterKeyRef.current === key
             && canvas.width === cached.width
@@ -1457,7 +1549,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
             canvas.height = cached.height;
             context = canvas.getContext('2d');
             if (!context) return false;
-            context.drawImage(cached.image, 0, 0);
+            drawVisiblePdfImage(context, cached.image, 0, 0);
             paintedRasterKeyRef.current = key;
           }
           paintedFrameRef.current = 'raster';
@@ -1477,13 +1569,19 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           onRenderedRef.current?.(pageNumber);
           return true;
         };
-        if (canUseFullRasterCache() && await drawCached()) return;
+        if (isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) {
+          retryAfterHoldRef.current = true;
+          return;
+        }
+        if (!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT
+          && canUseFullRasterCache() && await drawCached()) return;
         if (controller.signal.aborted) return;
         flight = joinPdfRenderFlight(key);
         while (!flight.owner) {
           const sharedRasterReady = await flight.wait;
           if (controller.signal.aborted) return;
-          if (sharedRasterReady
+          if (!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT
+            && sharedRasterReady
             && canUseFullRasterCache()
             && await drawCached()) return;
           if (controller.signal.aborted) return;
@@ -1499,6 +1597,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
             retryAfterHoldRef.current = true;
           },
           renderKind,
+          true,
         );
         queueWaitMs = performance.now() - queuedAt;
         if (controller.signal.aborted) {
@@ -1534,6 +1633,10 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         baseWidth = base.width;
         baseHeight = base.height;
         if (!await waitForPageSize(baseWidth, baseHeight, controller.signal)) return;
+        if (isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) {
+          retryAfterHoldRef.current = true;
+          return;
+        }
         let renderScale = rasterScale * effectiveDpr;
         const maxPixels = androidDiagnosticsEnabled
           ? pageRasterPixelLimit
@@ -1578,6 +1681,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         const activeTask: ActivePageRender = {
           priority: () => priorityRef.current,
           kind: renderKind,
+          fullRaster: true,
           cancelForPriority: () => {
             if (cancelledForPriority || controller.signal.aborted) return;
             cancelledForPriority = true;
@@ -1620,7 +1724,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           c.height = renderCanvas.height;
           const context = c.getContext('2d');
           if (context) {
-            context.drawImage(renderCanvas, 0, 0);
+            drawVisiblePdfImage(context, renderCanvas, 0, 0);
             drawTargetReady = true;
           }
         }
@@ -1825,6 +1929,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         const activeTask: ActivePageRender = {
           priority: previewQueuePriority,
           kind: directPageJumpPreview ? 'page-jump' : visibleMotionPreview ? 'motion-preview' : 'preview',
+          fullRaster: false,
           cancelForPriority: () => {
             if (cancelledForPriority || controller.signal.aborted) return;
             cancelledForPriority = true;
@@ -1853,7 +1958,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         target.height = small.height;
         const context = target.getContext('2d');
         if (context) {
-          context.drawImage(small, 0, 0);
+          drawVisiblePdfImage(context, small, 0, 0);
           paintedRasterKeyRef.current = null;
           paintedFrameRef.current = 'preview';
           setBusy(false);
