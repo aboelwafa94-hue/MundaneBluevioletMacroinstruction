@@ -1,10 +1,9 @@
 import { registerPdfCacheInvalidator } from './pdf-cache-events';
 import { isAndroidTauriRuntime } from './pdf-runtime-diagnostics';
 
-export const PDF_DISK_PREVIEW_MAX_WIDTH = 240;
+export const PDF_DISK_PREVIEW_MAX_WIDTH = 160;
 export const PDF_PREVIEW_DISK_BUDGET_BYTES = 9 * 1024 * 1024 * 1024;
 
-const LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH = 160;
 const PREVIEW_ROOT = 'pdf-page-previews';
 const MANIFEST_PATH = `${PREVIEW_ROOT}/manifest.json`;
 const PREVIEW_FORMAT_VERSION = 2;
@@ -92,7 +91,7 @@ function bindLegacyEntries(current: PdfPreviewDiskManifest, docId: string, conte
     // Older cache writes already invalidated previews whenever PDF bytes changed.
     // Bind those safe, same-document entries once so upgrades do not force a full re-index.
     entry.contentVersion = contentVersion;
-    entry.previewSize ??= LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH;
+    entry.previewSize = PDF_DISK_PREVIEW_MAX_WIDTH;
     changed = true;
   }
   return changed;
@@ -132,7 +131,7 @@ function validEntry(value: unknown): value is PdfPreviewDiskEntry {
     && Number.isInteger(entry.height) && entry.height! > 0
     && Number.isFinite(entry.baseWidth) && entry.baseWidth! > 0
     && Number.isFinite(entry.baseHeight) && entry.baseHeight! > 0
-    && entry.width! <= (entry.previewSize ?? LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH)
+    && entry.width! <= (entry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH)
     && typeof entry.mimeType === 'string'
     && Number.isFinite(entry.bytes) && entry.bytes! > 0
     && Number.isFinite(entry.lastUsedAt);
@@ -206,7 +205,7 @@ async function trimDiskCache(
     entry.contentVersion ?? '',
     entry.pageNumber,
     entry.rotation,
-    entry.previewSize ?? LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH,
+    entry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH,
   ) !== protectedKey && !isProtectedByActiveWindow(entry))
     .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
   for (const entry of oldest) {
@@ -242,7 +241,7 @@ export async function listPersistentPdfPreviewPages(
     const entries = current.entries
       .filter((entry) => entry.docId === docId
         && entry.contentVersion === contentVersion
-        && entry.previewSize === PDF_DISK_PREVIEW_MAX_WIDTH
+        && (entry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH) === PDF_DISK_PREVIEW_MAX_WIDTH
         && entry.pageNumber <= pageCount
         && normalizedRotation(entry.rotation) === normalizedRotation(rotationForPage(entry.pageNumber)));
     const pages = new Set<number>();
@@ -282,23 +281,17 @@ export async function readPdfPreviewDiskEntry(
     const entry = current.entries.find((candidate) => candidate.docId === docId
       && candidate.contentVersion === contentVersion
       && candidate.pageNumber === pageNumber
-      && candidate.previewSize === PDF_DISK_PREVIEW_MAX_WIDTH
+      && (candidate.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH) === PDF_DISK_PREVIEW_MAX_WIDTH
       && normalizedRotation(candidate.rotation) === normalizedRotation(rotation));
-    const fallbackEntry = entry ?? current.entries.find((candidate) => candidate.docId === docId
-      && candidate.contentVersion === contentVersion
-      && candidate.pageNumber === pageNumber
-      && (candidate.previewSize ?? LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH) === LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH
-      && normalizedRotation(candidate.rotation) === normalizedRotation(rotation));
-    if (!fallbackEntry) {
+    if (!entry) {
       if (migratedLegacyEntries) await saveManifest(fs, current);
       return null;
     }
-    const actualPreviewSize = fallbackEntry.previewSize ?? LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH;
-    if (fallbackEntry.width > actualPreviewSize
-      || (expectedBaseSize && (!dimensionsMatch(fallbackEntry.baseWidth, expectedBaseSize.width)
-        || !dimensionsMatch(fallbackEntry.baseHeight, expectedBaseSize.height)))) {
-      await removeEntryFile(fs, fallbackEntry);
-      current.entries = current.entries.filter((candidate) => candidate !== fallbackEntry);
+    if (entry.width > PDF_DISK_PREVIEW_MAX_WIDTH
+      || (expectedBaseSize && (!dimensionsMatch(entry.baseWidth, expectedBaseSize.width)
+        || !dimensionsMatch(entry.baseHeight, expectedBaseSize.height)))) {
+      await removeEntryFile(fs, entry);
+      current.entries = current.entries.filter((candidate) => candidate !== entry);
       await saveManifest(fs, current);
       return null;
     }
@@ -306,14 +299,15 @@ export async function readPdfPreviewDiskEntry(
       const bytes = await fs.readFile(previewPath(docId, pageNumber, rotation), {
         baseDir: fs.BaseDirectory.AppLocalData,
       });
-      fallbackEntry.lastUsedAt = Date.now();
-      fallbackEntry.contentVersion = contentVersion;
+      entry.lastUsedAt = Date.now();
+      entry.contentVersion = contentVersion;
+      entry.previewSize = PDF_DISK_PREVIEW_MAX_WIDTH;
       scheduleManifestFlush();
       const copy = new Uint8Array(bytes.byteLength);
       copy.set(bytes);
-      return { entry: { ...fallbackEntry }, blob: new Blob([copy.buffer as ArrayBuffer], { type: fallbackEntry.mimeType }) };
+      return { entry: { ...entry }, blob: new Blob([copy.buffer as ArrayBuffer], { type: entry.mimeType }) };
     } catch {
-      current.entries = current.entries.filter((candidate) => candidate !== fallbackEntry);
+      current.entries = current.entries.filter((candidate) => candidate !== entry);
       manifestDirty = true;
       void serialized(async () => {
         const currentFs = await getFs();
@@ -348,7 +342,7 @@ export async function writePdfPreviewDiskEntry(input: {
       entry.contentVersion ?? '',
       entry.pageNumber,
       entry.rotation,
-      entry.previewSize ?? LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH,
+      entry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH,
     ) === key);
     const storedBytes = new Uint8Array(await input.preview.blob.arrayBuffer());
     if (storedBytes.byteLength > PDF_PREVIEW_DISK_BUDGET_BYTES) return false;
@@ -379,12 +373,11 @@ export async function writePdfPreviewDiskEntry(input: {
     }
     // Each disk slot has one size and rotation. A replacement version gets a
     // new manifest identity even though the same file path is reused.
-    // The file path is shared across preview sizes, so keep only one manifest
-    // identity for this page/rotation after replacing the stored image.
     current.entries = current.entries.filter((candidate) => candidate !== previous
       && !(candidate.docId === input.docId
         && candidate.pageNumber === input.pageNumber
-        && normalizedRotation(candidate.rotation) === normalizedRotation(input.rotation)));
+        && normalizedRotation(candidate.rotation) === normalizedRotation(input.rotation)
+        && (candidate.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH) === previewSize));
     current.entries.push(entry);
     await trimDiskCache(fs, current, key);
     await saveManifest(fs, current);

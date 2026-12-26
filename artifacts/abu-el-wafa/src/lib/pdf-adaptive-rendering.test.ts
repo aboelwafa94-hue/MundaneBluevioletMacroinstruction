@@ -68,15 +68,15 @@ test('missing signals stay conservative instead of guessing spare capacity', () 
 test('Android render windows stay empty during motion and grow in one direction after settling', () => {
   assert.deepEqual(adaptivePagePadding(true, true, 1, 4), { back: 0, fwd: 0 });
   assert.deepEqual(adaptivePagePadding(false, false, 1, 4), { back: 0, fwd: 0 });
-  assert.deepEqual(adaptivePagePadding(true, false, 1, 1), { back: 1, fwd: 1 });
-  assert.deepEqual(adaptivePagePadding(true, false, -1, 2), { back: 2, fwd: 1 });
-  assert.deepEqual(adaptivePagePadding(true, false, 1, 99), { back: 1, fwd: 2 });
+  assert.deepEqual(adaptivePagePadding(true, false, 1, 1), { back: 0, fwd: 1 });
+  assert.deepEqual(adaptivePagePadding(true, false, -1, 2), { back: 2, fwd: 0 });
+  assert.deepEqual(adaptivePagePadding(true, false, 1, 99), { back: 0, fwd: 2 });
 });
 
-test('fit mode keeps one previous page and pre-renders forward pages after settling', () => {
-  assert.deepEqual(fitModeRenderPadding(true, true), { back: 1, fwd: 2 });
-  assert.deepEqual(fitModeRenderPadding(true, true, -1, 3), { back: 3, fwd: 1 });
-  assert.deepEqual(fitModeRenderPadding(true, true, 1, 3), { back: 1, fwd: 3 });
+test('fit mode pre-renders two pages in the scroll direction and may grow to three', () => {
+  assert.deepEqual(fitModeRenderPadding(true, true), { back: 0, fwd: 2 });
+  assert.deepEqual(fitModeRenderPadding(true, true, -1, 3), { back: 3, fwd: 0 });
+  assert.deepEqual(fitModeRenderPadding(true, true, 1, 3), { back: 0, fwd: 3 });
   assert.deepEqual(fitModeRenderPadding(true, false), { back: 0, fwd: 0 });
   assert.deepEqual(fitModeRenderPadding(false, true), { back: 0, fwd: 0 });
 });

@@ -22,8 +22,8 @@ test('a cached full raster is reused before falling back to a low-resolution thu
   assert.ok(fullCopy !== -1, 'the full-resolution cache path must exist');
   assert.ok(thumbnailCopy !== -1, 'a low-resolution fallback must still exist');
   assert.ok(fullCopy < thumbnailCopy, 'cached full-quality pixels must win over the thumbnail');
-  assert.match(body, /const cached = cacheAllowed && !isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)/,
-    'the experiment uses a preview only during fast motion, not during slow movement');
+  assert.match(body, /const cached = cacheAllowed && !ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT/,
+    'the experiment leaves the full cache path available in control mode');
   assert.match(body, /if \(cached\) \{[\s\S]*?if \(!isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\)[\s\S]*?return;\s*\}\s*\}\s*const thumb = getCachedPdfPreview/,
     'the experiment chooses a preview instead of a full cache blit during fast motion');
   assert.match(body, /drawVisiblePdfImage\(context, thumb\.image, 0, 0\);[\s\S]*?setBusy\(false\);/,
@@ -33,8 +33,8 @@ test('a cached full raster is reused before falling back to a low-resolution thu
 test('the preview-only experiment preserves an already painted full raster and queues cache hits', () => {
   assert.match(src, /cacheInvalidated && !pageChanged\s*&& !\(isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\) && paintedFrameRef\.current === 'raster'\)/,
     'fast motion must not clear a full raster already on the page canvas');
-  assert.match(src, /if \(!isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\s*&& canUseFullRasterCache\(\) && await drawCached\(\)\) return;/,
-    'cached full rasters remain available outside fast preview-only motion');
+  assert.match(src, /if \(!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT\s*&& canUseFullRasterCache\(\) && await drawCached\(\)\) return;/,
+    'experiment cache hits skip the placeholder path and go through the render queue');
   assert.match(experiment, /ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY = 'aew:android-fast-scroll-preview-only'/);
   assert.match(src, /if \(isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\) \{\s*retryAfterHoldRef\.current = true;\s*return;\s*\}/);
 });

@@ -4,9 +4,9 @@ export interface RenderWindowPadding { back: number; fwd: number }
 export const BASE_RENDER_PADDING = 1;
 export const MAX_RENDER_AHEAD = 5;
 export const ANDROID_MOTION_PREVIEW_PADDING: RenderWindowPadding = { back: 1, fwd: 1 };
-/** Keep motion previews readable while bounding their canvas memory. */
-export const ANDROID_MOTION_PREVIEW_MAX_WIDTH = 240;
-export const ANDROID_MOTION_PREVIEW_MAX_PIXELS = 131_072;
+/** Match the 160px Android preview budget so page changes do less work during a fling. */
+export const ANDROID_MOTION_PREVIEW_MAX_WIDTH = 160;
+export const ANDROID_MOTION_PREVIEW_MAX_PIXELS = 65_536;
 /** Enter fast scroll mode at or above this speed (px/ms). */
 export const FAST_SCROLL_SPEED = 0.8;
 /** Leave fast scroll mode below this speed to prevent quality flicker. */
@@ -84,47 +84,34 @@ export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPa
   return neighbors ? pad : NO_RENDER_PADDING;
 }
 
-/** Keep every visible page ahead of offscreen work; otherwise prioritize the current and forward window. */
+/** On a continuous PDF, keep only the selected page and its immediate visible neighbors high-priority. */
 export function pdfPageRenderPriority(
   pageNumber: number,
   currentPage: number,
   isVisible: boolean,
   continuousPdf: boolean,
-  direction: -1 | 1 = 1,
-  ahead = 2,
 ): number {
   if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
   if (pageNumber === currentPage) return 0;
-  if (continuousPdf) {
-    const offset = pageNumber - currentPage;
-    const distanceAhead = offset * direction;
-    const safeAhead = Math.max(1, Math.min(MAX_RENDER_AHEAD, Math.floor(Number.isFinite(ahead) ? ahead : 2)));
-    if (distanceAhead > 0 && distanceAhead <= safeAhead) return 1;
-    if (isVisible) return 1;
-    if (distanceAhead === -1) return 2;
-    return 3;
-  }
+  if (continuousPdf) return Math.abs(pageNumber - currentPage) === 1 ? 1 : 2;
   if (!isVisible) return 2;
   return 1;
 }
 
-/** Keep visible fit-mode pages renderable, then favor two forward pages and one behind. */
+/** Keep both fit-mode pages ahead inside the active high-quality render window. */
 export function fitModePageRenderPriority(
   pageNumber: number,
   currentPage: number,
   direction: -1 | 1,
   ahead = 2,
-  isVisible = false,
 ): number {
   if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
   if (pageNumber === currentPage) return 0;
   const offset = pageNumber - currentPage;
+  if (Math.abs(offset) === 1) return 1;
   const distanceAhead = offset * direction;
   const safeAhead = Math.max(1, Math.min(MAX_RENDER_AHEAD, Math.floor(Number.isFinite(ahead) ? ahead : 2)));
-  if (distanceAhead > 0 && distanceAhead <= safeAhead) return 1;
-  if (isVisible) return 1;
-  if (distanceAhead === -1) return 2;
-  return 3;
+  return distanceAhead > 0 && distanceAhead <= safeAhead ? 1 : 2;
 }
 
 /** During fast scroll, preview only the active page and pages actually visible. */

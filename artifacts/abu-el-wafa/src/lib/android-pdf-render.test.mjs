@@ -35,8 +35,8 @@ test('Android reuses full rasters during slow motion and after fast motion settl
   assert.match(pdfCanvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
   assert.match(pdfCanvas, /const canUseFullRasterCache = \(\) => shouldUseRenderedPageCache\(\);/);
   assert.match(pdfCanvas, /canUseFullRasterCache\(\)\s*&&\s*await drawCached\(\)/);
-  assert.match(pdfCanvas, /if \(!isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\s*&& canUseFullRasterCache\(\) && await drawCached\(\)\) return;/,
-    'fast motion uses previews while slow movement and idle can reuse full-raster cache hits');
+  assert.match(pdfCanvas, /if \(!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT\s*&& canUseFullRasterCache\(\) && await drawCached\(\)\) return;/,
+    'the experiment routes cache hits through the render queue while control mode remains unchanged');
   assert.match(pdfCanvas, /createImageBitmap\(off\)/);
   assert.match(pdfCanvas, /getPdfImageCacheBudgetBytes\(\)/);
   assert.match(renderCache, /class ByteLruCache/);
