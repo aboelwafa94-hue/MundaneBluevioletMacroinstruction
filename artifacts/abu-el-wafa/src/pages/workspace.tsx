@@ -16,7 +16,7 @@ import {
   AlertTriangle, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ArrowUpDown, BookOpen, Calculator as CalcIcon, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardCheck, Eye, EyeOff, FilePlus2, ImagePlus, Sticker, ScanText,
   Layers, Loader2, Lock, Unlock, Maximize, Minus, Move, Crosshair, Keyboard, Maximize2, Minimize2, PenLine, Hand, Plus, RotateCcw, RotateCw, Ruler, StretchHorizontal, Presentation, FileText, PanelBottom, PanelLeft, PanelRight, PanelTop, FolderOpen, PictureInPicture2, Settings2, Scaling, Sparkles, X, MoveVertical, MoreHorizontal, MoreVertical, SlidersHorizontal, GripVertical, ZoomIn, ZoomOut, Zap, Sun,
 } from 'lucide-react';
-import { getPdfLiveCanvasBytes, getPdfRenderQueueSnapshot, PdfCanvas, setPdfRenderHold } from '@/components/pdf-canvas';
+import { getPdfLiveCanvasBytes, getPdfRenderQueueSnapshot, PdfCanvas, setPdfRenderHold, type PdfPageSizeOptions } from '@/components/pdf-canvas';
 import {
   startAndroidPdfPreviewIndexing,
 } from '@/lib/pdf-preview-indexer';
@@ -5995,10 +5995,10 @@ function Workspace({
       writeSizeCache();
     }, 900);
   }, [writeSizeCache]);
-  const applySizes = useCallback(() => {
+  const applySizes = useCallback((immediate = false) => {
     sizeFlushTimer.current = null;
     const idleFor = scrollIdleFor(performance.now());
-    if (!sizeFlushHold.current && shouldPauseLookahead(idleFor, SCROLL_SETTLE_IDLE_MS)) {
+    if (!immediate && !sizeFlushHold.current && shouldPauseLookahead(idleFor, SCROLL_SETTLE_IDLE_MS)) {
       sizeFlushTimer.current = window.setTimeout(
         applySizes,
         Math.max(40, SCROLL_SETTLE_IDLE_MS - idleFor),
@@ -6064,18 +6064,68 @@ function Workspace({
       return changed ? next : cur;
     });
   }, [layer, meta?.kind]);
-  const reportSize = useCallback((pageNum: number, w: number, h: number) => {
+  const reportSize = useCallback(async (pageNum: number, w: number, h: number, options?: PdfPageSizeOptions) => {
     const i = pageNum - 1;
-    if (!isUsablePageSize(w, h)) return;
+    if (!isUsablePageSize(w, h)) {
+      if (options?.waitForLayout) throw new Error(`PDF_PAGE_SIZE_INVALID: page ${pageNum} (${w}x${h})`);
+      return;
+    }
     const next = roundPageSize(w, h);
     // A size restored from storage is not a measurement, so it never blocks the
     // first real one for that page.
-    if (!shouldApplyMeasurement(measuredSizes.current.get(i), next, pendingSizes.current.has(i))) return;
-    measuredSizes.current.set(i, next);
-    known.current[i] = 1;
-    pendingSizes.current.set(i, next);
-    if (!sizeFlushTimer.current && !sizeFlushHold.current) sizeFlushTimer.current = window.setTimeout(applySizes, 120);
-    scheduleSizeCacheWrite();
+    if (shouldApplyMeasurement(measuredSizes.current.get(i), next, pendingSizes.current.has(i))) {
+      measuredSizes.current.set(i, next);
+      known.current[i] = 1;
+      pendingSizes.current.set(i, next);
+      if (!sizeFlushTimer.current && !sizeFlushHold.current) sizeFlushTimer.current = window.setTimeout(applySizes, 120);
+      scheduleSizeCacheWrite();
+    }
+
+    if (!options?.waitForLayout) return;
+    if (options.signal?.aborted) return;
+    if (pendingSizes.current.has(i) && !sizeFlushHold.current
+      && !shouldPauseLookahead(scrollIdleFor(performance.now()), SCROLL_SETTLE_IDLE_MS)) {
+      if (sizeFlushTimer.current !== null) {
+        window.clearTimeout(sizeFlushTimer.current);
+        sizeFlushTimer.current = null;
+      }
+      applySizes(true);
+    }
+
+    await new Promise<void>((resolve) => {
+      let frame = 0;
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (frame) window.cancelAnimationFrame(frame);
+        options.signal?.removeEventListener('abort', finish);
+        resolve();
+      };
+      const checkAppliedLayout = () => {
+        if (options.signal?.aborted) {
+          finish();
+          return;
+        }
+        const applied = sizesRef.current?.[i];
+        const currentLayout = layoutRef.current;
+        const wrapperWidth = currentLayout?.ws[i] ?? 0;
+        const wrapperHeight = currentLayout?.hs[i] ?? 0;
+        const slot = containerRef.current?.querySelector<HTMLElement>(`[data-testid="page-slot-${pageNum}"]`);
+        const rect = slot?.getBoundingClientRect();
+        const sizeApplied = !!applied
+          && Math.abs(applied.w - next.w) <= 0.5
+          && Math.abs(applied.h - next.h) <= 0.5;
+        if (sizeApplied && wrapperWidth > 0 && wrapperHeight > 0
+          && rect && rect.width > 0 && rect.height > 0) {
+          finish();
+          return;
+        }
+        frame = window.requestAnimationFrame(checkAppliedLayout);
+      };
+      options.signal?.addEventListener('abort', finish, { once: true });
+      checkAppliedLayout();
+    });
   }, [applySizes, scheduleSizeCacheWrite]);
 
   const onPageRendered = useCallback((renderedPage: number) => {
@@ -13294,7 +13344,9 @@ interface SlotProps {
    onTemporarySelectionReturnStyleChange: (style: TemporarySelectionReturnStyle | null) => void;
    brush: Brush; brushPresetId: string | null; color: string; width: number; highlightOpacity: number; textOpacity: number; textSize: number; selected: string[];
   onCommit: (k: string, next: AnnObj[]) => void; onSelect: (k: string, ids: string[]) => void; onToolChange: (tool: Tool) => void;
-  onError: (m: string) => void; onSize: (p: number, w: number, h: number) => void; boardLabel: string;
+  onError: (m: string) => void;
+  onSize: (p: number, w: number, h: number, options?: PdfPageSizeOptions) => Promise<void>;
+  boardLabel: string;
   miniExtensions: MiniWhiteboardExtension[];
   miniExtensionInk: Record<string, AnnObj[]>;
   miniPlacementActive: boolean;

@@ -66,6 +66,10 @@ const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() 
 // Full rasters and small previews share one memory-aware LRU budget.
 const THUMB_MAX_WIDTH = 320;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
+export type PdfPageSizeOptions = {
+  waitForLayout?: boolean;
+  signal?: AbortSignal;
+};
 const livePdfCanvases = new Set<HTMLCanvasElement>();
 const indexedPreviewFlights = new Set<string>();
 
@@ -614,7 +618,9 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
   pdf: PDFDocumentProxy; docId: string; contentVersion?: string; pageNumber: number; scale: number; rotation?: number;
   priority?: number; motionPreviewPriority?: number; pageJumpPreview?: boolean; maxDpr?: number;
   landscapePageCache?: boolean;
-  onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void; onRendered?: (page: number) => void;
+  onError: (msg: string) => void;
+  onSize?: (page: number, w: number, h: number, options?: PdfPageSizeOptions) => void | Promise<void>;
+  onRendered?: (page: number) => void;
   onCanvasRendered?: (page: number, canvas: HTMLCanvasElement) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -1114,6 +1120,13 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
     const previewKey = previewPdfImageKey({
       docId, generation, contentVersion, pageNumber, rotation, previewSize: PDF_DISK_PREVIEW_MAX_WIDTH,
     });
+    const waitForPageSize = async (width: number, height: number, signal: AbortSignal) => {
+      if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+        throw new Error(`PDF_PAGE_SIZE_INVALID: page ${pageNumber} (${width}x${height})`);
+      }
+      await onSizeRef.current?.(pageNumber, width, height, { waitForLayout: true, signal });
+      return !signal.aborted;
+    };
     const canUseFullRasterCache = () => shouldUseRenderedPageCache();
     const documentChanged = lastDocId.current !== docId || lastContentVersion.current !== contentVersion;
     const pageChanged = documentChanged || lastPage.current !== pageNumber;
@@ -1147,7 +1160,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       }
       setBusy(true);
     }
-    const paintPlaceholder = () => {
+    const paintPlaceholder = async () => {
       const canvas = ref.current;
       if (!canvas || (androidRuntime
         ? paintedFrameRef.current !== 'empty'
@@ -1156,6 +1169,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       const cacheAllowed = canUseFullRasterCache();
       const cached = cacheAllowed ? getCachedPdfRaster(key, true) : undefined;
       if (cached) {
+        if (!await waitForPageSize(cached.baseWidth, cached.baseHeight, controller.signal)) return;
         canvas.width = cached.width;
         canvas.height = cached.height;
         const context = canvas.getContext('2d');
@@ -1182,6 +1196,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       }
       const thumb = getCachedPdfPreview(previewKey);
       if (thumb?.width) {
+        if (!await waitForPageSize(thumb.baseWidth, thumb.baseHeight, controller.signal)) return;
         canvas.width = thumb.width;
         canvas.height = thumb.height;
         const context = canvas.getContext('2d');
@@ -1240,6 +1255,8 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
             stored = await readPdfQualityPreviewDiskEntry(docId, contentVersion, pageNumber, rotation, expectedBaseSize)
               ?? await readPdfPreviewDiskEntry(docId, contentVersion, pageNumber, rotation, expectedBaseSize);
           }
+          if (expectedBaseSize && stored
+            && !await waitForPageSize(expectedBaseSize.width, expectedBaseSize.height, controller.signal)) return;
         }
         if (controller.signal.aborted || currentPdfCacheGeneration(docId) !== generation) return;
         recordAndroidPdfPageRenderEvent({
@@ -1341,7 +1358,13 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         if (!controller.signal.aborted) console.warn('Could not restore a PDF disk preview.', error);
       });
     };
-    paintPlaceholder();
+    void paintPlaceholder().catch((error: unknown) => {
+      const name = (error as { name?: string })?.name ?? 'Error';
+      if (!controller.signal.aborted && name !== 'AbortError' && name !== 'RenderingCancelledException') {
+        console.error(`[PDF placeholder] page ${pageNumber} failed (${name}).`, error);
+        recordPdfRenderFailure(error, getPdfRuntimeInfo());
+      }
+    });
     lastPage.current = pageNumber;
     lastDocId.current = docId;
     lastContentVersion.current = contentVersion;
@@ -1371,6 +1394,8 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         canvasHeight?: number;
         visibleCanvasWidth?: number;
         visibleCanvasHeight?: number;
+        pageWidth?: number;
+        pageHeight?: number;
         regionLeft?: number;
         regionTop?: number;
         regionRight?: number;
@@ -1417,10 +1442,11 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       let baseWidth = 0;
       let baseHeight = 0;
       try {
-        const drawCached = () => {
+        const drawCached = async () => {
           const cached = getCachedPdfRaster(key, true);
           const canvas = ref.current;
           if (!cached || !canvas) return false;
+          if (!await waitForPageSize(cached.baseWidth, cached.baseHeight, controller.signal)) return false;
           const alreadyPainted = androidDiagnosticsEnabled
             && paintedRasterKeyRef.current === key
             && canvas.width === cached.width
@@ -1451,14 +1477,16 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           onRenderedRef.current?.(pageNumber);
           return true;
         };
-        if (canUseFullRasterCache() && drawCached()) return;
+        if (canUseFullRasterCache() && await drawCached()) return;
+        if (controller.signal.aborted) return;
         flight = joinPdfRenderFlight(key);
         while (!flight.owner) {
           const sharedRasterReady = await flight.wait;
           if (controller.signal.aborted) return;
           if (sharedRasterReady
             && canUseFullRasterCache()
-            && drawCached()) return;
+            && await drawCached()) return;
+          if (controller.signal.aborted) return;
           flight = joinPdfRenderFlight(key);
         }
         const queuedAt = performance.now();
@@ -1483,10 +1511,11 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           });
           return;
         }
-        if (canUseFullRasterCache() && drawCached()) {
+        if (canUseFullRasterCache() && await drawCached()) {
           cacheReady = true;
           return;
         }
+        if (controller.signal.aborted) return;
         pageLookupStartedAt = performance.now();
         page = await withTimeout(pdf.getPage(pageNumber), PAGE_STEP_TIMEOUT_MS, PAGE_TIMEOUT_MESSAGE);
         pageLookupMs = performance.now() - pageLookupStartedAt;
@@ -1504,7 +1533,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         const base = page.getViewport({ scale: 1 });
         baseWidth = base.width;
         baseHeight = base.height;
-        onSizeRef.current?.(pageNumber, baseWidth, baseHeight);
+        if (!await waitForPageSize(baseWidth, baseHeight, controller.signal)) return;
         let renderScale = rasterScale * effectiveDpr;
         const maxPixels = androidDiagnosticsEnabled
           ? pageRasterPixelLimit
@@ -1525,6 +1554,8 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         recordAndroidPageEvent({
           phase: 'started',
           renderScale: actualRenderScale,
+          pageWidth: baseWidth,
+          pageHeight: baseHeight,
           queueWaitMs,
           pageLookupMs,
         });
@@ -1652,6 +1683,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           ...(cancellationReason ? { cancellationReason } : {}),
         });
         if (!cancelled) {
+          console.error(`[PDF render] page ${pageNumber} failed (${name ?? 'Error'}).`, error);
           recordPdfRenderFailure(error, getPdfRuntimeInfo());
           onErrorRef.current(friendlyPdfError(error) || 'تعذر عرض الصفحة');
         }
@@ -1767,6 +1799,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         if (controller.signal.aborted
           || (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !allowMotionPreview)) return;
         const base = page.getViewport({ scale: 1 });
+        if (!await waitForPageSize(base.width, base.height, controller.signal)) return;
         const motionPreviewScale = visibleMotionPreview
           ? androidMotionPreviewScale(base.width, base.height)
           : null;
@@ -1828,6 +1861,8 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
             pageNumber,
             phase: 'preview-painted',
             scale: rasterScale,
+            pageWidth: base.width,
+            pageHeight: base.height,
             devicePixelRatio: window.devicePixelRatio || 1,
             maxDpr,
             priority: priorityRef.current,
@@ -1846,7 +1881,16 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           baseWidth: base.width,
           baseHeight: base.height,
         }, visibleMotionPreview ? ANDROID_MOTION_PREVIEW_MAX_WIDTH : undefined);
-      } catch { /* Cancelled or failed previews fall back to the normal render. */ } finally {
+      } catch (error) {
+        const name = (error as { name?: string })?.name ?? 'Error';
+        const cancelled = controller.signal.aborted
+          || name === 'AbortError'
+          || name === 'RenderingCancelledException';
+        if (!cancelled) {
+          console.error(`[PDF preview] page ${pageNumber} failed (${name}).`, error);
+          recordPdfRenderFailure(error, getPdfRuntimeInfo());
+        }
+      } finally {
         if (previewInFlightRef.current?.token === flightToken) {
           previewInFlightRef.current = null;
           previewFlightToken = null;
