@@ -10,7 +10,8 @@ const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url
 const androidCapability = readFileSync(new URL('../../src-tauri/capabilities/android-pdf-import.json', import.meta.url), 'utf8');
 
 test('Android page previews use a small, byte-capped cache in app-local storage', () => {
-  assert.match(storage, /PDF_DISK_PREVIEW_MAX_WIDTH = 160/);
+  assert.match(storage, /PDF_DISK_PREVIEW_MAX_WIDTH = 240/);
+  assert.match(storage, /LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH = 160/);
   assert.match(storage, /PDF_PREVIEW_DISK_BUDGET_BYTES = 9 \* 1024 \* 1024 \* 1024/);
   assert.match(storage, /BaseDirectory\.AppLocalData/);
   assert.match(androidCapability, /"fs:allow-exists"/);
@@ -41,8 +42,10 @@ test('rendered previews persist and reload without changing the PDF source', () 
     'ordinary previews retain the existing memory-size limit');
   assert.match(canvas, /visibleMotionPreview \? ANDROID_MOTION_PREVIEW_MAX_WIDTH : undefined/,
     'only visible motion previews may use a larger in-memory thumbnail');
-  assert.match(storage, /PDF_DISK_PREVIEW_MAX_WIDTH = 160/,
-    'the persisted offline preview format stays unchanged');
+  assert.match(storage, /PDF_DISK_PREVIEW_MAX_WIDTH = 240/,
+    'new offline previews use the requested width');
+  assert.match(storage, /LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH = 160/,
+    'existing 160px previews remain usable while the 240px cache is generated');
   assert.match(storage, /canvas\.toBlob\(\(value\) => resolve\(value\), 'image\/webp', 0\.72\)/);
   assert.doesNotMatch(storage, /putBlob\(|saveAnnotationBatch\(|deleteBlob\(/);
   assert.match(canvas, /persistPdfQualityPreviewCanvas\(\{/);

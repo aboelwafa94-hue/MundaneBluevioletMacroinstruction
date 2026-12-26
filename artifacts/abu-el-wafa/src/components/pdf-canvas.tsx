@@ -1214,6 +1214,12 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       await onSizeRef.current?.(pageNumber, width, height, { waitForLayout: true, signal });
       return !signal.aborted;
     };
+    const waitForCachedRasterGeometry = async (width: number, height: number, signal: AbortSignal) => {
+      // A cache hit was rendered only after its PDF geometry was measured. Reuse
+      // it during scrolling without waiting on DOM measurement or relayout.
+      if (isAppScrollRenderHeld() && !isAppPinchZoomActive()) return !signal.aborted;
+      return waitForPageSize(width, height, signal);
+    };
     const canUseFullRasterCache = () => shouldUseRenderedPageCache();
     const documentChanged = lastDocId.current !== docId || lastContentVersion.current !== contentVersion;
     const pageChanged = documentChanged || lastPage.current !== pageNumber;
@@ -1255,11 +1261,11 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         : canvas.width > 0 && canvas.height > 0)) return;
       const placeholderStartedAt = performance.now();
       const cacheAllowed = canUseFullRasterCache();
-      const cached = cacheAllowed && !ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT
+      const cached = cacheAllowed && !isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)
         ? getCachedPdfRaster(key, true)
         : undefined;
       if (cached) {
-        if (!await waitForPageSize(cached.baseWidth, cached.baseHeight, controller.signal)) return;
+        if (!await waitForCachedRasterGeometry(cached.baseWidth, cached.baseHeight, controller.signal)) return;
         if (!isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) {
           canvas.width = cached.width;
           canvas.height = cached.height;
@@ -1313,7 +1319,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         }
         if (!androidRuntime || thumb.width >= PDF_QUALITY_PREVIEW_MAX_WIDTH) return;
       }
-      if (androidDiagnosticsEnabled) {
+      if (androidDiagnosticsEnabled && paintedFrameRef.current === 'empty') {
         recordAndroidPdfPageRenderEvent({
           pageNumber,
           phase: 'blank-placeholder',
@@ -1539,7 +1545,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           const cached = getCachedPdfRaster(key, true);
           const canvas = ref.current;
           if (!cached || !canvas) return false;
-          if (!await waitForPageSize(cached.baseWidth, cached.baseHeight, controller.signal)) return false;
+          if (!await waitForCachedRasterGeometry(cached.baseWidth, cached.baseHeight, controller.signal)) return false;
           if (isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) return false;
           const alreadyPainted = androidDiagnosticsEnabled
             && paintedRasterKeyRef.current === key
@@ -1575,14 +1581,14 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           retryAfterHoldRef.current = true;
           return;
         }
-        if (!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT
+        if (!isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)
           && canUseFullRasterCache() && await drawCached()) return;
         if (controller.signal.aborted) return;
         flight = joinPdfRenderFlight(key);
         while (!flight.owner) {
           const sharedRasterReady = await flight.wait;
           if (controller.signal.aborted) return;
-          if (!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT
+          if (!isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)
             && sharedRasterReady
             && canUseFullRasterCache()
             && await drawCached()) return;

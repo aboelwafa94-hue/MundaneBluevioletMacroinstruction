@@ -23,7 +23,7 @@ export interface PageRenderPadding {
   fwd: number;
 }
 
-/** In fit mode, pre-render in the current scroll direction after settling. */
+/** After settling, keep one previous page and pre-render ahead in the scroll direction. */
 export function fitModeRenderPadding(
   fitModeEnabled: boolean,
   neighborsEnabled: boolean,
@@ -32,7 +32,7 @@ export function fitModeRenderPadding(
 ): PageRenderPadding {
   if (!fitModeEnabled || !neighborsEnabled) return { back: 0, fwd: 0 };
   const safeAhead = Math.max(1, Math.min(MAX_FIT_PREFETCH_AHEAD, Math.floor(Number.isFinite(ahead) ? ahead : 2)));
-  return direction < 0 ? { back: safeAhead, fwd: 0 } : { back: 0, fwd: safeAhead };
+  return direction < 0 ? { back: safeAhead, fwd: 1 } : { back: 1, fwd: safeAhead };
 }
 
 /** Protect the active page, nearby prefetched pages, and recent history. */
@@ -64,7 +64,7 @@ export function adaptivePagePadding(
 ): PageRenderPadding {
   if (!enabled || motionActive) return { back: 0, fwd: 0 };
   const safeAhead = Math.max(1, Math.min(MAX_ADAPTIVE_PREFETCH_AHEAD, Math.floor(Number.isFinite(ahead) ? ahead : 1)));
-  return direction < 0 ? { back: safeAhead, fwd: 0 } : { back: 0, fwd: safeAhead };
+  return direction < 0 ? { back: safeAhead, fwd: 1 } : { back: 1, fwd: safeAhead };
 }
 
 /**

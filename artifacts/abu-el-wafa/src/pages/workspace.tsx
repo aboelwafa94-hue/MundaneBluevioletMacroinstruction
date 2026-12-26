@@ -3238,7 +3238,7 @@ function Workspace({
       setScrollPad(NO_RENDER_PADDING);
     } else if (!scrollMotionRenderHoldRef.current) {
       const fitMode = expandedPdfPageWindowRef.current;
-      adaptivePrefetchAheadRef.current = fitMode ? 2 : 1;
+      adaptivePrefetchAheadRef.current = 2;
       setScrollPad(fitMode
         ? fitModeRenderPadding(true, true, scrollDirectionRef.current, adaptivePrefetchAheadRef.current)
         : adaptivePagePadding(true, false, scrollDirectionRef.current, 1));
@@ -4662,7 +4662,7 @@ function Workspace({
       scrollMotionRenderHoldRef.current = false;
       scrollSpeedRef.current = { ...scrollSpeedRef.current, speed: 0 };
       const fitMode = expandedPdfPageWindowRef.current;
-      const initialAhead = renderNeighborsRef.current ? (fitMode ? 2 : 1) : 0;
+      const initialAhead = renderNeighborsRef.current ? 2 : 0;
       adaptivePrefetchAheadRef.current = initialAhead;
       setScrollPad(fitMode
         ? fitModeRenderPadding(true, renderNeighborsRef.current, scrollDirectionRef.current, initialAhead)
@@ -4870,7 +4870,7 @@ function Workspace({
     const pageCount = meta.pageCount ?? Number.MAX_SAFE_INTEGER;
     const fitMode = expandedPdfPageWindowRef.current;
     if (!scrollMotionRenderHoldRef.current) {
-      adaptivePrefetchAheadRef.current = renderNeighborsRef.current ? (fitMode ? 2 : 1) : 0;
+      adaptivePrefetchAheadRef.current = renderNeighborsRef.current ? 2 : 0;
     }
     const ahead = scrollMotionRenderHoldRef.current ? 0 : adaptivePrefetchAheadRef.current;
     const cachePages = pdfRasterRetentionPages(
@@ -6205,7 +6205,7 @@ function Workspace({
     if (scrollMotionRenderHoldRef.current || !renderNeighborsRef.current) return;
 
     const fitMode = expandedPdfPageWindowRef.current;
-    const minimumAhead = fitMode ? 2 : 1;
+    const minimumAhead = 2;
     const currentAhead = adaptivePrefetchAheadRef.current;
     if (currentAhead === 0) {
       adaptivePrefetchAheadRef.current = minimumAhead;
@@ -6248,7 +6248,7 @@ function Workspace({
       const fitMode = expandedPdfPageWindowRef.current;
       const currentAhead = adaptivePrefetchAheadRef.current;
       if (currentAhead < 1) return;
-      const minimumAhead = fitMode ? 2 : 1;
+      const minimumAhead = 2;
       const nextAhead = nextAdaptivePrefetchAhead(currentAhead, currentPdfRenderPressure(), minimumAhead, fitMode ? 3 : 2);
       if (nextAhead === currentAhead) return;
       adaptivePrefetchAheadRef.current = nextAhead;
@@ -10762,6 +10762,8 @@ function Workspace({
         page,
         pageIsVisible,
         isContinuousPdf,
+        scrollDirectionRef.current,
+        2,
       );
     const slotMotionPreviewPriority = isContinuousPdf
       ? pdfPageMotionPreviewPriority(n, page, pageIsVisible)
@@ -12498,6 +12500,8 @@ function Workspace({
                     page,
                     pageIsVisible,
                     isContinuousPdf,
+                    scrollDirectionRef.current,
+                    2,
                   );
                 const slotMotionPreviewPriority = isContinuousPdf
                   ? pdfPageMotionPreviewPriority(n, page, pageIsVisible)

@@ -67,26 +67,29 @@ test('new quick previews never delay rendering the active page', () => {
   assert.match(canvas, /shouldGeneratePdfQuickPreview\(priorityRef\.current\)/);
 });
 
-test('continuous PDFs prioritize only the current page and its immediate visible neighbors', () => {
+test('continuous PDFs prioritize the current page, two pages ahead, then one page behind', () => {
   assert.equal(pdfPageRenderPriority(12, 12, true, true), 0);
-  assert.equal(pdfPageRenderPriority(11, 12, true, true), 1);
+  assert.equal(pdfPageRenderPriority(11, 12, true, true), 2);
   assert.equal(pdfPageRenderPriority(13, 12, true, true), 1);
-  assert.equal(pdfPageRenderPriority(11, 12, false, true), 1);
-  assert.equal(pdfPageRenderPriority(10, 12, true, true), 2);
-  assert.equal(pdfPageRenderPriority(14, 12, false, true), 2);
+  assert.equal(pdfPageRenderPriority(14, 12, false, true), 1);
+  assert.equal(pdfPageRenderPriority(10, 12, true, true), 3);
+  assert.equal(pdfPageRenderPriority(11, 12, false, true, -1), 1, 'the previous page is ahead when scrolling upward');
+  assert.equal(pdfPageRenderPriority(13, 12, true, true, -1), 2);
+  assert.equal(pdfPageRenderPriority(15, 12, false, true), 3);
   assert.equal(pdfPageRenderPriority(10, 12, true, false), 1);
 });
 
 test('Fit mode keeps the next two pages at full-render priority as its window advances', () => {
   assert.equal(fitModePageRenderPriority(7, 7, 1, 2), 0);
-  assert.equal(fitModePageRenderPriority(6, 7, 1, 2), 1, 'the immediately previous page stays warm');
+  assert.equal(fitModePageRenderPriority(6, 7, 1, 2), 2, 'the immediately previous page stays warm after the forward pages');
   assert.equal(fitModePageRenderPriority(8, 7, 1, 2), 1);
   assert.equal(fitModePageRenderPriority(9, 7, 1, 2), 1, 'both forward pages must finish before they are needed');
-  assert.equal(fitModePageRenderPriority(10, 7, 1, 2), 2, 'the optional third page stays lower priority');
+  assert.equal(fitModePageRenderPriority(10, 7, 1, 2), 3, 'pages beyond the two-page window stay lower priority');
   assert.equal(fitModePageRenderPriority(9, 8, 1, 2), 1);
   assert.equal(fitModePageRenderPriority(10, 8, 1, 2), 1, 'advancing the active page moves the window forward');
   assert.equal(fitModePageRenderPriority(6, 8, -1, 2), 1);
-  assert.equal(fitModePageRenderPriority(5, 8, -1, 2), 2, 'pages beyond the two-page window stay lower priority');
+  assert.equal(fitModePageRenderPriority(9, 8, -1, 2), 2, 'the previous page is lower priority than the two-page direction window');
+  assert.equal(fitModePageRenderPriority(5, 8, -1, 2), 3, 'pages beyond the two-page window stay lower priority');
 });
 
 test('all PDF runtimes pre-render forward fit pages and retain recent rasters', () => {
@@ -123,10 +126,11 @@ test('continuous PDF motion keeps a stable one-page preview window on each side'
     'the existing non-Android render-window path must stay unchanged');
 });
 
-test('Android motion previews stay within the 160px budget and a bounded pixel count', () => {
+test('Android motion previews target 240px while keeping a bounded pixel count', () => {
   const a4Scale = androidMotionPreviewScale(595, 842);
-  assert.equal(ANDROID_MOTION_PREVIEW_MAX_WIDTH, 160);
-  assert.ok(a4Scale && Math.floor(595 * a4Scale) <= 160, 'motion previews stay at thumbnail width while moving');
+  assert.equal(ANDROID_MOTION_PREVIEW_MAX_WIDTH, 240);
+  assert.ok(a4Scale && Math.floor(595 * a4Scale) <= 240, 'motion previews stay within the requested width');
+  assert.ok(Math.floor(595 * a4Scale) >= 239, 'a standard page can use the full 240px width');
   const tallPageScale = androidMotionPreviewScale(300, 10_000);
   assert.ok(tallPageScale);
   assert.ok(Math.floor(300 * tallPageScale) <= ANDROID_MOTION_PREVIEW_MAX_WIDTH);
@@ -135,7 +139,7 @@ test('Android motion previews stay within the 160px budget and a bounded pixel c
   assert.match(canvas, /visibleMotionPreview \? ANDROID_MOTION_PREVIEW_MAX_WIDTH : undefined/,
     'the higher-resolution motion image is kept in the bounded memory cache');
   assert.match(canvas, /const canUpgradeMotionPreview = visibleMotionPreview[\s\S]*?paintedFrameRef\.current === 'preview'/,
-    'a cached 160px thumbnail can be replaced by the motion-quality preview');
+    'a cached thumbnail can be replaced by the motion-quality preview');
 });
 
 test('Android motion coalesces visible-range work to one display-frame measurement', () => {
@@ -195,6 +199,13 @@ test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () =
   assert.match(canvas, /acquire\(previewQueuePriority, controller\.signal, \(\) => \{\s*cancelledForHold = true;\s*retryAfterHoldRef\.current = true;\s*\}, directPageJumpPreview \? 'page-jump' : visibleMotionPreview \? 'motion-preview' : 'preview'\);/);
   assert.match(canvas, /storePreview\(previewKey, renderCanvas/);
   assert.match(canvas, /getCachedPdfPreview\(previewKey\)/);
+});
+
+test('slow motion can reuse a cached full raster; fast motion remains preview-only', () => {
+  assert.match(canvas, /const cached = cacheAllowed && !isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)/);
+  assert.match(canvas, /if \(isAppScrollRenderHeld\(\) && !isAppPinchZoomActive\(\)\) return !signal\.aborted/);
+  assert.match(canvas, /if \(isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\) \{\s*retryAfterHoldRef\.current = true;\s*return;/);
+  assert.doesNotMatch(canvas, /!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT\s*&&\s*canUseFullRasterCache/);
 });
 
 test('the neighbor pre-render toggle trims the window to the visible range when off', () => {

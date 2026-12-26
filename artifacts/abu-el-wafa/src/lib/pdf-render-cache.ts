@@ -279,7 +279,7 @@ export function previewPdfImageKey(input: {
     input.contentVersion ?? input.generation,
     input.pageNumber,
     Math.round((((input.rotation % 360) + 360) % 360) * 1000),
-    Math.max(1, Math.floor(input.previewSize ?? 160)),
+    Math.max(1, Math.floor(input.previewSize ?? 240)),
   ]);
 }
 
