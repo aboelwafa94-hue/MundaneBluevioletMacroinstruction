@@ -18,7 +18,8 @@ test('pptx fullscreen reuses the PDF page scrubber as a slide scrubber', async (
     'The slide scrubber is fullscreen only, so windowed PPTX keeps its toolbar page input',
   );
   assert.match(workspace, /const pageScrubberEnabled = pdfPageScrubberEnabled \|\| pptxSlideScrubberEnabled;/);
-  assert.match(workspace, /const pageScrubberVisible = pageScrubberEnabled && layout\?\.horizontal;/);
+  assert.match(workspace, /const pageScrubberVisible = pdfPageScrubberEnabled\s*\|\|\s*\(pptxSlideScrubberEnabled && layout\?\.horizontal\);/,
+    'PDF keeps its page scrubber in vertical mode while PPTX remains limited to horizontal mode');
   assert.match(workspace, /\{pageScrubberVisible && \(\s*<PdfPageScrubber/);
   assert.match(workspace, /revealOnPageChange=\{!pptxSlideScrubberEnabled\}/);
   assert.match(scrubber, /revealOnPageChange\?: boolean;/);
