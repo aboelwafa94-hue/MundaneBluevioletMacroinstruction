@@ -12,6 +12,7 @@ For Android builds in this workspace:
 - System `unzip -t` can reject a valid Gradle APK because of extra fields in native `.so` ZIP entries. Validate archive contents with Python `zipfile.testzip()`, then verify its signature and package metadata with Android `apksigner` and `aapt`.
 - Name each new APK with its build date and the next sequential revision suffix (`R1`, `R2`, and so on); preserve earlier APKs instead of reusing their names.
 - If an APK is too large for the workspace file card, distribute it inside a separate compressed ZIP and verify the extracted APK hash; never recompress or replace the APK itself.
+- Tauri's Android build may reorder the tracked generated PDF intent filters in `AndroidManifest.xml`; restore that generated-only diff before pushing unless the manifest change was intentional.
 
 **Why:** Native Android/Windows checks can fail before reaching project code when the local Rust toolchain is absent; the initial Android build also needed frontend environment variables, and the standard ZIP check failed on a signed APK that passed Android signature verification.
 
@@ -23,8 +24,12 @@ For Android builds in this workspace:
 
 **Why:** Workspace file-card uploads can reject large APKs, while compressing a wrapper archive preserves the installable APK bytes.
 
+**Why:** `tauri android build` rewrote the checked-in generated manifest during packaging even though no manifest edit was requested.
+
 **How to apply:** Prefer the project's Android build script and its Python ZIP check; do not treat `unzip -t` alone as evidence that a Gradle-produced APK is corrupt. For each APK, choose the next unused `R` suffix and keep prior outputs intact. If delivery requires an outer archive, verify its contents and SHA-256 against the original APK.
 
 **How to apply:** Prefix Rustup/Cargo validation commands with the environment workaround only when the static-TLS startup error appears; do not change app code to compensate.
 
 **How to apply:** Before running the Tauri Android build, confirm `rustup` is present; if only `rustc` and `cargo` are installed, install the `rustup` system package before retrying.
+
+**How to apply:** After a native build, review generated Android manifest diffs and revert only incidental generator changes before committing source updates.
