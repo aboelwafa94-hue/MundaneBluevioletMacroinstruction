@@ -400,7 +400,7 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
             'pointer-events-none fixed z-[120] flex flex-col items-center justify-center gap-1 rounded-2xl border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-md transition-all',
             dragOverTrash
               ? 'scale-110 border-destructive bg-destructive text-destructive-foreground'
-              : 'border-border bg-[hsl(221_46%_8%/.96)] text-muted-foreground',
+              : 'border-border/60 bg-[hsl(221_46%_8%/.68)] text-muted-foreground',
           )}
           style={{ left: trashBounds.left, top: trashBounds.top, width: trashBounds.width, height: trashBounds.height }}
         >

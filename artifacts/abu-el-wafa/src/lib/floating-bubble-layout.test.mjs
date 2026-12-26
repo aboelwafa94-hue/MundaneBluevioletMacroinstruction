@@ -38,6 +38,8 @@ test('each collapsed PDF window gets its own preview bubble and close action', a
   assert.match(bubbles, /<img src=\{bubble\.thumbnail\} alt="" draggable=\{false\}/);
   assert.match(bubbles, /: <BookOpen aria-hidden="true"/);
   assert.match(bubbles, /data-testid="floating-bubble-trash-drop-zone"/);
+  assert.match(bubbles, /border-border\/60 bg-\[hsl\(221_46%_8%\/\.68\)\] text-muted-foreground/);
+  assert.match(bubbles, /scale-110 border-destructive bg-destructive text-destructive-foreground/);
   assert.match(bubbles, /if \(drag\.id === 'group'\) \{\s*setPendingDismiss\(dismissTargets\)/);
   assert.match(bubbles, /title=\{t\('تأكيد إغلاق العناصر المطوية'/);
   assert.match(bubbles, /const restoreBubble = \(bubble: FloatingBubbleRegistration\) => \{\s*setExpanded\(false\);\s*bubble\.onOpen\(\);/);
