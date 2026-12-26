@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 import { readJSON, writeJSON } from '@/lib/settings';
+import { isAndroidPdfMotionFrameTraceCaptureArmed, recordAndroidPdfFrameWork } from '@/lib/pdf-runtime-diagnostics';
 import {
   DEFAULT_SCROLL_SETTINGS, carryGestureBurst, gestureBoost, gestureBurst, scrollGain, type ScrollSettings,
 } from '@/lib/scroll-settings';
@@ -142,6 +143,7 @@ function flushPendingTouchPan(
   }
   const { x, y } = drainPointerPanDelta(active.pending);
   if (x === 0 && y === 0) return;
+  const traceStartedAt = isAndroidPdfMotionFrameTraceCaptureArmed() ? performance.now() : 0;
   applyPointerPan(surface, x, y, 1, lockHorizontal, bounds);
   const elapsed = at - active.lastAt;
   const velocity = updatePointerPanVelocity(
@@ -151,6 +153,7 @@ function flushPendingTouchPan(
   active.velocityY = velocity.velocityY;
   active.samples = pushPointerPanSample(active.samples, at, lockHorizontal ? 0 : x, y);
   active.lastAt = at;
+  if (traceStartedAt) recordAndroidPdfFrameWork('touch-pan', performance.now() - traceStartedAt);
 }
 
 let axisSnapshot: ScrollAxis | null = null;
@@ -1687,6 +1690,7 @@ export function useInputMode(
         accumulatePointerPanDelta(drag.pending, dx, dy);
         return;
       }
+      const traceStartedAt = isAndroidPdfMotionFrameTraceCaptureArmed() ? performance.now() : 0;
       applyPointerPan(
         e.currentTarget, dx, dy, 1, horizontalPanLockedRef?.current === true, panBounds.current,
       );
@@ -1704,6 +1708,7 @@ export function useInputMode(
           drag, surface, panBounds.current, horizontalPanLockedRef?.current === true, frameAt,
         );
       });
+      if (traceStartedAt) recordAndroidPdfFrameWork('touch-pan', performance.now() - traceStartedAt);
       return;
     }
     const elapsed = now - drag.lastAt;

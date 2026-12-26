@@ -1,4 +1,4 @@
-import type { FrameTimingByQuality } from './frame-timing';
+import { MAX_CAPTURED_FRAME_INTERVAL_MS, type FrameTimingByQuality } from './frame-timing';
 import type { PdfDiagnostics } from './pdf-performance';
 import type { PerformanceSettings } from './performance-settings';
 import { isAppScrollRenderHeld } from './app-render-holds';
@@ -22,7 +22,9 @@ export type AndroidPdfMotionFrameWorkKind =
   | 'fling-measure'
   | 'scroll-measure'
   | 'range-sync'
+  | 'page-slot-commit'
   | 'draw-image'
+  | 'long-task'
   | 'pdfjs-continuation';
 
 export interface AndroidPdfMotionFrameWorkMetric {
@@ -81,7 +83,7 @@ let androidPdfFrameTraceFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let androidPdfFrameWorkSinceSample: Partial<Record<AndroidPdfMotionFrameWorkKind, AndroidPdfMotionFrameWorkMetric>> = {};
 
 const ANDROID_PDF_FRAME_WORK_KINDS: AndroidPdfMotionFrameWorkKind[] = [
-  'touch-pan', 'fling-measure', 'scroll-measure', 'range-sync', 'draw-image', 'pdfjs-continuation',
+  'touch-pan', 'fling-measure', 'scroll-measure', 'range-sync', 'page-slot-commit', 'draw-image', 'long-task', 'pdfjs-continuation',
 ];
 
 function dispatchAndroidPdfFrameTraceChange() {
@@ -93,6 +95,12 @@ function dispatchAndroidPdfFrameTraceChange() {
 function finiteNonNegative(value: unknown, maximum = 1_000_000) {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.min(maximum, Math.max(0, value))
+    : 0;
+}
+
+function finiteSigned(value: unknown, maximumMagnitude = 1_000_000) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(-maximumMagnitude, Math.min(maximumMagnitude, value))
     : 0;
 }
 
@@ -126,11 +134,11 @@ function normalizedAndroidPdfMotionFrameSample(value: unknown): AndroidPdfMotion
   return {
     elapsedMs: finiteNonNegative(sample.elapsedMs),
     dtMs: finiteNonNegative(sample.dtMs),
-    scrollTop: finiteNonNegative(sample.scrollTop),
+    scrollTop: finiteSigned(sample.scrollTop),
     deltaScrollTop: typeof sample.deltaScrollTop === 'number' && Number.isFinite(sample.deltaScrollTop)
       ? Math.max(-1_000_000, Math.min(1_000_000, sample.deltaScrollTop))
       : 0,
-    scrollLeft: finiteNonNegative(sample.scrollLeft),
+    scrollLeft: finiteSigned(sample.scrollLeft),
     deltaScrollLeft: typeof sample.deltaScrollLeft === 'number' && Number.isFinite(sample.deltaScrollLeft)
       ? Math.max(-1_000_000, Math.min(1_000_000, sample.deltaScrollLeft))
       : 0,
@@ -278,16 +286,24 @@ function scheduleAndroidPdfMotionFrameTraceIdleCheck() {
 }
 
 export function recordAndroidPdfMotionFrameSample(
-  sample: Omit<AndroidPdfMotionFrameSample, 'elapsedMs' | 'dtMs'> & { atMonotonicMs: number },
+  sample: Omit<AndroidPdfMotionFrameSample, 'elapsedMs' | 'dtMs'> & {
+    atMonotonicMs: number;
+    frameDeltaMs: number;
+  },
 ) {
   const trace = activeAndroidPdfMotionFrameTrace;
   if (!androidPdfMotionFrameTraceArmed || !trace) return;
   const atMonotonicMs = Number.isFinite(sample.atMonotonicMs) ? sample.atMonotonicMs : performance.now();
   const firstSample = trace.samples.length === 0;
+  if (firstSample) {
+    trace.startedAt = new Date().toISOString();
+    trace.startedAtMonotonicMs = atMonotonicMs;
+    trace.lastSampleAtMonotonicMs = atMonotonicMs;
+  }
   const normalized = normalizedAndroidPdfMotionFrameSample({
     ...sample,
     elapsedMs: Math.max(0, atMonotonicMs - trace.startedAtMonotonicMs),
-    dtMs: firstSample ? 0 : Math.max(0, atMonotonicMs - trace.lastSampleAtMonotonicMs),
+    dtMs: firstSample ? 0 : finiteNonNegative(sample.frameDeltaMs, MAX_CAPTURED_FRAME_INTERVAL_MS),
   });
   if (normalized) {
     trace.samples.push(normalized);
@@ -320,7 +336,6 @@ export interface PdfRuntimeReportPerformance {
   settings: PerformanceSettings;
   frameTimingByQuality: FrameTimingByQuality;
   pdfTimings: PdfDiagnostics;
-  androidPdfMotionFrameTraces?: AndroidPdfMotionFrameTrace[];
 }
 
 export interface PdfCanvasBoundsRect {
@@ -1316,8 +1331,7 @@ export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: 
       ? {
         androidPageRenders: allPageRenderEvents,
         androidCanvasBounds: readAndroidPdfCanvasBoundsSamples(),
-        androidPdfMotionFrameTraces: performanceSnapshot?.androidPdfMotionFrameTraces
-          ?? readAndroidPdfMotionFrameTraces(),
+        androidPdfMotionFrameTraces: readAndroidPdfMotionFrameTraces(),
       }
       : {}),
   };

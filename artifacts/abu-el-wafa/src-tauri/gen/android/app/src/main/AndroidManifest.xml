@@ -36,7 +36,6 @@
                 <data android:pathPattern=".*\\.pdf" />
             </intent-filter>
 
-            <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
             <!-- Some content providers use opaque URI paths without the original .pdf name. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

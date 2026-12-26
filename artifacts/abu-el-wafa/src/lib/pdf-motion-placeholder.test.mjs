@@ -4,7 +4,9 @@ import test from 'node:test';
 
 // The fast-scroll preview-only path is opt-in for a controlled device trial.
 const src = readFileSync(new URL('../components/pdf-canvas.tsx', import.meta.url), 'utf8');
+const experiment = readFileSync(new URL('./pdf-motion-experiment.ts', import.meta.url), 'utf8');
 const workspace = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
+const settings = readFileSync(new URL('../pages/settings-center.tsx', import.meta.url), 'utf8');
 const cache = readFileSync(new URL('./pdf-render-cache.ts', import.meta.url), 'utf8');
 const budget = readFileSync(new URL('./pdf-memory-budget.ts', import.meta.url), 'utf8');
 
@@ -33,8 +35,14 @@ test('the preview-only experiment preserves an already painted full raster and q
     'fast motion must not clear a full raster already on the page canvas');
   assert.match(src, /if \(!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT\s*&& canUseFullRasterCache\(\) && await drawCached\(\)\) return;/,
     'experiment cache hits skip the placeholder path and go through the render queue');
-  assert.match(src, /const ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY = 'aew:android-fast-scroll-preview-only'/);
+  assert.match(experiment, /ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY = 'aew:android-fast-scroll-preview-only'/);
   assert.match(src, /if \(isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\) \{\s*retryAfterHoldRef\.current = true;\s*return;\s*\}/);
+});
+
+test('Android Performance settings expose local motion capture and the reversible preview-only trial', () => {
+  assert.match(settings, /data-testid="button-start-android-motion-trace"/);
+  assert.match(settings, /data-testid="button-toggle-preview-only-experiment"/);
+  assert.match(settings, /تُحفظ مرة واحدة بعد السكون/);
 });
 
 test('Android canvas starts empty and uses explicit painted state for placeholders', () => {

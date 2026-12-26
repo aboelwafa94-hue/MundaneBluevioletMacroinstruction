@@ -102,9 +102,9 @@ test('Android glide coalesces duplicate visible-range work into its frame measur
   const start = workspace.indexOf('const onScroll = useCallback(() => {');
   const end = workspace.indexOf('useEffect(() => () => cancelAnimationFrame(rafId.current)', start);
   const body = workspace.slice(start, end);
-  assert.match(body, /shouldSyncVisibleRangeImmediately\(\s*androidAutoInputRouting,\s*androidDragRenderHoldRef\.current,\s*androidFlingRenderHoldRef\.current,\s*\)\) \{\s*const rangeSyncStartedAt = .*?;\s*syncVisibleRangeOnScroll\(\);/,
+  assert.match(body, /shouldSyncVisibleRangeImmediately\(\s*androidAutoInputRouting,\s*androidDragRenderHoldRef\.current,\s*androidFlingRenderHoldRef\.current,\s*\)\) \{\s*const traceRangeSync = [\s\S]*?;\s*const rangeSyncStartedAt = [\s\S]*?;\s*syncVisibleRangeOnScroll\(\);/,
     'Android drag and fling skip duplicate immediate range calculations');
-  assert.match(body, /if \(rafId\.current\) return;\s*rafId\.current = requestAnimationFrame\(\(\) => \{\s*rafId\.current = 0;\s*const frameMeasureStartedAt = .*?;\s*measure\(\);/,
+  assert.match(body, /if \(rafId\.current\) return;\s*rafId\.current = requestAnimationFrame\(\(\) => \{\s*rafId\.current = 0;\s*const traceFrameMeasure = [\s\S]*?;\s*const frameMeasureStartedAt = [\s\S]*?;\s*measure\(\);/,
     'the coalesced frame measurement still updates the visible page window');
 });
 

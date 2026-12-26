@@ -57,7 +57,14 @@ import {
   clearAndroidPdfCanvasBoundsSamples, clearAndroidPdfPageRenderEvents, pdfRuntimeReport,
   readPdfRuntimeEvents, recordPdfImportFailure, recordPdfRuntimeEvent,
   readAndroidPdfPageRenderEvents, readAndroidPdfCanvasBoundsSamples, subscribePdfRuntimeDiagnostics, type PdfRuntimeEvent,
+  cancelAndroidPdfMotionFrameTraceCapture, clearAndroidPdfMotionFrameTraces,
+  isAndroidPdfMotionFrameTraceCaptureArmed, readAndroidPdfMotionFrameTraces,
+  startAndroidPdfMotionFrameTraceCapture, subscribeAndroidPdfMotionFrameTraceCapture,
 } from '@/lib/pdf-runtime-diagnostics';
+import {
+  readAndroidFastScrollPreviewOnlyExperiment,
+  setAndroidFastScrollPreviewOnlyExperimentEnabled,
+} from '@/lib/pdf-motion-experiment';
 import {
   isPdfCanvasBoundsCaptureEnabled, PDF_CANVAS_BOUNDS_CAPTURE_CHANGED,
   setPdfCanvasBoundsCaptureEnabled,
@@ -949,6 +956,9 @@ export default function SettingsCenterPage() {
   const [frameTimingQuality, setFrameTimingQuality] = useState<RenderQuality>(() => readPerformanceSettings().renderQuality);
   const [frameTimingSelection, setFrameTimingSelection] = useState(() => readFrameTimingForQuality(frameTimingQuality));
   const [canvasBoundsCaptureEnabled, setCanvasBoundsCaptureEnabled] = useState(isPdfCanvasBoundsCaptureEnabled);
+  const [androidMotionTraceArmed, setAndroidMotionTraceArmed] = useState(isAndroidPdfMotionFrameTraceCaptureArmed);
+  const [androidMotionFrameTraces, setAndroidMotionFrameTraces] = useState(readAndroidPdfMotionFrameTraces);
+  const [previewOnlyExperimentEnabled, setPreviewOnlyExperimentEnabled] = useState(readAndroidFastScrollPreviewOnlyExperiment);
   const frameTimingSummary = frameTimingSelection.summary;
   const frameTimingSourceLabel = frameTimingSummary
     ? [
@@ -1063,7 +1073,14 @@ export default function SettingsCenterPage() {
   useEffect(() => { writeJSON(INPUT_MODE_KEY, { mode: inputMode }); }, [inputMode]);
   useEffect(() => { if (docId && viewState) writeJSON(`aew:view:${docId}`, viewState); }, [docId, viewState]);
   useEffect(() => { if (docId && toolPrefs) writeJSON(`aew:tools:${docId}`, toolPrefs); }, [docId, toolPrefs]);
-  useEffect(() => subscribePdfRuntimeDiagnostics(() => setRuntimeDiagnostics(readPdfRuntimeEvents())), []);
+  useEffect(() => subscribePdfRuntimeDiagnostics(() => {
+    setRuntimeDiagnostics(readPdfRuntimeEvents());
+    setAndroidMotionFrameTraces(readAndroidPdfMotionFrameTraces());
+    setAndroidMotionTraceArmed(isAndroidPdfMotionFrameTraceCaptureArmed());
+  }), []);
+  useEffect(() => subscribeAndroidPdfMotionFrameTraceCapture(() => {
+    setAndroidMotionTraceArmed(isAndroidPdfMotionFrameTraceCaptureArmed());
+  }), []);
   useEffect(() => onPdfDiagnosticsChange(() => setPdfDiagnostics(readPdfDiagnostics())), []);
   useEffect(() => { writeJSON(WORKSPACE_KEY, workspace); }, [workspace]);
   useEffect(() => { writeJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceFileDrawer); }, [workspaceFileDrawer]);
@@ -3688,6 +3705,97 @@ export default function SettingsCenterPage() {
                     مسح قياسات الحدود
                   </button>
                 </div>
+              </div>
+            )}
+            {isAndroidTauri && (
+              <div className="mt-3 space-y-3 rounded-lg border border-[hsl(var(--petrol)/.35)] bg-[hsl(var(--petrol)/.05)] p-3">
+                <div>
+                  <div className="text-sm font-medium">سجل حركة إطار بإطار</div>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    يسجل سحب الإصبع وانزلاق JavaScript معًا: زمن الإطار، تغير موضع التمرير، مصدر الحركة، طابور الرسم ومدد المهام. تبقى العينات في الذاكرة أثناء الحركة وتُحفظ مرة واحدة بعد السكون.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!androidMotionTraceArmed ? (
+                    <button type="button" data-testid="button-start-android-motion-trace"
+                      onClick={() => startAndroidPdfMotionFrameTraceCapture()}
+                      className="min-h-9 rounded-lg border border-[hsl(var(--petrol))] bg-[hsl(var(--petrol)/.12)] px-3 text-xs hover:bg-[hsl(var(--petrol)/.2)]">
+                      تسجيل حركة واحدة
+                    </button>
+                  ) : (
+                    <button type="button" data-testid="button-cancel-android-motion-trace"
+                      onClick={() => cancelAndroidPdfMotionFrameTraceCapture()}
+                      className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">
+                      إيقاف التسجيل
+                    </button>
+                  )}
+                  <button type="button" data-testid="button-clear-android-motion-traces"
+                    disabled={androidMotionFrameTraces.length === 0 && !androidMotionTraceArmed}
+                    onClick={() => clearAndroidPdfMotionFrameTraces()}
+                    className="min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary disabled:opacity-50">
+                    مسح السجل
+                  </button>
+                  <span role="status" className="text-xs text-muted-foreground">
+                    {androidMotionTraceArmed
+                      ? 'جاهز: ارجع إلى PDF واسحب بإصبعك ثم اتركه لينزلق، وانتظر لحظة.'
+                      : `السجلات المحفوظة على هذا الجهاز: ${androidMotionFrameTraces.length}`}
+                  </span>
+                </div>
+                {androidMotionFrameTraces.map((trace, traceIndex) => {
+                  const maxDtMs = Math.max(0, ...trace.samples.map((sample) => sample.dtMs));
+                  const fingerFrames = trace.samples.filter((sample) => sample.motionSource === 'finger-drag').length;
+                  const flingFrames = trace.samples.filter((sample) => sample.motionSource === 'js-fling').length;
+                  const slowFrames = trace.samples
+                    .map((sample, index) => ({ sample, index }))
+                    .filter(({ sample }) => sample.dtMs >= 24)
+                    .sort((left, right) => right.sample.dtMs - left.sample.dtMs)
+                    .slice(0, 12);
+                  return (
+                    <details key={`${trace.startedAt}-${traceIndex}`} className="rounded-lg border border-border bg-background/60 p-3">
+                      <summary className="cursor-pointer text-xs font-medium">
+                        {new Date(trace.startedAt).toLocaleString()} · {trace.sampleCount} إطار · {(trace.durationMs / 1000).toFixed(1)} ث · أطول {maxDtMs.toFixed(1)} ms · إصبع {fingerFrames} / انزلاق {flingFrames}{trace.truncated ? ' · وصل حد العينات' : ''}
+                      </summary>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        التقرير الكامل يتضمن كل إطار. أدناه أطول الفواصل المسجلة ومهامها المتزامنة:
+                      </p>
+                      <div className="mt-2 max-h-64 space-y-1 overflow-auto font-mono-num text-[11px]">
+                        {slowFrames.length ? slowFrames.map(({ sample, index }) => (
+                          <div key={index} className="rounded border border-border/70 p-2">
+                            #{index + 1} · Δt {sample.dtMs.toFixed(1)} ms · Δscroll {sample.deltaScrollTop.toFixed(1)} px · top {sample.scrollTop.toFixed(1)} · {sample.motionSource}
+                            <div className="mt-1 text-muted-foreground">
+                              {Object.entries(sample.work).length
+                                ? Object.entries(sample.work).map(([kind, metric]) => `${kind}: ${metric?.count ?? 0}× / max ${metric?.maxMs.toFixed(1) ?? '0'} ms`).join(' · ')
+                                : 'لا توجد مهمة مقاسة بين هذين الإطارين'}
+                            </div>
+                          </div>
+                        )) : <div className="text-muted-foreground">لا توجد فواصل أطول من 24 ms في هذه العينة.</div>}
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+            )}
+            {isAndroidTauri && (
+              <div className="mt-3 rounded-lg border border-border bg-background/50 p-3">
+                <div className="text-sm font-medium">تجربة المعاينة فقط أثناء السحب السريع</div>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  عند التفعيل تبقى المعاينة ظاهرة أثناء الحركة السريعة، ويؤجل الرسم الكامل حتى السكون ثم يبدأ صفحةً لكل إطار. يتطلب إعادة فتح التطبيق لتطبيق الإعداد، ويمكن إيقافه من هنا.
+                </p>
+                <button type="button" data-testid="button-toggle-preview-only-experiment"
+                  aria-pressed={previewOnlyExperimentEnabled}
+                  onClick={() => {
+                    const nextEnabled = !previewOnlyExperimentEnabled;
+                    if (!setAndroidFastScrollPreviewOnlyExperimentEnabled(nextEnabled)) {
+                      toast({ title: 'تعذر حفظ إعداد التجربة محليًا' });
+                      return;
+                    }
+                    setPreviewOnlyExperimentEnabled(nextEnabled);
+                    toast({ title: nextEnabled ? 'تم تفعيل التجربة' : 'تم إيقاف التجربة', description: 'سيُعاد فتح التطبيق لتطبيق الإعداد.' });
+                    window.setTimeout(() => window.location.reload(), 250);
+                  }}
+                  className="mt-3 min-h-9 rounded-lg border border-border px-3 text-xs hover:bg-secondary">
+                  {previewOnlyExperimentEnabled ? 'إيقاف تجربة المعاينة فقط' : 'تشغيل تجربة المعاينة فقط'}
+                </button>
               </div>
             )}
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

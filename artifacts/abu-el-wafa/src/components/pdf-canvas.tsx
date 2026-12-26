@@ -35,7 +35,7 @@ import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import { ANDROID_PDF_CACHE_MAX_BYTES } from '@/lib/pdf-memory-budget';
 import {
   isAndroidTauriRuntime, noteAndroidPdfFullQualityReady, recordAndroidPdfPageRenderEvent,
-  isAndroidPdfFrameTraceCaptureArmed, recordAndroidPdfFastScrollDrawImage,
+  isAndroidPdfMotionFrameTraceCaptureArmed, recordAndroidPdfFastScrollDrawImage,
   recordAndroidPdfFrameWork, recordPdfRenderFailure, type AndroidPdfPageCancellationReason,
 } from '@/lib/pdf-runtime-diagnostics';
 import { recordPdfRenderDuration } from '@/lib/pdf-render-pressure';
@@ -97,7 +97,7 @@ function drawVisiblePdfImage(
   dWidth?: number,
   dHeight?: number,
 ) {
-  const traceMeasure = isAndroidTauriRuntime() && isAndroidPdfFrameTraceCaptureArmed();
+  const traceMeasure = isAndroidTauriRuntime() && isAndroidPdfMotionFrameTraceCaptureArmed();
   const fastMeasure = isAndroidTauriRuntime() && isAppFastScrollActive();
   const startedAt = traceMeasure || fastMeasure ? performance.now() : 0;
   try {

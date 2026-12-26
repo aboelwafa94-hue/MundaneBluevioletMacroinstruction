@@ -4,24 +4,33 @@ import { summarizeFrameIntervals } from './frame-timing';
 import {
   ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY,
   ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY,
+  ANDROID_PDF_MOTION_FRAME_TRACES_KEY,
   PDF_RUNTIME_DIAGNOSTICS_KEY,
+  cancelAndroidPdfMotionFrameTraceCapture,
   cancelAndroidPdfQualityRecoveryProbe,
+  clearAndroidPdfMotionFrameTraces,
   clearAndroidPdfCanvasBoundsSamples,
   clearAndroidPdfPageRenderEvents,
   consumeAndroidPdfFastScrollDrawImageMetrics,
   isAndroidTauriRuntime,
+  isAndroidPdfMotionFrameTraceCaptureArmed,
   noteAndroidPdfFullQualityReady,
   pdfRuntimeReport,
   readAndroidPdfCanvasBoundsSamples,
   readAndroidPdfPageRenderEvents,
+  readAndroidPdfMotionFrameTraces,
   readPdfRuntimeEvents,
   recordAndroidPdfCanvasBoundsSample,
   recordAndroidPdfFastScrollDrawImage,
+  recordAndroidPdfFrameWork,
+  recordAndroidPdfMotionFrameSample,
   recordAndroidPdfPageRenderEvent,
   recordPdfImportFailure,
   startAndroidPdfQualityRecoveryProbe,
+  startAndroidPdfMotionFrameTraceCapture,
   type PdfRuntimeInfo,
 } from './pdf-runtime-diagnostics';
+import { isAppScrollRenderHeld, setAppScrollRenderHold } from './app-render-holds';
 
 class MemoryStorage {
   private values = new Map<string, string>();
@@ -47,6 +56,87 @@ test('fast-scroll image diagnostics aggregate count and draw duration without pe
     totalMs: 0,
     maxMs: 0,
   });
+});
+
+test('Android motion trace keeps drag and fling samples in memory until scroll is idle', async () => {
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const storage = new MemoryStorage();
+  const windowTarget = Object.assign(new EventTarget(), { localStorage: storage });
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: windowTarget });
+  setAppScrollRenderHold(true, true);
+  try {
+    clearAndroidPdfMotionFrameTraces();
+    storage.writes = 0;
+    startAndroidPdfMotionFrameTraceCapture();
+    recordAndroidPdfFrameWork('touch-pan', 1.7);
+    const firstAt = performance.now();
+    const sample = {
+      scrollTop: 240,
+      deltaScrollTop: 14,
+      scrollLeft: 0,
+      deltaScrollLeft: 0,
+      motionSource: 'finger-drag' as const,
+      touchActive: true,
+      dragHeld: true,
+      flingHeld: false,
+      fastScroll: false,
+      scrollHeld: true,
+      previewOnlyExperiment: false,
+      queue: {
+        activeSlots: 1, activeFull: 0, activePreview: 1, activeTiles: 0,
+        queuedFull: 2, queuedPreview: 0, queuedTiles: 0,
+      },
+      work: { 'touch-pan': { count: 1, totalMs: 1.7, maxMs: 1.7 } },
+    };
+    recordAndroidPdfMotionFrameSample({ ...sample, atMonotonicMs: firstAt, frameDeltaMs: 0 });
+    recordAndroidPdfMotionFrameSample({
+      ...sample,
+      atMonotonicMs: firstAt + 16.7,
+      frameDeltaMs: 16.7,
+      scrollTop: 265,
+      deltaScrollTop: 25,
+      motionSource: 'js-fling',
+      touchActive: false,
+      dragHeld: false,
+      flingHeld: true,
+      fastScroll: true,
+      work: {},
+    });
+
+    assert.equal(storage.writes, 0, 'per-frame samples must not write to local storage');
+    assert.equal(isAndroidPdfMotionFrameTraceCaptureArmed(), true);
+    assert.equal(isAppScrollRenderHeld(), true);
+    await new Promise((resolve) => setTimeout(resolve, 190));
+    assert.equal(storage.writes, 0, 'the trace must remain memory-only while motion is held');
+
+    setAppScrollRenderHold(false);
+    await new Promise((resolve) => setTimeout(resolve, 210));
+    assert.equal(storage.writes, 1, 'the trace must be persisted in one batch after idle');
+    assert.equal(isAndroidPdfMotionFrameTraceCaptureArmed(), false);
+    const saved = readAndroidPdfMotionFrameTraces();
+    assert.equal(saved.length, 1);
+    assert.deepEqual(saved[0]?.samples.map((frame) => frame.motionSource), ['finger-drag', 'js-fling']);
+    assert.equal(saved[0]?.samples[0]?.work['touch-pan']?.maxMs, 1.7);
+    assert.ok(storage.getItem(ANDROID_PDF_MOTION_FRAME_TRACES_KEY));
+    const androidRuntime: PdfRuntimeInfo = {
+      appRuntime: 'tauri-android', appVersion: '1.0.0', os: 'Android',
+      engine: 'Chromium', engineVersion: '120.0', pdfjsVersion: '6.4.299',
+      nativeUint8ArrayToHex: true, effectiveUint8ArrayToHex: true, uint8ArrayToHexWorks: true,
+      nativeMapGetOrInsertComputed: true, effectiveMapGetOrInsertComputed: true, mapGetOrInsertComputedWorks: true,
+    };
+    const reportText = JSON.stringify(pdfRuntimeReport(androidRuntime));
+    assert.match(reportText, /finger-drag/);
+    assert.match(reportText, /js-fling/);
+  } finally {
+    cancelAndroidPdfMotionFrameTraceCapture();
+    setAppScrollRenderHold(false);
+    if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
 });
 
 test('PDF import diagnostics identify the fingerprint byte type without storing filename or file contents', () => {
@@ -319,7 +409,8 @@ test('Android page-render report is bounded, local, and excludes document identi
     });
     assert.equal(report.androidPageRenders?.length, 12);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
-    assert.equal(report.version, 8);
+    assert.equal(report.version, 9);
+    assert.match(JSON.stringify(report), /androidPdfMotionFrameTraces/);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
     assert.equal(report.performance?.frameTimingByQuality.balanced?.fps, balancedSample.fps);
     assert.equal(report.performance?.frameTimingByQuality.economy?.fps, economySample.fps);

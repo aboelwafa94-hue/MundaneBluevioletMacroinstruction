@@ -143,7 +143,9 @@ import {
 } from '@/lib/drawing-tool-settings';
 import {
   cancelAndroidPdfQualityRecoveryProbe, consumeAndroidPdfFastScrollDrawImageMetrics,
-  isAndroidDeviceRuntime, isAndroidTauriRuntime, recordAndroidPdfPageRenderEvent,
+  consumeAndroidPdfFrameWork, isAndroidDeviceRuntime, isAndroidPdfMotionFrameTraceCaptureArmed,
+  isAndroidTauriRuntime, recordAndroidPdfFrameWork, recordAndroidPdfMotionFrameSample,
+  recordAndroidPdfPageRenderEvent, subscribeAndroidPdfMotionFrameTraceCapture,
   recordPdfImportFailure, recordPdfRuntimeEvent,
   startAndroidPdfQualityRecoveryProbe,
 } from '@/lib/pdf-runtime-diagnostics';
@@ -3081,6 +3083,11 @@ function Workspace({
   const runtimeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
   const androidAutoInputRouting = runtimeInputEnvironment.platform === 'android' && runtimeInputEnvironment.runtime === 'tauri';
   const windowsDesktopInput = runtimeInputEnvironment.platform === 'windows' && runtimeInputEnvironment.runtime === 'tauri';
+  const androidPdfMotionTraceArmed = useSyncExternalStore(
+    subscribeAndroidPdfMotionFrameTraceCapture,
+    isAndroidPdfMotionFrameTraceCaptureArmed,
+    () => false,
+  );
   useEffect(() => {
     if (!isTauri() || !shortcutOwner) return;
     let active = true;
@@ -7080,10 +7087,14 @@ function Workspace({
     }
   }, [activeTurnMode, androidAutoInputRouting, isPdfFullscreen, page, meta?.kind, requestPptxTransition, scheduleAndroidPdfVirtualizationCheck]);
   const measureAndroidFlingFrame = useCallback(() => {
+    const traceStartedAt = isAndroidPdfMotionFrameTraceCaptureArmed() ? performance.now() : 0;
     measure();
     const el = containerRef.current;
     const currentLayout = layoutRef.current;
-    if (!el || !currentLayout) return;
+    if (!el || !currentLayout) {
+      if (traceStartedAt) recordAndroidPdfFrameWork('fling-measure', performance.now() - traceStartedAt);
+      return;
+    }
     viewDataRef.current = {
       ...viewDataRef.current,
       scrollTop: el.scrollTop,
@@ -7092,6 +7103,7 @@ function Workspace({
         ? { anchorPage: page, anchorOffset: fullscreenAnchor.current.y }
         : viewAnchor(currentLayout, el.scrollTop, el.scrollLeft)),
     };
+    if (traceStartedAt) recordAndroidPdfFrameWork('fling-measure', performance.now() - traceStartedAt);
   }, [isPdfFullscreen, measure, page]);
   androidFlingFrameMeasureRef.current = measureAndroidFlingFrame;
   const syncVisibleRangeOnScroll = useCallback(() => {
@@ -7379,11 +7391,14 @@ function Workspace({
       androidDragRenderHoldRef.current,
       androidFlingRenderHoldRef.current,
     )) {
-      const rangeSyncStartedAt = performanceSettings.frameTiming ? performance.now() : 0;
+      const traceRangeSync = isAndroidPdfMotionFrameTraceCaptureArmed()
+        && isAndroidTauriRuntime() && layer === 'page' && meta?.kind === 'pdf';
+      const rangeSyncStartedAt = performanceSettings.frameTiming || traceRangeSync ? performance.now() : 0;
       syncVisibleRangeOnScroll();
       if (performanceSettings.frameTiming) {
         recordAndroidPdfScrollWork('range-sync', performance.now() - rangeSyncStartedAt);
       }
+      if (traceRangeSync) recordAndroidPdfFrameWork('range-sync', performance.now() - rangeSyncStartedAt);
     }
     scheduleViewSave();
     // The Android fling loop already writes scroll position in this frame and
@@ -7393,11 +7408,14 @@ function Workspace({
     if (rafId.current) return;
     rafId.current = requestAnimationFrame(() => {
       rafId.current = 0;
-      const frameMeasureStartedAt = performanceSettings.frameTiming ? performance.now() : 0;
+      const traceFrameMeasure = isAndroidPdfMotionFrameTraceCaptureArmed()
+        && isAndroidTauriRuntime() && layer === 'page' && meta?.kind === 'pdf';
+      const frameMeasureStartedAt = performanceSettings.frameTiming || traceFrameMeasure ? performance.now() : 0;
       measure();
       if (performanceSettings.frameTiming) {
         recordAndroidPdfScrollWork('frame-measure', performance.now() - frameMeasureStartedAt);
       }
+      if (traceFrameMeasure) recordAndroidPdfFrameWork('scroll-measure', performance.now() - frameMeasureStartedAt);
       const el = containerRef.current;
       const currentLayout = layoutRef.current;
       if (el && currentLayout) {
@@ -7434,7 +7452,7 @@ function Workspace({
   // capture across multiple swipe bursts so one short fling cannot look like a
   // comparable device benchmark.
   useEffect(() => {
-    if (!performanceSettings.frameTiming) return;
+    if (!performanceSettings.frameTiming && !androidPdfMotionTraceArmed) return;
     const surface = containerRef.current;
     if (!surface) return;
     const androidDevice = isAndroidDeviceRuntime();
@@ -7446,6 +7464,8 @@ function Workspace({
     let lastTouchDomEventAt = -Infinity;
     let lastPenEventAt = 0;
     let lastFrameAt: number | null = null;
+    let lastTraceScrollTop: number | null = null;
+    let lastTraceScrollLeft: number | null = null;
     let sampleStartedAt: number | null = null;
     let intervals: number[] = [];
     let pendingInputs: Array<{ kind: 'touch' | 'pen'; at: number }> = [];
@@ -7492,7 +7512,7 @@ function Workspace({
       const sampleDurationMs = sampleStartedAt === null
         ? undefined
         : Math.max(0, performance.now() - sampleStartedAt);
-      const summary = summarizeFrameIntervals(intervals, Date.now(), {
+      const summary = performanceSettings.frameTiming ? summarizeFrameIntervals(intervals, Date.now(), {
         ...(sampleDurationMs != null ? { sampleDurationMs } : {}),
         appRuntime: runtimeInfo.appRuntime,
         os: runtimeInfo.os,
@@ -7527,7 +7547,7 @@ function Workspace({
           androidTotalBytes: androidMemory.totalBytes,
           androidMemorySampleAgeMs: Math.max(0, Date.now() - androidMemory.sampledAt),
         } : {}),
-      });
+      }) : null;
       intervals = [];
       touchToRafSamples.length = 0;
       penToRafSamples.length = 0;
@@ -7544,6 +7564,41 @@ function Workspace({
           || (now - lastScrollAt <= FRAME_TIMING_ACTIVE_WINDOW_MS && isAppScrollRenderHeld());
         const fastMotion = scrollActive && isAppFastScrollActive();
         const inputDuringInterval = scrollActive || touchActive || penActive;
+        if (androidPdfMotionTraceArmed && androidDevice && layer === 'page' && meta?.kind === 'pdf'
+          && (scrollActive || touchActive || isAppScrollRenderHeld())) {
+          const scrollTop = surface.scrollTop;
+          const scrollLeft = surface.scrollLeft;
+          const queue = getPdfRenderQueueSnapshot();
+          const dragHeld = androidDragRenderHoldRef.current;
+          const flingHeld = androidFlingRenderHoldRef.current;
+          recordAndroidPdfMotionFrameSample({
+            atMonotonicMs: now,
+            frameDeltaMs: delta,
+            scrollTop,
+            deltaScrollTop: lastTraceScrollTop === null ? 0 : scrollTop - lastTraceScrollTop,
+            scrollLeft,
+            deltaScrollLeft: lastTraceScrollLeft === null ? 0 : scrollLeft - lastTraceScrollLeft,
+            motionSource: flingHeld ? 'js-fling' : (touchActive || dragHeld) ? 'finger-drag' : 'other-scroll',
+            touchActive,
+            dragHeld,
+            flingHeld,
+            fastScroll: fastMotion,
+            scrollHeld: isAppScrollRenderHeld(),
+            previewOnlyExperiment: isAndroidFastScrollPreviewOnlyExperimentEnabled(),
+            queue: {
+              activeSlots: queue.activeRenderSlots,
+              activeFull: queue.activeFullRenders,
+              activePreview: queue.activePreviewRenders,
+              activeTiles: queue.activeTileRenders,
+              queuedFull: queue.queuedFullRenders,
+              queuedPreview: queue.queuedPreviewRenders,
+              queuedTiles: queue.queuedTileRenders,
+            },
+            work: consumeAndroidPdfFrameWork(),
+          });
+          lastTraceScrollTop = scrollTop;
+          lastTraceScrollLeft = scrollLeft;
+        }
         if (delta > 0 && delta <= MAX_CAPTURED_FRAME_INTERVAL_MS
           && (delta <= FRAME_TIMING_ACTIVE_WINDOW_MS || inputDuringInterval)) {
           intervals.push(delta);
@@ -7564,7 +7619,7 @@ function Workspace({
             trace.penFrameCount += 1;
             if (isStall) trace.penStallCount += 1;
           }
-          if (androidDevice && layer === 'page' && meta?.kind === 'pdf') {
+          if (androidDevice && layer === 'page' && meta?.kind === 'pdf' && !androidPdfMotionTraceArmed) {
             if (isStall) {
               const queueSnapshot = getPdfRenderQueueSnapshot();
               const currentLayout = layoutRef.current;
@@ -7695,6 +7750,10 @@ function Workspace({
           for (const entry of list.getEntries()) {
             if (now - Math.max(lastScrollAt, lastTouchEventAt, lastPenEventAt) > FRAME_TIMING_ACTIVE_WINDOW_MS) continue;
             longTaskCount += 1;
+            if (androidPdfMotionTraceArmed) {
+              recordAndroidPdfFrameWork('long-task', entry.duration);
+              continue;
+            }
             const activeTrace = androidPdfScrollTraceRef.current;
             recordAndroidPdfPageRenderEvent({
               pageNumber: Math.max(1, pageRef.current),
@@ -7755,7 +7814,7 @@ function Workspace({
       if (idle) window.clearTimeout(idle);
       if (fixedWindow) window.clearTimeout(fixedWindow);
     };
-  }, [layer, meta?.kind, performanceSettings.frameTiming, performanceSettings.renderQuality]);
+  }, [androidPdfMotionTraceArmed, layer, meta?.kind, performanceSettings.frameTiming, performanceSettings.renderQuality]);
 
   // Keep the reading position stable across zoom, fit and lazily discovered page sizes.
   useLayoutEffect(() => {
@@ -13429,12 +13488,16 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     pageSlotHasCommittedRef.current = true;
     if (!tracePageSlotCommit || pageSlotLastTracedRenderRef.current === pageSlotRenderStartedAt) return;
     pageSlotLastTracedRenderRef.current = pageSlotRenderStartedAt;
+    const pageSlotCommitDurationMs = performance.now() - pageSlotRenderStartedAt;
+    if (isAndroidPdfMotionFrameTraceCaptureArmed()) {
+      recordAndroidPdfFrameWork('page-slot-commit', pageSlotCommitDurationMs);
+    }
     recordAndroidPdfPageRenderEvent({
       pageNumber: p.n,
       currentPageNumber: p.currentPageNumber,
       phase: 'page-slot-commit',
       pageSlotRenderPhase: renderPhase,
-      pageSlotRenderDurationMs: performance.now() - pageSlotRenderStartedAt,
+      pageSlotRenderDurationMs: pageSlotCommitDurationMs,
       pageSlotIsCurrent: p.current,
       pageSlotVisible: p.pageVisible,
       pageSlotLive: p.live,

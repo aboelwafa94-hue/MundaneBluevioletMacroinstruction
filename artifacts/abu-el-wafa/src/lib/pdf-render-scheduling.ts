@@ -1,7 +1,7 @@
 import {
   isAppInteractionRenderHeld, isAppPinchZoomActive, isAppScrollRenderHeld, shouldPauseBackgroundRender,
 } from './app-render-holds';
-import { isAndroidPdfFrameTraceCaptureArmed, recordAndroidPdfFrameWork } from './pdf-runtime-diagnostics';
+import { isAndroidPdfMotionFrameTraceCaptureArmed, recordAndroidPdfFrameWork } from './pdf-runtime-diagnostics';
 
 export type PdfRenderKind = 'full' | 'preview' | 'motion-preview' | 'page-jump' | 'tile';
 
@@ -75,7 +75,7 @@ export function schedulePdfRenderContinuation(
   if (options.isAborted()) return;
   const runContinuation = () => {
     if (options.isAborted()) return;
-    const startedAt = isAndroidPdfFrameTraceCaptureArmed() ? performance.now() : null;
+    const startedAt = isAndroidPdfMotionFrameTraceCaptureArmed() ? performance.now() : null;
     try {
       continueRendering();
     } finally {
