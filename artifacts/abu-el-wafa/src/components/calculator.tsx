@@ -118,6 +118,7 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
     setMinimized(open);
     setOpen(!open);
   }, [open]);
+  const closeCalculator = useCallback(() => { setOpen(false); setMinimized(false); }, []);
   const restore = useCallback(() => { setOpen(true); setMinimized(false); }, []);
   const togglePinned = useCallback(() => setPinned((value) => !value), []);
   const syncBubbleTheme = useCallback((theme: CalculatorTheme) => setBubbleTheme(theme), []);
@@ -150,18 +151,19 @@ export function CalculatorProvider({ children }: { children: ReactNode }) {
     <FloatingBubbleProvider>
       <Ctx.Provider value={{ open, toggle, setOpen, pinned, togglePinned, minimizeIfUnpinned }}>
         {children}
-        <CalculatorRestoreBubble visible={minimized && !open} onOpen={restore} theme={bubbleTheme} />
+        <CalculatorRestoreBubble visible={minimized && !open} onOpen={restore} onDismiss={closeCalculator} theme={bubbleTheme} />
         <Calculator visible={open} pinned={pinned} fullscreen={isFullscreen} onTogglePinned={togglePinned} onThemeChange={syncBubbleTheme}
-          onClose={() => { setOpen(false); setMinimized(false); }}
+          onClose={closeCalculator}
           onMinimize={() => { setOpen(false); setMinimized(true); }} />
       </Ctx.Provider>
     </FloatingBubbleProvider>
   );
 }
 
-function CalculatorRestoreBubble({ visible, onOpen, theme }: {
+function CalculatorRestoreBubble({ visible, onOpen, onDismiss, theme }: {
   visible: boolean;
   onOpen: () => void;
+  onDismiss: () => void;
   theme: CalculatorTheme;
 }) {
   const bubble = useMemo(() => ({
@@ -170,8 +172,9 @@ function CalculatorRestoreBubble({ visible, onOpen, theme }: {
     label: 'الآلة الحاسبة',
     visible,
     onOpen,
+    onDismiss,
     visualTheme: theme,
-  }), [onOpen, theme, visible]);
+  }), [onDismiss, onOpen, theme, visible]);
   useFloatingBubble(bubble);
   return null;
 }

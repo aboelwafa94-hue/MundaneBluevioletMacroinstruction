@@ -449,7 +449,7 @@ test('fullscreen bottom dock cycles arrow, quick actions, and full controls with
   assert.match(workspace, /pages\.splice\(Math\.min\(activePage, pages\.length\), 0, insertedPage\)/);
   assert.match(workspace, /insertSharedBoardPageReferencesAfter\(/);
   assert.match(workspace, /const sharedWhiteboardDocuments = layout\.secondaryId[\s\S]*?new Set\(\[layout\.primaryId, layout\.secondaryId\]\)/);
-  assert.match(workspace, /sharedWhiteboardDocuments=\{layout\.mode === 'single' \? \[\] : sharedWhiteboardDocuments\}/);
+  assert.match(workspace, /sharedWhiteboardDocuments=\{!isFloatingWindow && \(layout\.mode === 'split' \|\| layout\.mode === 'compare'\) \? sharedWhiteboardDocuments : \[\]\}/);
   const addPageStart = workspace.indexOf('const addNextWhiteboardPage');
   const addPageEnd = workspace.indexOf('const boardAddPointer', addPageStart);
   const addPageHandler = workspace.slice(addPageStart, addPageEnd);

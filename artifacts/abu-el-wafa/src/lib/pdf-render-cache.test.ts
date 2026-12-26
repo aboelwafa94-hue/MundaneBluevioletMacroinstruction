@@ -5,6 +5,7 @@ import {
   cachePdfTile, getCachedPdfTile, getPdfImageCacheStats, invalidatePdfImageCache,
   pdfTileImageKey, previewPdfImageKey, setPdfImageCacheBudgetBytes, setRecentPdfPages,
 } from './pdf-render-cache';
+import { PDF_DISK_PREVIEW_MAX_WIDTH, pdfPreviewDiskKey } from './pdf-preview-storage';
 
 type Value = { name: string };
 
@@ -181,6 +182,31 @@ test('full raster keys never cross zoom, rotation, or document-generation bounda
     previewPdfImageKey({ docId: 'pdf-a', generation: '0:0', pageNumber: 4, rotation: 90 }),
     previewPdfImageKey({ docId: 'pdf-a', generation: '0:0', pageNumber: 4, rotation: 0 }),
   );
+});
+
+test('preview identities include content version, page, rotation, and preview size', () => {
+  const key = pdfPreviewDiskKey('pdf-a', 'content-v1', 4, 0, PDF_DISK_PREVIEW_MAX_WIDTH);
+  assert.notEqual(pdfPreviewDiskKey('pdf-a', 'content-v2', 4, 0, PDF_DISK_PREVIEW_MAX_WIDTH), key);
+  assert.notEqual(pdfPreviewDiskKey('pdf-a', 'content-v1', 5, 0, PDF_DISK_PREVIEW_MAX_WIDTH), key);
+  assert.notEqual(pdfPreviewDiskKey('pdf-a', 'content-v1', 4, 90, PDF_DISK_PREVIEW_MAX_WIDTH), key);
+  assert.notEqual(pdfPreviewDiskKey('pdf-a', 'content-v1', 4, 0, 320), key);
+
+  const memoryKey = previewPdfImageKey({
+    docId: 'pdf-a',
+    generation: '0:0',
+    contentVersion: 'content-v1',
+    pageNumber: 4,
+    rotation: 0,
+    previewSize: PDF_DISK_PREVIEW_MAX_WIDTH,
+  });
+  assert.notEqual(previewPdfImageKey({
+    docId: 'pdf-a', generation: '0:0', contentVersion: 'content-v2',
+    pageNumber: 4, rotation: 0, previewSize: PDF_DISK_PREVIEW_MAX_WIDTH,
+  }), memoryKey);
+  assert.notEqual(previewPdfImageKey({
+    docId: 'pdf-a', generation: '0:0', contentVersion: 'content-v1',
+    pageNumber: 4, rotation: 0, previewSize: 320,
+  }), memoryKey);
 });
 
 test('visible PDF tiles are cached separately by zoom, rotation, and page region', () => {

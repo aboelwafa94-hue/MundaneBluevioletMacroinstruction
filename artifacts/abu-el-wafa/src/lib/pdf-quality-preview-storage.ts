@@ -12,8 +12,11 @@ const MANIFEST_VERSION = 1;
 
 export interface PdfQualityPreviewEntry {
   docId: string;
+  /** Missing only in manifests written before content-versioned previews. */
+  contentVersion?: string;
   pageNumber: number;
   rotation: number;
+  previewSize?: number;
   width: number;
   height: number;
   baseWidth: number;
@@ -37,7 +40,7 @@ interface PreviewFs {
   remove(path: string, options: { baseDir: unknown }): Promise<void>;
 }
 
-const pageWindows = new Map<string, Set<number>>();
+const pageWindows = new Map<string, { contentVersion: string; pages: Set<number> }>();
 let manifest: Manifest | null = null;
 let manifestLoad: Promise<Manifest> | null = null;
 let mutationTail: Promise<void> = Promise.resolve();
@@ -63,6 +66,39 @@ function pagePath(docId: string, pageNumber: number, rotation: number): string {
   return `${PREVIEW_ROOT}/${safeDocumentId(docId)}/${pageNumber}-r${normalizedRotation(rotation)}.webp`;
 }
 
+function qualityPreviewKey(
+  docId: string,
+  contentVersion: string,
+  pageNumber: number,
+  rotation: number,
+  previewSize: number,
+): string {
+  return `${docId}\u0000${contentVersion}\u0000${pageNumber}\u0000${normalizedRotation(rotation)}\u0000${previewSize}`;
+}
+
+function bindLegacyEntries(current: Manifest, docId: string, contentVersion: string): boolean {
+  let changed = false;
+  for (const entry of current.entries) {
+    if (entry.docId !== docId || entry.contentVersion) continue;
+    entry.contentVersion = contentVersion;
+    entry.previewSize = PDF_QUALITY_PREVIEW_MAX_WIDTH;
+    changed = true;
+  }
+  return changed;
+}
+
+function dimensionsMatch(actual: number, expected: number): boolean {
+  return Number.isFinite(actual) && Number.isFinite(expected)
+    && Math.abs(actual - expected) <= Math.max(0.75, Math.abs(expected) * 0.001);
+}
+
+function isProtectedByActiveWindow(entry: PdfQualityPreviewEntry): boolean {
+  const activeWindow = pageWindows.get(entry.docId);
+  return !!activeWindow
+    && activeWindow.contentVersion === entry.contentVersion
+    && activeWindow.pages.has(entry.pageNumber);
+}
+
 async function getFs(): Promise<PreviewFs | null> {
   if (!isAndroidTauriRuntime()) return null;
   try {
@@ -77,10 +113,14 @@ function validEntry(value: unknown): value is PdfQualityPreviewEntry {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Partial<PdfQualityPreviewEntry>;
   return typeof entry.docId === 'string'
+    && (entry.contentVersion === undefined || (typeof entry.contentVersion === 'string' && entry.contentVersion.length > 0))
+    && (entry.previewSize === undefined || (Number.isInteger(entry.previewSize) && entry.previewSize! > 0))
     && Number.isInteger(entry.pageNumber) && entry.pageNumber! > 0
     && Number.isInteger(entry.rotation)
     && Number.isInteger(entry.width) && entry.width! > 0
     && Number.isInteger(entry.height) && entry.height! > 0
+    && entry.width! <= (entry.previewSize ?? PDF_QUALITY_PREVIEW_MAX_WIDTH)
+    && entry.width! * entry.height! <= PDF_QUALITY_PREVIEW_MAX_PIXELS
     && Number.isFinite(entry.baseWidth) && entry.baseWidth! > 0
     && Number.isFinite(entry.baseHeight) && entry.baseHeight! > 0
     && typeof entry.mimeType === 'string'
@@ -149,7 +189,7 @@ async function trimDiskCache(fs: PreviewFs, current: Manifest, protectedEntry: P
   let bytes = current.entries.reduce((sum, entry) => sum + entry.bytes, 0);
   if (bytes <= PDF_QUALITY_PREVIEW_DISK_BUDGET_BYTES) return;
   const oldest = current.entries
-    .filter((entry) => entry !== protectedEntry)
+    .filter((entry) => entry !== protectedEntry && !isProtectedByActiveWindow(entry))
     .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
   for (const entry of oldest) {
     if (bytes <= PDF_QUALITY_PREVIEW_DISK_BUDGET_BYTES) break;
@@ -166,45 +206,37 @@ function validRequest(docId: string, pageNumber: number, rotation: number): bool
     && Number.isFinite(rotation);
 }
 
-function pageInWindow(docId: string, pageNumber: number): boolean {
-  return pageWindows.get(docId)?.has(pageNumber) ?? false;
+function pageInWindow(docId: string, contentVersion: string, pageNumber: number): boolean {
+  const window = pageWindows.get(docId);
+  return !!window && window.contentVersion === contentVersion && window.pages.has(pageNumber);
 }
 
-/** Keep only the active page and two pages in the current reading direction. */
-export function setPersistentPdfQualityPreviewWindow(docId: string, pageNumbers: number[]): void {
-  if (!isAndroidTauriRuntime() || !docId) return;
+/** Protect the active page and two directional neighbors without deleting history. */
+export function setPersistentPdfQualityPreviewWindow(
+  docId: string,
+  contentVersion: string,
+  pageNumbers: number[],
+): void {
+  if (!isAndroidTauriRuntime() || !docId || !contentVersion) return;
   const nextPages = new Set(pageNumbers.filter((page) => Number.isInteger(page) && page > 0).slice(0, 3));
-  const previousPages = pageWindows.get(docId);
-  if (previousPages && previousPages.size === nextPages.size
-    && [...nextPages].every((page) => previousPages.has(page))) return;
-  pageWindows.set(docId, nextPages);
-
-  void serialized(async () => {
-    const fs = await getFs();
-    if (!fs) return;
-    const current = await loadManifest(fs);
-    const latestPages = pageWindows.get(docId) ?? nextPages;
-    const removed = current.entries.filter((entry) => entry.docId === docId && !latestPages.has(entry.pageNumber));
-    if (!removed.length) return;
-    for (const entry of removed) await removeEntryFile(fs, entry);
-    current.entries = current.entries.filter((entry) => !removed.includes(entry));
-    await saveManifest(fs, current);
-  }).catch((error: unknown) => {
-    console.warn('Could not trim pages outside the active PDF preview window.', error);
-  });
+  pageWindows.set(docId, { contentVersion, pages: nextPages });
 }
 
 export async function listPersistentPdfQualityPreviewPages(
   docId: string,
+  contentVersion: string,
   pageCount: number,
   rotationForPage: (pageNumber: number) => number,
 ): Promise<Set<number>> {
-  if (!validRequest(docId, 1, 0) || !Number.isInteger(pageCount) || pageCount < 1) return new Set();
+  if (!validRequest(docId, 1, 0) || !contentVersion || !Number.isInteger(pageCount) || pageCount < 1) return new Set();
   return serialized(async () => {
     const fs = await getFs();
     if (!fs) return new Set<number>();
     const current = await loadManifest(fs);
+    const migratedLegacyEntries = bindLegacyEntries(current, docId, contentVersion);
     const entries = current.entries.filter((entry) => entry.docId === docId
+      && entry.contentVersion === contentVersion
+      && (entry.previewSize ?? PDF_QUALITY_PREVIEW_MAX_WIDTH) === PDF_QUALITY_PREVIEW_MAX_WIDTH
       && entry.pageNumber <= pageCount
       && normalizedRotation(entry.rotation) === normalizedRotation(rotationForPage(entry.pageNumber)));
     const pages = new Set<number>();
@@ -223,30 +255,49 @@ export async function listPersistentPdfQualityPreviewPages(
     if (missing.size) {
       current.entries = current.entries.filter((entry) => !missing.has(entry));
       await saveManifest(fs, current);
-    }
+    } else if (migratedLegacyEntries) await saveManifest(fs, current);
     return pages;
   });
 }
 
 export async function readPdfQualityPreviewDiskEntry(
   docId: string,
+  contentVersion: string,
   pageNumber: number,
   rotation: number,
+  expectedBaseSize?: { width: number; height: number },
 ): Promise<{ entry: PdfQualityPreviewEntry; blob: Blob } | null> {
-  if (!validRequest(docId, pageNumber, rotation)) return null;
+  if (!validRequest(docId, pageNumber, rotation) || !contentVersion) return null;
   return serialized(async () => {
     const fs = await getFs();
     if (!fs) return null;
     const current = await loadManifest(fs);
+    const migratedLegacyEntries = bindLegacyEntries(current, docId, contentVersion);
     const entry = current.entries.find((candidate) => candidate.docId === docId
+      && candidate.contentVersion === contentVersion
       && candidate.pageNumber === pageNumber
+      && (candidate.previewSize ?? PDF_QUALITY_PREVIEW_MAX_WIDTH) === PDF_QUALITY_PREVIEW_MAX_WIDTH
       && normalizedRotation(candidate.rotation) === normalizedRotation(rotation));
-    if (!entry) return null;
+    if (!entry) {
+      if (migratedLegacyEntries) await saveManifest(fs, current);
+      return null;
+    }
+    if (entry.width > PDF_QUALITY_PREVIEW_MAX_WIDTH
+      || entry.width * entry.height > PDF_QUALITY_PREVIEW_MAX_PIXELS
+      || (expectedBaseSize && (!dimensionsMatch(entry.baseWidth, expectedBaseSize.width)
+        || !dimensionsMatch(entry.baseHeight, expectedBaseSize.height)))) {
+      await removeEntryFile(fs, entry);
+      current.entries = current.entries.filter((candidate) => candidate !== entry);
+      await saveManifest(fs, current);
+      return null;
+    }
     try {
       const bytes = await fs.readFile(pagePath(docId, pageNumber, rotation), {
         baseDir: fs.BaseDirectory.AppLocalData,
       });
       entry.lastUsedAt = Date.now();
+      entry.contentVersion = contentVersion;
+      entry.previewSize = PDF_QUALITY_PREVIEW_MAX_WIDTH;
       scheduleManifestFlush();
       const copy = new Uint8Array(bytes.byteLength);
       copy.set(bytes);
@@ -261,20 +312,24 @@ export async function readPdfQualityPreviewDiskEntry(
 
 export async function persistPdfQualityPreviewCanvas(input: {
   docId: string;
+  contentVersion: string;
   pageNumber: number;
   rotation: number;
+  previewSize?: number;
   source: HTMLCanvasElement;
   baseWidth: number;
   baseHeight: number;
 }): Promise<boolean> {
+  const previewSize = Math.max(1, Math.floor(input.previewSize ?? PDF_QUALITY_PREVIEW_MAX_WIDTH));
   if (!validRequest(input.docId, input.pageNumber, input.rotation)
-    || !pageInWindow(input.docId, input.pageNumber)
+    || !input.contentVersion || previewSize !== PDF_QUALITY_PREVIEW_MAX_WIDTH
+    || !pageInWindow(input.docId, input.contentVersion, input.pageNumber)
     || !input.source.width || !input.source.height) return false;
 
   const canvas = document.createElement('canvas');
   const ratio = Math.min(
     1,
-    PDF_QUALITY_PREVIEW_MAX_WIDTH / input.source.width,
+    previewSize / input.source.width,
     Math.sqrt(PDF_QUALITY_PREVIEW_MAX_PIXELS / (input.source.width * input.source.height)),
   );
   canvas.width = Math.max(1, Math.round(input.source.width * ratio));
@@ -289,14 +344,16 @@ export async function persistPdfQualityPreviewCanvas(input: {
     if (!blob || blob.size <= 0 || blob.size > PDF_QUALITY_PREVIEW_DISK_BUDGET_BYTES) return false;
 
     return await serialized(async () => {
-      if (!pageInWindow(input.docId, input.pageNumber)) return false;
+      if (!pageInWindow(input.docId, input.contentVersion, input.pageNumber)) return false;
       const fs = await getFs();
       if (!fs) return false;
       const current = await loadManifest(fs);
       const entry: PdfQualityPreviewEntry = {
         docId: input.docId,
+        contentVersion: input.contentVersion,
         pageNumber: input.pageNumber,
         rotation: normalizedRotation(input.rotation),
+        previewSize,
         width: canvas.width,
         height: canvas.height,
         baseWidth: input.baseWidth,
@@ -315,9 +372,28 @@ export async function persistPdfQualityPreviewCanvas(input: {
         console.warn('Could not save a high-detail Android PDF page preview.', error);
         return false;
       }
+      const key = qualityPreviewKey(entry.docId, entry.contentVersion!, entry.pageNumber, entry.rotation, previewSize);
       const replaced = current.entries.filter((candidate) => candidate.docId === entry.docId
-        && candidate.pageNumber === entry.pageNumber);
-      current.entries = current.entries.filter((candidate) => !replaced.includes(candidate));
+        && candidate.pageNumber === entry.pageNumber
+        && normalizedRotation(candidate.rotation) === entry.rotation
+        && qualityPreviewKey(
+          candidate.docId,
+          candidate.contentVersion ?? '',
+          candidate.pageNumber,
+          candidate.rotation,
+          candidate.previewSize ?? PDF_QUALITY_PREVIEW_MAX_WIDTH,
+        ) !== key);
+      const sameVersion = current.entries.find((candidate) => candidate.docId === entry.docId
+        && candidate.pageNumber === entry.pageNumber
+        && normalizedRotation(candidate.rotation) === entry.rotation
+        && qualityPreviewKey(
+          candidate.docId,
+          candidate.contentVersion ?? '',
+          candidate.pageNumber,
+          candidate.rotation,
+          candidate.previewSize ?? PDF_QUALITY_PREVIEW_MAX_WIDTH,
+        ) === key);
+      current.entries = current.entries.filter((candidate) => !replaced.includes(candidate) && candidate !== sameVersion);
       current.entries.push(entry);
       for (const previous of replaced) {
         if (previous.rotation !== entry.rotation) await removeEntryFile(fs, previous);

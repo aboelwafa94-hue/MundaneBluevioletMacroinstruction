@@ -3,7 +3,7 @@ import {
   isAppInteractionRenderHeld, isAppPinchZoomActive, isAppScrollRenderHeld,
 } from './app-render-holds';
 import { isAndroidTauriRuntime } from './pdf-runtime-diagnostics';
-import { listPersistentPdfPreviewPages } from './pdf-preview-storage';
+import { listPersistentPdfPreviewPages, setPersistentPdfPreviewWindow } from './pdf-preview-storage';
 import { pdfPreviewPriorityOrder, pdfQualityPreviewPriorityOrder } from './pdf-preview-priority';
 import {
   listPersistentPdfQualityPreviewPages,
@@ -87,6 +87,7 @@ function renderIsHeld(): boolean {
 export function startAndroidPdfPreviewIndexing(input: {
   pdf: PDFDocumentProxy;
   docId: string;
+  contentVersion: string;
   getCurrentPage: () => number;
   getScrollDirection: () => -1 | 1;
   getRotation: (pageNumber: number) => number;
@@ -103,10 +104,15 @@ export function startAndroidPdfPreviewIndexing(input: {
       input.getScrollDirection(),
       input.pdf.numPages,
     );
-    setPersistentPdfQualityPreviewWindow(input.docId, qualityWindow());
+    setPersistentPdfQualityPreviewWindow(input.docId, input.contentVersion, qualityWindow());
+    setPersistentPdfPreviewWindow(input.docId, input.contentVersion, pdfPreviewPriorityOrder(
+      input.getCurrentPage(),
+      input.getScrollDirection(),
+      input.pdf.numPages,
+    ).slice(0, 3));
     const [stored, storedQuality] = await Promise.all([
-      listPersistentPdfPreviewPages(input.docId, input.pdf.numPages, input.getRotation),
-      listPersistentPdfQualityPreviewPages(input.docId, input.pdf.numPages, input.getRotation),
+      listPersistentPdfPreviewPages(input.docId, input.contentVersion, input.pdf.numPages, input.getRotation),
+      listPersistentPdfQualityPreviewPages(input.docId, input.contentVersion, input.pdf.numPages, input.getRotation),
     ]);
     stored.forEach((pageNumber) => ready.add(pageNumber));
     storedQuality.forEach((pageNumber) => qualityReady.add(pageNumber));
@@ -123,12 +129,18 @@ export function startAndroidPdfPreviewIndexing(input: {
       if (controller.signal.aborted || renderIsHeld()) continue;
 
       const currentQualityWindow = qualityWindow();
-      setPersistentPdfQualityPreviewWindow(input.docId, currentQualityWindow);
+      setPersistentPdfQualityPreviewWindow(input.docId, input.contentVersion, currentQualityWindow);
+      setPersistentPdfPreviewWindow(input.docId, input.contentVersion, pdfPreviewPriorityOrder(
+        input.getCurrentPage(),
+        input.getScrollDirection(),
+        input.pdf.numPages,
+      ).slice(0, 3));
       const nextQualityPage = currentQualityWindow.find((pageNumber) => !qualityReady.has(pageNumber));
       if (nextQualityPage !== undefined) {
         const rendered = await renderAndroidIndexedPdfPreview({
           pdf: input.pdf,
           docId: input.docId,
+          contentVersion: input.contentVersion,
           pageNumber: nextQualityPage,
           rotation: input.getRotation(nextQualityPage),
           signal: controller.signal,
@@ -163,6 +175,7 @@ export function startAndroidPdfPreviewIndexing(input: {
       const rendered = await renderAndroidIndexedPdfPreview({
         pdf: input.pdf,
         docId: input.docId,
+        contentVersion: input.contentVersion,
         pageNumber: nextPage,
         rotation: input.getRotation(nextPage),
         signal: controller.signal,
@@ -175,5 +188,9 @@ export function startAndroidPdfPreviewIndexing(input: {
   void run().catch((error: unknown) => {
     if (!controller.signal.aborted) console.warn('Android PDF preview indexing stopped.', error);
   });
-  return () => controller.abort();
+  return () => {
+    controller.abort();
+    setPersistentPdfPreviewWindow(input.docId, input.contentVersion, []);
+    setPersistentPdfQualityPreviewWindow(input.docId, input.contentVersion, []);
+  };
 }

@@ -107,7 +107,7 @@ export type WorkspaceFileDropTarget =
   | 'split-bottom'
   | 'pane-primary'
   | 'pane-secondary';
-export type WorkspacePaneViewScope = 'primary' | 'secondary';
+export type WorkspacePaneViewScope = 'primary' | 'secondary' | `floating:${string}`;
 
 export function workspaceViewStorageKey(baseKey: string, scope: WorkspacePaneViewScope | null = null) {
   return scope ? `${baseKey}:pane:${scope}` : baseKey;

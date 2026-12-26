@@ -161,14 +161,16 @@ test('the picker is a floating dialog in the workspace and reuses the library bo
   const pickerControls = library.match(/data-testid="workspace-library-picker-controls-row"[\s\S]*?data-testid="workspace-library-picker-filters"/)?.[0] ?? '';
   assert.match(pickerControls, /workspace-library-picker-breadcrumb/);
   assert.match(pickerControls, /input-workspace-library-picker-search/);
-  assert.match(workspace, /hidePinnedFullscreenExit=\{\(layout\.mode === 'floating'[\s\S]*?\) \|\| !!workspacePickerMode\}/);
+  assert.match(workspace, /hidePinnedFullscreenExit=\{\(layout\.mode === 'floating' && hiddenFloatingWindows && pane === 'primary'\) \|\| !!workspacePickerMode\}/);
   assert.match(library, /workspace-library-picker-back-folder/);
   assert.match(library, /workspace-library-picker-folder-\$\{folder\.id\}/);
   assert.match(library, /setCurrentFolderId\(folder\.id\)/);
   assert.match(library, /LIBRARY_DENSITY_LAYOUTS\[density\]\.minCardWidth \+ 12/);
-  assert.match(library, /mode === 'split' && doc\.id === anchorDocId && doc\.kind === 'pdf'/);
+  assert.match(library, /\(mode === 'split' \|\| mode === 'floating'\) && doc\.kind === 'pdf'/);
   assert.match(library, /workspace-library-picker-same-pdf-\$\{doc\.id\}/);
   assert.match(workspace, /allowDuplicatePdf: mode === 'split' && selectedDoc\.kind === 'pdf'/);
+  assert.match(workspace, /layout\.floatingWindows\.filter\(\(item\) => !item\.hidden\)\.map\(\(floatingWindow\)/);
+  assert.match(workspace, /viewStateScope: WorkspacePaneViewScope \| null = floatingWindow/);
   assert.match(library, /اختر الملف الذي سيظهر بجانب الملف الحالي/);
   assert.match(library, /اختر الملف الذي تريد فتحه في نافذة عائمة/);
   assert.match(library, /اختر الملف الذي تريد مقارنته بالملف الحالي/);

@@ -1237,7 +1237,8 @@ export function WorkspaceLibraryPicker({
     return (pickerFolderSearch.get(folder.id) ?? '').includes(normalizedQuery);
   }), [currentFolderId, folders, normalizedQuery, pickerFolderSearch]);
   const visible = useMemo(() => documents.filter((doc) => {
-    if (mode !== 'single' && doc.id === anchorDocId && !(mode === 'split' && doc.kind === 'pdf')) return false;
+    if (mode !== 'single' && doc.id === anchorDocId
+      && !((mode === 'split' || mode === 'floating') && doc.kind === 'pdf')) return false;
     if (kind !== 'all' && doc.kind !== kind) return false;
     if (!normalizedQuery && currentFolderId && doc.folderId !== currentFolderId) return false;
     return (pickerDocSearch.get(doc.id) ?? '').includes(normalizedQuery);

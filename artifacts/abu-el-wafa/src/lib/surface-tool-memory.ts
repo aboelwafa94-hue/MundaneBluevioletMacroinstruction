@@ -15,11 +15,20 @@ export const TOOL_SURFACE_BOARD_PREFIX = 'board-';
  * A stable identity for one drawing surface: the document itself on the page layer, the
  * whiteboard scope on the board layer.
  */
-export function toolSurfaceId(layer: ToolSurfaceLayer, docId: string, whiteboardScopeId?: string | null): string {
+export function toolSurfaceId(
+  layer: ToolSurfaceLayer,
+  docId: string,
+  whiteboardScopeId?: string | null,
+  viewScope?: string | null,
+): string {
   const document = (docId ?? '').trim();
-  if (layer !== 'board') return document;
+  if (layer !== 'board') {
+    const floatingScope = viewScope?.startsWith('floating:') ? viewScope.trim() : '';
+    return floatingScope ? `${document}:${floatingScope}` : document;
+  }
   const scope = (whiteboardScopeId ?? '').trim() || document;
-  return `${TOOL_SURFACE_BOARD_PREFIX}${scope}`;
+  const floatingScope = viewScope?.startsWith('floating:') ? `:${viewScope.trim()}` : '';
+  return `${TOOL_SURFACE_BOARD_PREFIX}${scope}${floatingScope}`;
 }
 
 /** The storage key for one surface. With no identity it falls back to the plain base key. */

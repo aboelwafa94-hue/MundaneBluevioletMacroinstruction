@@ -22,6 +22,17 @@ test('each document gets its own surface, and a shared whiteboard uses its own s
   assert.equal(toolSurfaceId('board', 'doc-a', ''), `${TOOL_SURFACE_BOARD_PREFIX}doc-a`);
 });
 
+test('duplicate floating views of one PDF have independent tool settings', () => {
+  const firstWindow = toolSurfaceId('page', 'doc-a', null, 'floating:window-1');
+  const secondWindow = toolSurfaceId('page', 'doc-a', null, 'floating:window-2');
+  assert.notEqual(firstWindow, secondWindow);
+  assert.notEqual(firstWindow, toolSurfaceId('page', 'doc-a'));
+  assert.notEqual(
+    toolSurfaceId('board', 'doc-a', 'shared-board', 'floating:window-1'),
+    toolSurfaceId('board', 'doc-a', 'shared-board', 'floating:window-2'),
+  );
+});
+
 test('surface keys are separate storage entries under the tool prefs base key', () => {
   const base = 'aew:tools';
   assert.equal(toolSurfaceStorageKey(base, 'doc-a'), 'aew:tools:doc-a');

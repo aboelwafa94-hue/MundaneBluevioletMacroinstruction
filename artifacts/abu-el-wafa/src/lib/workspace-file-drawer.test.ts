@@ -249,6 +249,11 @@ test('the same document keeps independent saved reading positions per pane', () 
   assert.equal(workspaceViewStorageKey(baseKey), baseKey);
   assert.equal(workspaceViewStorageKey(baseKey, 'primary'), `${baseKey}:pane:primary`);
   assert.equal(workspaceViewStorageKey(baseKey, 'secondary'), `${baseKey}:pane:secondary`);
+  assert.equal(workspaceViewStorageKey(baseKey, 'floating:window-1'), `${baseKey}:pane:floating:window-1`);
+  assert.notEqual(
+    workspaceViewStorageKey(baseKey, 'floating:window-1'),
+    workspaceViewStorageKey(baseKey, 'floating:window-2'),
+  );
 });
 
 test('closing either duplicate pane keeps the other view and its saved position', () => {
@@ -338,8 +343,8 @@ test('settings keep the library icon and expose both edge choices and drag/drop 
   assert.match(workspace, /for \(const \[ownerId, group\] of grouped\) await saveAnnotationBatch\(ownerId, group\)/);
   assert.match(workspace, /<WorkspaceToolbarPortal host=\{toolbarPortalHost\} enabled=\{toolbarPortalEnabled\}>[\s\S]*data-testid="fullscreen-reader-controls"/);
   assert.match(workspace, /data-testid="fullscreen-page-counter"/);
-  assert.match(workspace, /shortcutOwner=\{layout\.activePane === pane\}/);
-  assert.match(workspace, /toolbarPortalEnabled=\{layout\.mode !== 'single'\}/);
+  assert.match(workspace, /shortcutOwner=\{isFloatingWindow[\s\S]*?layout\.activePane === pane\}/);
+  assert.match(workspace, /toolbarPortalEnabled=\{layout\.mode !== 'single' && \(!isFloatingWindow/);
   assert.match(workspace, /documentSettingKey\(PREFS_KEY, docId\)/);
   assert.match(workspace, /documentSettingKey\(PEN_PRESETS_KEY, docId\)/);
   assert.match(workspace, /documentSettingKey\(DRAWING_TOOL_SETTINGS_KEY, docId\)/);

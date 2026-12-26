@@ -1,18 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { BookOpen, Calculator, FileText, X } from 'lucide-react';
-import { readJSON, writeJSON } from '@/lib/settings';
+import { BookOpen, Calculator, FileText, Trash2, X } from 'lucide-react';
+import { readJSON, useSettings, writeJSON } from '@/lib/settings';
 import { cn } from '@/lib/utils';
 import type { CalculatorTheme } from '@/lib/calculator-theme';
-import { clampFloatingBubblePosition, floatingBubblesShouldGroup, separateFloatingBubblePositions } from '@/lib/floating-bubble-layout.mjs';
+import { clampFloatingBubblePosition, floatingBubblesShouldGroup } from '@/lib/floating-bubble-layout.mjs';
+import { ConfirmDialog } from '@/components/dialogs';
 
-export type FloatingBubbleId = 'calculator' | 'pdf';
-export type FloatingBubbleKind = FloatingBubbleId;
+export type FloatingBubbleId = 'calculator' | `pdf:${string}`;
+export type FloatingBubbleKind = 'calculator' | 'pdf';
 export type FloatingBubbleRegistration = {
   id: FloatingBubbleId;
   kind: FloatingBubbleKind;
   label: string;
   visible: boolean;
   onOpen: () => void;
+  onDismiss?: () => void | Promise<void>;
   visualTheme?: CalculatorTheme;
   thumbnail?: string | null;
 };
@@ -22,6 +24,7 @@ type BubbleLayout = {
   positions: Partial<Record<FloatingBubbleId, Point>>;
   grouped: boolean;
   groupPosition: Point | null;
+  legacyPdfPosition: Point | null;
 };
 type DragState = {
   id: FloatingBubbleId | 'group';
@@ -55,13 +58,18 @@ function readBubbleLayout(): BubbleLayout {
       ? { x: Math.round(point.x!), y: Math.round(point.y!) }
       : null;
   };
+  const savedPositions = saved.positions as (Partial<Record<FloatingBubbleId, Point>> & { pdf?: Point }) | undefined;
+  const positions: Partial<Record<FloatingBubbleId, Point>> = {};
+  for (const [id, value] of Object.entries(savedPositions ?? {})) {
+    if ((id === 'calculator' || id.startsWith('pdf:')) && normalizePoint(value)) {
+      positions[id as FloatingBubbleId] = normalizePoint(value)!;
+    }
+  }
   return {
-    positions: {
-      ...(normalizePoint(saved.positions?.calculator) ? { calculator: normalizePoint(saved.positions?.calculator)! } : {}),
-      ...(normalizePoint(saved.positions?.pdf) ? { pdf: normalizePoint(saved.positions?.pdf)! } : {}),
-    },
+    positions,
     grouped: saved.grouped === true,
     groupPosition: normalizePoint(saved.groupPosition),
+    legacyPdfPosition: normalizePoint(savedPositions?.pdf),
   };
 }
 
@@ -107,14 +115,17 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
   const [expanded, setExpanded] = useState(false);
   const [dragPosition, setDragPosition] = useState<Point | null>(null);
   const [mergeTargetId, setMergeTargetId] = useState<FloatingBubbleId | null>(null);
+  const [pendingDismiss, setPendingDismiss] = useState<FloatingBubbleRegistration[] | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const ignoreClickRef = useRef(false);
+  const { t } = useSettings();
 
   const register = useCallback((bubble: FloatingBubbleRegistration) => {
     setBubbles((current) => {
       const existing = current[bubble.id];
       if (existing?.kind === bubble.kind && existing.label === bubble.label
         && existing.visible === bubble.visible && existing.onOpen === bubble.onOpen
+        && existing.onDismiss === bubble.onDismiss
         && existing.visualTheme === bubble.visualTheme && existing.thumbnail === bubble.thumbnail) return current;
       return { ...current, [bubble.id]: bubble };
     });
@@ -132,7 +143,7 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
     () => (Object.values(bubbles).filter((bubble): bubble is FloatingBubbleRegistration => !!bubble?.visible)),
     [bubbles],
   );
-  const isGrouped = layout.grouped && visibleBubbles.length === 2;
+  const isGrouped = layout.grouped && visibleBubbles.length > 1;
 
   useEffect(() => writeJSON(LAYOUT_KEY, layout), [layout]);
   useEffect(() => {
@@ -143,14 +154,34 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
 
   const clamp = useCallback((point: Point): Point =>
     clampFloatingBubblePosition(point, viewport, BUBBLE_SIZE, 8), [viewport]);
-  const defaultPosition = useCallback((id: FloatingBubbleId): Point => clamp({
-    x: id === 'calculator' ? 8 : viewport.width - BUBBLE_SIZE - 16,
-    y: viewport.height - BUBBLE_SIZE - 22,
-  }), [clamp, viewport.height, viewport.width]);
+  const defaultPosition = useCallback((id: FloatingBubbleId): Point => {
+    if (id === 'calculator') return clamp({ x: 8, y: viewport.height - BUBBLE_SIZE - 22 });
+    const pdfIndex = Math.max(0, visibleBubbles.filter((bubble) => bubble.kind === 'pdf').findIndex((bubble) => bubble.id === id));
+    return clamp({
+      x: viewport.width - BUBBLE_SIZE - 16 - Math.floor(pdfIndex / 4) * (BUBBLE_SIZE + 6),
+      y: viewport.height - BUBBLE_SIZE - 22 - (pdfIndex % 4) * (BUBBLE_SIZE + 6),
+    });
+  }, [clamp, viewport.height, viewport.width, visibleBubbles]);
   const positionFor = useCallback((id: FloatingBubbleId): Point => {
     if (layout.grouped && layout.groupPosition) return clamp(layout.groupPosition);
-    return clamp(layout.positions[id] ?? defaultPosition(id));
-  }, [clamp, defaultPosition, layout.groupPosition, layout.grouped, layout.positions]);
+    const firstPdfId = visibleBubbles.find((bubble) => bubble.kind === 'pdf')?.id;
+    const stored = layout.positions[id] ?? (id === firstPdfId ? layout.legacyPdfPosition ?? undefined : undefined);
+    return clamp(stored ?? defaultPosition(id));
+  }, [clamp, defaultPosition, layout.groupPosition, layout.grouped, layout.legacyPdfPosition, layout.positions, visibleBubbles]);
+
+  const trashBounds = {
+    left: Math.max(8, (viewport.width - 160) / 2),
+    top: Math.max(8, viewport.height - 88),
+    width: Math.min(160, viewport.width - 16),
+    height: 72,
+  };
+  const isOverTrash = (point: Point) => {
+    const centerX = point.x + BUBBLE_SIZE / 2;
+    const centerY = point.y + BUBBLE_SIZE / 2;
+    return centerX >= trashBounds.left && centerX <= trashBounds.left + trashBounds.width
+      && centerY >= trashBounds.top && centerY <= trashBounds.top + trashBounds.height;
+  };
+  const dragOverTrash = dragPosition ? isOverTrash(dragPosition) : false;
 
   const startDrag = (id: FloatingBubbleId | 'group', event: ReactPointerEvent<HTMLButtonElement>) => {
     if (event.button > 0) return;
@@ -183,6 +214,22 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
     dragRef.current = null;
     if (!drag.moved || !dragPosition) { setMergeTargetId(null); return; }
     const finalPosition = clamp(dragPosition);
+    if (isOverTrash(finalPosition)) {
+      const dismissTargets = drag.id === 'group'
+        ? visibleBubbles
+        : [bubbles[drag.id as FloatingBubbleId]].filter((bubble): bubble is FloatingBubbleRegistration => !!bubble);
+      setDragPosition(null);
+      setMergeTargetId(null);
+      ignoreClickRef.current = true;
+      window.setTimeout(() => { ignoreClickRef.current = false; }, 0);
+      if (drag.id === 'group') {
+        setPendingDismiss(dismissTargets);
+      } else {
+        const bubble = dismissTargets[0];
+        if (bubble?.onDismiss) void bubble.onDismiss();
+      }
+      return;
+    }
     if (drag.id === 'group') {
       setLayout((current) => ({ ...current, groupPosition: finalPosition }));
     } else {
@@ -207,6 +254,18 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
   const restoreBubble = (bubble: FloatingBubbleRegistration) => {
     setExpanded(false);
     bubble.onOpen();
+  };
+  const confirmGroupDismissal = async () => {
+    const targets = pendingDismiss;
+    if (!targets?.length) return;
+    setPendingDismiss(null);
+    setExpanded(false);
+    setLayout((current) => {
+      const positions = { ...current.positions };
+      for (const bubble of targets) delete positions[bubble.id];
+      return { ...current, positions, grouped: false, groupPosition: null };
+    });
+    for (const bubble of targets) await bubble.onDismiss?.();
   };
   const groupedPosition = clamp(dragPosition ?? layout.groupPosition ?? positionFor(visibleBubbles[0]?.id ?? 'calculator'));
   const expandedLeft = Math.max(8, Math.min(viewport.width - 190, groupedPosition.x - 68));
@@ -235,10 +294,15 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
             style={{ left: groupedPosition.x, top: groupedPosition.y }}
           >
             <span className="relative flex size-8 items-center justify-center">
-              <Calculator className="absolute left-0 top-0 size-[18px] rounded-full bg-[hsl(221_46%_8%)] p-0.5" />
-              <FileText className="absolute bottom-0 right-0 size-[18px] rounded-full bg-[hsl(221_46%_8%)] p-0.5" />
+              {visibleBubbles.slice(0, 2).map((bubble, index) => {
+                const Icon = bubble.kind === 'calculator' ? Calculator : BookOpen;
+                return <Icon key={bubble.id} className={cn(
+                  'absolute size-[18px] rounded-full bg-[hsl(221_46%_8%)] p-0.5',
+                  index === 0 ? 'left-0 top-0' : 'bottom-0 right-0',
+                )} />;
+              })}
             </span>
-            <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-[hsl(var(--gold))] text-[9px] font-bold text-black">2</span>
+            <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-[hsl(var(--gold))] text-[9px] font-bold text-black">{visibleBubbles.length}</span>
           </button>
           {expanded && (
             <div
@@ -260,18 +324,20 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
                 title="فك التجميع" onClick={() => {
                   setLayout((current) => {
                     const point = current.groupPosition ?? groupedPosition;
-                    const first = visibleBubbles[0]?.id;
-                    const second = visibleBubbles[1]?.id;
-                    if (!first || !second) return { ...current, grouped: false };
-                    const [firstPosition, secondPosition] = separateFloatingBubblePositions(point, viewport, BUBBLE_SIZE, 6, 8);
+                    const positions = { ...current.positions };
+                    visibleBubbles.forEach((bubble, index) => {
+                      const offsetX = (index % 2) * (BUBBLE_SIZE + 6);
+                      const offsetY = Math.floor(index / 2) * (BUBBLE_SIZE + 6);
+                      positions[bubble.id] = clampFloatingBubblePosition(
+                        { x: point.x + offsetX, y: point.y + offsetY },
+                        viewport, BUBBLE_SIZE, 8,
+                      );
+                    });
                     return {
                       ...current,
                       grouped: false,
-                      positions: {
-                        ...current.positions,
-                        [first]: firstPosition,
-                        [second]: secondPosition,
-                      },
+                      groupPosition: null,
+                      positions,
                     };
                   });
                   setExpanded(false);
@@ -325,15 +391,48 @@ export function FloatingBubbleProvider({ children }: { children: ReactNode }) {
           </button>
         );
       })}
+      {dragPosition && (
+        <div
+          data-testid="floating-bubble-trash-drop-zone"
+          data-trash-active={dragOverTrash ? 'true' : 'false'}
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none fixed z-[120] flex flex-col items-center justify-center gap-1 rounded-2xl border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-md transition-all',
+            dragOverTrash
+              ? 'scale-110 border-destructive bg-destructive text-destructive-foreground'
+              : 'border-border bg-[hsl(221_46%_8%/.96)] text-muted-foreground',
+          )}
+          style={{ left: trashBounds.left, top: trashBounds.top, width: trashBounds.width, height: trashBounds.height }}
+        >
+          <Trash2 className="size-5" />
+          <span>{dragOverTrash ? t('أفلت للإغلاق', 'Release to close') : t('اسحب هنا للإغلاق', 'Drag here to close')}</span>
+        </div>
+      )}
+      <ConfirmDialog
+        open={!!pendingDismiss}
+        onOpenChange={(open) => { if (!open) setPendingDismiss(null); }}
+        title={t('تأكيد إغلاق العناصر المطوية', 'Confirm closing collapsed items')}
+        description={t(
+          `سيتم إغلاق ${pendingDismiss?.length ?? 0} من العناصر المطوية فقط، ولن تُحذف ملفات المكتبة أو التعليقات. هل تريد المتابعة؟`,
+          `This closes ${pendingDismiss?.length ?? 0} collapsed items only. Library files and annotations will not be deleted. Continue?`,
+        )}
+        confirmLabel={t('إغلاق العناصر', 'Close items')}
+        onConfirm={() => { void confirmGroupDismissal(); }}
+      />
     </CONTEXT.Provider>
   );
 }
 
 export function useFloatingBubble(bubble: FloatingBubbleRegistration) {
+  const bubbles = useMemo(() => [bubble], [bubble]);
+  useFloatingBubbles(bubbles);
+}
+
+export function useFloatingBubbles(bubbles: FloatingBubbleRegistration[]) {
   const context = useContext(CONTEXT);
   if (!context) throw new Error('FloatingBubbleProvider missing');
   useEffect(() => {
-    context.register(bubble);
-    return () => context.unregister(bubble.id);
-  }, [context, bubble.id, bubble.kind, bubble.label, bubble.visible, bubble.onOpen, bubble.visualTheme, bubble.thumbnail]);
+    for (const bubble of bubbles) context.register(bubble);
+    return () => { for (const bubble of bubbles) context.unregister(bubble.id); };
+  }, [context, bubbles]);
 }

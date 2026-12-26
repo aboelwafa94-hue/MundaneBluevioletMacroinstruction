@@ -70,7 +70,7 @@ import { TeacherSelectionOverlay } from '@/components/teacher-selection-overlay'
 import { ACTIONS, useActionHandlers, useRemote, type ActionId, type PointerStyle } from '@/lib/remote';
 import type { ScrollPreset } from '@/lib/scroll-settings';
 import { useCalculator } from '@/components/calculator';
-import { useFloatingBubble } from '@/components/floating-bubble-stack';
+import { useFloatingBubbles } from '@/components/floating-bubble-stack';
 import {
   annKey, clearPdfAnnotations, clearPresentationAnnotations, deleteBlob, getAnnotations, getBlob, getDoc, hasPdfAnnotationRecovery, hasPresentationAnnotationRecovery, listAnnotationPageNumbers, putBlob, restorePdfAnnotations, uid,
   addTranslatorHistory, deleteDictionaryEntry, listDictionaryEntries, listTranslatorHistory, listDocs, listFolders, onLibraryChange, putDictionaryEntry, restorePresentationAnnotations, saveAnnotationBatch, searchLocalDictionaryEntries, updateDoc, type DocMeta, type Folder, type Layer, type LocalDictionaryEntry,
@@ -162,7 +162,12 @@ import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from '@/lib/whiteboard
 import { shouldUpdateWhiteboardFitZoom } from '@/lib/whiteboard-fit-stability.mjs';
 import { fitWidthReferenceWidth } from '@/lib/fit-width-reference.mjs';
 import { capturePageFlowAnchor, capturePageFlowGeometryAnchor, pageFlowGeometryScrollPosition, pageFlowScrollPosition, type PageFlowGeometryAnchor } from '@/lib/page-flow-anchor';
-import { scaleFloatingWindow, shouldAutoCollapseFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
+import { scaleFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
+import {
+  collapseUnpinnedFloatingPdfWindows, createFloatingPdfWindow, focusFloatingPdfWindow,
+  normalizeFloatingPdfWindows, removeFloatingPdfWindow, updateFloatingPdfWindow,
+  type FloatingPdfWindowState,
+} from '@/lib/floating-pdf-windows';
 import {
   applyWorkspaceFileDrop, closeDuplicatePdfPane, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS, normalizeWorkspaceFileDrawerSettings,
   classifyWorkspaceFileCardTouchMove, isInwardEdgeSwipe, isWithinWorkspaceEdgeSwipeZone, isWorkspaceFileDrawerDrop, resolveWorkspaceFileDropTarget, shouldCloseWorkspaceFileDrawerOnDragOut, WORKSPACE_FILE_CARD_DRAG_THRESHOLD_PX, WORKSPACE_FILE_CARD_TOUCH_HOLD_MS, WORKSPACE_FILE_DRAWER_SETTINGS_KEY, workspaceEdgeSwipeTuning, workspaceFileDrawerActionForEdge,
@@ -472,6 +477,7 @@ type BottomDrawerPointerGesture = {
 type WorkspaceMode = 'single' | 'split' | 'floating' | 'compare';
 type WorkspaceOpenMode = WorkspaceMode;
 type WorkspacePane = 'primary' | 'secondary';
+type WorkspacePaneInstance = WorkspacePane | `floating:${string}`;
 type WorkspaceFileCardPointerDrag = {
   docId: string;
   pointerId: number;
@@ -499,11 +505,15 @@ type WorkspaceLayoutState = {
   maximizedPane: WorkspacePane | null;
   primaryViewSource?: WorkspacePaneViewScope | null;
   floating: { x: number; y: number; width: number; height: number; opacity: number; pinned: boolean; hidden: boolean };
+  floatingWindows: FloatingPdfWindowState[];
+  activeFloatingWindowId: string | null;
 };
 const DEFAULT_WORKSPACE_LAYOUT = (id: string): WorkspaceLayoutState => ({
   openIds: id ? [id] : [], primaryId: id, secondaryId: null, activePane: 'primary',
   mode: 'single', orientation: 'vertical', ratio: 0.5, syncScroll: false, syncZoom: false, maximizedPane: null, primaryViewSource: null,
   floating: { x: 90, y: 54, width: 470, height: 510, opacity: 96, pinned: false, hidden: false },
+  floatingWindows: [],
+  activeFloatingWindowId: null,
 });
 const DEFAULT_PREFS: ToolPrefs = {
   tool: 'pen', ink: INK_COLORS[0], hl: HIGHLIGHT_COLORS[0], level: 1, brush: 'pen', lastPenBrush: 'pen', lastPencilBrush: 'pencil',
@@ -721,7 +731,7 @@ export default function WorkspaceRoute() {
   const [domFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const softFullscreen = useSyncExternalStore(subscribeSoftFullscreen, getSoftFullscreen, getSoftFullscreen);
   const isFullscreen = domFullscreen || softFullscreen;
-  const [floatingPdfFullscreen, setFloatingPdfFullscreen] = useState(false);
+  const [fullscreenFloatingId, setFullscreenFloatingId] = useState<string | null>(null);
   useEffect(() => {
     const onFullscreenChange = () => {
       const on = !!document.fullscreenElement;
@@ -749,11 +759,23 @@ export default function WorkspaceRoute() {
     const saved = readJSON<Partial<WorkspaceLayoutState>>(workspaceLayoutStorageKey, {});
     const ids = Array.isArray(saved.openIds) ? saved.openIds.filter((value): value is string => typeof value === 'string') : [];
     if (id && !ids.includes(id)) ids.unshift(id);
+    const floatingWindows = normalizeFloatingPdfWindows(saved.floatingWindows, saved.mode === 'floating' && saved.secondaryId
+      ? { docId: saved.secondaryId, defaults: saved.floating }
+      : undefined);
+    const activeFloating = floatingWindows.find((item) => item.id === saved.activeFloatingWindowId)
+      ?? [...floatingWindows].sort((a, b) => b.zIndex - a.zIndex)[0];
+    const floating = activeFloating
+      ? {
+        x: activeFloating.x, y: activeFloating.y, width: activeFloating.width, height: activeFloating.height,
+        opacity: activeFloating.opacity, pinned: activeFloating.pinned, hidden: activeFloating.hidden,
+      }
+      : { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating };
     return {
       ...DEFAULT_WORKSPACE_LAYOUT(id || saved.primaryId || ids[0] || ''),
       ...saved,
       openIds: ids.length ? ids : (id ? [id] : []),
       primaryId: id || saved.primaryId || ids[0] || '',
+      secondaryId: saved.mode === 'floating' ? activeFloating?.docId ?? null : saved.secondaryId ?? null,
       activePane: saved.activePane === 'secondary' ? 'secondary' : 'primary',
       mode: saved.mode === 'split' || saved.mode === 'floating' || saved.mode === 'compare' ? saved.mode : 'single',
       orientation: saved.orientation === 'horizontal' ? 'horizontal' : 'vertical',
@@ -762,7 +784,9 @@ export default function WorkspaceRoute() {
       primaryViewSource: saved.primaryViewSource === 'primary' || saved.primaryViewSource === 'secondary'
         ? saved.primaryViewSource
         : null,
-      floating: { ...DEFAULT_WORKSPACE_LAYOUT(id).floating, ...saved.floating },
+      floating,
+      floatingWindows,
+      activeFloatingWindowId: activeFloating?.id ?? null,
     };
   });
   const [splitResizeRevision, setSplitResizeRevision] = useState(0);
@@ -814,21 +838,138 @@ export default function WorkspaceRoute() {
     return () => document.removeEventListener('pointerdown', closeDrawerFromDocumentSurface, true);
   }, [openDocumentsDrawer]);
   useEffect(() => {
-    setFloatingPdfFullscreen(false);
-    setSharedWhiteboardPane(null);
-  }, [layout.mode, layout.secondaryId]);
-  const restoreFloatingPdf = useCallback(() => {
-    setLayout((current) => ({ ...current, floating: { ...current.floating, hidden: false } }));
-  }, []);
-  const collapseFloatingWindowsFromPrimaryPdf = useCallback(() => {
+    if (layout.mode !== 'floating' || !layout.floatingWindows.some((item) => item.id === fullscreenFloatingId)) {
+      setFullscreenFloatingId(null);
+    }
+  }, [fullscreenFloatingId, layout.floatingWindows, layout.mode]);
+  useEffect(() => { setSharedWhiteboardPane(null); }, [layout.mode]);
+  const syncFloatingWindowState = (
+    current: WorkspaceLayoutState,
+    floatingWindows: FloatingPdfWindowState[],
+    activeId: string | null,
+  ): WorkspaceLayoutState => {
+    const active = floatingWindows.find((item) => item.id === activeId) ?? floatingWindows[0];
+    if (!active) {
+      return {
+        ...current,
+        floatingWindows: [],
+        activeFloatingWindowId: null,
+        ...(current.mode === 'floating'
+          ? { mode: 'single' as const, secondaryId: null, activePane: 'primary' as const }
+          : {}),
+      };
+    }
+    return {
+      ...current,
+      mode: 'floating',
+      floatingWindows,
+      activeFloatingWindowId: active.id,
+      secondaryId: active.docId,
+      activePane: 'secondary',
+      floating: {
+        x: active.x, y: active.y, width: active.width, height: active.height,
+        opacity: active.opacity, pinned: active.pinned, hidden: active.hidden,
+      },
+    };
+  };
+  const focusFloatingWindow = (windowId: string) => setLayout((current) => {
+    const floatingWindows = focusFloatingPdfWindow(current.floatingWindows, windowId);
+    const focused = floatingWindows.find((item) => item.id === windowId);
+    if (!focused) return current;
+    return syncFloatingWindowState(current, floatingWindows, windowId);
+  });
+  const patchFloatingWindow = (windowId: string, patch: Partial<FloatingPdfWindowState>) => setLayout((current) => (
+    syncFloatingWindowState(
+      current,
+      updateFloatingPdfWindow(current.floatingWindows, windowId, patch),
+      windowId,
+    )
+  ));
+  const openFloatingWindow = async (docId: string) => {
+    const doc = docsById.get(docId);
+    if (!doc || doc.kind !== 'pdf') {
+      toast({ title: t('النوافذ العائمة تدعم ملفات PDF فقط.', 'Floating windows support PDF files only.') });
+      return;
+    }
+    try {
+      await flushWorkspacePanes();
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل فتح النافذة العائمة', 'Could not save annotations before opening the floating window'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    const windowId = `floating-${uid()}`;
+    const viewport = bodyRef.current?.getBoundingClientRect();
     setLayout((current) => {
-      if (!shouldAutoCollapseFloatingWindow({
-        primaryPdf: current.mode === 'floating' && !!current.secondaryId,
-        pinned: current.floating.pinned,
-      }) || current.floating.hidden) return current;
-      return { ...current, floating: { ...current.floating, hidden: true } };
+      const createdWindow = createFloatingPdfWindow(current.floatingWindows, docId, windowId);
+      const fittedWindow = viewport
+        ? { ...createdWindow, ...scaleFloatingWindow(createdWindow, viewport, 1) }
+        : createdWindow;
+      const floatingWindows = [
+        ...current.floatingWindows,
+        fittedWindow,
+      ];
+      const openIds = current.openIds.includes(docId) ? current.openIds : [...current.openIds, docId];
+      return syncFloatingWindowState({ ...current, openIds }, floatingWindows, windowId);
     });
-  }, []);
+    setTabDocumentChooser(null);
+    setWorkspacePickerMode(null);
+    navigate(`/document/${encodeURIComponent(layout.primaryId || docId)}`);
+  };
+  const toggleFloatingWindowHidden = (windowId: string, hidden?: boolean) => {
+    const window = layout.floatingWindows.find((item) => item.id === windowId);
+    if (!window) return;
+    const nextHidden = hidden ?? !window.hidden;
+    if (nextHidden && !window.hidden) persistPaneView(window.docId, 'secondary');
+    setLayout((current) => {
+      const currentWindow = current.floatingWindows.find((item) => item.id === windowId);
+      if (!currentWindow) return current;
+      const nextWindows = updateFloatingPdfWindow(current.floatingWindows, windowId, { hidden: nextHidden });
+      return syncFloatingWindowState(current, nextWindows, windowId);
+    });
+  };
+  const closeFloatingWindow = async (windowId: string) => {
+    try {
+      await flushWorkspacePanes();
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل إغلاق النافذة العائمة', 'Could not save annotations before closing the floating window'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+      return;
+    }
+    setLayout((current) => {
+      const removed = current.floatingWindows.find((item) => item.id === windowId);
+      const floatingWindows = removeFloatingPdfWindow(current.floatingWindows, windowId);
+      const activeId = current.activeFloatingWindowId === windowId
+        ? [...floatingWindows].sort((a, b) => b.zIndex - a.zIndex)[0]?.id ?? null
+        : current.activeFloatingWindowId;
+      const stillUsed = !!removed && (current.primaryId === removed.docId
+        || (current.mode !== 'floating' && current.secondaryId === removed.docId)
+        || floatingWindows.some((item) => item.docId === removed.docId));
+      const openIds = removed && !stillUsed
+        ? current.openIds.filter((docId) => docId !== removed.docId)
+        : current.openIds;
+      return syncFloatingWindowState({ ...current, openIds }, floatingWindows, activeId);
+    });
+    setFullscreenFloatingId((current) => current === windowId ? null : current);
+  };
+  const collapseFloatingWindowsFromPrimaryPdf = () => {
+    if (layout.mode !== 'floating' || !layout.floatingWindows.length) return;
+    for (const floatingWindow of layout.floatingWindows) {
+      if (!floatingWindow.pinned && !floatingWindow.hidden) persistPaneView(floatingWindow.docId, 'secondary');
+    }
+    setLayout((current) => {
+      if (current.mode !== 'floating' || !current.floatingWindows.length) return current;
+      const floatingWindows = collapseUnpinnedFloatingPdfWindows(current.floatingWindows);
+      if (floatingWindows.every((item, index) => item === current.floatingWindows[index])) return current;
+      return syncFloatingWindowState(current, floatingWindows, current.activeFloatingWindowId);
+    });
+  };
   const [mainToolbarItems, setMainToolbarItems] = useState<MainToolbarItem[]>(() => {
     const items = normalizeMainToolbarItems(readJSON<unknown>(MAIN_TOOLBAR_KEY, DEFAULT_MAIN_TOOLBAR_ITEMS));
     const revision = readJSON<number>(MAIN_TOOLBAR_ITEMS_REVISION_KEY, 0);
@@ -857,21 +998,36 @@ export default function WorkspaceRoute() {
   const [libraryFolders, setLibraryFolders] = useState<Folder[]>([]);
   const [libraryDocsLoaded, setLibraryDocsLoaded] = useState(false);
   const [floatingPdfThumbnailFallbacks, setFloatingPdfThumbnailFallbacks] = useState<Record<string, string>>({});
-  const floatingPdfThumbnailRequests = useRef(new Set<string>());
+  const floatingPdfThumbnailFallbacksRef = useRef(floatingPdfThumbnailFallbacks);
+  floatingPdfThumbnailFallbacksRef.current = floatingPdfThumbnailFallbacks;
+  const floatingPdfThumbnailRequests = useRef(new Map<string, AbortController>());
+  const floatingBubbleActionsRef = useRef<{
+    restore: (windowId: string) => void;
+    close: (windowId: string) => Promise<void>;
+  }>({ restore: () => {}, close: async () => {} });
+  floatingBubbleActionsRef.current = {
+    restore: (windowId) => toggleFloatingWindowHidden(windowId, false),
+    close: (windowId) => closeFloatingWindow(windowId),
+  };
   const [draggingDivider, setDraggingDivider] = useState(false);
-  const [draggingFloating, setDraggingFloating] = useState(false);
-  const [floatingFitRevision, setFloatingFitRevision] = useState(0);
+  const [draggingFloatingId, setDraggingFloatingId] = useState<string | null>(null);
+  const [floatingFitRevisions, setFloatingFitRevisions] = useState<Record<string, number>>({});
   const bodyRef = useRef<HTMLDivElement>(null);
-  const floatingWindowRef = useRef<HTMLDivElement>(null);
+  const floatingWindowRefs = useRef(new Map<string, HTMLDivElement>());
   const dividerDrag = useRef(false);
-  const floatingDragOrigin = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
-  const floatingResizeOrigin = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
-  const floatingPreview = useRef<WorkspaceLayoutState['floating'] | null>(null);
-  const scrollContainers = useRef(new Map<WorkspacePane, HTMLDivElement>());
-  const paneFlushers = useRef(new Map<WorkspacePane, () => Promise<void>>());
-  const registerPaneFlush = useCallback((targetPane: WorkspacePane, flush: (() => Promise<void>) | null) => {
-    if (flush) paneFlushers.current.set(targetPane, flush);
-    else paneFlushers.current.delete(targetPane);
+  const floatingDragOrigin = useRef<{ id: string; x: number; y: number; startX: number; startY: number } | null>(null);
+  const floatingResizeOrigin = useRef<{ id: string; x: number; y: number; width: number; height: number } | null>(null);
+  const floatingPreview = useRef<{ id: string; geometry: WorkspaceLayoutState['floating'] } | null>(null);
+  const scrollContainers = useRef(new Map<WorkspacePaneInstance, HTMLDivElement>());
+  const paneFlushers = useRef(new Map<string, () => Promise<void>>());
+  const registerPaneFlush = useCallback((
+    targetPane: WorkspacePane,
+    flush: (() => Promise<void>) | null,
+    instanceId?: string,
+  ) => {
+    const key = instanceId ?? targetPane;
+    if (flush) paneFlushers.current.set(key, flush);
+    else paneFlushers.current.delete(key);
   }, []);
   const flushWorkspacePanes = useCallback(async () => {
     await Promise.all([...paneFlushers.current.values()].map((flush) => flush()));
@@ -910,6 +1066,7 @@ export default function WorkspaceRoute() {
     }, 500);
   }, [
     layout.openIds, layout.primaryId, layout.secondaryId, layout.mode, layout.orientation, layout.ratio,
+    layout.floatingWindows, layout.activeFloatingWindowId,
     layout.activePane, layout.maximizedPane, layout.primaryViewSource, libraryDocs, snapshotSession.initializationError,
     snapshotSession.saveLatestSnapshot, snapshotSession.sessionId, snapshotSession.startupSnapshot, toast,
   ]);
@@ -924,6 +1081,11 @@ export default function WorkspaceRoute() {
       if (layout.secondaryId) {
         window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', {
           detail: { docId: layout.secondaryId, pane: 'secondary' },
+        }));
+      }
+      for (const floatingWindow of layout.floatingWindows) {
+        window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', {
+          detail: { docId: floatingWindow.docId, pane: 'secondary' },
         }));
       }
       const title = libraryDocs.find((doc) => doc.id === layout.primaryId)?.title ?? 'مساحة العمل الحالية';
@@ -999,16 +1161,26 @@ export default function WorkspaceRoute() {
       toast({ title: t('نوع الملف هذا غير مدعوم في مساحة العمل.', 'This file type is not supported in the workspace.'), variant: 'destructive' });
       return;
     }
-    const nextLayout = applyWorkspaceLibraryPickToLayout(layout, {
+    if (mode === 'floating') {
+      await openFloatingWindow(selectedDocId);
+      setWorkspacePickerMode(null);
+      setWorkspacePickerAnchorDocId('');
+      return;
+    }
+    const pickedLayout = applyWorkspaceLibraryPickToLayout(layout, {
       mode,
       anchorDocId,
       selectedDocId,
       allowDuplicatePdf: mode === 'split' && selectedDoc.kind === 'pdf',
     });
-    if (!nextLayout) {
+    if (!pickedLayout) {
       toast({ title: t('اختر ملفًا مختلفًا عن الملف الحالي لهذا الوضع', 'Choose a different file for this view mode') });
       return;
     }
+    const nextLayout = {
+      ...pickedLayout,
+      floatingWindows: pickedLayout.floatingWindows.map((item) => ({ ...item, hidden: true })),
+    };
     try {
       await flushWorkspacePanes();
       persistSessionSnapshotNow();
@@ -1080,46 +1252,71 @@ export default function WorkspaceRoute() {
   }, [id, layout.primaryId]);
 
   const docsById = useMemo(() => new Map(libraryDocs.map((doc) => [doc.id, doc])), [libraryDocs]);
-  const floatingPdfDocument = layout.secondaryId ? docsById.get(layout.secondaryId) : undefined;
+  const hiddenFloatingPdfWindows = [...layout.floatingWindows]
+    .filter((item) => item.hidden)
+    .sort((a, b) => b.zIndex - a.zIndex);
+  const hiddenFloatingPdfSignature = hiddenFloatingPdfWindows.map((item) => `${item.id}:${item.docId}`).join('|');
   useEffect(() => {
-    const docId = layout.secondaryId;
-    const doc = docId ? docsById.get(docId) : undefined;
-    if (layout.mode !== 'floating' || !layout.floating.hidden || !docId || doc?.kind !== 'pdf'
-      || doc.thumbnail || floatingPdfThumbnailFallbacks[docId]) return;
-    const requestKey = `${doc.id}:${doc.size}:${doc.updatedAt}`;
-    if (floatingPdfThumbnailRequests.current.has(requestKey)) return;
-    floatingPdfThumbnailRequests.current.add(requestKey);
-    const controller = new AbortController();
-    void (async () => {
-      const blob = await getBlob(doc.id);
-      if (!blob || controller.signal.aborted) return;
-      const lease = await acquirePdfDocument(doc.id, blob, controller.signal);
-      try {
-        const thumbnail = await renderPdfFirstPageThumbnail(lease.pdf);
-        if (thumbnail && !controller.signal.aborted) {
-          setFloatingPdfThumbnailFallbacks((current) => current[doc.id]
-            ? current
-            : { ...current, [doc.id]: thumbnail });
+    if (layout.mode !== 'floating') return;
+    const startedRequests: Array<{ key: string; controller: AbortController }> = [];
+    for (const floatingWindow of hiddenFloatingPdfWindows) {
+      const doc = docsById.get(floatingWindow.docId);
+      if (!doc || doc.kind !== 'pdf' || doc.thumbnail || floatingPdfThumbnailFallbacksRef.current[doc.id]) continue;
+      const requestKey = `${doc.id}:${doc.size}:${doc.updatedAt}`;
+      if (floatingPdfThumbnailRequests.current.has(requestKey)) continue;
+      const controller = new AbortController();
+      floatingPdfThumbnailRequests.current.set(requestKey, controller);
+      startedRequests.push({ key: requestKey, controller });
+      void (async () => {
+        try {
+          const blob = await getBlob(doc.id);
+          if (!blob || controller.signal.aborted) return;
+          const lease = await acquirePdfDocument(doc.id, blob, controller.signal);
+          try {
+            const thumbnail = await renderPdfFirstPageThumbnail(lease.pdf);
+            if (thumbnail && !controller.signal.aborted) {
+              setFloatingPdfThumbnailFallbacks((current) => current[doc.id]
+                ? current
+                : { ...current, [doc.id]: thumbnail });
+            }
+          } finally {
+            lease.release();
+          }
+        } catch (error) {
+          if (!controller.signal.aborted) console.warn('Could not render the first-page preview for the floating PDF.', error);
+        } finally {
+          if (floatingPdfThumbnailRequests.current.get(requestKey) === controller) {
+            floatingPdfThumbnailRequests.current.delete(requestKey);
+          }
         }
-      } finally {
-        lease.release();
+      })();
+    }
+    return () => {
+      for (const { key, controller } of startedRequests) {
+        controller.abort();
+        if (floatingPdfThumbnailRequests.current.get(key) === controller) {
+          floatingPdfThumbnailRequests.current.delete(key);
+        }
       }
-    })().catch((error: unknown) => {
-      if (!controller.signal.aborted) console.warn('Could not render the first-page preview for the floating PDF.', error);
+    };
+  }, [docsById, hiddenFloatingPdfSignature, layout.mode]);
+  const pdfBubbles = useMemo(() => {
+    if (layout.mode !== 'floating') return [];
+    return hiddenFloatingPdfWindows.flatMap((floatingWindow) => {
+      const doc = docsById.get(floatingWindow.docId);
+      if (!doc || doc.kind !== 'pdf') return [];
+      return [{
+        id: `pdf:${floatingWindow.id}` as const,
+        kind: 'pdf' as const,
+        label: doc.title || t('ملف PDF مطوي', 'Collapsed PDF'),
+        visible: true,
+        onOpen: () => floatingBubbleActionsRef.current.restore(floatingWindow.id),
+        onDismiss: () => floatingBubbleActionsRef.current.close(floatingWindow.id),
+        thumbnail: doc.thumbnail || floatingPdfThumbnailFallbacks[doc.id] || null,
+      }];
     });
-    return () => controller.abort();
-  }, [
-    docsById, floatingPdfThumbnailFallbacks, layout.floating.hidden, layout.mode, layout.secondaryId,
-  ]);
-  const pdfBubble = useMemo(() => ({
-    id: 'pdf' as const,
-    kind: 'pdf' as const,
-    label: t('ملف PDF عائم', 'Floating PDF'),
-    visible: layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden,
-    onOpen: restoreFloatingPdf,
-    thumbnail: floatingPdfDocument?.thumbnail || (layout.secondaryId ? floatingPdfThumbnailFallbacks[layout.secondaryId] : null) || null,
-  }), [floatingPdfDocument?.thumbnail, floatingPdfThumbnailFallbacks, layout.floating.hidden, layout.mode, layout.secondaryId, restoreFloatingPdf, t]);
-  useFloatingBubble(pdfBubble);
+  }, [docsById, floatingPdfThumbnailFallbacks, hiddenFloatingPdfSignature, layout.mode, t]);
+  useFloatingBubbles(pdfBubbles);
   const sharedWhiteboardId = layout.secondaryId
     ? `workspace-whiteboard:${[layout.primaryId, layout.secondaryId].sort().map(encodeURIComponent).join(':')}`
     : undefined;
@@ -1134,17 +1331,45 @@ export default function WorkspaceRoute() {
     patchLayout({ ratio });
     setSplitResizeRevision((revision) => revision + 1);
   };
-  const persistPaneView = (docId: string, pane: WorkspacePane) => {
+  const persistPaneView = (docId: string, pane: WorkspacePaneViewScope) => {
     window.dispatchEvent(new CustomEvent('aew:workspace-persist-view', { detail: { docId, pane } }));
   };
   const swapSplitPanes = () => {
     if (!layout.secondaryId) return;
-    const next = swapWorkspacePanes(layout);
+    const next = {
+      ...swapWorkspacePanes(layout),
+      floatingWindows: layout.floatingWindows,
+      activeFloatingWindowId: layout.activeFloatingWindowId,
+    };
     setLayout(next);
     navigate(`/document/${encodeURIComponent(next.primaryId)}`);
   };
-  const toggleSplitOrientation = () => setLayout((current) => toggleWorkspaceSplitOrientation(current));
+  const toggleSplitOrientation = () => setLayout((current) => ({
+    ...toggleWorkspaceSplitOrientation(current),
+    floatingWindows: current.floatingWindows,
+    activeFloatingWindowId: current.activeFloatingWindowId,
+  }));
   const activateTab = (docId: string) => {
+    if (layout.mode === 'floating') {
+      if (docId === layout.primaryId) {
+        setLayout((current) => ({ ...current, activePane: 'primary' }));
+        return;
+      }
+      const matchingWindow = [...layout.floatingWindows]
+        .filter((item) => item.docId === docId)
+        .sort((a, b) => b.zIndex - a.zIndex)[0];
+      if (matchingWindow) {
+        if (matchingWindow.hidden) toggleFloatingWindowHidden(matchingWindow.id, false);
+        focusFloatingWindow(matchingWindow.id);
+        return;
+      }
+      if (libraryDocs.find((doc) => doc.id === docId)?.kind === 'pdf') beginPdfTiming('documentSwitch', docId);
+      setLayout((current) => ({
+        ...current, primaryId: docId, activePane: 'primary', maximizedPane: null, primaryViewSource: null,
+      }));
+      navigate(`/document/${encodeURIComponent(docId)}`);
+      return;
+    }
     const nextPrimary = layout.mode === 'single'
       ? docId
       : docId === layout.primaryId || docId === layout.secondaryId
@@ -1167,6 +1392,21 @@ export default function WorkspaceRoute() {
   };
   const addDocument = (docId: string) => {
     if (!docId) return;
+    if (layout.mode === 'floating') {
+      if (docId !== layout.primaryId && libraryDocs.find((doc) => doc.id === docId)?.kind === 'pdf') {
+        beginPdfTiming('documentSwitch', docId);
+      }
+      setLayout((current) => ({
+        ...current,
+        openIds: current.openIds.includes(docId) ? current.openIds : [...current.openIds, docId],
+        primaryId: docId,
+        activePane: 'primary',
+        maximizedPane: null,
+        primaryViewSource: null,
+      }));
+      navigate(`/document/${encodeURIComponent(docId)}`);
+      return;
+    }
     const nextPrimary = layout.mode === 'single' || (layout.secondaryId && layout.activePane === 'primary') ? docId : layout.primaryId;
     if (nextPrimary !== layout.primaryId && libraryDocs.find((doc) => doc.id === nextPrimary)?.kind === 'pdf') {
       beginPdfTiming('documentSwitch', nextPrimary);
@@ -1185,8 +1425,26 @@ export default function WorkspaceRoute() {
   const closeDocument = (docId: string) => {
     if (layout.primaryId === docId) persistPaneView(docId, 'primary');
     if (layout.secondaryId === docId) persistPaneView(docId, 'secondary');
+    for (const floatingWindow of layout.floatingWindows) {
+      if (floatingWindow.docId === docId) persistPaneView(docId, 'secondary');
+    }
     const remaining = layout.openIds.filter((value) => value !== docId);
     if (!remaining.length) { setLayout(DEFAULT_WORKSPACE_LAYOUT('')); navigate('/'); return; }
+    if (layout.mode === 'floating') {
+      const floatingWindows = layout.floatingWindows.filter((item) => item.docId !== docId);
+      const nextPrimaryId = docId === layout.primaryId ? remaining[0] : layout.primaryId;
+      const nextActiveId = floatingWindows.some((item) => item.id === layout.activeFloatingWindowId)
+        ? layout.activeFloatingWindowId
+        : [...floatingWindows].sort((a, b) => b.zIndex - a.zIndex)[0]?.id ?? null;
+      setLayout((current) => syncFloatingWindowState({
+        ...current,
+        openIds: remaining,
+        primaryId: nextPrimaryId,
+        primaryViewSource: null,
+      }, floatingWindows, nextActiveId));
+      if (nextPrimaryId !== layout.primaryId) navigate(`/document/${encodeURIComponent(nextPrimaryId)}`);
+      return;
+    }
     let next = { ...layout, openIds: remaining, primaryViewSource: null };
     if (docId === layout.secondaryId) next = { ...next, secondaryId: null, activePane: 'primary', maximizedPane: null };
     if (docId === layout.primaryId) {
@@ -1212,6 +1470,21 @@ export default function WorkspaceRoute() {
       return;
     }
     if (!layout.openIds.includes(keepDocId)) return;
+    if (layout.mode === 'floating') {
+      const floatingWindows = layout.floatingWindows.filter((item) => item.docId === keepDocId);
+      const activeId = floatingWindows.some((item) => item.id === layout.activeFloatingWindowId)
+        ? layout.activeFloatingWindowId
+        : [...floatingWindows].sort((a, b) => b.zIndex - a.zIndex)[0]?.id ?? null;
+      setLayout((current) => syncFloatingWindowState({
+        ...current,
+        openIds: [keepDocId],
+        primaryId: keepDocId,
+        primaryViewSource: null,
+      }, floatingWindows, activeId));
+      setTabManagementMenuDocId(null);
+      navigate(`/document/${encodeURIComponent(keepDocId)}`);
+      return;
+    }
     const sourcePane: WorkspacePane = layout.mode !== 'single' && layout.secondaryId === keepDocId ? 'secondary' : 'primary';
     setLayout((current) => current.openIds.includes(keepDocId) ? ({
       ...current,
@@ -1269,36 +1542,17 @@ export default function WorkspaceRoute() {
     navigate(`/document/${encodeURIComponent(activeDocId)}`);
   };
   const floatTabWithDocument = async (floatingDocId: string, mainDocId: string) => {
-    if (floatingDocId === mainDocId) return;
-    try {
-      await flushWorkspacePanes();
-    } catch (error) {
-      toast({
-        title: t('تعذر حفظ التعليقات قبل فتح النافذة العائمة', 'Could not save annotations before opening the floating window'),
-        description: (error as Error).message,
-        variant: 'destructive',
-      });
-      return;
-    }
-    setLayout((current) => {
-      if (!current.openIds.includes(floatingDocId) || !current.openIds.includes(mainDocId)) return current;
-      return {
-        ...current,
-        primaryId: mainDocId,
-        secondaryId: floatingDocId,
-        mode: 'floating',
-        activePane: 'secondary',
-        maximizedPane: null,
-        primaryViewSource: null,
-        floating: { ...current.floating, hidden: false },
-      };
-    });
+    if (!layout.openIds.includes(mainDocId)) return;
+    await openFloatingWindow(floatingDocId);
     setTabManagementMenuDocId(null);
     setTabDocumentChooser(null);
-    navigate(`/document/${encodeURIComponent(mainDocId)}`);
   };
   const closePane = (pane: WorkspacePane) => {
-    const next = closeDuplicatePdfPane(layout, pane);
+    const next = {
+      ...closeDuplicatePdfPane(layout, pane),
+      floatingWindows: layout.floatingWindows,
+      activeFloatingWindowId: layout.activeFloatingWindowId,
+    };
     if (next !== layout) {
       if (next.primaryViewSource) persistPaneView(layout.primaryId, next.primaryViewSource);
       setLayout(next);
@@ -1419,13 +1673,18 @@ export default function WorkspaceRoute() {
     const canvas = bodyRef.current?.getBoundingClientRect();
     if (!canvas) return null;
     const rectFor = (selector: string) => bodyRef.current?.querySelector<HTMLElement>(selector)?.getBoundingClientRect() ?? null;
+    const topFloatingWindow = [...layout.floatingWindows]
+      .filter((item) => !item.hidden)
+      .sort((a, b) => b.zIndex - a.zIndex)[0];
     return resolveWorkspaceFileDropTarget({
       mode: layout.mode,
       x, y, canvas,
-      floating: floatingWindowRef.current?.getBoundingClientRect() ?? null,
+      floating: topFloatingWindow
+        ? floatingWindowRefs.current.get(topFloatingWindow.id)?.getBoundingClientRect() ?? null
+        : null,
       primaryPane: rectFor('[data-testid="workspace-pane-primary"]'),
       secondaryPane: rectFor('[data-testid="workspace-pane-secondary"]'),
-      floatingVisible: layout.mode === 'floating' && !!layout.secondaryId && !layout.floating.hidden,
+      floatingVisible: layout.mode === 'floating' && !!topFloatingWindow,
     });
   };
   const isPointerOverFileDrawer = (x: number, y: number) => {
@@ -1458,12 +1717,42 @@ export default function WorkspaceRoute() {
       setLibraryFileDrag({ id: docId, x, y, target });
       return;
     }
+    if (target === 'floating') {
+      setLibraryFileDrag(null);
+      setOpenDocumentsDrawer(false);
+      window.dispatchEvent(new Event('aew:close-library-files'));
+      const targetWindow = [...layout.floatingWindows]
+        .filter((item) => !item.hidden)
+        .sort((a, b) => b.zIndex - a.zIndex)[0];
+      if (!targetWindow || targetWindow.docId === docId) return;
+      if (docsById.get(docId)?.kind !== 'pdf') {
+        toast({ title: t('النوافذ العائمة تدعم ملفات PDF فقط.', 'Floating windows support PDF files only.') });
+        return;
+      }
+      persistPaneView(targetWindow.docId, 'secondary');
+      setLayout((current) => {
+        const currentWindow = current.floatingWindows.find((item) => item.id === targetWindow.id);
+        if (!currentWindow) return current;
+        const floatingWindows = focusFloatingPdfWindow(
+          updateFloatingPdfWindow(current.floatingWindows, targetWindow.id, { docId, hidden: false }),
+          targetWindow.id,
+        );
+        const openIds = current.openIds.includes(docId) ? current.openIds : [...current.openIds, docId];
+        return syncFloatingWindowState({ ...current, openIds }, floatingWindows, targetWindow.id);
+      });
+      return;
+    }
     const samePdfAlreadyOpen = libraryDocs.some((doc) => doc.id === docId && doc.kind === 'pdf')
-      && (layout.primaryId === docId || layout.secondaryId === docId);
+      && (layout.primaryId === docId || layout.secondaryId === docId
+        || layout.floatingWindows.some((item) => item.docId === docId));
     if (samePdfAlreadyOpen && layout.mode === 'single') persistPaneView(docId, 'primary');
-    let next = applyWorkspaceFileDrop(
-      layout, target, docId, getComputedStyle(document.documentElement).direction === 'rtl', samePdfAlreadyOpen,
-    );
+    let next: WorkspaceLayoutState = {
+      ...applyWorkspaceFileDrop(
+        layout, target, docId, getComputedStyle(document.documentElement).direction === 'rtl', samePdfAlreadyOpen,
+      ),
+      floatingWindows: layout.floatingWindows,
+      activeFloatingWindowId: layout.activeFloatingWindowId,
+    };
     setLibraryFileDrag(null);
     if (next === layout) {
       setOpenDocumentsDrawer(false);
@@ -1924,87 +2213,106 @@ export default function WorkspaceRoute() {
     patchLayout({ ratio: Math.max(0, Math.min(1, nextRatio)) });
     if (layout.secondaryId) setSplitResizeRevision((revision) => revision + 1);
   };
-  const startFloatingDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (layout.floating.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button,input')) return;
+  const startFloatingDrag = (windowId: string, event: ReactPointerEvent<HTMLDivElement>) => {
+    const window = layout.floatingWindows.find((item) => item.id === windowId);
+    if (!window || window.pinned || event.button !== 0 || (event.target as HTMLElement).closest('button,input')) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    focusFloatingWindow(windowId);
     floatingPreview.current = null;
-    floatingDragOrigin.current = { x: layout.floating.x, y: layout.floating.y, startX: event.clientX, startY: event.clientY };
-    setDraggingFloating(true);
+    floatingDragOrigin.current = { id: windowId, x: window.x, y: window.y, startX: event.clientX, startY: event.clientY };
+    setDraggingFloatingId(windowId);
   };
   const moveFloatingDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const start = floatingDragOrigin.current;
     if (!start) return;
+    const window = layout.floatingWindows.find((item) => item.id === start.id);
+    if (!window) return;
     const box = bodyRef.current?.getBoundingClientRect();
     if (!box) return;
-    const x = Math.max(0, Math.min(box.width - layout.floating.width, start.x + event.clientX - start.startX));
-    const y = Math.max(0, Math.min(box.height - layout.floating.height, start.y + event.clientY - start.startY));
-    floatingPreview.current = { ...layout.floating, x, y };
-    const floating = floatingWindowRef.current;
+    const x = Math.max(0, Math.min(box.width - window.width, start.x + event.clientX - start.startX));
+    const y = Math.max(0, Math.min(box.height - window.height, start.y + event.clientY - start.startY));
+    floatingPreview.current = { id: start.id, geometry: { ...window, x, y } };
+    const floating = floatingWindowRefs.current.get(start.id);
     if (floating) {
       floating.style.left = `${x}px`;
       floating.style.top = `${y}px`;
     }
   };
-  const startFloatingResize = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (layout.floating.pinned) return;
+  const startFloatingResize = (windowId: string, event: ReactPointerEvent<HTMLButtonElement>) => {
+    const window = layout.floatingWindows.find((item) => item.id === windowId);
+    if (!window || window.pinned) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    focusFloatingWindow(windowId);
     floatingPreview.current = null;
-    floatingResizeOrigin.current = { x: event.clientX, y: event.clientY, width: layout.floating.width, height: layout.floating.height };
+    floatingResizeOrigin.current = {
+      id: windowId, x: event.clientX, y: event.clientY, width: window.width, height: window.height,
+    };
   };
   const moveFloatingResize = (event: ReactPointerEvent<HTMLElement>) => {
     const start = floatingResizeOrigin.current;
     if (!start) return;
+    const window = layout.floatingWindows.find((item) => item.id === start.id);
+    if (!window) return;
     const box = bodyRef.current?.getBoundingClientRect();
     if (!box) return;
-    const x = layout.floating.x;
-    const y = layout.floating.y;
+    const x = window.x;
+    const y = window.y;
     const minWidth = Math.min(320, box.width);
     const minHeight = Math.min(300, box.height);
     const width = Math.max(minWidth, Math.min(Math.max(minWidth, box.width - x), start.width + event.clientX - start.x));
     const height = Math.max(minHeight, Math.min(Math.max(minHeight, box.height - y), start.height + event.clientY - start.y));
-    floatingPreview.current = { ...layout.floating, width, height };
-    const floating = floatingWindowRef.current;
+    floatingPreview.current = { id: start.id, geometry: { ...window, width, height } };
+    const floating = floatingWindowRefs.current.get(start.id);
     if (floating) {
       floating.style.width = `${width}px`;
       floating.style.height = `${height}px`;
     }
   };
   const finishFloatingGesture = () => {
-    const finalGeometry = floatingPreview.current;
-    const resized = !!finalGeometry && (
-      Math.abs(finalGeometry.width - layout.floating.width) > 1 ||
-      Math.abs(finalGeometry.height - layout.floating.height) > 1
+    const preview = floatingPreview.current;
+    const resized = !!preview && (
+      Math.abs(preview.geometry.width - (layout.floatingWindows.find((item) => item.id === preview.id)?.width ?? preview.geometry.width)) > 1
+      || Math.abs(preview.geometry.height - (layout.floatingWindows.find((item) => item.id === preview.id)?.height ?? preview.geometry.height)) > 1
     );
-    if (finalGeometry) setLayout((current) => ({
-      ...current,
-      floating: {
-        ...current.floating,
-        x: finalGeometry.x,
-        y: finalGeometry.y,
-        width: finalGeometry.width,
-        height: finalGeometry.height,
-      },
-    }));
-    if (resized) setFloatingFitRevision((revision) => revision + 1);
+    if (preview) setLayout((current) => syncFloatingWindowState(
+      current,
+      updateFloatingPdfWindow(current.floatingWindows, preview.id, {
+        x: preview.geometry.x, y: preview.geometry.y,
+        width: preview.geometry.width, height: preview.geometry.height,
+      }),
+      preview.id,
+    ));
+    if (resized && preview) {
+      setFloatingFitRevisions((current) => ({ ...current, [preview.id]: (current[preview.id] ?? 0) + 1 }));
+    }
     floatingPreview.current = null;
     floatingDragOrigin.current = null;
     floatingResizeOrigin.current = null;
-    setDraggingFloating(false);
+    setDraggingFloatingId(null);
   };
-  const resizeFloatingBy = (factor: number) => {
-    if (layout.floating.pinned || floatingPdfFullscreen) return;
+  const resizeFloatingBy = (windowId: string, factor: number) => {
+    const window = layout.floatingWindows.find((item) => item.id === windowId);
+    if (!window || window.pinned || fullscreenFloatingId === windowId) return;
     const box = bodyRef.current?.getBoundingClientRect();
     if (!box) return;
-    const next = scaleFloatingWindow(layout.floating, { width: box.width, height: box.height }, factor);
-    if (next.width === layout.floating.width && next.height === layout.floating.height
-      && next.x === layout.floating.x && next.y === layout.floating.y) return;
-    setLayout((current) => ({ ...current, floating: { ...current.floating, ...next } }));
-    setFloatingFitRevision((revision) => revision + 1);
+    const next = scaleFloatingWindow(window, { width: box.width, height: box.height }, factor);
+    if (next.width === window.width && next.height === window.height
+      && next.x === window.x && next.y === window.y) return;
+    setLayout((current) => syncFloatingWindowState(
+      current,
+      updateFloatingPdfWindow(current.floatingWindows, windowId, next),
+      windowId,
+    ));
+    setFloatingFitRevisions((current) => ({ ...current, [windowId]: (current[windowId] ?? 0) + 1 }));
   };
 
-  const renderPane = (docId: string | null, pane: WorkspacePane) => {
+  const renderPane = (
+    docId: string | null,
+    pane: WorkspacePane,
+    floatingWindow?: FloatingPdfWindowState,
+  ) => {
   if (!docId) return <div key={pane} data-testid={`workspace-empty-${pane}`} className="flex h-full min-h-0 flex-col items-center justify-center gap-3 bg-background p-5 text-center text-sm text-muted-foreground">
       <FileText className="size-8 opacity-50" />
       <p>{t('اختر ملف PDF لإضافته إلى مساحة العمل.', 'Choose a PDF to add to this workspace.')}</p>
@@ -2013,21 +2321,30 @@ export default function WorkspaceRoute() {
         {libraryDocs.filter((doc) => !layout.openIds.includes(doc.id)).map((doc) => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
       </select>
     </div>;
-    const isSharedWhiteboardPane = sharedWhiteboardPane === pane;
+    const isFloatingWindow = !!floatingWindow;
+    const instanceId = isFloatingWindow ? `floating:${floatingWindow.id}` : pane;
+    const isSharedWhiteboardPane = !isFloatingWindow && sharedWhiteboardPane === pane;
     const isDuplicatedSplitView = (layout.mode === 'split' || layout.mode === 'compare')
       && !!layout.secondaryId && layout.primaryId === layout.secondaryId;
-    const viewStateScope: WorkspacePaneViewScope | null = isDuplicatedSplitView
+    const viewStateScope: WorkspacePaneViewScope | null = floatingWindow
+      ? `floating:${floatingWindow.id}`
+      : isDuplicatedSplitView
       ? pane
       : pane === 'primary' ? layout.primaryViewSource ?? null : null;
     const reloadFromSecondary = pane === 'primary' && layout.primaryViewSource === 'secondary';
-    const paneKey = `${pane}-${docId}${reloadFromSecondary ? '-from-secondary' : ''}`;
-    return <div key={paneKey} data-testid={`workspace-pane-${pane}`}
+    const paneKey = `${instanceId}-${docId}${reloadFromSecondary ? '-from-secondary' : ''}`;
+    const hiddenFloatingWindows = layout.floatingWindows.some((item) => item.hidden);
+    return <div key={paneKey} data-testid={`workspace-pane-${instanceId}`}
       data-workspace-board-overlay={isSharedWhiteboardPane ? 'true' : undefined}
       className={cn('h-full min-h-0 min-w-0 overflow-hidden', isSharedWhiteboardPane ? 'fixed inset-0 z-[50] bg-background' : 'relative')}
-      onPointerDownCapture={() => paneFocus(pane)}>
-      <Workspace key={paneKey} docId={docId} embedded shortcutOwner={layout.activePane === pane} pane={pane}
+      onPointerDownCapture={() => isFloatingWindow ? focusFloatingWindow(floatingWindow.id) : paneFocus(pane)}>
+      <Workspace key={paneKey} docId={docId} embedded
+        shortcutOwner={isFloatingWindow
+          ? layout.activeFloatingWindowId === floatingWindow.id
+          : layout.activePane === pane}
+        pane={pane}
         fullscreenModeMenu={workspaceOpenModeMenu}
-        fullscreenBackOffset={layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary'}
+        fullscreenBackOffset={layout.mode === 'floating' && hiddenFloatingWindows && pane === 'primary'}
         hideBottomQuickInputMode={layout.mode === 'split' || layout.mode === 'compare'}
         splitResizeRevision={splitResizeRevision}
         splitPaneShare={layout.mode === 'split' || layout.mode === 'compare'
@@ -2035,21 +2352,26 @@ export default function WorkspaceRoute() {
           : 1}
         splitFitMode={(layout.mode === 'split' || layout.mode === 'compare') && layout.orientation === 'horizontal' ? 'page' : 'width'}
         splitDividerDragging={draggingDivider && (layout.mode === 'split' || layout.mode === 'compare')}
-        onRegisterFlush={registerPaneFlush}
+        onRegisterFlush={(targetPane, flush) => registerPaneFlush(targetPane, flush, isFloatingWindow ? instanceId : undefined)}
         viewStateScope={viewStateScope}
         isFullscreen={isFullscreen}
-        toolbarPortalHost={floatingToolbarHost} toolbarPortalEnabled={layout.mode !== 'single'}
-        sharedPaneLayout={layout.mode === 'split' || layout.mode === 'compare'}
+        toolbarPortalHost={floatingToolbarHost}
+        toolbarPortalEnabled={layout.mode !== 'single' && (!isFloatingWindow || layout.activeFloatingWindowId === floatingWindow.id)}
+        sharedPaneLayout={!isFloatingWindow && (layout.mode === 'split' || layout.mode === 'compare')}
         edgeHandleAvoidance={{
           left: !isSharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && fileDrawerSettings.leftAction !== 'none',
           right: !isSharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && fileDrawerSettings.rightAction !== 'none',
         }}
-        onWorkspaceWhiteboardChange={handleSharedWhiteboardChange}
-        sharedWhiteboardId={layout.mode === 'single' ? undefined : sharedWhiteboardId}
-         sharedWhiteboardDocuments={layout.mode === 'single' ? [] : sharedWhiteboardDocuments}
-        hidePinnedFullscreenExit={(layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && pane === 'primary') || !!workspacePickerMode}
+        onWorkspaceWhiteboardChange={isFloatingWindow ? undefined : handleSharedWhiteboardChange}
+        sharedWhiteboardId={!isFloatingWindow && (layout.mode === 'split' || layout.mode === 'compare') ? sharedWhiteboardId : undefined}
+        sharedWhiteboardDocuments={!isFloatingWindow && (layout.mode === 'split' || layout.mode === 'compare') ? sharedWhiteboardDocuments : []}
+        hidePinnedFullscreenExit={(layout.mode === 'floating' && hiddenFloatingWindows && pane === 'primary') || !!workspacePickerMode}
         preserveZoomOnResize={layout.mode !== 'single'}
-        fitOnResizeRevision={layout.mode === 'floating' && pane === 'secondary' ? floatingFitRevision : (layout.mode === 'split' || layout.mode === 'compare') ? (layout.orientation === 'vertical' ? 1 : 2) : 0}
+        fitOnResizeRevision={floatingWindow
+          ? floatingFitRevisions[floatingWindow.id] ?? 0
+          : (layout.mode === 'split' || layout.mode === 'compare')
+            ? (layout.orientation === 'vertical' ? 1 : 2)
+            : 0}
         zoomSyncEnabled={layout.syncZoom}
         zoomSyncRequest={zoomSyncRequest}
         onZoomChange={reportPaneZoom}
@@ -2058,8 +2380,9 @@ export default function WorkspaceRoute() {
         mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
         readerDrawerSettings={readerDrawerSettings} onReaderDrawerSettingsChange={setReaderDrawerSettings}
         onOpenScientificLibrary={openScientificLibrary}
-        onScrollContainer={registerScrollContainer} onSyncScroll={syncPaneScroll} />
-      {layout.mode !== 'single' && !isFullscreen && !sharedWhiteboardPane && (
+        onScrollContainer={isFloatingWindow ? undefined : registerScrollContainer}
+        onSyncScroll={isFloatingWindow ? undefined : syncPaneScroll} />
+      {!isFloatingWindow && layout.mode !== 'single' && !isFullscreen && !sharedWhiteboardPane && (
         <div className="theme-chrome absolute end-2 top-[4.5rem] z-40 flex items-center gap-1 rounded-lg border border-border/70 bg-[hsl(221_46%_7%/0.86)] p-1 shadow-md backdrop-blur-sm">
           <span className="px-1 text-[10px] text-muted-foreground">{pane === 'primary' ? t('أساسي', 'Primary') : t('ثانوي', 'Secondary')}</span>
           <button type="button" data-testid={`button-maximize-${pane}`} aria-label={layout.maximizedPane === pane ? t('استعادة التقسيم', 'Restore split') : t('تكبير اللوحة مؤقتًا', 'Maximize pane temporarily')} onClick={() => patchLayout({ maximizedPane: layout.maximizedPane === pane ? null : pane })} className="grid size-7 place-items-center rounded-md hover:bg-secondary">
@@ -2174,7 +2497,7 @@ export default function WorkspaceRoute() {
     </DropdownMenu>
   );
   const showWorkspaceFullscreenToggle = !workspacePickerMode
-    && !(layout.mode === 'floating' && !!layout.secondaryId && layout.floating.hidden && layout.activePane === 'primary');
+    && !(layout.mode === 'floating' && layout.floatingWindows.some((item) => item.hidden) && layout.activePane === 'primary');
   const workspaceFullscreenToggle = (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -2278,7 +2601,7 @@ export default function WorkspaceRoute() {
                   className="min-h-11 whitespace-normal">{t('الاحتفاظ بهذا الملف وإغلاق الباقي', 'Keep this file and close the others')}</DropdownMenuItem>
                 <DropdownMenuItem disabled={layout.openIds.length < 2} onSelect={() => setTabDocumentChooser({ action: 'split', activeDocId: docId })}
                   className="min-h-11 whitespace-normal">{t('تقسيم الشاشة مع ملف آخر', 'Split screen with another file')}</DropdownMenuItem>
-                <DropdownMenuItem disabled={layout.openIds.length < 2} onSelect={() => setTabDocumentChooser({ action: 'float', activeDocId: docId })}
+                <DropdownMenuItem onSelect={() => { setTabManagementMenuDocId(null); void openFloatingWindow(docId); }}
                   className="min-h-11 whitespace-normal">{t('فتح هذا الملف كنافذة عائمة', 'Open this file as a floating window')}</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => { void closeTabFromManagement(docId); }}
@@ -2296,6 +2619,16 @@ export default function WorkspaceRoute() {
       </div>
       <div role="group" aria-label={t('خيارات عرض مساحة العمل', 'Workspace view options')} className="flex shrink-0 items-center gap-1">
         {workspaceOpenModeMenu}
+        {layout.floatingWindows.filter((item) => item.hidden).map((item) => (
+          <button key={item.id} type="button" data-testid={`button-restore-floating-window-${item.id}`}
+            aria-label={t(`استعادة ${docsById.get(item.docId)?.title ?? 'الملف العائم'}`, `Restore ${docsById.get(item.docId)?.title ?? 'floating PDF'}`)}
+            title={t(`استعادة ${docsById.get(item.docId)?.title ?? 'الملف العائم'}`, `Restore ${docsById.get(item.docId)?.title ?? 'floating PDF'}`)}
+            onClick={() => toggleFloatingWindowHidden(item.id, false)}
+            className="flex h-8 max-w-28 shrink-0 items-center gap-1 rounded-lg border border-border/70 px-2 text-[10px] hover:bg-secondary">
+            <PictureInPicture2 className="size-3.5 shrink-0" />
+            <span className="truncate">{docsById.get(item.docId)?.title ?? t('استعادة', 'Restore')}</span>
+          </button>
+        ))}
         {showWorkspaceFullscreenToggle && workspaceFullscreenToggle}
       </div>
       {(layout.mode === 'split' || layout.mode === 'compare') && <>
@@ -2326,9 +2659,6 @@ export default function WorkspaceRoute() {
           {layout.syncZoom ? <Lock className="size-4" /> : <Unlock className="size-4" />}
         </button>}
       </>}
-      {layout.mode === 'floating' && layout.secondaryId && <button type="button" data-testid="button-toggle-floating-window" onClick={() => patchLayout({ floating: { ...layout.floating, hidden: !layout.floating.hidden } })} className="h-8 rounded-lg px-2 text-xs hover:bg-secondary">
-        {layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
-      </button>}
     </header>}
     <Dialog open={tabDocumentChooser !== null} onOpenChange={(open) => { if (!open) setTabDocumentChooser(null); }}>
       <DialogContent className="theme-chrome w-[min(28rem,calc(100vw-2rem))] max-h-[80dvh] overflow-y-auto border-border bg-[hsl(220_38%_10%)] text-foreground">
@@ -2410,18 +2740,20 @@ export default function WorkspaceRoute() {
         onEnd={endEdgeGesture}
         onHandleClick={onEdgeHandleClick}
       />
-      {!sharedWhiteboardPane && isFullscreen && layout.mode === 'floating' && layout.secondaryId && layout.floating.hidden && (
-        <div data-testid="fullscreen-floating-actions" className="pointer-events-auto absolute right-3 top-3 z-[90] flex items-center gap-2">
-          <button type="button" data-testid="button-fullscreen-floating-toggle"
-            aria-label={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
-            aria-pressed={!layout.floating.hidden}
-            title={layout.floating.hidden ? t('إظهار الملف العائم', 'Show floating PDF') : t('إخفاء الملف العائم', 'Hide floating PDF')}
-            onClick={() => patchLayout({ floating: { ...layout.floating, hidden: !layout.floating.hidden } })}
-            className="theme-chrome grid size-10 place-items-center rounded-xl border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.82)] text-gold-contrast shadow-lg backdrop-blur-md transition-colors hover:bg-secondary">
-            <PictureInPicture2 className="size-[18px]" />
-          </button>
-        </div>
-      )}
+      {!sharedWhiteboardPane && isFullscreen && layout.mode === 'floating'
+        && layout.floatingWindows.some((item) => item.hidden) && (
+          <div data-testid="fullscreen-floating-actions" className="pointer-events-auto absolute right-3 top-3 z-[90] flex max-w-[80%] items-center gap-2 overflow-x-auto">
+            {layout.floatingWindows.filter((item) => item.hidden).map((item) => (
+              <button key={item.id} type="button" data-testid={`button-fullscreen-restore-floating-${item.id}`}
+                aria-label={t(`استعادة ${docsById.get(item.docId)?.title ?? 'الملف العائم'}`, `Restore ${docsById.get(item.docId)?.title ?? 'floating PDF'}`)}
+                onClick={() => toggleFloatingWindowHidden(item.id, false)}
+                className="theme-chrome flex h-10 items-center gap-1 rounded-xl border border-[hsl(var(--gold)/.5)] bg-[hsl(221_46%_7%/0.82)] px-2 text-xs text-gold-contrast shadow-lg backdrop-blur-md hover:bg-secondary">
+                <PictureInPicture2 className="size-4 shrink-0" />
+                <span className="max-w-24 truncate">{docsById.get(item.docId)?.title ?? t('استعادة', 'Restore')}</span>
+              </button>
+            ))}
+          </div>
+        )}
       {layout.mode === 'single' && renderPane(layout.primaryId || id || null, 'primary')}
       {(layout.mode === 'split' || layout.mode === 'compare') && (
         layout.maximizedPane
@@ -2505,36 +2837,61 @@ export default function WorkspaceRoute() {
       )}
       {layout.mode === 'floating' && <>
         {renderPane(layout.primaryId || null, 'primary')}
-        {!layout.floating.hidden && layout.secondaryId && (
-          <div ref={floatingWindowRef} data-testid="floating-pdf-window" data-floating-dragging={draggingFloating ? 'true' : 'false'} data-floating-fullscreen={floatingPdfFullscreen ? 'true' : 'false'} className={cn('theme-chrome absolute z-40 flex min-h-0 min-w-0 flex-col overflow-hidden border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl', floatingPdfFullscreen ? 'rounded-none' : 'rounded-xl')}
-            style={floatingPdfFullscreen
-              ? { inset: 0, zIndex: 60 }
-              : { left: layout.floating.x, top: layout.floating.y, width: layout.floating.width, height: layout.floating.height, zIndex: layout.floating.pinned ? 50 : 40 }}>
-            <div data-testid="floating-pdf-titlebar" onPointerDown={floatingPdfFullscreen ? undefined : startFloatingDrag}
-              className={cn('theme-chrome flex h-10 shrink-0 items-center gap-2 border-b border-border bg-[hsl(221_46%_7%)] px-2', floatingPdfFullscreen ? 'cursor-default' : 'touch-none cursor-move')}>
+        {layout.floatingWindows.filter((item) => !item.hidden).map((floatingWindow) => {
+          const floatingDoc = docsById.get(floatingWindow.docId);
+          const isWindowFullscreen = fullscreenFloatingId === floatingWindow.id;
+          const isWindowDragging = draggingFloatingId === floatingWindow.id;
+          const isWindowActive = layout.activeFloatingWindowId === floatingWindow.id;
+          const testId = (base: string) => isWindowActive ? base : `${base}-${floatingWindow.id}`;
+          const title = floatingDoc?.title ?? t('ملف PDF عائم', 'Floating PDF');
+          return <div key={floatingWindow.id}
+            ref={(node) => {
+              if (node) floatingWindowRefs.current.set(floatingWindow.id, node);
+              else floatingWindowRefs.current.delete(floatingWindow.id);
+            }}
+            data-testid={testId('floating-pdf-window')}
+            data-floating-window-id={floatingWindow.id}
+            data-floating-dragging={isWindowDragging ? 'true' : 'false'}
+            data-floating-fullscreen={isWindowFullscreen ? 'true' : 'false'}
+            onPointerDownCapture={() => focusFloatingWindow(floatingWindow.id)}
+            className={cn('theme-chrome absolute flex min-h-0 min-w-0 flex-col overflow-hidden border border-[hsl(var(--gold)/0.4)] bg-[hsl(221_46%_7%)] shadow-2xl',
+              isWindowFullscreen ? 'rounded-none' : 'rounded-xl')}
+            style={isWindowFullscreen
+              ? { inset: 0, zIndex: 999 }
+              : {
+                left: floatingWindow.x, top: floatingWindow.y,
+                width: floatingWindow.width, height: floatingWindow.height,
+                zIndex: floatingWindow.pinned ? 500 + floatingWindow.zIndex : 40 + floatingWindow.zIndex,
+              }}>
+            <div data-testid={testId('floating-pdf-titlebar')}
+              onPointerDown={isWindowFullscreen ? undefined : (event) => startFloatingDrag(floatingWindow.id, event)}
+              className={cn('theme-chrome flex h-10 shrink-0 items-center gap-2 border-b border-border bg-[hsl(221_46%_7%)] px-2',
+                isWindowFullscreen ? 'cursor-default' : 'touch-none cursor-move')}>
               <Move className="size-3.5 shrink-0 text-muted-foreground" />
-              <span dir="auto" className="min-w-0 flex-1 truncate text-xs">{docsById.get(layout.secondaryId)?.title ?? t('ملف عائم', 'Floating PDF')}</span>
+              <span dir="auto" className="min-w-0 flex-1 truncate text-xs">{title}</span>
               <div dir="ltr" className="ms-auto flex shrink-0 items-center gap-1.5">
                 <label className="hidden shrink-0 items-center gap-1 text-[9px] text-muted-foreground sm:flex">
                   <span>%</span>
-                  <input type="range" min="10" max="100" value={layout.floating.opacity} aria-label={t('شفافية الملف العائم', 'Floating PDF opacity')} data-testid="input-floating-opacity"
-                    onChange={(event) => patchLayout({ floating: { ...layout.floating, opacity: Number(event.target.value) } })}
+                  <input type="range" min="10" max="100" value={floatingWindow.opacity}
+                    aria-label={t(`شفافية ${title}`, `${title} opacity`)} data-testid={testId('input-floating-opacity')}
+                    onChange={(event) => patchFloatingWindow(floatingWindow.id, { opacity: Number(event.target.value) })}
                     className="w-16 accent-[hsl(var(--gold))]" />
                 </label>
-                {!floatingPdfFullscreen && <div role="group" aria-label={t('حجم الملف العائم', 'Floating PDF size')} data-testid="floating-pdf-size-controls"
+                {!isWindowFullscreen && <div role="group" aria-label={t('حجم الملف العائم', 'Floating PDF size')}
+                  data-testid={testId('floating-pdf-size-controls')}
                   className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/70 bg-background/40 p-0.5">
-                  <button type="button" data-testid="button-floating-size-down" aria-label={t('تصغير الملف العائم', 'Make floating PDF smaller')}
-                    title={t('تصغير الملف العائم', 'Make floating PDF smaller')} disabled={layout.floating.pinned}
-                    onClick={() => resizeFloatingBy(1 / 1.12)}
+                  <button type="button" data-testid={testId('button-floating-size-down')} aria-label={t('تصغير الملف العائم', 'Make floating PDF smaller')}
+                    title={t('تصغير الملف العائم', 'Make floating PDF smaller')} disabled={floatingWindow.pinned}
+                    onClick={() => resizeFloatingBy(floatingWindow.id, 1 / 1.12)}
                     className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary disabled:opacity-40"><Minus className="size-3.5" /></button>
-                  <button type="button" data-testid="button-floating-size-up" aria-label={t('تكبير الملف العائم', 'Make floating PDF larger')}
-                    title={t('تكبير الملف العائم', 'Make floating PDF larger')} disabled={layout.floating.pinned}
-                    onClick={() => resizeFloatingBy(1.12)}
+                  <button type="button" data-testid={testId('button-floating-size-up')} aria-label={t('تكبير الملف العائم', 'Make floating PDF larger')}
+                    title={t('تكبير الملف العائم', 'Make floating PDF larger')} disabled={floatingWindow.pinned}
+                    onClick={() => resizeFloatingBy(floatingWindow.id, 1.12)}
                     className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary disabled:opacity-40"><Plus className="size-3.5" /></button>
                 </div>}
                 <div role="group" aria-label={t('أدوات الملف العائم', 'Floating PDF controls')}
                   className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/70 bg-background/40 p-0.5">
-                  <button type="button" data-testid="button-primary-pdf-fullscreen-from-floating"
+                  <button type="button" data-testid={testId('button-primary-pdf-fullscreen-from-floating')}
                     aria-label={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('ملء شاشة الملف الأساسي', 'Fullscreen primary PDF')}
                     aria-pressed={isFullscreen}
                     title={isFullscreen ? t('استعادة عرض الملف الأساسي', 'Restore primary PDF view') : t('ملء شاشة الملف الأساسي', 'Fullscreen primary PDF')}
@@ -2543,36 +2900,42 @@ export default function WorkspaceRoute() {
                     className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary">
                     {isFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
                   </button>
-                  <button type="button" data-testid="button-floating-pdf-fullscreen" aria-pressed={floatingPdfFullscreen}
-                    aria-label={floatingPdfFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
-                    title={floatingPdfFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
-                    onPointerDown={(event) => event.stopPropagation()} onClick={() => setFloatingPdfFullscreen((value) => !value)}
+                  <button type="button" data-testid={testId('button-floating-pdf-fullscreen')} aria-pressed={isWindowFullscreen}
+                    aria-label={isWindowFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
+                    title={isWindowFullscreen ? t('استعادة حجم الملف العائم', 'Restore floating PDF size') : t('ملء شاشة الملف العائم', 'Fullscreen floating PDF')}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => setFullscreenFloatingId((current) => current === floatingWindow.id ? null : floatingWindow.id)}
                     className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary">
-                    {floatingPdfFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+                    {isWindowFullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
                   </button>
-                  <button type="button" data-testid="button-pin-floating" aria-pressed={layout.floating.pinned}
-                    aria-label={layout.floating.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')}
-                    title={layout.floating.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')}
+                  <button type="button" data-testid={testId('button-pin-floating')} aria-pressed={floatingWindow.pinned}
+                    aria-label={floatingWindow.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')}
+                    title={floatingWindow.pinned ? t('إلغاء تثبيت النافذة', 'Unpin window') : t('تثبيت النافذة', 'Pin window')}
                     onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => patchLayout({ floating: { ...layout.floating, pinned: !layout.floating.pinned } })}
-                    className={cn('grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary', layout.floating.pinned && 'text-[hsl(var(--gold))]')}><PanelTop className="size-3.5" /></button>
-                  <button type="button" data-testid="button-hide-floating" aria-label={t('إخفاء النافذة', 'Hide window')} title={t('إخفاء النافذة', 'Hide window')}
+                    onClick={() => patchFloatingWindow(floatingWindow.id, { pinned: !floatingWindow.pinned })}
+                    className={cn('grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary', floatingWindow.pinned && 'text-[hsl(var(--gold))]')}><PanelTop className="size-3.5" /></button>
+                  <button type="button" data-testid={testId('button-hide-floating')} aria-label={t('طي النافذة', 'Collapse window')} title={t('طي النافذة', 'Collapse window')}
                     onPointerDown={(event) => event.stopPropagation()}
-                    onClick={() => patchLayout({ floating: { ...layout.floating, hidden: true } })}
+                    onClick={() => toggleFloatingWindowHidden(floatingWindow.id, true)}
                     className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary"><Minus className="size-3.5" /></button>
-                  <button type="button" data-testid="button-close-floating" aria-label={t('إغلاق الملف العائم', 'Close floating PDF')} title={t('إغلاق الملف العائم', 'Close floating PDF')}
-                    onPointerDown={(event) => event.stopPropagation()} onClick={closeSecondary}
+                  <button type="button" data-testid={testId('button-close-floating')} aria-label={t('إغلاق الملف العائم', 'Close floating PDF')} title={t('إغلاق الملف العائم', 'Close floating PDF')}
+                    onPointerDown={(event) => event.stopPropagation()} onClick={() => void closeFloatingWindow(floatingWindow.id)}
                     className="grid size-8 shrink-0 place-items-center rounded-md hover:bg-secondary"><X className="size-3.5" /></button>
                 </div>
               </div>
             </div>
-            <div className="min-h-0 flex-1" style={{ opacity: layout.floating.opacity / 100 }}>{renderPane(layout.secondaryId, 'secondary')}</div>
-            {!floatingPdfFullscreen && <button type="button" data-testid="floating-pdf-resize" disabled={layout.floating.pinned}
-              onPointerDown={startFloatingResize} aria-label={t('اسحب لتكبير أو تصغير الملف العائم', 'Drag to enlarge or shrink the floating PDF')}
+            <div className="min-h-0 flex-1" style={{ opacity: floatingWindow.opacity / 100 }}>
+              {renderPane(floatingWindow.docId, 'secondary', floatingWindow)}
+            </div>
+            {!isWindowFullscreen && <button type="button" data-testid={testId('floating-pdf-resize')}
+              disabled={floatingWindow.pinned} onPointerDown={(event) => startFloatingResize(floatingWindow.id, event)}
+              aria-label={t('اسحب لتكبير أو تصغير الملف العائم', 'Drag to enlarge or shrink the floating PDF')}
               title={t('اسحب لتكبير أو تصغير الملف العائم', 'Drag to enlarge or shrink the floating PDF')}
-              className="absolute bottom-0 right-0 z-50 grid size-8 touch-none cursor-nwse-resize place-items-center rounded-tl-lg border-s border-t border-border/70 bg-[hsl(221_46%_7%/0.8)] text-muted-foreground shadow-md hover:text-[hsl(var(--gold))] disabled:opacity-30"><Maximize className="size-4 rotate-90" /></button>}
-          </div>
-        )}
+              className="absolute bottom-0 right-0 z-50 grid size-8 touch-none cursor-nwse-resize place-items-center rounded-tl-lg border-s border-t border-border/70 bg-[hsl(221_46%_7%/0.8)] text-muted-foreground shadow-md hover:text-[hsl(var(--gold))] disabled:opacity-30">
+              <Maximize className="size-4 rotate-90" />
+            </button>}
+          </div>;
+        })}
       </>}
       <aside data-testid="workspace-open-documents-drawer" aria-label={t('الملفات المفتوحة', 'Open documents')}
         aria-hidden={!openDocumentsDrawer} inert={!openDocumentsDrawer}
@@ -2630,7 +2993,8 @@ export default function WorkspaceRoute() {
         const body = bodyRef.current?.getBoundingClientRect();
         let style: React.CSSProperties = {};
         if (body && libraryFileDrag.target === 'floating') {
-          const floating = floatingWindowRef.current?.getBoundingClientRect();
+          const topFloating = [...layout.floatingWindows].filter((item) => !item.hidden).sort((a, b) => b.zIndex - a.zIndex)[0];
+          const floating = topFloating ? floatingWindowRefs.current.get(topFloating.id)?.getBoundingClientRect() : null;
           if (floating) style = { left: floating.left - body.left, top: floating.top - body.top, width: floating.width, height: floating.height };
         } else if (body && (libraryFileDrag.target === 'pane-primary' || libraryFileDrag.target === 'pane-secondary')) {
           const pane = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="workspace-pane-${libraryFileDrag.target === 'pane-primary' ? 'primary' : 'secondary'}"]`)?.getBoundingClientRect();
@@ -2993,7 +3357,8 @@ function Workspace({
   const [layer, setLayer] = useState<Layer>(initialLayer);
   // Tool state is remembered per surface: the board keeps its own pen and colour, and each
   // document keeps its own, so switching between them does not carry a white pen onto paper.
-  const toolSurface = toolSurfaceId(layer, docId, whiteboardScopeId);
+  const isFloatingViewScope = viewStateScope?.startsWith('floating:') === true;
+  const toolSurface = toolSurfaceId(layer, docId, whiteboardScopeId, viewStateScope);
   const toolPrefsStorageKey = toolSurfaceStorageKey(PREFS_KEY, toolSurface);
   const [whiteboardSettingsState, setWhiteboardSettingsState] = useState(() => ({
     docId: whiteboardScopeId, value: normalizeWhiteboardFileSettingsOverrides(readJSON(whiteboardDisplaySettingsKey(whiteboardScopeId), {})),
@@ -4220,11 +4585,12 @@ function Workspace({
     return startAndroidPdfPreviewIndexing({
       pdf,
       docId,
+      contentVersion: meta.contentVersion ?? docId,
       getCurrentPage: () => pageRef.current,
       getScrollDirection: () => scrollDirectionRef.current,
       getRotation: (pageNumber) => pageRotationForPage(pageSettings, pageNumber),
     });
-  }, [docId, meta?.kind, page, pageSettings, pdf]);
+  }, [docId, meta?.contentVersion, meta?.kind, page, pageSettings, pdf]);
   const adaptivePrefetchAheadRef = useRef(0);
   const recentPdfPageHistoryRef = useRef<{ docId: string; pages: number[] }>({ docId, pages: [] });
   const scrollPadResetRef = useRef<number | null>(null);
@@ -4751,11 +5117,16 @@ function Workspace({
   const [toolStateSurface, setToolStateSurface] = useState(toolSurface);
   const toolStateReady = toolStateSurface === toolSurface;
   const [penPresets, setPenPresets] = useState<PenPreset[]>(() => readDocumentPenPresets(docId, toolSurface));
-  const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)) | 0)));
+  const [activePenPreset, setActivePenPreset] = useState(() => Math.max(0, Math.min(2, readJSON<number>(
+    documentSettingKey(ACTIVE_PEN_PRESET_KEY, toolSurface),
+    readJSON<number>(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), readJSON<number>(ACTIVE_PEN_PRESET_KEY, 0)),
+  ) | 0)));
   const [quickColors, setQuickColors] = useState<[string, string, string]>(() =>
-    normalizeQuickColors(readJSON(documentSettingKey(QUICK_COLORS_KEY, docId), readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS))));
+    normalizeQuickColors(readJSON(documentSettingKey(QUICK_COLORS_KEY, toolSurface),
+      readJSON(documentSettingKey(QUICK_COLORS_KEY, docId), readJSON(QUICK_COLORS_KEY, DEFAULT_QUICK_COLORS)))));
   const [quickColorOpacities, setQuickColorOpacities] = useState<QuickColorOpacities>(() =>
-    normalizeQuickColorOpacities(readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES))));
+    normalizeQuickColorOpacities(readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, toolSurface),
+      readJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), readJSON(QUICK_COLOR_OPACITIES_KEY, DEFAULT_QUICK_COLOR_OPACITIES)))));
   const [drawingToolSettings, setDrawingToolSettings] = useState<DrawingToolSettings>(() =>
     readDocumentDrawingToolSettings(docId, prefs, penPresets, activePenPreset, toolSurface));
   const [activeAndroidInputSource, setActiveAndroidInputSource] = useState<AndroidInputSource>('stylus');
@@ -5133,8 +5504,8 @@ function Workspace({
     writeJSON(toolPrefsStorageKey, storedPrefs);
     // The document key stays current on the page layer so the settings screen and the desktop
     // overlay keep reading the same state they always did; the board must not touch it.
-    if (layer !== 'board') writeJSON(documentSettingKey(PREFS_KEY, docId), storedPrefs);
-  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, prefs, docId, layer, toolPrefsStorageKey, toolStateReady, toolSurface]);
+    if (layer !== 'board' && !isFloatingViewScope) writeJSON(documentSettingKey(PREFS_KEY, docId), storedPrefs);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, prefs, docId, isFloatingViewScope, layer, toolPrefsStorageKey, toolStateReady, toolSurface]);
   useEffect(() => {
     writeJSON(zoomLockStorageKey, zoomLocks);
   }, [zoomLockStorageKey, zoomLocks]);
@@ -5296,38 +5667,43 @@ function Workspace({
     if (!toolStateReady || (androidAutoInputRouting
       && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus'))) return;
     writeJSON(documentSettingKey(PEN_PRESETS_KEY, toolSurface), penPresets);
-    if (layer !== 'board') writeJSON(documentSettingKey(PEN_PRESETS_KEY, docId), penPresets);
-  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, layer, penPresets, toolSurface, toolStateReady]);
+    if (layer !== 'board' && !isFloatingViewScope) writeJSON(documentSettingKey(PEN_PRESETS_KEY, docId), penPresets);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, isFloatingViewScope, layer, penPresets, toolSurface, toolStateReady]);
   useEffect(() => {
     if (androidAutoInputRouting
       && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus')) return;
-    writeJSON(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), activePenPreset);
-  }, [activeAndroidInputSource, activePenPreset, androidAutoInputRouting, androidProfileReadySurface, docId, toolSurface]);
+    writeJSON(documentSettingKey(ACTIVE_PEN_PRESET_KEY, toolSurface), activePenPreset);
+    if (!isFloatingViewScope) {
+      writeJSON(documentSettingKey(ACTIVE_PEN_PRESET_KEY, docId), activePenPreset);
+    }
+  }, [activeAndroidInputSource, activePenPreset, androidAutoInputRouting, androidProfileReadySurface, docId, isFloatingViewScope, toolSurface]);
   useEffect(() => {
     if (androidAutoInputRouting
       && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus')) return;
-    writeJSON(documentSettingKey(QUICK_COLORS_KEY, docId), quickColors);
-  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, quickColors, toolSurface]);
+    writeJSON(documentSettingKey(QUICK_COLORS_KEY, toolSurface), quickColors);
+    if (!isFloatingViewScope) writeJSON(documentSettingKey(QUICK_COLORS_KEY, docId), quickColors);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, isFloatingViewScope, quickColors, toolSurface]);
   useEffect(() => {
     if (androidAutoInputRouting
       && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus')) return;
-    writeJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), quickColorOpacities);
-  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, quickColorOpacities, toolSurface]);
+    writeJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, toolSurface), quickColorOpacities);
+    if (!isFloatingViewScope) writeJSON(documentSettingKey(QUICK_COLOR_OPACITIES_KEY, docId), quickColorOpacities);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, isFloatingViewScope, quickColorOpacities, toolSurface]);
   useEffect(() => {
     if (!toolStateReady || (androidAutoInputRouting
       && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus'))) return;
     writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, toolSurface), drawingToolSettings);
-    if (layer !== 'board') writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), drawingToolSettings);
-  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, drawingToolSettings, layer, toolSurface, toolStateReady]);
+    if (layer !== 'board' && !isFloatingViewScope) writeJSON(documentSettingKey(DRAWING_TOOL_SETTINGS_KEY, docId), drawingToolSettings);
+  }, [activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, drawingToolSettings, isFloatingViewScope, layer, toolSurface, toolStateReady]);
   useEffect(() => {
     if (!toolStateReady || (androidAutoInputRouting
       && (androidProfileReadySurface !== toolSurface || activeAndroidInputSource !== 'stylus'))) return;
     writeJSON(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, toolSurface), shapeToolSettings);
-    if (layer !== 'board' && toolSurface !== docId) {
+    if (layer !== 'board' && toolSurface !== docId && !isFloatingViewScope) {
       writeJSON(documentSettingKey(SHAPE_TOOL_SETTINGS_KEY, docId), shapeToolSettings);
     }
   }, [
-    activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, layer,
+    activeAndroidInputSource, androidAutoInputRouting, androidProfileReadySurface, docId, isFloatingViewScope, layer,
     shapeToolSettings, toolSurface, toolStateReady,
   ]);
   useEffect(() => writeJSON(PEN_SETTINGS_KEY, penSettings), [penSettings]);
@@ -10240,6 +10616,7 @@ function Workspace({
       <PageSlot
         key={`${docId}-${layer}-${n}`}
         docId={docId}
+        contentVersion={meta.contentVersion ?? docId}
         renderPriority={slotRenderPriority}
         motionPreviewPriority={slotMotionPreviewPriority}
         pageJumpPreview={!inBookMode && androidAutoInputRouting && pageJumpPreview === n}
@@ -10715,6 +11092,11 @@ function Workspace({
 
   const renderLeftQuickControl = (item: ReaderDrawerItemId) => {
     switch (item) {
+      case 'page-turning':
+        return <IconBtn testId="button-open-page-turning" label={t('تقليب الصفحات', 'Page turning')}
+          disabled={!meta} onClick={() => setPageSettingsOpen(true)}>
+          <BookOpen className="size-4" />
+        </IconBtn>;
       case 'whiteboard':
         return <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>;
       case 'mini-whiteboard':
@@ -11958,6 +12340,7 @@ function Workspace({
                   <PageSlot
                     key={`${docId}-${layer}-${n}`}
                     docId={docId}
+                    contentVersion={meta!.contentVersion ?? docId}
                     renderPriority={slotRenderPriority}
                     motionPreviewPriority={slotMotionPreviewPriority}
                     pageJumpPreview={androidAutoInputRouting && pageJumpPreview === n}
@@ -12856,7 +13239,7 @@ const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
 const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
 
 interface SlotProps {
-  docId: string; renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean;
+  docId: string; contentVersion: string; renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean;
   landscapePageCache: boolean; onPageRendered: (page: number) => void;
   teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
@@ -13157,7 +13540,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             pointerEvents: extendedCanvasReady ? 'none' : 'auto',
           } : undefined}
         >
-          <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} motionPreviewPriority={p.motionPreviewPriority} pageJumpPreview={p.pageJumpPreview} maxDpr={p.renderMaxDpr} landscapePageCache={p.landscapePageCache} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
+          <PdfCanvas pdf={p.pdf} docId={p.docId} contentVersion={p.contentVersion} pageNumber={p.n} scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} motionPreviewPriority={p.motionPreviewPriority} pageJumpPreview={p.pageJumpPreview} maxDpr={p.renderMaxDpr} landscapePageCache={p.landscapePageCache} onError={p.onError} onSize={p.onSize} onRendered={p.onPageRendered} onCanvasRendered={onPdfCanvasRendered} />
           {p.bookMode && p.current && !hasMiniExtensions && bookSnapshotUrl && (
             <img
               data-book-page-snapshot
@@ -13357,7 +13740,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
               <div className="absolute inset-0 opacity-[0.22] pointer-events-none">
                 {p.sourcePage && p.pdf && p.live && (
                   <div data-testid="board-source-page-overlay" className="absolute inset-0">
-                    <PdfCanvas pdf={p.pdf} docId={p.docId} pageNumber={p.sourcePage}
+                    <PdfCanvas pdf={p.pdf} docId={p.docId} contentVersion={p.contentVersion} pageNumber={p.sourcePage}
                       scale={p.pdfRenderScale ?? p.zoom} rotation={p.rotation} priority={p.renderPriority} maxDpr={p.renderMaxDpr} onError={p.onError} />
                   </div>
                 )}

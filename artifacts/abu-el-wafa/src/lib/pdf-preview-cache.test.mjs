@@ -26,15 +26,16 @@ test('Android keeps higher-detail previews for three nearby pages under a separa
   assert.match(qualityStorage, /enforcePdfPreviewDiskBudget/);
   assert.match(qualityStorage, /BaseDirectory\.AppLocalData/);
   assert.match(qualityStorage, /setPersistentPdfQualityPreviewWindow/);
-  assert.match(qualityStorage, /pageWindows\.get\(docId\)/);
+  assert.match(qualityStorage, /activeWindow\.pages\.has\(entry\.pageNumber\)/);
   assert.match(qualityStorage, /trimDiskCache/);
   assert.match(qualityStorage, /registerPdfCacheInvalidator/);
+  assert.doesNotMatch(qualityStorage, /const removed = current\.entries\.filter\(\(entry\) => entry\.docId === docId && !latestPages\.has/);
   assert.match(androidCapability, /"\$APPLOCALDATA\/pdf-page-quality-previews\/\*\*"/);
 });
 
 test('rendered previews persist and reload without changing the PDF source', () => {
   assert.match(canvas, /persistPdfPreviewCanvas\(\{/);
-  assert.match(canvas, /readPdfPreviewDiskEntry\(docId, pageNumber, rotation\)/);
+  assert.match(canvas, /readPdfPreviewDiskEntry\(docId, contentVersion, pageNumber, rotation/);
   assert.match(canvas, /createImageBitmap\(stored\.blob\)/);
   assert.match(canvas, /memoryMaxWidth\s*\?\?\s*\(isAndroidTauriRuntime\(\) \? PDF_DISK_PREVIEW_MAX_WIDTH : THUMB_MAX_WIDTH\)/,
     'ordinary previews retain the existing memory-size limit');
@@ -45,8 +46,13 @@ test('rendered previews persist and reload without changing the PDF source', () 
   assert.match(storage, /canvas\.toBlob\(\(value\) => resolve\(value\), 'image\/webp', 0\.72\)/);
   assert.doesNotMatch(storage, /putBlob\(|saveAnnotationBatch\(|deleteBlob\(/);
   assert.match(canvas, /persistPdfQualityPreviewCanvas\(\{/);
-  assert.match(canvas, /readPdfQualityPreviewDiskEntry\(docId, pageNumber, rotation\)/);
-  assert.match(canvas, /readPdfQualityPreviewDiskEntry\(docId, pageNumber, rotation\)\s*\n\s*\?\? await readPdfPreviewDiskEntry/);
+  assert.match(canvas, /readPdfQualityPreviewDiskEntry\(docId, contentVersion, pageNumber, rotation/);
+  assert.match(storage, /contentVersion\?: string/);
+  assert.match(storage, /previewSize\?: number/);
+  assert.match(storage, /entry\.contentVersion === contentVersion/);
+  assert.match(storage, /entry\.baseWidth, expectedBaseSize\.width/);
+  assert.match(qualityStorage, /dimensionsMatch\(entry\.baseWidth, expectedBaseSize\.width/);
+  assert.match(workspace, /contentVersion=\{p\.contentVersion\}/);
 });
 
 test('background indexing prioritizes nearby pages and pauses on interaction', () => {
@@ -55,6 +61,7 @@ test('background indexing prioritizes nearby pages and pauses on interaction', (
   assert.match(indexer, /isAppPinchZoomActive\(\)/);
   assert.match(indexer, /isAppInteractionRenderHeld\(\)/);
   assert.match(workspace, /startAndroidPdfPreviewIndexing\(\{/);
+  assert.match(workspace, /contentVersion: meta\.contentVersion \?\? docId/);
 });
 
 test('Android opens the PDF without waiting for complete low-resolution preview coverage', () => {

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { listDocs, listFolders, openDb, resetDbConnection } from './db';
+import { createDoc, getDoc, listDocs, listFolders, openDb, resetDbConnection, uid, updateDoc } from './db';
 
 const DB_NAME = 'abu-el-wafa-studio';
 
@@ -49,4 +49,69 @@ test('resetDbConnection forgets the handle without touching stored data', async 
   const db = await openDb();
   assert.equal(db.objectStoreNames.contains('docs'), true);
   assert.equal(db.objectStoreNames.contains('blobs'), true);
+});
+
+test('PDF content versions persist across metadata edits and change when source bytes are replaced', async () => {
+  const id = `content-version-${uid()}`;
+  const now = Date.now();
+  const meta = {
+    id,
+    kind: 'pdf' as const,
+    title: 'Versioned PDF',
+    createdAt: now,
+    updatedAt: now,
+    openedAt: null,
+    favorite: false,
+    folderId: null,
+    pageCount: 2,
+    size: 8,
+    thumbnail: null,
+    lastPage: 1,
+  };
+
+  await createDoc(meta, new Blob(['first-pdf'], { type: 'application/pdf' }));
+  const first = await getDoc(id);
+  assert.ok(first?.contentVersion);
+
+  await createDoc({ ...meta, title: 'Metadata-only write' });
+  assert.equal((await getDoc(id))?.contentVersion, first?.contentVersion);
+
+  await updateDoc(id, { title: 'Renamed PDF' });
+  assert.equal((await getDoc(id))?.contentVersion, first?.contentVersion);
+
+  await createDoc({ ...meta, title: 'Replaced PDF' }, new Blob(['second-pdf'], { type: 'application/pdf' }));
+  const replaced = await getDoc(id);
+  assert.ok(replaced?.contentVersion);
+  assert.notEqual(replaced?.contentVersion, first?.contentVersion);
+});
+
+test('legacy PDFs receive one persisted content version without a database reset', async () => {
+  const id = `legacy-content-version-${uid()}`;
+  const now = Date.now();
+  const db = await openDb();
+  const tx = db.transaction(['docs'], 'readwrite');
+  tx.objectStore('docs').put({
+    id,
+    kind: 'pdf',
+    title: 'Legacy PDF',
+    createdAt: now,
+    updatedAt: now,
+    openedAt: null,
+    favorite: false,
+    folderId: null,
+    pageCount: 1,
+    size: 4,
+    thumbnail: null,
+    lastPage: 1,
+  });
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+
+  const migrated = await getDoc(id);
+  assert.ok(migrated?.contentVersion);
+  assert.equal((await getDoc(id))?.contentVersion, migrated?.contentVersion);
+  assert.equal((await listDocs()).find((doc) => doc.id === id)?.contentVersion, migrated?.contentVersion);
 });

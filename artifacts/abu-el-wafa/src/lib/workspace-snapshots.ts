@@ -1,9 +1,11 @@
+import { normalizeFloatingPdfWindows, type FloatingPdfWindowState } from './floating-pdf-windows';
+
 export const WORKSPACE_LAYOUT_STORAGE_KEY = 'aew:multi-workspace';
 export const WORKSPACE_SNAPSHOTS_STORAGE_KEY = 'aew:workspace-snapshots:v1';
 export const WORKSPACE_SESSION_STORAGE_KEY = 'aew:workspace-session:v1';
 export const WORKSPACE_VIEW_PREFIX = 'aew:view:';
 
-export type WorkspacePaneSnapshot = 'primary' | 'secondary' | 'default';
+export type WorkspacePaneSnapshot = 'primary' | 'secondary' | 'default' | `floating:${string}`;
 export type WorkspaceSnapshotDocument = {
   id: string;
   title: string;
@@ -27,6 +29,8 @@ export type WorkspaceSnapshotLayout = {
   maximizedPane: 'primary' | 'secondary' | null;
   primaryViewSource?: 'primary' | 'secondary' | null;
   floating?: Record<string, unknown>;
+  floatingWindows?: FloatingPdfWindowState[];
+  activeFloatingWindowId?: string | null;
   [key: string]: unknown;
 };
 export type WorkspaceSnapshot = {
@@ -95,6 +99,20 @@ function normalizeLayout(value: unknown): WorkspaceSnapshotLayout | null {
   if (!openIds.includes(primaryId)) openIds.unshift(primaryId);
   const secondaryId = validString(value.secondaryId) ? value.secondaryId : null;
   if (secondaryId && !openIds.includes(secondaryId)) openIds.push(secondaryId);
+  const floatingWindows = normalizeFloatingPdfWindows(
+    value.floatingWindows,
+    value.mode === 'floating' && secondaryId
+      ? {
+        docId: secondaryId,
+        defaults: isRecord(value.floating) ? value.floating as Partial<FloatingPdfWindowState> : undefined,
+      }
+      : undefined,
+  );
+  for (const floatingWindow of floatingWindows) {
+    if (!openIds.includes(floatingWindow.docId)) openIds.push(floatingWindow.docId);
+  }
+  const activeFloatingWindow = floatingWindows.find((item) => item.id === value.activeFloatingWindowId)
+    ?? [...floatingWindows].sort((a, b) => b.zIndex - a.zIndex)[0];
   const mode = value.mode === 'split' || value.mode === 'floating' || value.mode === 'compare'
     ? value.mode
     : 'single';
@@ -102,7 +120,9 @@ function normalizeLayout(value: unknown): WorkspaceSnapshotLayout | null {
     ...value,
     openIds,
     primaryId,
-    secondaryId,
+    secondaryId: value.mode === 'floating' ? activeFloatingWindow?.docId ?? null : secondaryId,
+    floatingWindows,
+    activeFloatingWindowId: activeFloatingWindow?.id ?? null,
     activePane: value.activePane === 'secondary' ? 'secondary' : 'primary',
     mode,
     orientation: value.orientation === 'horizontal' ? 'horizontal' : 'vertical',
@@ -143,7 +163,10 @@ export function normalizeWorkspaceSnapshot(value: unknown): WorkspaceSnapshot | 
   const views: WorkspaceSnapshotView[] = Array.isArray(value.views)
     ? value.views.flatMap((view) => {
       if (!isRecord(view) || !validString(view.documentId) || !isRecord(view.state)) return [];
-      const pane = view.pane === 'primary' || view.pane === 'secondary' ? view.pane : 'default';
+      const pane = view.pane === 'primary' || view.pane === 'secondary' || view.pane === 'default'
+        || (typeof view.pane === 'string' && view.pane.startsWith('floating:'))
+        ? view.pane as WorkspacePaneSnapshot
+        : 'default';
       return [{ documentId: view.documentId, pane, state: view.state }];
     })
     : [];
@@ -177,7 +200,10 @@ export function captureWorkspaceSnapshot(
   const layout = normalizeLayout(rawLayout);
   if (!layout) return null;
 
-  const ids = [...new Set([...layout.openIds, layout.primaryId, ...(layout.secondaryId ? [layout.secondaryId] : [])])];
+  const ids = [...new Set([
+    ...layout.openIds, layout.primaryId, ...(layout.secondaryId ? [layout.secondaryId] : []),
+    ...(layout.floatingWindows ?? []).map((item) => item.docId),
+  ])];
   const docs = new Map(documents.map((document) => [document.id, document]));
   const snapshotDocuments: WorkspaceSnapshotDocument[] = ids.map((documentId) => {
     const document = docs.get(documentId);
@@ -192,7 +218,7 @@ export function captureWorkspaceSnapshot(
   };
 
   for (const documentId of ids) {
-    const isSplitLayout = layout.mode !== 'single' && !!layout.secondaryId;
+    const isSplitLayout = (layout.mode === 'split' || layout.mode === 'compare') && !!layout.secondaryId;
     if (isSplitLayout) {
       if (documentId === layout.primaryId) {
         const source = layout.primaryViewSource;
@@ -207,10 +233,16 @@ export function captureWorkspaceSnapshot(
         readView(documentId, 'secondary');
         if (!views.some((view) => view.documentId === documentId && view.pane === 'secondary')) readView(documentId, 'default');
       }
-      if (documentId !== layout.primaryId && documentId !== layout.secondaryId) readView(documentId, 'default');
+      if (documentId !== layout.primaryId && documentId !== layout.secondaryId
+        && !(layout.floatingWindows ?? []).some((item) => item.docId === documentId)) readView(documentId, 'default');
+    } else if ((layout.floatingWindows ?? []).some((item) => item.docId === documentId)) {
+      if (documentId === layout.primaryId) readView(documentId, 'default');
     } else {
       readView(documentId, 'default');
     }
+  }
+  for (const floatingWindow of layout.floatingWindows ?? []) {
+    readView(floatingWindow.docId, `floating:${floatingWindow.id}`);
   }
 
   return {
@@ -357,7 +389,13 @@ export function remapWorkspaceSnapshot(snapshot: WorkspaceSnapshot, options: {
   const mappedId = (id: string) => replacements[id] ?? id;
   const includedOriginalIds = snapshot.documents.map((document) => document.id).filter(included);
   const openIds = snapshot.layout.openIds.filter((id) => included(id)).map(mappedId);
-  for (const id of [snapshot.layout.primaryId, snapshot.layout.secondaryId].filter(validString)) {
+  const floatingWindows = (snapshot.layout.floatingWindows ?? [])
+    .filter((item) => included(item.docId))
+    .map((item) => ({ ...item, docId: mappedId(item.docId) }));
+  for (const id of [
+    snapshot.layout.primaryId, snapshot.layout.secondaryId,
+    ...floatingWindows.map((item) => item.docId),
+  ].filter(validString)) {
     if (included(id) && !openIds.includes(mappedId(id))) openIds.push(mappedId(id));
   }
   const primaryOriginal = included(snapshot.layout.primaryId)
@@ -367,7 +405,11 @@ export function remapWorkspaceSnapshot(snapshot: WorkspaceSnapshot, options: {
   const primaryId = mappedId(primaryOriginal);
   const secondaryOriginal = snapshot.layout.secondaryId;
   const primaryWasAvailable = included(snapshot.layout.primaryId);
-  const secondaryId = secondaryOriginal && included(secondaryOriginal)
+  const secondaryId = snapshot.layout.mode === 'floating'
+    ? floatingWindows.find((item) => item.id === snapshot.layout.activeFloatingWindowId)?.docId
+      ?? floatingWindows.slice().sort((a, b) => b.zIndex - a.zIndex)[0]?.docId
+      ?? null
+    : secondaryOriginal && included(secondaryOriginal)
     && (primaryWasAvailable || secondaryOriginal === snapshot.layout.primaryId)
     ? mappedId(secondaryOriginal)
     : null;
@@ -384,8 +426,14 @@ export function remapWorkspaceSnapshot(snapshot: WorkspaceSnapshot, options: {
     openIds: [...new Set(openIds)],
     primaryId,
     secondaryId,
+    floatingWindows,
+    activeFloatingWindowId: floatingWindows.some((item) => item.id === snapshot.layout.activeFloatingWindowId)
+      ? snapshot.layout.activeFloatingWindowId
+      : floatingWindows.slice().sort((a, b) => b.zIndex - a.zIndex)[0]?.id ?? null,
     activePane: secondaryId ? snapshot.layout.activePane : 'primary',
-    mode: secondaryId ? snapshot.layout.mode : 'single',
+    mode: snapshot.layout.mode === 'floating'
+      ? floatingWindows.length ? 'floating' : 'single'
+      : secondaryId ? snapshot.layout.mode : 'single',
     maximizedPane: secondaryId ? snapshot.layout.maximizedPane : null,
   };
   const views = snapshot.views.flatMap((view) => {
@@ -393,7 +441,9 @@ export function remapWorkspaceSnapshot(snapshot: WorkspaceSnapshot, options: {
     return [{
       ...view,
       documentId: mappedId(view.documentId),
-      pane: layout.mode === 'single' ? 'default' : view.pane,
+      pane: layout.mode === 'single' && !view.pane.startsWith('floating:')
+        ? 'default'
+        : view.pane,
     }];
   });
   return {

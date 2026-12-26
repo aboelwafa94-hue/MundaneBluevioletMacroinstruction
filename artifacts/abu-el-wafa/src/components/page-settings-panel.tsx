@@ -102,11 +102,11 @@ export function PageSettingsPanel({
                       });
                     },
                     [
-                      ['continuous', 'تمرير متصل', 'Continuous'],
                       ['single', 'صفحة واحدة', 'Single page'],
+                      ['continuous', 'تمرير متصل', 'Continuous'],
+                      ...(allowAndroidBookMode ? [['book', 'تقليب كتاب واقعي', 'Realistic book curl'] as [string, string, string]] : []),
                       ['page', 'صفحة بصفحة', 'Page by page'],
                       ['spread', 'صفحتان متقابلتان', 'Two-page spread'],
-                      ...(allowAndroidBookMode ? [['book', 'تقليب كتاب واقعي', 'Realistic book curl'] as [string, string, string]] : []),
                     ], 'select-page-turn-mode')}
                   {selectedTurnMode === 'book' && <p role="note" data-testid="page-settings-book-mode-note"
                     className="rounded-xl border border-[hsl(var(--gold)/.45)] bg-[hsl(var(--gold)/.12)] px-4 py-3 text-xs leading-relaxed text-slate-700">

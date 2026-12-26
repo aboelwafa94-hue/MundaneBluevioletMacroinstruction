@@ -20,22 +20,26 @@ test('floating bubbles remain reachable inside the viewport', () => {
   );
 });
 
-test('floating PDF bubble uses the document first-page preview and docks without a colored circle', async () => {
+test('each collapsed PDF window gets its own preview bubble and close action', async () => {
   const [workspace, bubbles, styles] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/floating-bubble-stack.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/calculator.css', import.meta.url), 'utf8'),
   ]);
-  assert.match(workspace, /thumbnail: floatingPdfDocument\?\.thumbnail \|\| \(layout\.secondaryId \? floatingPdfThumbnailFallbacks\[layout\.secondaryId\] : null\) \|\| null/);
-  assert.match(workspace, /doc\?\.kind !== 'pdf'[\s\S]*doc\.thumbnail \|\| floatingPdfThumbnailFallbacks\[docId\]/);
+  assert.match(workspace, /id: `pdf:\$\{floatingWindow\.id\}`/);
+  assert.match(workspace, /onDismiss: \(\) => floatingBubbleActionsRef\.current\.close\(floatingWindow\.id\)/);
+  assert.match(workspace, /doc\.kind !== 'pdf'[\s\S]*floatingPdfThumbnailFallbacksRef\.current\[doc\.id\]/);
   assert.match(workspace, /const lease = await acquirePdfDocument\(doc\.id, blob, controller\.signal\)/);
   assert.match(workspace, /const thumbnail = await renderPdfFirstPageThumbnail\(lease\.pdf\)/);
-  assert.match(workspace, /return \(\) => controller\.abort\(\)/);
   assert.match(workspace, /setFloatingPdfThumbnailFallbacks\(\(current\) => current\[doc\.id\]/);
-  assert.match(workspace, /onOpen: restoreFloatingPdf/);
+  assert.match(workspace, /onOpen: \(\) => floatingBubbleActionsRef\.current\.restore\(floatingWindow\.id\)/);
+  assert.match(workspace, /useFloatingBubbles\(pdfBubbles\)/);
   assert.match(bubbles, /bubble\.thumbnail\s*\?\s*<span[^>]*floating-mini-document-cover/);
   assert.match(bubbles, /<img src=\{bubble\.thumbnail\} alt="" draggable=\{false\}/);
   assert.match(bubbles, /: <BookOpen aria-hidden="true"/);
+  assert.match(bubbles, /data-testid="floating-bubble-trash-drop-zone"/);
+  assert.match(bubbles, /if \(drag\.id === 'group'\) \{\s*setPendingDismiss\(dismissTargets\)/);
+  assert.match(bubbles, /title=\{t\('تأكيد إغلاق العناصر المطوية'/);
   assert.match(bubbles, /const restoreBubble = \(bubble: FloatingBubbleRegistration\) => \{\s*setExpanded\(false\);\s*bubble\.onOpen\(\);/);
   assert.match(bubbles, /size-12 touch-none place-items-center/);
   assert.match(bubbles, /if \(ignoreClickRef\.current\) return;\s*restoreBubble\(bubble\);/);
@@ -69,7 +73,7 @@ test('document-surface interaction auto-collapses the calculator and primary PDF
   assert.match(calculator, /minimizeIfUnpinned\(\)/);
   assert.match(workspace, /onPrimaryPdfSurfaceInteract=\{pane === 'primary' \? collapseFloatingWindowsFromPrimaryPdf : undefined\}/);
   assert.match(workspace, /meta\?\.kind === 'pdf' && layer === 'page'\) onPrimaryPdfSurfaceInteract\?\.\(\)/);
-  assert.match(workspace, /data-testid="button-pin-floating"/);
+  assert.match(workspace, /testId\('button-pin-floating'\)/);
   assert.match(calculator, /data-testid="button-pin-calculator"/);
   assert.match(calculator, /aew:calculator-bubble-pinned/);
 });
@@ -100,16 +104,16 @@ test('primary and floating PDFs have separate fullscreen controls and states', a
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(workspace, /data-testid="button-primary-pdf-fullscreen"/,
     'the redundant standalone fullscreen bubble should stay removed');
-  assert.match(workspace, /data-testid="button-primary-pdf-fullscreen-from-floating"/);
+  assert.match(workspace, /testId\('button-primary-pdf-fullscreen-from-floating'\)/);
   assert.match(workspace, /aew:toggle-primary-pdf-fullscreen/);
   assert.match(workspace, /if \(pane !== 'primary'\) return;/);
-  assert.match(workspace, /data-testid="button-floating-pdf-fullscreen"/);
-  assert.match(workspace, /data-testid="button-floating-size-down"/);
-  assert.match(workspace, /data-testid="button-floating-size-up"/);
-  assert.match(workspace, /data-testid="button-primary-pdf-fullscreen-from-floating"/);
-  assert.match(workspace, /data-floating-fullscreen=\{floatingPdfFullscreen \? 'true' : 'false'\}/);
-  assert.match(workspace, /inset: 0, zIndex: 60/);
-  assert.match(workspace, /data-testid="floating-pdf-resize" disabled=\{layout\.floating\.pinned\}/);
+  assert.match(workspace, /testId\('button-floating-pdf-fullscreen'\)/);
+  assert.match(workspace, /testId\('button-floating-size-down'\)/);
+  assert.match(workspace, /testId\('button-floating-size-up'\)/);
+  assert.match(workspace, /testId\('button-primary-pdf-fullscreen-from-floating'\)/);
+  assert.match(workspace, /data-floating-fullscreen=\{isWindowFullscreen \? 'true' : 'false'\}/);
+  assert.match(workspace, /inset: 0, zIndex: 999/);
+  assert.match(workspace, /testId\('floating-pdf-resize'\)/);
   assert.match(workspace, /floatingFitRevision/);
 });
 

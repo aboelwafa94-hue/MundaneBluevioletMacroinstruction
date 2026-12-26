@@ -9,6 +9,7 @@ import {
   readDeferredWorkspaceSession,
   readWorkspaceSessionEnvelope,
   renameManualWorkspaceSnapshot,
+  remapWorkspaceSnapshot,
   restoreWorkspaceSnapshot,
   saveLatestWorkspaceSession,
   saveManualWorkspaceSnapshot,
@@ -98,6 +99,39 @@ test('capture keeps independent page anchors for duplicate PDF panes', () => {
   assert.equal(captured.views.find((view) => view.pane === 'primary')?.state.page, 10);
   assert.equal(captured.views.find((view) => view.pane === 'secondary')?.state.page, 20);
   assert.equal(captured.layout.ratio, 0.63);
+});
+
+test('floating PDF windows keep duplicate reading positions in workspace snapshots', () => {
+  const storage = new MemoryStorage();
+  const floatingWindows = [
+    { id: 'view-a', docId: 'doc-a', x: 40, y: 50, width: 420, height: 480, opacity: 96, pinned: false, hidden: false, zIndex: 1 },
+    { id: 'view-b', docId: 'doc-a', x: 90, y: 80, width: 460, height: 500, opacity: 84, pinned: true, hidden: true, zIndex: 2 },
+  ];
+  putJson(storage, WORKSPACE_LAYOUT_STORAGE_KEY, layout({
+    openIds: ['doc-a'],
+    primaryId: 'doc-a',
+    secondaryId: 'doc-a',
+    mode: 'floating',
+    floatingWindows,
+    activeFloatingWindowId: 'view-b',
+  }));
+  putJson(storage, workspaceViewStorageKey('doc-a', 'floating:view-a'), { page: 4, zoom: 1.3 });
+  putJson(storage, workspaceViewStorageKey('doc-a', 'floating:view-b'), { page: 18, zoom: 1.6 });
+
+  const captured = captureWorkspaceSnapshot([{ id: 'doc-a', title: 'كتاب', kind: 'pdf' }], 'نوافذ', 'saved-floating', 60, storage);
+  assert.ok(captured);
+  assert.equal(captured.layout.floatingWindows?.length, 2);
+  assert.equal(captured.layout.activeFloatingWindowId, 'view-b');
+  assert.equal(captured.views.find((view) => view.pane === 'floating:view-a')?.state.page, 4);
+  assert.equal(captured.views.find((view) => view.pane === 'floating:view-b')?.state.page, 18);
+
+  const restored = remapWorkspaceSnapshot(captured, { availableDocumentIds: new Set(['doc-a']) });
+  assert.equal(restored.layout.floatingWindows?.length, 2);
+  assert.equal(restored.views.filter((view) => view.pane.startsWith('floating:')).length, 2);
+  const restoredStorage = new MemoryStorage();
+  restoreWorkspaceSnapshot(captured, { availableDocumentIds: new Set(['doc-a']), storage: restoredStorage });
+  assert.equal(JSON.parse(restoredStorage.getItem(workspaceViewStorageKey('doc-a', 'floating:view-a')) ?? 'null').page, 4);
+  assert.equal(JSON.parse(restoredStorage.getItem(workspaceViewStorageKey('doc-a', 'floating:view-b')) ?? 'null').page, 18);
 });
 
 test('workspace snapshots accept the expanded split range and clamp invalid extremes', () => {

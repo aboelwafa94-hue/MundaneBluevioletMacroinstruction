@@ -15,6 +15,8 @@ export type PaperStyle = 'plain' | 'lined' | 'grid';
 
 export interface DocMeta {
   id: string;
+  /** Stable identity for the current source bytes; changes only when a PDF blob is replaced. */
+  contentVersion?: string;
   kind: DocKind;
   title: string;
   createdAt: number;
@@ -385,14 +387,45 @@ export async function addTranslatorHistory(query: string, source: TranslatorHist
 
 /* ---------- docs ---------- */
 export async function listDocs(): Promise<DocMeta[]> {
-  return run(['docs'], 'readonly', (tx) => req(tx.objectStore('docs').getAll() as IDBRequest<DocMeta[]>));
+  const docs = await run(['docs'], 'readonly', (tx) =>
+    req(tx.objectStore('docs').getAll() as IDBRequest<DocMeta[]>));
+  if (!docs.some((doc) => doc.kind === 'pdf'
+    && !(typeof doc.contentVersion === 'string' && doc.contentVersion.trim()))) return docs;
+  return run(['docs'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('docs');
+    const latestDocs = await req(store.getAll() as IDBRequest<DocMeta[]>);
+    return Promise.all(latestDocs.map(async (doc) => {
+      if (doc.kind !== 'pdf' || (typeof doc.contentVersion === 'string' && doc.contentVersion.trim())) return doc;
+      const versioned = { ...doc, contentVersion: uid() };
+      await req(store.put(versioned));
+      return versioned;
+    }));
+  });
 }
 export async function getDoc(id: string): Promise<DocMeta | undefined> {
-  return run(['docs'], 'readonly', (tx) => req(tx.objectStore('docs').get(id) as IDBRequest<DocMeta | undefined>));
+  const doc = await run(['docs'], 'readonly', (tx) =>
+    req(tx.objectStore('docs').get(id) as IDBRequest<DocMeta | undefined>));
+  if (!doc || doc.kind !== 'pdf' || (typeof doc.contentVersion === 'string' && doc.contentVersion.trim())) return doc;
+  return run(['docs'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('docs');
+    const latest = await req(store.get(id) as IDBRequest<DocMeta | undefined>);
+    if (!latest || latest.kind !== 'pdf'
+      || (typeof latest.contentVersion === 'string' && latest.contentVersion.trim())) return latest;
+    const versioned = { ...latest, contentVersion: uid() };
+    await req(store.put(versioned));
+    return versioned;
+  });
 }
 export async function createDoc(meta: DocMeta, blob?: Blob, initial?: Array<[string, AnnObj[]]>) {
   await run(['docs', 'blobs', 'annotations'], 'readwrite', async (tx) => {
-    await req(tx.objectStore('docs').put(meta));
+    const docs = tx.objectStore('docs');
+    const previousMeta = meta.kind === 'pdf' && !blob
+      ? await req(docs.get(meta.id) as IDBRequest<DocMeta | undefined>)
+      : undefined;
+    const storedMeta = meta.kind === 'pdf'
+      ? { ...meta, contentVersion: blob ? uid() : meta.contentVersion || previousMeta?.contentVersion || uid() }
+      : meta;
+    await req(docs.put(storedMeta));
     if (blob) await req(tx.objectStore('blobs').put(blob, meta.id));
     for (const [k, objs] of initial ?? []) {
       await req(tx.objectStore('annotations').put({ objects: objs, updatedAt: Date.now() }, k));
@@ -649,6 +682,16 @@ export async function writeLessonRecords(input: {
 }): Promise<void> {
   const { meta } = input;
   await run(['docs', 'blobs', 'annotations'], 'readwrite', async (tx) => {
+    const docs = tx.objectStore('docs');
+    const previousMeta = await req(docs.get(meta.id) as IDBRequest<DocMeta | undefined>);
+    const storedMeta = meta.kind === 'pdf'
+      ? {
+        ...meta,
+        contentVersion: input.blob
+          ? uid()
+          : meta.contentVersion || previousMeta?.contentVersion || uid(),
+      }
+      : meta;
     const annStore = tx.objectStore('annotations');
     if (input.replaceExisting) {
       const range = IDBKeyRange.bound(`${meta.id}::`, `${meta.id}::\uffff`);
@@ -658,7 +701,7 @@ export async function writeLessonRecords(input: {
         await req(annStore.delete(key));
       }
     }
-    await req(tx.objectStore('docs').put(meta));
+    await req(docs.put(storedMeta));
     if (input.blob) await req(tx.objectStore('blobs').put(input.blob, meta.id));
     for (const entry of input.annotations) {
       if (!entry.key.startsWith(`${meta.id}::`)) throw new Error('مفتاح تعليقات غير صالح');

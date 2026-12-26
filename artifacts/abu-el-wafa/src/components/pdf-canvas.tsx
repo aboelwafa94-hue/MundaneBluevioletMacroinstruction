@@ -344,21 +344,24 @@ function acquire(
 export async function renderAndroidIndexedPdfPreview(input: {
   pdf: PDFDocumentProxy;
   docId: string;
+  contentVersion: string;
   pageNumber: number;
   rotation: number;
   signal: AbortSignal;
   qualityPreview?: boolean;
 }): Promise<boolean> {
-  const { pdf, docId, pageNumber, rotation, signal, qualityPreview = false } = input;
+  const { pdf, docId, contentVersion, pageNumber, rotation, signal, qualityPreview = false } = input;
   if (!isAndroidTauriRuntime() || signal.aborted || !Number.isInteger(pageNumber)
     || pageNumber < 1 || pageNumber > pdf.numPages) return false;
 
   const generation = currentPdfCacheGeneration(docId);
-  const key = previewPdfImageKey({ docId, generation, pageNumber, rotation });
   const targetMaxWidth = qualityPreview ? PDF_QUALITY_PREVIEW_MAX_WIDTH : PDF_DISK_PREVIEW_MAX_WIDTH;
+  const key = previewPdfImageKey({
+    docId, generation, contentVersion, pageNumber, rotation, previewSize: targetMaxWidth,
+  });
   const hasStoredVersion = async () => qualityPreview
-    ? !!(await readPdfQualityPreviewDiskEntry(docId, pageNumber, rotation))
-    : !!(await readPdfPreviewDiskEntry(docId, pageNumber, rotation));
+    ? !!(await readPdfQualityPreviewDiskEntry(docId, contentVersion, pageNumber, rotation))
+    : !!(await readPdfPreviewDiskEntry(docId, contentVersion, pageNumber, rotation));
   if (await hasStoredVersion()) return true;
   const cachedPreview = getCachedPdfPreview(key);
   if (cachedPreview && (!qualityPreview || cachedPreview.width >= targetMaxWidth)) {
@@ -372,6 +375,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
       context.drawImage(cachedPreview.image, 0, 0, snapshot.width, snapshot.height);
       const smallSaved = await persistPdfPreviewCanvas({
         docId,
+        contentVersion,
         pageNumber,
         rotation,
         source: snapshot,
@@ -381,6 +385,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
       if (!qualityPreview) return smallSaved;
       return await persistPdfQualityPreviewCanvas({
         docId,
+        contentVersion,
         pageNumber,
         rotation,
         source: snapshot,
@@ -393,7 +398,9 @@ export async function renderAndroidIndexedPdfPreview(input: {
     }
   }
   if (signal.aborted) return false;
-  const flightKey = pdfPreviewDiskKey(docId, pageNumber, rotation);
+  const flightKey = pdfPreviewDiskKey(
+    docId, contentVersion, pageNumber, rotation, qualityPreview ? PDF_QUALITY_PREVIEW_MAX_WIDTH : PDF_DISK_PREVIEW_MAX_WIDTH,
+  );
   if (indexedPreviewFlights.has(flightKey)) return false;
   indexedPreviewFlights.add(flightKey);
 
@@ -422,6 +429,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
         context.drawImage(cachedAfterQueue.image, 0, 0, snapshot.width, snapshot.height);
         const smallSaved = await persistPdfPreviewCanvas({
           docId,
+          contentVersion,
           pageNumber,
           rotation,
           source: snapshot,
@@ -431,6 +439,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
         if (!qualityPreview) return smallSaved;
         return await persistPdfQualityPreviewCanvas({
           docId,
+          contentVersion,
           pageNumber,
           rotation,
           source: snapshot,
@@ -507,6 +516,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
     });
     const persisted = await persistPdfPreviewCanvas({
       docId,
+      contentVersion,
       pageNumber,
       rotation,
       source: canvas,
@@ -516,6 +526,7 @@ export async function renderAndroidIndexedPdfPreview(input: {
     if (!qualityPreview) return persisted;
     return await persistPdfQualityPreviewCanvas({
       docId,
+      contentVersion,
       pageNumber,
       rotation,
       source: canvas,
@@ -544,7 +555,15 @@ export async function renderAndroidIndexedPdfPreview(input: {
 function storePreview(
   key: string,
   source: HTMLCanvasElement,
-  metadata: { docId: string; generation: string; pageNumber: number; rotation: number; baseWidth: number; baseHeight: number },
+  metadata: {
+    docId: string;
+    generation: string;
+    contentVersion: string;
+    pageNumber: number;
+    rotation: number;
+    baseWidth: number;
+    baseHeight: number;
+  },
   memoryMaxWidth?: number,
 ) {
   if (!source.width || !source.height) return;
@@ -573,6 +592,7 @@ function storePreview(
   });
   void persistPdfPreviewCanvas({
     docId: metadata.docId,
+    contentVersion: metadata.contentVersion,
     pageNumber: metadata.pageNumber,
     rotation: metadata.rotation,
     source,
@@ -590,8 +610,8 @@ registerPdfCacheInvalidator(invalidatePdfImageCache);
  * Renders one page at a bounded resolution. Re-renders are debounced, renders
  * are queued globally, stale tasks are cancelled and page resources released.
  */
-export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priority = 1, motionPreviewPriority = priority, pageJumpPreview = false, maxDpr = MAX_DPR, landscapePageCache = false, onError, onSize, onRendered, onCanvasRendered }: {
-  pdf: PDFDocumentProxy; docId: string; pageNumber: number; scale: number; rotation?: number;
+export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scale, rotation = 0, priority = 1, motionPreviewPriority = priority, pageJumpPreview = false, maxDpr = MAX_DPR, landscapePageCache = false, onError, onSize, onRendered, onCanvasRendered }: {
+  pdf: PDFDocumentProxy; docId: string; contentVersion?: string; pageNumber: number; scale: number; rotation?: number;
   priority?: number; motionPreviewPriority?: number; pageJumpPreview?: boolean; maxDpr?: number;
   landscapePageCache?: boolean;
   onError: (msg: string) => void; onSize?: (page: number, w: number, h: number) => void; onRendered?: (page: number) => void;
@@ -607,6 +627,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
   pageJumpPreviewRef.current = pageJumpPreview;
   const lastPage = useRef<number | null>(null);
   const lastDocId = useRef<string | null>(null);
+  const lastContentVersion = useRef<string | null>(null);
   const lastScale = useRef<number | null>(null);
   const lastRotation = useRef<number | null>(null);
   const lastCacheRevision = useRef(0);
@@ -688,7 +709,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       paintedRasterKeyRef.current = null;
       paintedFrameRef.current = 'empty';
     };
-  }, [androidRuntime, docId, pageNumber]);
+  }, [androidRuntime, contentVersion, docId, pageNumber]);
 
   const pageRasterPixelLimit = androidPdfRasterPixelLimit({
     androidRuntime,
@@ -708,7 +729,9 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation,
       ...(landscapePageCache ? { pixelLimit: pageRasterPixelLimit } : {}),
     });
-    const previewKey = previewPdfImageKey({ docId, generation, pageNumber, rotation });
+    const previewKey = previewPdfImageKey({
+      docId, generation, contentVersion, pageNumber, rotation, previewSize: PDF_DISK_PREVIEW_MAX_WIDTH,
+    });
     const releaseRaster = retainPdfImageCacheKey(rasterKey);
     const releasePreview = retainPdfImageCacheKey(previewKey);
     getCachedPdfRaster(rasterKey, androidRuntime);
@@ -717,7 +740,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       releaseRaster();
       releasePreview();
     };
-  }, [docId, pageNumber, priority, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision]);
+  }, [docId, contentVersion, pageNumber, priority, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision]);
 
   useEffect(() => {
     const canvases = [ref.current].filter(
@@ -1088,9 +1111,11 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       docId, generation, pageNumber, scale: rasterScale, dpr: effectiveDpr, rotation,
       ...(landscapePageCache ? { pixelLimit: pageRasterPixelLimit } : {}),
     });
-    const previewKey = previewPdfImageKey({ docId, generation, pageNumber, rotation });
+    const previewKey = previewPdfImageKey({
+      docId, generation, contentVersion, pageNumber, rotation, previewSize: PDF_DISK_PREVIEW_MAX_WIDTH,
+    });
     const canUseFullRasterCache = () => shouldUseRenderedPageCache();
-    const documentChanged = lastDocId.current !== docId;
+    const documentChanged = lastDocId.current !== docId || lastContentVersion.current !== contentVersion;
     const pageChanged = documentChanged || lastPage.current !== pageNumber;
     const scaleChanged = lastScale.current !== null && lastScale.current !== rasterScale;
     const rotationChanged = lastRotation.current !== null && lastRotation.current !== rotation;
@@ -1196,8 +1221,26 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       if (!androidRuntime || typeof createImageBitmap !== 'function') return;
       const previewReadStartedAt = performance.now();
       void (async () => {
-        const stored = await readPdfQualityPreviewDiskEntry(docId, pageNumber, rotation)
-          ?? await readPdfPreviewDiskEntry(docId, pageNumber, rotation);
+        let stored = await readPdfQualityPreviewDiskEntry(docId, contentVersion, pageNumber, rotation)
+          ?? await readPdfPreviewDiskEntry(docId, contentVersion, pageNumber, rotation);
+        if (stored) {
+          let expectedBaseSize: { width: number; height: number } | null = null;
+          try {
+            const sourcePage = await pdf.getPage(pageNumber);
+            const baseViewport = sourcePage.getViewport({ scale: 1 });
+            expectedBaseSize = { width: baseViewport.width, height: baseViewport.height };
+            sourcePage.cleanup();
+          } catch {
+            expectedBaseSize = null;
+          }
+          if (!expectedBaseSize) {
+            stored = null;
+          } else if (Math.abs(stored.entry.baseWidth - expectedBaseSize.width) > Math.max(0.75, expectedBaseSize.width * 0.001)
+            || Math.abs(stored.entry.baseHeight - expectedBaseSize.height) > Math.max(0.75, expectedBaseSize.height * 0.001)) {
+            stored = await readPdfQualityPreviewDiskEntry(docId, contentVersion, pageNumber, rotation, expectedBaseSize)
+              ?? await readPdfPreviewDiskEntry(docId, contentVersion, pageNumber, rotation, expectedBaseSize);
+          }
+        }
         if (controller.signal.aborted || currentPdfCacheGeneration(docId) !== generation) return;
         recordAndroidPdfPageRenderEvent({
           pageNumber,
@@ -1301,6 +1344,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
     paintPlaceholder();
     lastPage.current = pageNumber;
     lastDocId.current = docId;
+    lastContentVersion.current = contentVersion;
     lastScale.current = rasterScale;
     lastRotation.current = rotation;
     lastCacheRevision.current = cacheRevision;
@@ -1573,12 +1617,15 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         onRenderedRef.current?.(pageNumber);
         if (!getCachedPdfPreview(previewKey)) {
           try {
-            storePreview(previewKey, renderCanvas, { docId, generation, pageNumber, rotation, baseWidth, baseHeight });
+            storePreview(previewKey, renderCanvas, {
+              docId, generation, contentVersion, pageNumber, rotation, baseWidth, baseHeight,
+            });
           } catch { /* Preview only. */ }
         }
         if (androidDiagnosticsEnabled) {
           void persistPdfQualityPreviewCanvas({
             docId,
+            contentVersion,
             pageNumber,
             rotation,
             source: renderCanvas,
@@ -1793,6 +1840,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
         storePreview(previewKey, small, {
           docId,
           generation,
+          contentVersion,
           pageNumber,
           rotation,
           baseWidth: base.width,
@@ -1895,7 +1943,7 @@ export function PdfCanvas({ pdf, docId, pageNumber, scale, rotation = 0, priorit
       cancelOwnedPageEffect();
       window.clearTimeout(timer);
     };
-  }, [pdf, docId, pageNumber, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision, renderRetry]);
+  }, [pdf, docId, contentVersion, pageNumber, rasterScale, maxDpr, rotation, landscapePageCache, pageRasterPixelLimit, cacheRevision, renderRetry]);
 
   useEffect(() => {
     if (pageJumpPreview) pageJumpPreviewRequestRef.current?.();

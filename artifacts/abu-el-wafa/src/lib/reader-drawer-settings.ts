@@ -1,5 +1,6 @@
 export const READER_DRAWER_CATALOG = {
   leftQuick: [
+    { id: 'page-turning', labelAr: 'تقليب الصفحات', labelEn: 'Page turning' },
     { id: 'whiteboard', labelAr: 'السبورة البيضاء', labelEn: 'Whiteboard' },
     { id: 'mini-whiteboard', labelAr: 'السبورة المصغرة', labelEn: 'Mini Whiteboard' },
     { id: 'calculator', labelAr: 'الآلة الحاسبة', labelEn: 'Calculator' },
@@ -117,8 +118,16 @@ function normalizeSection<Section extends ReaderDrawerSectionId>(
 
 export function normalizeReaderDrawerSettings(raw: unknown): ReaderDrawerSettings {
   const value = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const leftQuick = normalizeSection('leftQuick', value.leftQuick);
+  const savedLeftQuick = value.leftQuick && typeof value.leftQuick === 'object'
+    ? value.leftQuick as Record<string, unknown>
+    : {};
+  const savedLeftQuickOrder = Array.isArray(savedLeftQuick.order) ? savedLeftQuick.order : [];
+  if (!savedLeftQuickOrder.includes('page-turning')) {
+    leftQuick.order = ['page-turning', ...leftQuick.order.filter((item) => item !== 'page-turning')];
+  }
   return {
-    leftQuick: normalizeSection('leftQuick', value.leftQuick),
+    leftQuick,
     leftFull: normalizeSection('leftFull', value.leftFull),
     rightZoom: normalizeSection('rightZoom', value.rightZoom),
     rightRotation: normalizeSection('rightRotation', value.rightRotation),

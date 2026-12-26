@@ -268,15 +268,18 @@ export function fullPdfImageKey(input: {
 export function previewPdfImageKey(input: {
   docId: string;
   generation: string;
+  contentVersion?: string;
   pageNumber: number;
   rotation: number;
+  previewSize?: number;
 }): string {
   return JSON.stringify([
     'preview',
     input.docId,
-    input.generation,
+    input.contentVersion ?? input.generation,
     input.pageNumber,
     Math.round((((input.rotation % 360) + 360) % 360) * 1000),
+    Math.max(1, Math.floor(input.previewSize ?? 160)),
   ]);
 }
 
