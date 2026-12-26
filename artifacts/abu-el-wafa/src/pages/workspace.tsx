@@ -4644,7 +4644,7 @@ function Workspace({
       setPdfRenderHold(true, fastScroll);
       scrollMotionRenderHoldRef.current = true;
       adaptivePrefetchAheadRef.current = 0;
-      setScrollPad(androidMotionRenderPadding(continuousPdfMotionRef.current));
+      setScrollPad(androidMotionRenderPadding(continuousPdfMotionRef.current, scrollDirectionRef.current));
     }
 
     // Scroll silence during a slow finger drag must not resume PDF.js work
@@ -7012,7 +7012,7 @@ function Workspace({
       const adaptivePdfWindow = layer === 'page' && meta?.kind === 'pdf';
       const nextPad = adaptivePdfWindow
         ? scrollMotionRenderHoldRef.current
-          ? androidMotionRenderPadding(continuousPdfMotionRef.current)
+          ? androidMotionRenderPadding(continuousPdfMotionRef.current, scrollDirectionRef.current)
           : expandedPdfPageWindowRef.current
             ? fitModeRenderPadding(
               true,
@@ -10764,7 +10764,7 @@ function Workspace({
         isContinuousPdf,
       );
     const slotMotionPreviewPriority = isContinuousPdf
-      ? pdfPageMotionPreviewPriority(n, page, pageIsVisible)
+      ? pdfPageMotionPreviewPriority(n, page, pageIsVisible, scrollDirectionRef.current)
       : slotRenderPriority;
     const k = annotationKeyFor(layer, n);
     const live = inBookMode ? bookWindow.pageNumbers.includes(n) : i >= rf && i <= rl;
@@ -12500,7 +12500,7 @@ function Workspace({
                     isContinuousPdf,
                   );
                 const slotMotionPreviewPriority = isContinuousPdf
-                  ? pdfPageMotionPreviewPriority(n, page, pageIsVisible)
+                  ? pdfPageMotionPreviewPriority(n, page, pageIsVisible, scrollDirectionRef.current)
                   : slotRenderPriority;
                 const k = annotationKeyFor(layer, n);
                 const live = i >= rf && i <= rl;

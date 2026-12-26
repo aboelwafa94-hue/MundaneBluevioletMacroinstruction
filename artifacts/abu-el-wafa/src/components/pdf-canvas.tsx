@@ -1214,6 +1214,12 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       await onSizeRef.current?.(pageNumber, width, height, { waitForLayout: true, signal });
       return !signal.aborted;
     };
+    const waitForCachedRasterGeometry = async (width: number, height: number, signal: AbortSignal) => {
+      // A cache hit was rendered only after its PDF geometry was measured. Reuse
+      // it during scrolling without waiting on DOM measurement or relayout.
+      if (isAppScrollRenderHeld() && !isAppPinchZoomActive()) return !signal.aborted;
+      return waitForPageSize(width, height, signal);
+    };
     const canUseFullRasterCache = () => shouldUseRenderedPageCache();
     const documentChanged = lastDocId.current !== docId || lastContentVersion.current !== contentVersion;
     const pageChanged = documentChanged || lastPage.current !== pageNumber;
@@ -1259,7 +1265,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         ? getCachedPdfRaster(key, true)
         : undefined;
       if (cached) {
-        if (!await waitForPageSize(cached.baseWidth, cached.baseHeight, controller.signal)) return;
+        if (!await waitForCachedRasterGeometry(cached.baseWidth, cached.baseHeight, controller.signal)) return;
         if (!isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) {
           canvas.width = cached.width;
           canvas.height = cached.height;
@@ -1539,7 +1545,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           const cached = getCachedPdfRaster(key, true);
           const canvas = ref.current;
           if (!cached || !canvas) return false;
-          if (!await waitForPageSize(cached.baseWidth, cached.baseHeight, controller.signal)) return false;
+          if (!await waitForCachedRasterGeometry(cached.baseWidth, cached.baseHeight, controller.signal)) return false;
           if (isFastScrollPreviewOnlyActive(androidDiagnosticsEnabled)) return false;
           const alreadyPainted = androidDiagnosticsEnabled
             && paintedRasterKeyRef.current === key

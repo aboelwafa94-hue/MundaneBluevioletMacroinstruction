@@ -3,7 +3,7 @@ export interface RenderWindowPadding { back: number; fwd: number }
 
 export const BASE_RENDER_PADDING = 1;
 export const MAX_RENDER_AHEAD = 5;
-export const ANDROID_MOTION_PREVIEW_PADDING: RenderWindowPadding = { back: 1, fwd: 1 };
+export const ANDROID_MOTION_PREVIEW_PADDING: RenderWindowPadding = { back: 1, fwd: 2 };
 /** Match the 160px Android preview budget so page changes do less work during a fling. */
 export const ANDROID_MOTION_PREVIEW_MAX_WIDTH = 160;
 export const ANDROID_MOTION_PREVIEW_MAX_PIXELS = 65_536;
@@ -55,9 +55,15 @@ export function isFastScrollSample(
 /** No neighbor pages rendered: only the visible range mounts. */
 export const NO_RENDER_PADDING: RenderWindowPadding = { back: 0, fwd: 0 };
 
-/** Keep the continuous Android preview window stable throughout active motion. */
-export function androidMotionRenderPadding(continuousPdfMotion: boolean): RenderWindowPadding {
-  return continuousPdfMotion ? ANDROID_MOTION_PREVIEW_PADDING : NO_RENDER_PADDING;
+/** Keep one page behind and two pages ahead ready in the current motion direction. */
+export function androidMotionRenderPadding(
+  continuousPdfMotion: boolean,
+  direction = 1,
+): RenderWindowPadding {
+  if (!continuousPdfMotion) return NO_RENDER_PADDING;
+  return direction < 0
+    ? { back: ANDROID_MOTION_PREVIEW_PADDING.fwd, fwd: ANDROID_MOTION_PREVIEW_PADDING.back }
+    : ANDROID_MOTION_PREVIEW_PADDING;
 }
 
 /** Bounded raster scale for visible Android pages while finger/fling motion is active. */
@@ -114,14 +120,19 @@ export function fitModePageRenderPriority(
   return distanceAhead > 0 && distanceAhead <= safeAhead ? 1 : 2;
 }
 
-/** During fast scroll, preview only the active page and pages actually visible. */
+/** Prioritize the current page, two pages ahead, and one page behind during motion. */
 export function pdfPageMotionPreviewPriority(
   pageNumber: number,
   currentPage: number,
   isVisible: boolean,
+  direction = 1,
 ): number {
   if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
   if (pageNumber === currentPage) return 0;
+  const signedDistance = (pageNumber - currentPage) * (direction < 0 ? -1 : 1);
+  if (signedDistance === 1) return 0.25;
+  if (signedDistance === 2) return 0.5;
+  if (signedDistance === -1) return 0.75;
   if (isVisible) return 1;
   return 2;
 }

@@ -4,6 +4,7 @@ import { isAndroidTauriRuntime } from './pdf-runtime-diagnostics';
 export const PDF_DISK_PREVIEW_MAX_WIDTH = 160;
 export const PDF_PREVIEW_DISK_BUDGET_BYTES = 9 * 1024 * 1024 * 1024;
 
+const LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH = 240;
 const PREVIEW_ROOT = 'pdf-page-previews';
 const MANIFEST_PATH = `${PREVIEW_ROOT}/manifest.json`;
 const PREVIEW_FORMAT_VERSION = 2;
@@ -241,7 +242,8 @@ export async function listPersistentPdfPreviewPages(
     const entries = current.entries
       .filter((entry) => entry.docId === docId
         && entry.contentVersion === contentVersion
-        && (entry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH) === PDF_DISK_PREVIEW_MAX_WIDTH
+        && [PDF_DISK_PREVIEW_MAX_WIDTH, LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH]
+          .includes(entry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH)
         && entry.pageNumber <= pageCount
         && normalizedRotation(entry.rotation) === normalizedRotation(rotationForPage(entry.pageNumber)));
     const pages = new Set<number>();
@@ -283,15 +285,21 @@ export async function readPdfPreviewDiskEntry(
       && candidate.pageNumber === pageNumber
       && (candidate.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH) === PDF_DISK_PREVIEW_MAX_WIDTH
       && normalizedRotation(candidate.rotation) === normalizedRotation(rotation));
-    if (!entry) {
+    const fallbackEntry = entry ?? current.entries.find((candidate) => candidate.docId === docId
+      && candidate.contentVersion === contentVersion
+      && candidate.pageNumber === pageNumber
+      && (candidate.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH) === LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH
+      && normalizedRotation(candidate.rotation) === normalizedRotation(rotation));
+    if (!fallbackEntry) {
       if (migratedLegacyEntries) await saveManifest(fs, current);
       return null;
     }
-    if (entry.width > PDF_DISK_PREVIEW_MAX_WIDTH
-      || (expectedBaseSize && (!dimensionsMatch(entry.baseWidth, expectedBaseSize.width)
-        || !dimensionsMatch(entry.baseHeight, expectedBaseSize.height)))) {
-      await removeEntryFile(fs, entry);
-      current.entries = current.entries.filter((candidate) => candidate !== entry);
+    const storedPreviewSize = fallbackEntry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH;
+    if (fallbackEntry.width > storedPreviewSize
+      || (expectedBaseSize && (!dimensionsMatch(fallbackEntry.baseWidth, expectedBaseSize.width)
+        || !dimensionsMatch(fallbackEntry.baseHeight, expectedBaseSize.height)))) {
+      await removeEntryFile(fs, fallbackEntry);
+      current.entries = current.entries.filter((candidate) => candidate !== fallbackEntry);
       await saveManifest(fs, current);
       return null;
     }
@@ -299,15 +307,14 @@ export async function readPdfPreviewDiskEntry(
       const bytes = await fs.readFile(previewPath(docId, pageNumber, rotation), {
         baseDir: fs.BaseDirectory.AppLocalData,
       });
-      entry.lastUsedAt = Date.now();
-      entry.contentVersion = contentVersion;
-      entry.previewSize = PDF_DISK_PREVIEW_MAX_WIDTH;
+      fallbackEntry.lastUsedAt = Date.now();
+      fallbackEntry.contentVersion = contentVersion;
       scheduleManifestFlush();
       const copy = new Uint8Array(bytes.byteLength);
       copy.set(bytes);
-      return { entry: { ...entry }, blob: new Blob([copy.buffer as ArrayBuffer], { type: entry.mimeType }) };
+      return { entry: { ...fallbackEntry }, blob: new Blob([copy.buffer as ArrayBuffer], { type: fallbackEntry.mimeType }) };
     } catch {
-      current.entries = current.entries.filter((candidate) => candidate !== entry);
+      current.entries = current.entries.filter((candidate) => candidate !== fallbackEntry);
       manifestDirty = true;
       void serialized(async () => {
         const currentFs = await getFs();
@@ -376,8 +383,7 @@ export async function writePdfPreviewDiskEntry(input: {
     current.entries = current.entries.filter((candidate) => candidate !== previous
       && !(candidate.docId === input.docId
         && candidate.pageNumber === input.pageNumber
-        && normalizedRotation(candidate.rotation) === normalizedRotation(input.rotation)
-        && (candidate.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH) === previewSize));
+        && normalizedRotation(candidate.rotation) === normalizedRotation(input.rotation)));
     current.entries.push(entry);
     await trimDiskCache(fs, current, key);
     await saveManifest(fs, current);
