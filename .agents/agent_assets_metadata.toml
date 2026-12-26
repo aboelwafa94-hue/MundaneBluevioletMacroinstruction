@@ -490,3 +490,17 @@ mtime_ms = 1798144979321
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/b3a9f7db-9858-479b-aa58-0ceb35694df7/ebfbd99c-6365-4c0b-be32-e0e073b508fb"
 storage_version_token = "1798145000472014"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "PVf463wyjVDLFi4la0Yoh"
+uri = "file://generated-artifacts/github/android-apk-26.zip"
+type = "unspecified"
+title = "Android APK from GitHub — R26"
+description = "GitHub-built arm64 debug APK for Abu El Wafa Studio. Extract the APK from this ZIP before installing; Android may not install it over a differently signed copy."
+logical_id = "321e8b09-546c-4421-8964-422675a2a532"
+content_hash = "sha256:0734b7faadcff94a274488739318b6d6922ec9abe64c5a2f3ba65ae32f4315f7"
+size = 84886413
+mtime_ms = 1798309621340
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/321e8b09-546c-4421-8964-422675a2a532/5914efa3-e816-41f1-b853-255ae5e3bd9b"
+storage_version_token = "1798309645867682"
+content_type = "application/octet-stream"
