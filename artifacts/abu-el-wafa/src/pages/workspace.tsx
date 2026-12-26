@@ -675,12 +675,13 @@ const normalizeMainToolbarItems = (value: unknown): MainToolbarItem[] => {
   );
 };
 
-function WorkspaceToolbarPortal({ host, enabled, children }: {
+function WorkspaceToolbarPortal({ host, enabled, renderInline = true, children }: {
   host: HTMLElement | null;
   enabled: boolean;
+  renderInline?: boolean;
   children: ReactNode;
 }) {
-  if (!enabled) return <>{children}</>;
+  if (!enabled) return renderInline ? <>{children}</> : null;
   return host ? createPortal(children, host) : null;
 }
 
@@ -814,6 +815,7 @@ export default function WorkspaceRoute() {
     setShowCircuitLabShortcut(false);
   };
   const [floatingToolbarHost, setFloatingToolbarHost] = useState<HTMLDivElement | null>(null);
+  const [sharedFloatingMainToolbarHost, setSharedFloatingMainToolbarHost] = useState<HTMLDivElement | null>(null);
   const [sharedWhiteboardPane, setSharedWhiteboardPane] = useState<WorkspacePane | null>(null);
   const [fileDrawerSettings, setFileDrawerSettings] = useState<WorkspaceFileDrawerSettings>(() =>
     normalizeWorkspaceFileDrawerSettings(readJSON(WORKSPACE_FILE_DRAWER_SETTINGS_KEY, DEFAULT_WORKSPACE_FILE_DRAWER_SETTINGS)));
@@ -2315,6 +2317,10 @@ export default function WorkspaceRoute() {
     setFloatingFitRevisions((current) => ({ ...current, [windowId]: (current[windowId] ?? 0) + 1 }));
   };
 
+  const visibleFloatingWindows = layout.floatingWindows.filter((item) => !item.hidden);
+  const floatingMainToolbarOwnerId = visibleFloatingWindows.find((item) => item.id === layout.activeFloatingWindowId)?.id
+    ?? [...visibleFloatingWindows].sort((a, b) => b.zIndex - a.zIndex)[0]?.id
+    ?? null;
   const renderPane = (
     docId: string | null,
     pane: WorkspacePane,
@@ -2341,6 +2347,11 @@ export default function WorkspaceRoute() {
     const reloadFromSecondary = pane === 'primary' && layout.primaryViewSource === 'secondary';
     const paneKey = `${instanceId}-${docId}${reloadFromSecondary ? '-from-secondary' : ''}`;
     const hiddenFloatingWindows = layout.floatingWindows.some((item) => item.hidden);
+    const floatingMainToolbarOwner = layout.mode === 'floating' && (
+      isFloatingWindow
+        ? floatingWindow.id === floatingMainToolbarOwnerId
+        : floatingMainToolbarOwnerId === null
+    );
     return <div key={paneKey} data-testid={`workspace-pane-${instanceId}`}
       data-workspace-board-overlay={isSharedWhiteboardPane ? 'true' : undefined}
       className={cn('h-full min-h-0 min-w-0 overflow-hidden', isSharedWhiteboardPane ? 'fixed inset-0 z-[50] bg-background' : 'relative')}
@@ -2364,6 +2375,9 @@ export default function WorkspaceRoute() {
         isFullscreen={isFullscreen}
         toolbarPortalHost={floatingToolbarHost}
         toolbarPortalEnabled={layout.mode !== 'single' && (!isFloatingWindow || layout.activeFloatingWindowId === floatingWindow.id)}
+        mainToolbarPortalHost={sharedFloatingMainToolbarHost}
+        mainToolbarPortalEnabled={floatingMainToolbarOwner}
+        hideMainToolbarInline={layout.mode === 'floating'}
         sharedPaneLayout={!isFloatingWindow && (layout.mode === 'split' || layout.mode === 'compare')}
         edgeHandleAvoidance={{
           left: !isSharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && fileDrawerSettings.leftAction !== 'none',
@@ -2747,6 +2761,8 @@ export default function WorkspaceRoute() {
         onEnd={endEdgeGesture}
         onHandleClick={onEdgeHandleClick}
       />
+      <div ref={setSharedFloatingMainToolbarHost} data-testid="workspace-shared-floating-main-toolbar-host"
+        className="pointer-events-none absolute inset-x-0 top-0 z-[900]" />
       {!sharedWhiteboardPane && isFullscreen && layout.mode === 'floating'
         && layout.floatingWindows.some((item) => item.hidden) && (
           <div data-testid="fullscreen-floating-actions" className="pointer-events-auto absolute right-3 top-3 z-[90] flex max-w-[80%] items-center gap-2 overflow-x-auto">
@@ -3036,7 +3052,8 @@ function Workspace({
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
   readerDrawerSettings, onReaderDrawerSettingsChange,
   onOpenScientificLibrary, onRegisterFlush,
-  toolbarPortalHost, toolbarPortalEnabled, sharedPaneLayout, edgeHandleAvoidance, onWorkspaceWhiteboardChange, sharedWhiteboardId, sharedWhiteboardDocuments,
+  toolbarPortalHost, toolbarPortalEnabled, mainToolbarPortalHost, mainToolbarPortalEnabled, hideMainToolbarInline,
+  sharedPaneLayout, edgeHandleAvoidance, onWorkspaceWhiteboardChange, sharedWhiteboardId, sharedWhiteboardDocuments,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
   isFullscreen: boolean;
@@ -3065,7 +3082,9 @@ function Workspace({
   onReaderDrawerSettingsChange(settings: ReaderDrawerSettings): void;
   onOpenScientificLibrary(): Promise<void>;
   onRegisterFlush?: (pane: WorkspacePane, flush: (() => Promise<void>) | null) => void;
-  toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean; sharedPaneLayout: boolean;
+  toolbarPortalHost: HTMLElement | null; toolbarPortalEnabled: boolean;
+  mainToolbarPortalHost: HTMLElement | null; mainToolbarPortalEnabled: boolean; hideMainToolbarInline: boolean;
+  sharedPaneLayout: boolean;
 }) {
   const [workspaceLocation, navigate] = useLocation();
   const [assistantMinimized, setAssistantMinimized] = useState(false);
@@ -11486,7 +11505,10 @@ function Workspace({
         }}
       />
       {/* Header */}
-      {!isFs && !sharedPaneLayout && <header ref={mainToolbarRef} data-testid="main-document-toolbar"
+      {!isFs && !sharedPaneLayout && (
+        <WorkspaceToolbarPortal host={mainToolbarPortalHost} enabled={mainToolbarPortalEnabled} renderInline={!hideMainToolbarInline}>
+        <>
+        <header ref={mainToolbarRef} data-testid="main-document-toolbar"
         data-main-toolbar-expanded={mainToolbarExpanded ? 'true' : 'false'}
         data-file-tools-drawer={mainToolbarToggleAvailable ? 'true' : undefined}
         data-file-tools-stage={mainToolbarToggleAvailable ? mainToolbarDrawerStage : undefined}
@@ -11496,7 +11518,7 @@ function Workspace({
           top: fileToolsToggleTop,
           left: 'env(safe-area-inset-left, 0px)',
         } as CSSProperties : undefined}
-        className="main-document-toolbar theme-chrome z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
+        className="main-document-toolbar theme-chrome pointer-events-auto z-50 flex h-12 shrink-0 items-center gap-1 overflow-hidden border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:gap-1.5 sm:px-3">
         <div id="main-toolbar-controls" className="contents">
         {visibleMainToolbarItems.includes('library') && <div style={{ order: visibleMainToolbarItems.indexOf('library') + 1 }} className="shrink-0"><IconBtn testId="button-back" label={t('العودة إلى المكتبة', 'Back to library')} onClick={back}><ArrowRight className="size-4" /></IconBtn></div>}
         <div style={{ order: 0 }} className="main-toolbar-document-info flex min-w-0 flex-[1_1_180px] items-center gap-2 border-e border-border/80 pe-2 sm:pe-3">
@@ -11656,7 +11678,7 @@ function Workspace({
           />
         </div>
         </div>
-      </header>}
+        </header>
       {mainToolbarToggleAvailable && <button type="button" data-testid="button-toggle-main-toolbar"
         data-file-tools-stage={mainToolbarDrawerStage}
         aria-controls="main-toolbar-controls" aria-expanded={mainToolbarDrawerStage > 0}
@@ -11721,13 +11743,16 @@ function Workspace({
         }}
         style={{ top: fileToolsToggleTop + 2, left: 'env(safe-area-inset-left, 0px)' }}
         className={cn(
-          'fixed z-[80] grid size-11 place-items-center text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'pointer-events-auto fixed z-[80] grid size-11 place-items-center text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           mainToolbarDrawerStage > 0
             ? 'rounded-none border-0 bg-transparent shadow-none hover:bg-transparent'
             : 'rounded-r-full rounded-l-none border border-l-0 border-[hsl(var(--petrol)/0.65)] bg-background/95 shadow-md hover:bg-secondary',
         )}>
         {mainToolbarDrawerStage === 2 ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}
       </button>}
+        </>
+        </WorkspaceToolbarPortal>
+      )}
       <MainToolbarCustomizer
         open={mainToolbarCustomizeOpen}
         onOpenChange={setMainToolbarCustomizeOpen}

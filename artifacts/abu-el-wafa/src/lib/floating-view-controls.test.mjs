@@ -46,7 +46,7 @@ test('moving view controls hides duplicate controls while preserving the workspa
   assert.match(workspace, /data-testid="button-workspace-fullscreen-toggle"/);
   assert.doesNotMatch(workspace, /\{!isFs && shortcutOwner && !hidePinnedFullscreenExit && fullscreenToggleButton\}/);
   assert.match(workspace, /data-testid="button-fullscreen-toggle-pinned"/);
-  assert.match(workspace, /zoomLabel=\{zoomLabel\}[\s\S]*?onFitWidth=\{\(\) => applyFitMode\('width'\)\}/);
+  assert.match(workspace, /zoomLabel=\{zoomLabel\}[\s\S]*?onFitWidth=\{toolbarEvents\.onFitWidth\}/);
 });
 
 test('expanded Floating Bar actions replace duplicate normal toolbar controls', () => {
@@ -55,10 +55,18 @@ test('expanded Floating Bar actions replace duplicate normal toolbar controls', 
   assert.match(workspace, /!floatingBarContainsMainAction\(item\)/);
   assert.match(workspace, /!floatingBarContainsTeacherTools/);
   assert.match(workspace, /!floatingBarContainsRuler/);
-  assert.match(workspace, /\{!isFs && !sharedPaneLayout && <header[^>]*data-testid="main-document-toolbar"/);
+  assert.match(workspace, /WorkspaceToolbarPortal host=\{mainToolbarPortalHost\} enabled=\{mainToolbarPortalEnabled\} renderInline=\{!hideMainToolbarInline\}>\s*<>[\s\S]*?data-testid="main-document-toolbar"/);
   assert.match(workspace, /ref=\{workspaceTabsRef\}[\s\S]*overflow-x-auto[\s\S]*touch-pan-x/);
   assert.match(workspace, /selectedTab\?\.scrollIntoView\(\{ block: 'nearest', inline: 'nearest', behavior: 'smooth' \}\)/);
   assert.match(workspace, /event\.currentTarget\.scrollBy\(\{ left: event\.deltaY \* direction, behavior: 'auto' \}\)/);
+});
+
+test('floating windows share one fixed main toolbar owned by the active visible file', () => {
+  assert.match(workspace, /const floatingMainToolbarOwnerId = visibleFloatingWindows\.find\(\(item\) => item\.id === layout\.activeFloatingWindowId\)\?\.id/);
+  assert.match(workspace, /mainToolbarPortalEnabled=\{floatingMainToolbarOwner\}/);
+  assert.match(workspace, /hideMainToolbarInline=\{layout\.mode === 'floating'\}/);
+  assert.match(workspace, /data-testid="workspace-shared-floating-main-toolbar-host"/);
+  assert.match(workspace, /mainToolbarPortalEnabled, hideMainToolbarInline/);
 });
 
 test('settings expose the view-control group for adding and reordering', () => {
