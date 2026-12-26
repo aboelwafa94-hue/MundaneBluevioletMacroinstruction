@@ -35,10 +35,14 @@ import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
 import { ANDROID_PDF_CACHE_MAX_BYTES } from '@/lib/pdf-memory-budget';
 import {
   isAndroidTauriRuntime, noteAndroidPdfFullQualityReady, recordAndroidPdfPageRenderEvent,
-  recordAndroidPdfFastScrollDrawImage, recordPdfRenderFailure, type AndroidPdfPageCancellationReason,
+  isAndroidPdfFrameTraceCaptureArmed, recordAndroidPdfFastScrollDrawImage,
+  recordAndroidPdfFrameWork, recordPdfRenderFailure, type AndroidPdfPageCancellationReason,
 } from '@/lib/pdf-runtime-diagnostics';
 import { recordPdfRenderDuration } from '@/lib/pdf-render-pressure';
 import { joinPdfRenderFlight, type PdfRenderFlight } from '@/lib/pdf-render-inflight';
+import {
+  ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY, readAndroidFastScrollPreviewOnlyExperiment,
+} from '@/lib/pdf-motion-experiment';
 import {
   schedulePdfRenderContinuation, shouldPauseFastScrollExperimentRaster, shouldPausePdfRender,
   shouldPreemptPdfRenderForVisiblePage, shouldThrottleSettledFullRasterStart,
@@ -67,16 +71,9 @@ const MAX_CONCURRENT = typeof window !== 'undefined' && isAndroidTauriRuntime() 
 // Full rasters and small previews share one memory-aware LRU budget.
 const THUMB_MAX_WIDTH = 320;
 const PIXEL_DIAGNOSTIC_SIZE = 48;
-/** Set this local key to "1" and reload to run the reversible Android trial. */
-export const ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY = 'aew:android-fast-scroll-preview-only';
-const ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT = (() => {
-  try {
-    return typeof window !== 'undefined'
-      && window.localStorage.getItem(ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY) === '1';
-  } catch {
-    return false;
-  }
-})();
+/** Set the local experiment flag and reload to run the reversible Android trial. */
+export { ANDROID_FAST_SCROLL_PREVIEW_ONLY_KEY };
+const ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT = readAndroidFastScrollPreviewOnlyExperiment();
 let settledFullRasterStartFramePending = false;
 
 export function isAndroidFastScrollPreviewOnlyExperimentEnabled() {
@@ -100,13 +97,18 @@ function drawVisiblePdfImage(
   dWidth?: number,
   dHeight?: number,
 ) {
-  const measure = isAndroidTauriRuntime() && isAppFastScrollActive();
-  const startedAt = measure ? performance.now() : 0;
+  const traceMeasure = isAndroidTauriRuntime() && isAndroidPdfFrameTraceCaptureArmed();
+  const fastMeasure = isAndroidTauriRuntime() && isAppFastScrollActive();
+  const startedAt = traceMeasure || fastMeasure ? performance.now() : 0;
   try {
     if (dWidth != null && dHeight != null) context.drawImage(source, dx, dy, dWidth, dHeight);
     else context.drawImage(source, dx, dy);
   } finally {
-    if (measure) recordAndroidPdfFastScrollDrawImage(performance.now() - startedAt);
+    if (traceMeasure || fastMeasure) {
+      const durationMs = performance.now() - startedAt;
+      if (traceMeasure) recordAndroidPdfFrameWork('draw-image', durationMs);
+      if (fastMeasure) recordAndroidPdfFastScrollDrawImage(durationMs);
+    }
   }
 }
 

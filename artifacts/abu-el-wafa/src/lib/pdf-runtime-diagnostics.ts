@@ -1,15 +1,305 @@
 import type { FrameTimingByQuality } from './frame-timing';
 import type { PdfDiagnostics } from './pdf-performance';
 import type { PerformanceSettings } from './performance-settings';
+import { isAppScrollRenderHeld } from './app-render-holds';
 
 export const PDF_RUNTIME_DIAGNOSTICS_KEY = 'aew:pdf-runtime-diagnostics';
 export const ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY = 'aew:android-pdf-page-render-diagnostics';
 export const ANDROID_PDF_CANVAS_BOUNDS_DIAGNOSTICS_KEY = 'aew:android-pdf-canvas-bounds-diagnostics';
+export const ANDROID_PDF_MOTION_FRAME_TRACES_KEY = 'aew:android-pdf-motion-frame-traces';
 const CHANGE_EVENT = 'aew:pdf-runtime-diagnostics-changed';
+const FRAME_TRACE_CAPTURE_EVENT = 'aew:android-pdf-motion-frame-trace-capture-changed';
 const MAX_EVENTS = 12;
 const MAX_ANDROID_PAGE_RENDER_EVENTS = 120;
 const MAX_ANDROID_PDF_CANVAS_BOUNDS_SAMPLES = 60;
 const ANDROID_PAGE_RENDER_FLUSH_DELAY_MS = 180;
+const MAX_ANDROID_PDF_MOTION_FRAME_TRACES = 2;
+const MAX_ANDROID_PDF_MOTION_FRAME_SAMPLES = 3_000;
+const ANDROID_PDF_MOTION_FRAME_IDLE_MS = 140;
+
+export type AndroidPdfMotionFrameWorkKind =
+  | 'touch-pan'
+  | 'fling-measure'
+  | 'scroll-measure'
+  | 'range-sync'
+  | 'draw-image'
+  | 'pdfjs-continuation';
+
+export interface AndroidPdfMotionFrameWorkMetric {
+  count: number;
+  totalMs: number;
+  maxMs: number;
+}
+
+export interface AndroidPdfMotionFrameQueueSnapshot {
+  activeSlots: number;
+  activeFull: number;
+  activePreview: number;
+  activeTiles: number;
+  queuedFull: number;
+  queuedPreview: number;
+  queuedTiles: number;
+}
+
+export interface AndroidPdfMotionFrameSample {
+  elapsedMs: number;
+  dtMs: number;
+  scrollTop: number;
+  deltaScrollTop: number;
+  scrollLeft: number;
+  deltaScrollLeft: number;
+  motionSource: 'finger-drag' | 'js-fling' | 'other-scroll';
+  touchActive: boolean;
+  dragHeld: boolean;
+  flingHeld: boolean;
+  fastScroll: boolean;
+  scrollHeld: boolean;
+  previewOnlyExperiment: boolean;
+  queue: AndroidPdfMotionFrameQueueSnapshot;
+  work: Partial<Record<AndroidPdfMotionFrameWorkKind, AndroidPdfMotionFrameWorkMetric>>;
+}
+
+export interface AndroidPdfMotionFrameTrace {
+  startedAt: string;
+  durationMs: number;
+  sampleCount: number;
+  truncated: boolean;
+  samples: AndroidPdfMotionFrameSample[];
+}
+
+interface ActiveAndroidPdfMotionFrameTrace {
+  startedAt: string;
+  startedAtMonotonicMs: number;
+  lastSampleAtMonotonicMs: number;
+  samples: AndroidPdfMotionFrameSample[];
+  truncated: boolean;
+}
+
+let androidPdfMotionFrameTraceArmed = false;
+let activeAndroidPdfMotionFrameTrace: ActiveAndroidPdfMotionFrameTrace | null = null;
+let androidPdfFrameTraceFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let androidPdfFrameWorkSinceSample: Partial<Record<AndroidPdfMotionFrameWorkKind, AndroidPdfMotionFrameWorkMetric>> = {};
+
+const ANDROID_PDF_FRAME_WORK_KINDS: AndroidPdfMotionFrameWorkKind[] = [
+  'touch-pan', 'fling-measure', 'scroll-measure', 'range-sync', 'draw-image', 'pdfjs-continuation',
+];
+
+function dispatchAndroidPdfFrameTraceChange() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(FRAME_TRACE_CAPTURE_EVENT));
+  window.dispatchEvent(new Event(CHANGE_EVENT));
+}
+
+function finiteNonNegative(value: unknown, maximum = 1_000_000) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(maximum, Math.max(0, value))
+    : 0;
+}
+
+function normalizedAndroidPdfMotionFrameSample(value: unknown): AndroidPdfMotionFrameSample | null {
+  if (!value || typeof value !== 'object') return null;
+  const sample = value as Partial<AndroidPdfMotionFrameSample>;
+  if (sample.motionSource !== 'finger-drag' && sample.motionSource !== 'js-fling' && sample.motionSource !== 'other-scroll') return null;
+  const bool = (item: unknown) => item === true;
+  const queueValue = sample.queue && typeof sample.queue === 'object' ? sample.queue : {} as AndroidPdfMotionFrameQueueSnapshot;
+  const queue: AndroidPdfMotionFrameQueueSnapshot = {
+    activeSlots: finiteNonNegative(queueValue.activeSlots, 100),
+    activeFull: finiteNonNegative(queueValue.activeFull, 100),
+    activePreview: finiteNonNegative(queueValue.activePreview, 100),
+    activeTiles: finiteNonNegative(queueValue.activeTiles, 100),
+    queuedFull: finiteNonNegative(queueValue.queuedFull, 10_000),
+    queuedPreview: finiteNonNegative(queueValue.queuedPreview, 10_000),
+    queuedTiles: finiteNonNegative(queueValue.queuedTiles, 10_000),
+  };
+  const work: AndroidPdfMotionFrameSample['work'] = {};
+  if (sample.work && typeof sample.work === 'object') {
+    for (const kind of ANDROID_PDF_FRAME_WORK_KINDS) {
+      const metric = sample.work[kind];
+      if (!metric || typeof metric !== 'object') continue;
+      work[kind] = {
+        count: finiteNonNegative(metric.count, 100_000),
+        totalMs: finiteNonNegative(metric.totalMs, 1_000_000),
+        maxMs: finiteNonNegative(metric.maxMs, 1_000_000),
+      };
+    }
+  }
+  return {
+    elapsedMs: finiteNonNegative(sample.elapsedMs),
+    dtMs: finiteNonNegative(sample.dtMs),
+    scrollTop: finiteNonNegative(sample.scrollTop),
+    deltaScrollTop: typeof sample.deltaScrollTop === 'number' && Number.isFinite(sample.deltaScrollTop)
+      ? Math.max(-1_000_000, Math.min(1_000_000, sample.deltaScrollTop))
+      : 0,
+    scrollLeft: finiteNonNegative(sample.scrollLeft),
+    deltaScrollLeft: typeof sample.deltaScrollLeft === 'number' && Number.isFinite(sample.deltaScrollLeft)
+      ? Math.max(-1_000_000, Math.min(1_000_000, sample.deltaScrollLeft))
+      : 0,
+    motionSource: sample.motionSource,
+    touchActive: bool(sample.touchActive),
+    dragHeld: bool(sample.dragHeld),
+    flingHeld: bool(sample.flingHeld),
+    fastScroll: bool(sample.fastScroll),
+    scrollHeld: bool(sample.scrollHeld),
+    previewOnlyExperiment: bool(sample.previewOnlyExperiment),
+    queue,
+    work,
+  };
+}
+
+export function readAndroidPdfMotionFrameTraces(): AndroidPdfMotionFrameTrace[] {
+  try {
+    const raw = window.localStorage.getItem(ANDROID_PDF_MOTION_FRAME_TRACES_KEY);
+    if (!raw) return [];
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value)) return [];
+    return value.slice(-MAX_ANDROID_PDF_MOTION_FRAME_TRACES).flatMap((entry) => {
+      if (!entry || typeof entry !== 'object') return [];
+      const trace = entry as Partial<AndroidPdfMotionFrameTrace>;
+      if (typeof trace.startedAt !== 'string' || !Array.isArray(trace.samples)) return [];
+      const samples = trace.samples
+        .slice(-MAX_ANDROID_PDF_MOTION_FRAME_SAMPLES)
+        .map(normalizedAndroidPdfMotionFrameSample)
+        .filter((sample): sample is AndroidPdfMotionFrameSample => sample !== null);
+      if (!samples.length) return [];
+      return [{
+        startedAt: trace.startedAt.slice(0, 40),
+        durationMs: finiteNonNegative(trace.durationMs),
+        sampleCount: samples.length,
+        truncated: trace.truncated === true,
+        samples,
+      }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function isAndroidPdfMotionFrameTraceCaptureArmed() {
+  return androidPdfMotionFrameTraceArmed;
+}
+
+export function subscribeAndroidPdfMotionFrameTraceCapture(listener: () => void) {
+  window.addEventListener(FRAME_TRACE_CAPTURE_EVENT, listener);
+  return () => window.removeEventListener(FRAME_TRACE_CAPTURE_EVENT, listener);
+}
+
+export function startAndroidPdfMotionFrameTraceCapture() {
+  if (androidPdfFrameTraceFlushTimer !== null) clearTimeout(androidPdfFrameTraceFlushTimer);
+  androidPdfFrameTraceFlushTimer = null;
+  activeAndroidPdfMotionFrameTrace = {
+    startedAt: new Date().toISOString(),
+    startedAtMonotonicMs: performance.now(),
+    lastSampleAtMonotonicMs: performance.now(),
+    samples: [],
+    truncated: false,
+  };
+  androidPdfFrameWorkSinceSample = {};
+  androidPdfMotionFrameTraceArmed = true;
+  dispatchAndroidPdfFrameTraceChange();
+}
+
+export function cancelAndroidPdfMotionFrameTraceCapture() {
+  if (androidPdfFrameTraceFlushTimer !== null) clearTimeout(androidPdfFrameTraceFlushTimer);
+  androidPdfFrameTraceFlushTimer = null;
+  activeAndroidPdfMotionFrameTrace = null;
+  androidPdfFrameWorkSinceSample = {};
+  androidPdfMotionFrameTraceArmed = false;
+  dispatchAndroidPdfFrameTraceChange();
+}
+
+export function clearAndroidPdfMotionFrameTraces() {
+  cancelAndroidPdfMotionFrameTraceCapture();
+  try {
+    window.localStorage.removeItem(ANDROID_PDF_MOTION_FRAME_TRACES_KEY);
+  } catch {
+    // The on-device report will show no stored trace if local storage is unavailable.
+  }
+  dispatchAndroidPdfFrameTraceChange();
+}
+
+export function recordAndroidPdfFrameWork(kind: AndroidPdfMotionFrameWorkKind, durationMs: number) {
+  if (!androidPdfMotionFrameTraceArmed || !Number.isFinite(durationMs) || durationMs < 0) return;
+  const metric = androidPdfFrameWorkSinceSample[kind] ?? { count: 0, totalMs: 0, maxMs: 0 };
+  metric.count += 1;
+  metric.totalMs += durationMs;
+  metric.maxMs = Math.max(metric.maxMs, durationMs);
+  androidPdfFrameWorkSinceSample[kind] = metric;
+}
+
+export function consumeAndroidPdfFrameWork() {
+  const work = androidPdfFrameWorkSinceSample;
+  androidPdfFrameWorkSinceSample = {};
+  return work;
+}
+
+function finishAndroidPdfMotionFrameTraceIfIdle() {
+  androidPdfFrameTraceFlushTimer = null;
+  const trace = activeAndroidPdfMotionFrameTrace;
+  if (!trace) return;
+  const now = performance.now();
+  const idleForMs = now - trace.lastSampleAtMonotonicMs;
+  if (isAppScrollRenderHeld() || idleForMs < ANDROID_PDF_MOTION_FRAME_IDLE_MS) {
+    androidPdfFrameTraceFlushTimer = setTimeout(
+      finishAndroidPdfMotionFrameTraceIfIdle,
+      Math.max(40, ANDROID_PDF_MOTION_FRAME_IDLE_MS - idleForMs),
+    );
+    return;
+  }
+
+  activeAndroidPdfMotionFrameTrace = null;
+  androidPdfMotionFrameTraceArmed = false;
+  androidPdfFrameWorkSinceSample = {};
+  if (trace.samples.length) {
+    const savedTrace: AndroidPdfMotionFrameTrace = {
+      startedAt: trace.startedAt,
+      durationMs: Math.max(0, trace.lastSampleAtMonotonicMs - trace.startedAtMonotonicMs),
+      sampleCount: trace.samples.length,
+      truncated: trace.truncated,
+      samples: trace.samples,
+    };
+    try {
+      window.localStorage.setItem(
+        ANDROID_PDF_MOTION_FRAME_TRACES_KEY,
+        JSON.stringify([...readAndroidPdfMotionFrameTraces(), savedTrace].slice(-MAX_ANDROID_PDF_MOTION_FRAME_TRACES)),
+      );
+    } catch {
+      // Keep diagnostic failures out of the console and preserve normal scrolling.
+    }
+  }
+  dispatchAndroidPdfFrameTraceChange();
+}
+
+function scheduleAndroidPdfMotionFrameTraceIdleCheck() {
+  if (androidPdfFrameTraceFlushTimer !== null) return;
+  androidPdfFrameTraceFlushTimer = setTimeout(
+    finishAndroidPdfMotionFrameTraceIfIdle,
+    ANDROID_PDF_MOTION_FRAME_IDLE_MS,
+  );
+}
+
+export function recordAndroidPdfMotionFrameSample(
+  sample: Omit<AndroidPdfMotionFrameSample, 'elapsedMs' | 'dtMs'> & { atMonotonicMs: number },
+) {
+  const trace = activeAndroidPdfMotionFrameTrace;
+  if (!androidPdfMotionFrameTraceArmed || !trace) return;
+  const atMonotonicMs = Number.isFinite(sample.atMonotonicMs) ? sample.atMonotonicMs : performance.now();
+  const firstSample = trace.samples.length === 0;
+  const normalized = normalizedAndroidPdfMotionFrameSample({
+    ...sample,
+    elapsedMs: Math.max(0, atMonotonicMs - trace.startedAtMonotonicMs),
+    dtMs: firstSample ? 0 : Math.max(0, atMonotonicMs - trace.lastSampleAtMonotonicMs),
+  });
+  if (normalized) {
+    trace.samples.push(normalized);
+    trace.lastSampleAtMonotonicMs = atMonotonicMs;
+    if (trace.samples.length >= MAX_ANDROID_PDF_MOTION_FRAME_SAMPLES) {
+      trace.truncated = true;
+      androidPdfMotionFrameTraceArmed = false;
+      dispatchAndroidPdfFrameTraceChange();
+    }
+    scheduleAndroidPdfMotionFrameTraceIdleCheck();
+  }
+}
 
 export interface PdfRuntimeInfo {
   appRuntime: 'tauri-android' | 'tauri-desktop' | 'web-preview';
@@ -30,6 +320,7 @@ export interface PdfRuntimeReportPerformance {
   settings: PerformanceSettings;
   frameTimingByQuality: FrameTimingByQuality;
   pdfTimings: PdfDiagnostics;
+  androidPdfMotionFrameTraces?: AndroidPdfMotionFrameTrace[];
 }
 
 export interface PdfCanvasBoundsRect {
@@ -1014,9 +1305,9 @@ export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: 
   const allPageRenderEvents = readAndroidPdfPageRenderEvents();
   return {
     format: 'abu-el-wafa-pdf-runtime-diagnostics',
-    version: performanceSnapshot ? 8 : 2,
+    version: performanceSnapshot ? 9 : 2,
     exportedAt: new Date().toISOString(),
-    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 8 adds cross-runtime page-canvas lifecycle times and viewport bounds; version 7 adds scroll-to-full-quality recovery timing; version 6 added bounded page/canvas bounds and CSS clipping geometry samples.',
+    dataPolicy: 'Local report only. No filenames, document IDs, PDF content, raw stored colors, pointer IDs, or touch coordinates are included. Version 9 adds bounded Android frame samples with numeric scroll offsets, motion phase, render queue counts, and task durations; version 8 adds cross-runtime page-canvas lifecycle times and viewport bounds; version 7 adds scroll-to-full-quality recovery timing; version 6 added bounded page/canvas bounds and CSS clipping geometry samples.',
     runtime,
     ...(performanceSnapshot ? { performance: performanceSnapshot } : {}),
     events: readPdfRuntimeEvents(),
@@ -1025,6 +1316,8 @@ export function pdfRuntimeReport(runtime: PdfRuntimeInfo, performanceSnapshot?: 
       ? {
         androidPageRenders: allPageRenderEvents,
         androidCanvasBounds: readAndroidPdfCanvasBoundsSamples(),
+        androidPdfMotionFrameTraces: performanceSnapshot?.androidPdfMotionFrameTraces
+          ?? readAndroidPdfMotionFrameTraces(),
       }
       : {}),
   };

@@ -1,6 +1,7 @@
 import {
   isAppInteractionRenderHeld, isAppPinchZoomActive, isAppScrollRenderHeld, shouldPauseBackgroundRender,
 } from './app-render-holds';
+import { isAndroidPdfFrameTraceCaptureArmed, recordAndroidPdfFrameWork } from './pdf-runtime-diagnostics';
 
 export type PdfRenderKind = 'full' | 'preview' | 'motion-preview' | 'page-jump' | 'tile';
 
@@ -72,13 +73,22 @@ export function schedulePdfRenderContinuation(
   },
 ): void {
   if (options.isAborted()) return;
+  const runContinuation = () => {
+    if (options.isAborted()) return;
+    const startedAt = isAndroidPdfFrameTraceCaptureArmed() ? performance.now() : null;
+    try {
+      continueRendering();
+    } finally {
+      if (startedAt !== null) recordAndroidPdfFrameWork('pdfjs-continuation', performance.now() - startedAt);
+    }
+  };
   if (!options.androidRuntime || !options.motionActive) {
-    continueRendering();
+    runContinuation();
     return;
   }
   options.requestFrame(() => {
     options.scheduleTask(() => {
-      if (!options.isAborted()) continueRendering();
+      runContinuation();
     });
   });
 }
