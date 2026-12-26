@@ -65,6 +65,22 @@ test('a visible page in either split pane preempts a lower-priority Android rast
     { kind: 'full', priority: 1 },
     { kind: 'preview', priority: 0 },
   ), false);
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'motion-preview', priority: 0.75 },
+    { kind: 'motion-preview', priority: 0 },
+  ), true, 'the current page preview preempts an older, lower-priority motion preview');
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'page-jump', priority: 1 },
+    { kind: 'page-jump', priority: 0 },
+  ), true, 'the target page jump preview preempts a lower-priority preview');
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'motion-preview', priority: 0 },
+    { kind: 'motion-preview', priority: 0 },
+  ), false, 'an equally important active target is allowed to finish');
+  assert.equal(shouldPreemptPdfRenderForVisiblePage(
+    { kind: 'motion-preview', priority: 0.75 },
+    { kind: 'motion-preview', priority: 0.25 },
+  ), false, 'non-current previews cannot preempt active work');
 });
 
 test('slow Android dragging allows visible motion previews but pauses full rasters', () => {

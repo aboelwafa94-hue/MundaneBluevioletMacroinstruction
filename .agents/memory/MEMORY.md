@@ -6,7 +6,7 @@
 - [Android Stylus and Finger profiles](android-input-source-profiles.md) — preserve legacy settings as Stylus, clone once for Finger per document surface, and keep Pressure/Tilt stylus-only.
 - [Workspace state lifecycle](workspace-state-lifecycle.md) — isolate pane refs, restore normalized reading anchors, and resume the saved fullscreen mode after layout is ready.
 - [GitHub Actions proxy access](github-actions-proxy.md) — query run and job status through the Replit host when `gh run view` follows unavailable public API links.
-- [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — PDF.js 6.4 needs newer Promise, typed-array, and Map APIs installed before both main and worker bundles run.
+- [PDF.js WebView compatibility](pdfjs-webview-compatibility.md) — keep legacy PDF.js main/worker builds and compatibility APIs aligned for older Android and Windows WebViews.
 - [PDF page preview budget](pdf-page-preview-budget.md) — preserve legacy preview-size reads when changing cache resolution; share bounded previews and directional rendering.
 - [Smart shape recognition](smart-shape-recognition.md) — enable recognition by default, keep it user-toggleable, pressure-independent, high-confidence, and reversible.
 - [Selection tool modes](selection-to-pen-transition.md) — the first blank touch dismisses auto-selection; the next resumes drawing, while deliberate Select stays persistent.

@@ -15,9 +15,9 @@ test('a still reader rasterises a waiting page at its base delay', () => {
   assert.equal(deferredRenderDelay(5000, 30), 30);
 });
 
-test('Android resumes settled full-quality rendering sooner without changing the shared settle window', () => {
-  assert.equal(ANDROID_FULL_RENDER_RESUME_IDLE_MS, 100);
-  assert.equal(SCROLL_SETTLE_IDLE_MS, 140, 'shared preview and background-render timing stays unchanged');
+test('Android resumes full-quality rendering only after the shared settle window', () => {
+  assert.equal(SCROLL_SETTLE_IDLE_MS, 140);
+  assert.equal(ANDROID_FULL_RENDER_RESUME_IDLE_MS, SCROLL_SETTLE_IDLE_MS);
 });
 
 test('a moving reader holds the raster until the surface settles, capped', () => {

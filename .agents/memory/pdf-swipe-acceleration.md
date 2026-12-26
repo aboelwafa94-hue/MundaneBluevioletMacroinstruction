@@ -26,3 +26,9 @@ During Android release flings, skip the immediate visible-range calculation when
 **Why:** The user reports smooth motion while touching and jitter only during the released glide. The scroll path was synchronizing visible pages immediately and then measuring them again on the next frame. This optimization is a low-risk hypothesis, not a device-verified fix.
 
 **How to apply:** Gate only the immediate range sync on Android fling state; keep the coalesced frame measure and the 140ms post-fling settle. Test page-boundary transitions and confirm on the target tablet before claiming a hardware improvement.
+
+The user now confirms that direct 1:1 Android finger dragging feels good. Preserve that path while tuning release momentum and the transition into settled rendering.
+
+**Why:** The user wants further smoothness without losing the improved in-contact drag.
+
+**How to apply:** Avoid changing direct finger movement when working on fling decay, frame work, or post-fling raster timing.

@@ -35,9 +35,16 @@ export function shouldPreemptPdfRenderForVisiblePage(
   active: { kind: PdfRenderKind; priority: number },
   waiting: { kind: PdfRenderKind; priority: number },
 ): boolean {
-  if (waiting.kind !== 'full' || waiting.priority !== 0) return false;
+  if (waiting.priority !== 0) return false;
+  const activeIsPreview = active.kind === 'preview'
+    || active.kind === 'motion-preview'
+    || active.kind === 'page-jump';
+  if (waiting.kind === 'motion-preview' || waiting.kind === 'page-jump') {
+    return activeIsPreview && active.priority > waiting.priority;
+  }
+  if (waiting.kind !== 'full') return false;
   if (active.kind === 'full') return active.priority > waiting.priority;
-  return active.kind === 'preview' || active.kind === 'motion-preview' || active.kind === 'page-jump';
+  return activeIsPreview;
 }
 
 export function shouldPausePdfRender(

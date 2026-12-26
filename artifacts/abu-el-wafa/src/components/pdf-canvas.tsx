@@ -303,18 +303,33 @@ function drainQueue() {
     do {
       queueDrainRequested = false;
       const androidRuntime = isAndroidTauriRuntime();
-      if (androidRuntime && !isAppScrollRenderHeld()) {
-        const visibleFullRasterWaiting = queue.some((job) => !job.cancelled
+      if (androidRuntime) {
+        const scrollHeld = isAppScrollRenderHeld();
+        const visibleFullRasterWaiting = !scrollHeld && queue.some((job) => !job.cancelled
           && job.kind === 'full'
           && job.priority() === 0
           && !shouldPausePdfRender(job.priority(), androidRuntime, job.kind));
-        if (visibleFullRasterWaiting) {
+        const urgentPreviewWaiting = scrollHeld
+          ? queue.find((job) => !job.cancelled
+            && (job.kind === 'motion-preview' || job.kind === 'page-jump')
+            && job.priority() === 0
+            && !pauseRenderJob(job.priority(), job.kind, job.fullRaster, androidRuntime))
+          : undefined;
+        if (visibleFullRasterWaiting || urgentPreviewWaiting) {
           for (const render of activePageRenders) {
-            if (render.cancelForPriority
+            if (!render.cancelForPriority) continue;
+            const activeRender = { kind: render.kind, priority: render.priority() };
+            const preemptForFullRaster = visibleFullRasterWaiting
               && shouldPreemptPdfRenderForVisiblePage(
-                { kind: render.kind, priority: render.priority() },
+                activeRender,
                 { kind: 'full', priority: 0 },
-              )) {
+              );
+            const preemptForTargetPreview = urgentPreviewWaiting
+              && shouldPreemptPdfRenderForVisiblePage(
+                activeRender,
+                { kind: urgentPreviewWaiting.kind, priority: urgentPreviewWaiting.priority() },
+              );
+            if (preemptForFullRaster || preemptForTargetPreview) {
               render.cancelForPriority();
             }
           }
@@ -1941,6 +1956,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           cancelForPriority: () => {
             if (cancelledForPriority || controller.signal.aborted) return;
             cancelledForPriority = true;
+            retryAfterHoldRef.current = true;
             try { previewTask.cancel(); } catch { /* The current page raster now owns the render slot. */ }
           },
           cancelForHold: () => {
@@ -2013,6 +2029,17 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         release?.();
         small.width = 0;
         small.height = 0;
+        if (cancelledForPriority && !controller.signal.aborted) {
+          window.setTimeout(() => {
+            if (controller.signal.aborted) return;
+            if (isAppScrollRenderHeld()
+              && motionPreviewPriorityRef.current <= 1
+              && !isAppInteractionRenderHeld()
+              && !isAppPinchZoomActive()) {
+              motionPreviewRequestRef.current?.();
+            }
+          }, 0);
+        }
       }
     };
     // During Android motion, fill visible cache misses with bounded previews.
