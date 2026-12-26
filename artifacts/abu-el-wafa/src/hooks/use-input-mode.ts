@@ -1683,14 +1683,9 @@ export function useInputMode(
       if (dx === 0 && dy === 0) return;
       drag.lastX = e.clientX;
       drag.lastY = e.clientY;
-      if (drag.frame) {
-        // Multiple Android touch samples can arrive before a display frame.
-        // Keep the first sample immediate, then combine the rest into one
-        // frame-aligned scroll write without changing the total 1:1 distance.
-        accumulatePointerPanDelta(drag.pending, dx, dy);
-        return;
-      }
       const traceStartedAt = isAndroidPdfMotionFrameTraceCaptureArmed() ? performance.now() : 0;
+      // Trial: match the web path by applying each Android touch sample now,
+      // while preserving the Android-only 1:1 movement and input routing.
       applyPointerPan(
         e.currentTarget, dx, dy, 1, horizontalPanLockedRef?.current === true, panBounds.current,
       );
@@ -1700,14 +1695,6 @@ export function useInputMode(
       drag.velocityY = velocity.velocityY;
       drag.samples = pushPointerPanSample(drag.samples, now, horizontalPanLockedRef?.current ? 0 : dx, dy);
       drag.lastAt = now;
-      const surface = e.currentTarget;
-      drag.frame = requestAnimationFrame((frameAt) => {
-        drag.frame = 0;
-        if (pan.current !== drag) return;
-        flushPendingTouchPan(
-          drag, surface, panBounds.current, horizontalPanLockedRef?.current === true, frameAt,
-        );
-      });
       if (traceStartedAt) recordAndroidPdfFrameWork('touch-pan', performance.now() - traceStartedAt);
       return;
     }
