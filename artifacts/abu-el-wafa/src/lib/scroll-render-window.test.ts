@@ -69,12 +69,17 @@ test('new quick previews never delay rendering the active page', () => {
 
 test('continuous PDFs prioritize the current page, two pages ahead, then one page behind', () => {
   assert.equal(pdfPageRenderPriority(12, 12, true, true), 0);
-  assert.equal(pdfPageRenderPriority(11, 12, true, true), 2);
+  assert.equal(pdfPageRenderPriority(11, 12, true, true), 1, 'a visible previous page stays renderable');
+  assert.equal(pdfPageRenderPriority(11, 12, false, true), 2);
   assert.equal(pdfPageRenderPriority(13, 12, true, true), 1);
   assert.equal(pdfPageRenderPriority(14, 12, false, true), 1);
-  assert.equal(pdfPageRenderPriority(10, 12, true, true), 3);
+  assert.equal(pdfPageRenderPriority(10, 12, true, true), 1);
+  assert.equal(pdfPageRenderPriority(10, 12, false, true), 3);
+  assert.equal(pdfPageRenderPriority(9, 12, true, true), 1, 'a visible distant page must not be delayed as offscreen work');
+  assert.equal(pdfPageRenderPriority(9, 12, false, true), 3);
   assert.equal(pdfPageRenderPriority(11, 12, false, true, -1), 1, 'the previous page is ahead when scrolling upward');
-  assert.equal(pdfPageRenderPriority(13, 12, true, true, -1), 2);
+  assert.equal(pdfPageRenderPriority(13, 12, true, true, -1), 1);
+  assert.equal(pdfPageRenderPriority(13, 12, false, true, -1), 2);
   assert.equal(pdfPageRenderPriority(15, 12, false, true), 3);
   assert.equal(pdfPageRenderPriority(10, 12, true, false), 1);
 });
@@ -85,6 +90,7 @@ test('Fit mode keeps the next two pages at full-render priority as its window ad
   assert.equal(fitModePageRenderPriority(8, 7, 1, 2), 1);
   assert.equal(fitModePageRenderPriority(9, 7, 1, 2), 1, 'both forward pages must finish before they are needed');
   assert.equal(fitModePageRenderPriority(10, 7, 1, 2), 3, 'pages beyond the two-page window stay lower priority');
+  assert.equal(fitModePageRenderPriority(10, 7, 1, 2, true), 1, 'visible pages stay renderable outside the prefetch window');
   assert.equal(fitModePageRenderPriority(9, 8, 1, 2), 1);
   assert.equal(fitModePageRenderPriority(10, 8, 1, 2), 1, 'advancing the active page moves the window forward');
   assert.equal(fitModePageRenderPriority(6, 8, -1, 2), 1);

@@ -84,7 +84,7 @@ export function renderWindowForNeighbors(neighbors: boolean, pad: RenderWindowPa
   return neighbors ? pad : NO_RENDER_PADDING;
 }
 
-/** After scrolling settles, prioritize the current page, two pages ahead, then one behind. */
+/** Keep every visible page ahead of offscreen work; otherwise prioritize the current and forward window. */
 export function pdfPageRenderPriority(
   pageNumber: number,
   currentPage: number,
@@ -100,6 +100,7 @@ export function pdfPageRenderPriority(
     const distanceAhead = offset * direction;
     const safeAhead = Math.max(1, Math.min(MAX_RENDER_AHEAD, Math.floor(Number.isFinite(ahead) ? ahead : 2)));
     if (distanceAhead > 0 && distanceAhead <= safeAhead) return 1;
+    if (isVisible) return 1;
     if (distanceAhead === -1) return 2;
     return 3;
   }
@@ -107,12 +108,13 @@ export function pdfPageRenderPriority(
   return 1;
 }
 
-/** Keep two forward fit-mode pages ahead of the previous-page fallback. */
+/** Keep visible fit-mode pages renderable, then favor two forward pages and one behind. */
 export function fitModePageRenderPriority(
   pageNumber: number,
   currentPage: number,
   direction: -1 | 1,
   ahead = 2,
+  isVisible = false,
 ): number {
   if (!Number.isFinite(pageNumber) || !Number.isFinite(currentPage)) return 2;
   if (pageNumber === currentPage) return 0;
@@ -120,6 +122,7 @@ export function fitModePageRenderPriority(
   const distanceAhead = offset * direction;
   const safeAhead = Math.max(1, Math.min(MAX_RENDER_AHEAD, Math.floor(Number.isFinite(ahead) ? ahead : 2)));
   if (distanceAhead > 0 && distanceAhead <= safeAhead) return 1;
+  if (isVisible) return 1;
   if (distanceAhead === -1) return 2;
   return 3;
 }

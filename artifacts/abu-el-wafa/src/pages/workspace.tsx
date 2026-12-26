@@ -10756,6 +10756,7 @@ function Workspace({
         page,
         scrollDirectionRef.current,
         adaptivePrefetchAheadRef.current,
+        pageIsVisible,
       )
       : pdfPageRenderPriority(
         n,
@@ -12494,6 +12495,7 @@ function Workspace({
                     page,
                     scrollDirectionRef.current,
                     adaptivePrefetchAheadRef.current,
+                    pageIsVisible,
                   )
                   : pdfPageRenderPriority(
                     n,
