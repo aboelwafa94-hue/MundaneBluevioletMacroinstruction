@@ -110,7 +110,7 @@ test('Android glide coalesces duplicate visible-range work into its frame measur
 
 test('web and Windows use the settled PDF lookahead and retain the rolling raster window', () => {
   assert.match(workspace, /if \(layer !== 'page' \|\| meta\?\.kind !== 'pdf'\) return;/);
-  assert.match(workspace, /const minimumAhead = fitMode \? 2 : 1/);
+  assert.match(workspace, /const minimumAhead = 2/);
   assert.match(workspace, /fitModeRenderPadding\(true, renderNeighborsRef\.current, scrollDirectionRef\.current, ahead\)/);
   assert.match(workspace, /setRecentPdfPages\(docId, pdfRasterRetentionPages/);
   assert.match(workspace, /const fitModeNeighbors = expandedPdfPageWindowRef\.current/);

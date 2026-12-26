@@ -188,7 +188,7 @@ test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () =
   assert.match(canvas, /setPdfImageCacheMaximumBytes\(isAndroidTauriRuntime\(\) \? ANDROID_MAX_BITMAP_CACHE_BYTES : MAX_BITMAP_CACHE_BYTES\)/);
   assert.match(canvas, /ANDROID_MAX_BITMAP_CACHE_BYTES = ANDROID_PDF_CACHE_MAX_BYTES/);
   assert.match(canvas, /const canUseFullRasterCache = \(\) => shouldUseRenderedPageCache\(\);/);
-  assert.match(canvas, /canUseFullRasterCache\(\)\s*&&\s*drawCached\(\)/);
+  assert.match(canvas, /canUseFullRasterCache\(\)\s*&&\s*await drawCached\(\)/);
   assert.match(canvas, /cachePdfRaster\(key, \{/);
   assert.match(canvas, /cachePdfPreview\(key, \{/);
   assert.match(canvas, /setPdfImageCacheMaximumBytes\(/);
@@ -203,7 +203,7 @@ test('pdf canvas uses a shared bounded LRU for rasters and quick previews', () =
 
 test('slow motion can reuse a cached full raster; fast motion remains preview-only', () => {
   assert.match(canvas, /const cached = cacheAllowed && !isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)/);
-  assert.match(canvas, /if \(isAppScrollRenderHeld\(\) && !isAppPinchZoomActive\(\)\) return !signal\.aborted/);
+  assert.match(canvas, /if \(androidDiagnosticsEnabled && isAppScrollRenderHeld\(\) && !isAppPinchZoomActive\(\)\)/);
   assert.match(canvas, /if \(isFastScrollPreviewOnlyActive\(androidDiagnosticsEnabled\)\) \{\s*retryAfterHoldRef\.current = true;\s*return;/);
   assert.doesNotMatch(canvas, /!ANDROID_FAST_SCROLL_PREVIEW_ONLY_EXPERIMENT\s*&&\s*canUseFullRasterCache/);
 });

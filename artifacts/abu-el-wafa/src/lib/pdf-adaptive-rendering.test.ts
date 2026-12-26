@@ -73,7 +73,7 @@ test('Android render windows stay empty during motion and grow in one direction 
   assert.deepEqual(adaptivePagePadding(true, false, 1, 99), { back: 1, fwd: 2 });
 });
 
-test('fit mode pre-renders two pages in the scroll direction and may grow to three', () => {
+test('fit mode keeps one previous page and pre-renders forward pages after settling', () => {
   assert.deepEqual(fitModeRenderPadding(true, true), { back: 1, fwd: 2 });
   assert.deepEqual(fitModeRenderPadding(true, true, -1, 3), { back: 3, fwd: 1 });
   assert.deepEqual(fitModeRenderPadding(true, true, 1, 3), { back: 1, fwd: 3 });

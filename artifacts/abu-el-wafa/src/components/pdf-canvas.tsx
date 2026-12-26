@@ -1217,7 +1217,9 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
     const waitForCachedRasterGeometry = async (width: number, height: number, signal: AbortSignal) => {
       // A cache hit was rendered only after its PDF geometry was measured. Reuse
       // it during scrolling without waiting on DOM measurement or relayout.
-      if (isAppScrollRenderHeld() && !isAppPinchZoomActive()) return !signal.aborted;
+      if (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !isAppPinchZoomActive()) {
+        return !signal.aborted;
+      }
       return waitForPageSize(width, height, signal);
     };
     const canUseFullRasterCache = () => shouldUseRenderedPageCache();

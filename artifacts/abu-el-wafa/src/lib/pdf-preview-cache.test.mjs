@@ -53,7 +53,7 @@ test('rendered previews persist and reload without changing the PDF source', () 
   assert.match(storage, /contentVersion\?: string/);
   assert.match(storage, /previewSize\?: number/);
   assert.match(storage, /entry\.contentVersion === contentVersion/);
-  assert.match(storage, /entry\.baseWidth, expectedBaseSize\.width/);
+  assert.match(storage, /fallbackEntry\.baseWidth, expectedBaseSize\.width/);
   assert.match(qualityStorage, /dimensionsMatch\(entry\.baseWidth, expectedBaseSize\.width/);
   assert.match(workspace, /contentVersion=\{p\.contentVersion\}/);
 });

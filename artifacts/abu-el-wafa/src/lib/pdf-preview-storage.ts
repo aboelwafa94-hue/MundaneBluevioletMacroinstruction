@@ -206,7 +206,7 @@ async function trimDiskCache(
     entry.contentVersion ?? '',
     entry.pageNumber,
     entry.rotation,
-    entry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH,
+    entry.previewSize ?? LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH,
   ) !== protectedKey && !isProtectedByActiveWindow(entry))
     .sort((a, b) => a.lastUsedAt - b.lastUsedAt);
   for (const entry of oldest) {
@@ -348,7 +348,7 @@ export async function writePdfPreviewDiskEntry(input: {
       entry.contentVersion ?? '',
       entry.pageNumber,
       entry.rotation,
-      entry.previewSize ?? PDF_DISK_PREVIEW_MAX_WIDTH,
+      entry.previewSize ?? LEGACY_PDF_DISK_PREVIEW_MAX_WIDTH,
     ) === key);
     const storedBytes = new Uint8Array(await input.preview.blob.arrayBuffer());
     if (storedBytes.byteLength > PDF_PREVIEW_DISK_BUDGET_BYTES) return false;
