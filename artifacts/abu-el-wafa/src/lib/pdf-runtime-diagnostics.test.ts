@@ -187,6 +187,12 @@ test('Android page-render report is bounded, local, and excludes document identi
       durationMs: 2.34, scrollHeld: true,
     });
     recordAndroidPdfPageRenderEvent({
+      pageNumber: 5, currentPageNumber: 5, phase: 'page-slot-commit',
+      pageSlotRenderPhase: 'update', pageSlotRenderDurationMs: 0.47,
+      pageSlotIsCurrent: true, pageSlotVisible: true, pageSlotLive: true,
+      pageSlotSurface: 'primary',
+    });
+    recordAndroidPdfPageRenderEvent({
       pageNumber: 4, phase: 'frame-stall', durationMs: 44.4, scrollHeld: true,
     });
     recordAndroidPdfPageRenderEvent({
@@ -231,6 +237,12 @@ test('Android page-render report is bounded, local, and excludes document identi
     assert.equal(previewRead?.source, 'disk-preview');
     assert.equal(previewRead?.durationMs, 2.3);
     assert.equal(previewRead?.scrollHeld, true);
+    const pageSlotCommit = renderEvents.find((event) => event.phase === 'page-slot-commit');
+    assert.equal(pageSlotCommit?.currentPageNumber, 5);
+    assert.equal(pageSlotCommit?.pageSlotRenderPhase, 'update');
+    assert.equal(pageSlotCommit?.pageSlotRenderDurationMs, 0.5);
+    assert.equal(pageSlotCommit?.pageSlotIsCurrent, true);
+    assert.equal(pageSlotCommit?.pageSlotSurface, 'primary');
     const frameStall = renderEvents.find((event) => event.phase === 'frame-stall');
     assert.ok(Number.isFinite(frameStall?.monotonicMs));
     const scrollSummary = renderEvents.find((event) => event.phase === 'scroll-summary');
@@ -281,7 +293,7 @@ test('Android page-render report is bounded, local, and excludes document identi
         documentSwitch: { count: 0, lastMs: 0, averageMs: 0, samplesMs: [] },
       },
     });
-    assert.equal(report.androidPageRenders?.length, 11);
+    assert.equal(report.androidPageRenders?.length, 12);
     assert.equal(report.runtime.appRuntime, 'tauri-android');
     assert.equal(report.version, 8);
     assert.equal(report.performance?.settings.renderQuality, 'balanced');
@@ -296,7 +308,7 @@ test('Android page-render report is bounded, local, and excludes document identi
     recordAndroidPdfPageRenderEvent({
       pageNumber: 3, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
     });
-    assert.equal(readAndroidPdfPageRenderEvents().length, 11);
+    assert.equal(readAndroidPdfPageRenderEvents().length, 12);
     for (let pageNumber = 3; pageNumber < 140; pageNumber += 1) {
       recordAndroidPdfPageRenderEvent({
         pageNumber, phase: 'started', scale: 1, devicePixelRatio: 1, maxDpr: 1,
@@ -309,6 +321,52 @@ test('Android page-render report is bounded, local, and excludes document identi
     assert.ok(readAndroidPdfPageRenderEvents().length <= 120);
     clearAndroidPdfPageRenderEvents();
     assert.equal(readAndroidPdfPageRenderEvents().length, 0);
+  } finally {
+    if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});
+
+test('Android browser traces record preview source and PageSlot commits locally', () => {
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const storage = new MemoryStorage();
+  const androidBrowserWindow = new EventTarget();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: androidBrowserWindow });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36' },
+  });
+  try {
+    assert.equal(isAndroidTauriRuntime(), false);
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 6, currentPageNumber: 6, phase: 'page-slot-commit',
+      pageSlotRenderPhase: 'update', pageSlotRenderDurationMs: 0.8,
+    });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 6, phase: 'placeholder-painted', source: 'memory-preview',
+    });
+    const events = readAndroidPdfPageRenderEvents();
+    assert.equal(events.length, 2);
+    assert.equal(events[0]?.phase, 'page-slot-commit');
+    assert.equal(events[1]?.source, 'memory-preview');
+    assert.doesNotMatch(storage.getItem(ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY) ?? '', /documentId|filename|pdfData/);
+
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0' },
+    });
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 7, currentPageNumber: 7, phase: 'page-slot-commit',
+      pageSlotRenderPhase: 'update', pageSlotRenderDurationMs: 1,
+    });
+    assert.equal(readAndroidPdfPageRenderEvents().length, 2);
   } finally {
     if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
     else Reflect.deleteProperty(globalThis, 'localStorage');

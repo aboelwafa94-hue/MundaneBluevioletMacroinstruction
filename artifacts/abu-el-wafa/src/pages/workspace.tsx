@@ -10617,6 +10617,9 @@ function Workspace({
         key={`${docId}-${layer}-${n}`}
         docId={docId}
         contentVersion={meta.contentVersion ?? docId}
+        currentPageNumber={page}
+        pageSlotSurface={isFloatingViewScope ? 'floating' : pane ?? 'primary'}
+        pageVisible={pageIsVisible}
         renderPriority={slotRenderPriority}
         motionPreviewPriority={slotMotionPreviewPriority}
         pageJumpPreview={!inBookMode && androidAutoInputRouting && pageJumpPreview === n}
@@ -11092,11 +11095,6 @@ function Workspace({
 
   const renderLeftQuickControl = (item: ReaderDrawerItemId) => {
     switch (item) {
-      case 'page-turning':
-        return <IconBtn testId="button-open-page-turning" label={t('تقليب الصفحات', 'Page turning')}
-          disabled={!meta} onClick={() => setPageSettingsOpen(true)}>
-          <BookOpen className="size-4" />
-        </IconBtn>;
       case 'whiteboard':
         return <IconBtn testId="button-toggle-whiteboard" label={layer === 'board' ? t('العودة إلى الصفحة', 'Back to PDF') : whiteboardBackground === 'dark' ? t('فتح السبورة السوداء', 'Open blackboard') : whiteboardBackground === 'custom' ? t('فتح السبورة بلون مخصص', 'Open custom-color whiteboard') : t('فتح السبورة البيضاء', 'Open whiteboard')} active={layer === 'board'} onClick={() => switchLayer(layer === 'page' ? 'board' : 'page')}><Presentation className="size-4" /></IconBtn>;
       case 'mini-whiteboard':
@@ -11743,6 +11741,12 @@ function Workspace({
                       </DropdownMenuContent>
                       </DropdownMenu>
                     </ReaderDrawerSlot>
+                    <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="page-turning">
+                      <IconBtn testId="button-open-page-turning" label={t('تقليب الصفحات', 'Page turning')}
+                        disabled={!meta} onClick={() => setPageSettingsOpen(true)}>
+                        <BookOpen className="size-4" />
+                      </IconBtn>
+                    </ReaderDrawerSlot>
                   </>
                 )}
                 {!readerControls.collapsed && layer === 'board' && <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="board-tools">
@@ -12341,6 +12345,9 @@ function Workspace({
                     key={`${docId}-${layer}-${n}`}
                     docId={docId}
                     contentVersion={meta!.contentVersion ?? docId}
+                    currentPageNumber={page}
+                    pageSlotSurface={isFloatingViewScope ? 'floating' : pane ?? 'primary'}
+                    pageVisible={pageIsVisible}
                     renderPriority={slotRenderPriority}
                     motionPreviewPriority={slotMotionPreviewPriority}
                     pageJumpPreview={androidAutoInputRouting && pageJumpPreview === n}
@@ -13239,7 +13246,8 @@ const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
 const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
 
 interface SlotProps {
-  docId: string; contentVersion: string; renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean;
+  docId: string; contentVersion: string; currentPageNumber: number; pageSlotSurface: 'primary' | 'secondary' | 'floating'; pageVisible: boolean;
+  renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean;
   landscapePageCache: boolean; onPageRendered: (page: number) => void;
   teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
   onTeacherSelectionComplete: (purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number) => void;
@@ -13315,7 +13323,29 @@ const MiniWhiteboardBackground = memo(function MiniWhiteboardBackground(props: M
  * mount the PDF canvas and the interactive annotation layer.
  */
 const PageSlot = memo(function PageSlot(p: SlotProps) {
+  const pageSlotRenderStartedAt = performance.now();
   const { annK, onCommit, onSelect } = p;
+  const pageSlotHasCommittedRef = useRef(false);
+  const pageSlotLastTracedRenderRef = useRef<number | null>(null);
+  const tracePageSlotCommit = isAndroidDeviceRuntime() && p.kind === 'pdf' && p.layer === 'page'
+    && Math.abs(p.n - p.currentPageNumber) <= 1 && (p.pageVisible || p.live);
+  useLayoutEffect(() => {
+    const renderPhase = pageSlotHasCommittedRef.current ? 'update' : 'mount';
+    pageSlotHasCommittedRef.current = true;
+    if (!tracePageSlotCommit || pageSlotLastTracedRenderRef.current === pageSlotRenderStartedAt) return;
+    pageSlotLastTracedRenderRef.current = pageSlotRenderStartedAt;
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: p.n,
+      currentPageNumber: p.currentPageNumber,
+      phase: 'page-slot-commit',
+      pageSlotRenderPhase: renderPhase,
+      pageSlotRenderDurationMs: performance.now() - pageSlotRenderStartedAt,
+      pageSlotIsCurrent: p.current,
+      pageSlotVisible: p.pageVisible,
+      pageSlotLive: p.live,
+      pageSlotSurface: p.pageSlotSurface,
+    });
+  }, [tracePageSlotCommit, tracePageSlotCommit ? pageSlotRenderStartedAt : 0]);
   const commitHere = useCallback((next: AnnObj[]) => onCommit(annK, next), [annK, onCommit]);
   const selectHere = useCallback((ids: string[]) => onSelect(annK, ids), [annK, onSelect]);
   const noteRuleSpacing = Math.max(1, Math.round((p.paper === 'lined' ? 26 : 18) * p.zoom));

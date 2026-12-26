@@ -3933,7 +3933,7 @@ export default function SettingsCenterPage() {
             {pdfPageRenderEvents.length > 0 && (
               <div data-testid="android-pdf-page-render-events" className="mt-3 border-t border-border pt-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-muted-foreground">سجل محلي بالوقت وحدود Canvas لربط تنظيف الصفحة وتركيبها ورسم المعاينة واكتمال الرسم. الوقت الرتيب مشترك بين الأحداث.</p>
+                  <p className="text-xs text-muted-foreground">سجل محلي يربط مصدر المعاينة وقياس تحديث PageSlot بتنظيف الصفحة وتركيبها ورسمها. الوقت الرتيب مشترك بين الأحداث.</p>
                   <button type="button" data-testid="button-clear-android-page-trace"
                     onClick={clearAndroidPdfPageRenderEvents}
                     className="min-h-8 rounded-lg border border-border px-2 text-xs hover:bg-secondary">مسح سجل الصفحات</button>
@@ -3944,18 +3944,23 @@ export default function SettingsCenterPage() {
                       <span>
                         {event.occurredAt.slice(11, 23)} · الصفحة {event.pageNumber} · {
                           event.phase === 'active-page' ? 'تغيرت الصفحة النشطة'
+                            : event.phase === 'page-slot-commit' ? 'تحديث PageSlot'
                             : event.phase === 'page-canvas-mounted' ? 'تفعيل لوحة الصفحة'
                               : event.phase === 'canvas-cleared' ? 'مسح لوحة الصفحة السابقة'
-                                : event.phase === 'blank-placeholder' ? 'خلفية بيضاء بلا معاينة'
+                                : event.phase === 'blank-placeholder' ? 'وصلت الصفحة بلا معاينة'
                               : event.phase === 'scroll-summary' ? 'ملخص حركة التمرير X/Y'
                                     : event.phase === 'virtualization-check' ? 'صفحات ظاهرة لم تُركّب بعد إطارين'
                                       : event.phase === 'main-thread-longtask' ? 'مهمة طويلة على الخيط الرئيسي'
                                 : event.phase === 'geometry-change' ? 'تغير قياس الصفحة'
-                              : event.phase === 'placeholder-painted' ? 'عرض عنصر مخزن'
-                                : event.phase === 'preview-read' ? 'قراءة معاينة من التخزين'
+                              : event.phase === 'placeholder-painted'
+                                ? event.source === 'memory-preview' ? 'وصلت بمعاينة الذاكرة'
+                                  : event.source === 'raster-cache' ? 'وصلت برسم كامل من الذاكرة' : 'عرض عنصر مخزن'
+                                : event.phase === 'preview-read'
+                                  ? event.source === 'disk-preview' ? 'وُجدت معاينة في التخزين' : 'لا توجد معاينة في التخزين'
                                   : event.phase === 'preview-decoded' ? 'فك صورة المعاينة'
                                       : event.phase === 'preview-decode-failed' ? 'تعذر فك صورة المعاينة'
-                                    : event.phase === 'preview-painted' ? 'رسم المعاينة'
+                                    : event.phase === 'preview-painted'
+                                      ? event.source === 'disk-preview' ? 'وصلت بمعاينة التخزين' : 'رسم المعاينة'
                                         : event.phase === 'quality-recovery' ? 'زمن استعادة الوضوح بعد السحب'
                                       : event.phase === 'frame-stall' ? 'إطار متأخر أثناء الحركة'
                                         : event.phase === 'started' ? 'بدأ الرسم الكامل'
@@ -3982,9 +3987,14 @@ export default function SettingsCenterPage() {
                           ? ` · ${event.motionProfile === 'slow' ? 'سحب بطيء' : event.motionProfile === 'fast' ? 'سحب سريع' : 'حركة مختلطة'}${event.scrollDirection ? ` ${event.scrollDirection}` : ''}`
                           : ''}
                         {event.priority != null ? ` · أولوية ${event.priority}` : ''}
+                        {event.phase === 'page-slot-commit'
+                          ? ` · ${event.pageSlotRenderPhase === 'mount' ? 'تركيب' : 'تحديث'} ${event.pageSlotIsCurrent ? 'الصفحة الحالية' : 'صفحة مجاورة'} · الحالية ${event.currentPageNumber ?? '—'} · ${event.pageSlotSurface ?? '—'} · مرئي ${event.pageSlotVisible ? 'نعم' : 'لا'} · حي ${event.pageSlotLive ? 'نعم' : 'لا'}`
+                          : ''}
                       </span>
                       <span className="font-mono-num">
-                        {event.phase === 'quality-recovery'
+                        {event.phase === 'page-slot-commit'
+                          ? `مدة تصيير PageSlot ${event.pageSlotRenderDurationMs ?? '—'}ms`
+                          : event.phase === 'quality-recovery'
                           ? `${event.motionProfile === 'fast' ? 'سحب سريع' : event.motionProfile === 'slow' ? 'سحب بطيء' : 'حركة مختلطة'} · ${event.cacheHit ? 'الرسم الكامل من الكاش' : 'اكتمال رسم PDF.js'} · من نهاية السحب إلى الوضوح الكامل ${event.durationMs ?? '—'}ms`
                           : event.phase === 'scroll-summary'
                           ? `X ${event.scrollStartLeft ?? '—'}→${event.scrollEndLeft ?? '—'}px (${event.scrollMinLeft ?? '—'}…${event.scrollMaxLeft ?? '—'}) · Y ${event.scrollStartTop ?? '—'}→${event.scrollEndTop ?? '—'}px · ${event.scrollEventCount ?? 0} حدث · ${event.motionProfile === 'slow' ? 'بطيء' : event.motionProfile === 'fast' ? 'سريع' : event.motionProfile === 'mixed' ? 'مختلط' : '—'} ${event.scrollDirection === 'up' ? 'لأعلى' : event.scrollDirection === 'down' ? 'لأسفل' : event.scrollDirection === 'left' ? 'يسارًا' : event.scrollDirection === 'right' ? 'يمينًا' : event.scrollDirection === 'mixed' ? 'اتجاهات متعددة' : ''} · سرعة قصوى ${event.maxScrollSpeedPxPerMs ?? '—'}px/ms · نطاق فوري ${event.rangeSyncCount ?? 0}×/${event.rangeSyncTotalMs ?? 0}ms، أقصى ${event.rangeSyncMaxMs ?? '—'}ms · قياس rAF ${event.frameMeasureCount ?? 0}×/${event.frameMeasureTotalMs ?? 0}ms، أقصى ${event.frameMeasureMaxMs ?? '—'}ms · فحوص Virtualization ${event.virtualizationCheckCount ?? 0}، فحوص بها نقص ${event.virtualizationMissingCheckCount ?? 0}، صفحات غابت مؤقتًا ${event.virtualizationTransientMissingPages ?? 0} · لمس ${event.touchPointerEvents ?? 0} pointer/${event.touchDomEvents ?? 0} DOM · قلم ${event.penEvents ?? 0} حدث/${event.penFrames ?? 0} إطار/${event.penStalls ?? 0} تقطع${event.horizontalPanLocked ? ' · القفل مفعّل' : ' · القفل غير مفعّل'}${event.flingHeld ? ' · شمل انزلاقًا بعد الرفع' : ''}`

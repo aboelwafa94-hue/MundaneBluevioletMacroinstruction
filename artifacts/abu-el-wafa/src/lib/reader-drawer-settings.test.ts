@@ -11,12 +11,13 @@ import {
 
 test('drawer defaults keep the existing shortcut set and page counter', () => {
   assert.deepEqual(visibleReaderDrawerItems(DEFAULT_READER_DRAWER_SETTINGS, 'leftQuick'), [
-    'page-turning',
     'whiteboard',
     'mini-whiteboard',
     'calculator',
     'stickers',
   ]);
+  const leftFull = visibleReaderDrawerItems(DEFAULT_READER_DRAWER_SETTINGS, 'leftFull');
+  assert.equal(leftFull[leftFull.indexOf('page-settings') + 1], 'page-turning');
   assert.ok(!visibleReaderDrawerItems(DEFAULT_READER_DRAWER_SETTINGS, 'leftFull').includes('scientific-library'));
   assert.equal(DEFAULT_READER_DRAWER_SETTINGS.showPageNumber, true);
 });
@@ -31,7 +32,7 @@ test('normalization removes unknown and duplicate entries while retaining valid 
     showPageNumber: false,
   });
 
-  assert.deepEqual(normalized.leftQuick.order, ['page-turning', 'calculator', 'stickers', 'whiteboard', 'mini-whiteboard']);
+  assert.deepEqual(normalized.leftQuick.order, ['calculator', 'stickers', 'whiteboard', 'mini-whiteboard']);
   assert.deepEqual(normalized.leftQuick.hidden, ['stickers']);
   assert.deepEqual(normalized.rightRotation.order, ['rotate-custom', 'rotate-left', 'rotate-right']);
   assert.deepEqual(normalized.rightRotation.hidden, ['rotate-left']);
@@ -48,12 +49,21 @@ test('visibility and ordering updates affect only the selected drawer stage', ()
   assert.equal(moved.showPageNumber, true);
 });
 
-test('page turning shortcut appears in the left quick tongue and offers book mode third on Android PDFs', async () => {
+test('page turning shortcut appears in the second left opening with book mode third on Android PDFs', async () => {
   const [workspace, panel] = await Promise.all([
     readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
     readFile(new URL('../components/page-settings-panel.tsx', import.meta.url), 'utf8'),
   ]);
-  assert.match(workspace, /case 'page-turning':[\s\S]*?button-open-page-turning[\s\S]*?setPageSettingsOpen\(true\)/);
+  assert.match(workspace, /section="leftFull" item="page-turning"[\s\S]*?button-open-page-turning[\s\S]*?setPageSettingsOpen\(true\)/);
   assert.match(panel, /\['single', 'صفحة واحدة', 'Single page'\][\s\S]*?\['continuous', 'تمرير متصل', 'Continuous'\][\s\S]*?allowAndroidBookMode \? \[\['book'/);
+});
+
+test('previously saved quick-opening placement migrates to the second left opening', () => {
+  const migrated = normalizeReaderDrawerSettings({
+    leftQuick: { order: ['page-turning', 'calculator'], hidden: [] },
+    leftFull: { order: ['page-navigation', 'page-settings'], hidden: [] },
+  });
+  assert.ok(!migrated.leftQuick.order.includes('page-turning'));
+  assert.equal(migrated.leftFull.order[migrated.leftFull.order.indexOf('page-settings') + 1], 'page-turning');
 });
 

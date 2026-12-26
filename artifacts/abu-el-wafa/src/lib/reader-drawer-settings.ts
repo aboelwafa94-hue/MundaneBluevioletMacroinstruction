@@ -1,6 +1,5 @@
 export const READER_DRAWER_CATALOG = {
   leftQuick: [
-    { id: 'page-turning', labelAr: 'تقليب الصفحات', labelEn: 'Page turning' },
     { id: 'whiteboard', labelAr: 'السبورة البيضاء', labelEn: 'Whiteboard' },
     { id: 'mini-whiteboard', labelAr: 'السبورة المصغرة', labelEn: 'Mini Whiteboard' },
     { id: 'calculator', labelAr: 'الآلة الحاسبة', labelEn: 'Calculator' },
@@ -15,6 +14,7 @@ export const READER_DRAWER_CATALOG = {
     { id: 'page-navigation', labelAr: 'التنقل ورقم الصفحة', labelEn: 'Page navigation and number' },
     { id: 'zoom-controls', labelAr: 'التكبير والتصغير', labelEn: 'Zoom controls' },
     { id: 'page-settings', labelAr: 'إعدادات الصفحة', labelEn: 'Page settings' },
+    { id: 'page-turning', labelAr: 'تقليب الصفحات', labelEn: 'Page turning' },
     { id: 'board-tools', labelAr: 'إدارة السبورة وإعداداتها', labelEn: 'Whiteboard management and settings' },
     { id: 'workspace-tools', labelAr: 'إعدادات مساحة العمل والتحكم السريع', labelEn: 'Workspace settings and quick controls' },
     { id: 'workspace-status', labelAr: 'حالة الكتابة والتمرير', labelEn: 'Writing and scrolling status' },
@@ -122,13 +122,24 @@ export function normalizeReaderDrawerSettings(raw: unknown): ReaderDrawerSetting
   const savedLeftQuick = value.leftQuick && typeof value.leftQuick === 'object'
     ? value.leftQuick as Record<string, unknown>
     : {};
-  const savedLeftQuickOrder = Array.isArray(savedLeftQuick.order) ? savedLeftQuick.order : [];
-  if (!savedLeftQuickOrder.includes('page-turning')) {
-    leftQuick.order = ['page-turning', ...leftQuick.order.filter((item) => item !== 'page-turning')];
+  const legacyQuickOrder = Array.isArray(savedLeftQuick.order) ? savedLeftQuick.order : [];
+  const legacyQuickHidden = Array.isArray(savedLeftQuick.hidden) ? savedLeftQuick.hidden : [];
+  const leftFull = normalizeSection('leftFull', value.leftFull);
+  const savedLeftFull = value.leftFull && typeof value.leftFull === 'object'
+    ? value.leftFull as Record<string, unknown>
+    : {};
+  const savedLeftFullOrder = Array.isArray(savedLeftFull.order) ? savedLeftFull.order : [];
+  if (legacyQuickOrder.includes('page-turning') && !savedLeftFullOrder.includes('page-turning')) {
+    leftFull.order = leftFull.order.filter((item) => item !== 'page-turning');
+    const pageSettingsIndex = leftFull.order.indexOf('page-settings');
+    leftFull.order.splice(pageSettingsIndex < 0 ? leftFull.order.length : pageSettingsIndex + 1, 0, 'page-turning');
+  }
+  if (legacyQuickHidden.includes('page-turning') && !leftFull.hidden.includes('page-turning')) {
+    leftFull.hidden.push('page-turning');
   }
   return {
     leftQuick,
-    leftFull: normalizeSection('leftFull', value.leftFull),
+    leftFull,
     rightZoom: normalizeSection('rightZoom', value.rightZoom),
     rightRotation: normalizeSection('rightRotation', value.rightRotation),
     showPageNumber: typeof value.showPageNumber === 'boolean' ? value.showPageNumber : true,

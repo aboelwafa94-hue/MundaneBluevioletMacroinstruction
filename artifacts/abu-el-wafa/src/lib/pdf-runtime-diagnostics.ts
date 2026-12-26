@@ -100,6 +100,7 @@ export interface AndroidPdfCanvasBoundsSample {
 
 export type AndroidPdfPageRenderPhase =
   | 'active-page'
+  | 'page-slot-commit'
   | 'page-canvas-mounted'
   | 'canvas-cleared'
   | 'blank-placeholder'
@@ -203,6 +204,13 @@ export interface AndroidPdfPageRenderEvent {
   rangeSyncCount?: number;
   rangeSyncTotalMs?: number;
   rangeSyncMaxMs?: number;
+  currentPageNumber?: number;
+  pageSlotRenderPhase?: 'mount' | 'update' | 'nested-update';
+  pageSlotRenderDurationMs?: number;
+  pageSlotIsCurrent?: boolean;
+  pageSlotVisible?: boolean;
+  pageSlotLive?: boolean;
+  pageSlotSurface?: 'primary' | 'secondary' | 'floating';
   frameMeasureCount?: number;
   frameMeasureTotalMs?: number;
   frameMeasureMaxMs?: number;
@@ -533,7 +541,7 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
   const item = value as Partial<AndroidPdfPageRenderEvent>;
   const phase = item.phase;
   const phases = [
-    'active-page', 'page-canvas-mounted', 'canvas-cleared', 'blank-placeholder',
+    'active-page', 'page-slot-commit', 'page-canvas-mounted', 'canvas-cleared', 'blank-placeholder',
     'scroll-summary', 'virtualization-check', 'main-thread-longtask',
     'geometry-change', 'placeholder-painted', 'preview-read',
     'preview-decoded', 'preview-decode-failed', 'preview-painted', 'quality-recovery', 'frame-stall',
@@ -616,6 +624,16 @@ function normalizeAndroidPdfPageRenderEvent(value: unknown): AndroidPdfPageRende
     ...(bounded(item.jsHeapUsedBytes, 1_000_000_000_000) != null
       ? { jsHeapUsedBytes: bounded(item.jsHeapUsedBytes, 1_000_000_000_000) } : {}),
     ...(optionalPage(item.startPageNumber) != null ? { startPageNumber: optionalPage(item.startPageNumber) } : {}),
+    ...(optionalPage(item.currentPageNumber) != null ? { currentPageNumber: optionalPage(item.currentPageNumber) } : {}),
+    ...(item.pageSlotRenderPhase === 'mount' || item.pageSlotRenderPhase === 'update' || item.pageSlotRenderPhase === 'nested-update'
+      ? { pageSlotRenderPhase: item.pageSlotRenderPhase } : {}),
+    ...(boundedDuration(item.pageSlotRenderDurationMs) != null
+      ? { pageSlotRenderDurationMs: boundedDuration(item.pageSlotRenderDurationMs) } : {}),
+    ...(typeof item.pageSlotIsCurrent === 'boolean' ? { pageSlotIsCurrent: item.pageSlotIsCurrent } : {}),
+    ...(typeof item.pageSlotVisible === 'boolean' ? { pageSlotVisible: item.pageSlotVisible } : {}),
+    ...(typeof item.pageSlotLive === 'boolean' ? { pageSlotLive: item.pageSlotLive } : {}),
+    ...(item.pageSlotSurface === 'primary' || item.pageSlotSurface === 'secondary' || item.pageSlotSurface === 'floating'
+      ? { pageSlotSurface: item.pageSlotSurface } : {}),
     ...(optionalCoordinate(item.scrollStartLeft) != null ? { scrollStartLeft: optionalCoordinate(item.scrollStartLeft) } : {}),
     ...(optionalCoordinate(item.scrollEndLeft) != null ? { scrollEndLeft: optionalCoordinate(item.scrollEndLeft) } : {}),
     ...(optionalCoordinate(item.scrollMinLeft) != null ? { scrollMinLeft: optionalCoordinate(item.scrollMinLeft) } : {}),
@@ -847,13 +865,19 @@ export function clearAndroidPdfCanvasBoundsSamples() {
   }
 }
 
+const crossRuntimeCanvasPhases: readonly AndroidPdfPageRenderPhase[] = [
+  'page-canvas-mounted', 'canvas-cleared', 'preview-painted', 'render-complete',
+];
+const androidBrowserTracePhases: readonly AndroidPdfPageRenderPhase[] = [
+  'page-slot-commit', 'blank-placeholder', 'placeholder-painted',
+  'preview-read', 'preview-decoded', 'preview-decode-failed',
+];
+
 export function recordAndroidPdfPageRenderEvent(
   event: Omit<AndroidPdfPageRenderEvent, 'occurredAt' | 'monotonicMs'>,
 ) {
-  const crossRuntimeCanvasPhases: AndroidPdfPageRenderPhase[] = [
-    'page-canvas-mounted', 'canvas-cleared', 'preview-painted', 'render-complete',
-  ];
-  if (!isAndroidTauriRuntime() && !crossRuntimeCanvasPhases.includes(event.phase)) return;
+  if (!isAndroidTauriRuntime() && !crossRuntimeCanvasPhases.includes(event.phase)
+    && !(isAndroidDeviceRuntime() && androidBrowserTracePhases.includes(event.phase))) return;
   try {
     const normalized = normalizeAndroidPdfPageRenderEvent({
       ...event,
