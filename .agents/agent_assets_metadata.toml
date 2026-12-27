@@ -504,3 +504,17 @@ mtime_ms = 1798309621340
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/321e8b09-546c-4421-8964-422675a2a532/5914efa3-e816-41f1-b853-255ae5e3bd9b"
 storage_version_token = "1798309645867682"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "LeqC6INPG8C0PiLDMmO2w"
+uri = "file://generated-artifacts/android/Abu-El-Wafa-Studio-Android-20261227-R29.zip"
+type = "unspecified"
+title = "تحميل APK التجربة للأندرويد"
+description = "أرشيف ZIP يحتوي APK arm64 التجريبي المبني من GitHub Actions. فُحصت سلامة الأرشيف، وSHA-256 للـAPK بعد فك الضغط يطابق الملف الأصلي."
+logical_id = "71a6f0e1-7976-4f60-a5d0-d8ff6b87e01d"
+content_hash = "sha256:a80b04ab2a868f39b753a6d9d6b5a353b4e8f458005401f9ceecbc574611b941"
+size = 83950231
+mtime_ms = 1798404222449
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/71a6f0e1-7976-4f60-a5d0-d8ff6b87e01d/5d2cdadd-27e6-42ee-b578-85e4d31a95ba"
+storage_version_token = "1798404233289122"
+content_type = "application/octet-stream"
