@@ -3974,10 +3974,10 @@ function Workspace({
   };
   const [mainToolbarCustomizeOpen, setMainToolbarCustomizeOpen] = useState(false);
   const [mainToolbarExpanded, setMainToolbarExpanded] = useState(() =>
-    readJSON<Partial<ToolbarState>>(TB_KEY, {}).style !== 'compact',
+    !hideMainToolbarInline && readJSON<Partial<ToolbarState>>(TB_KEY, {}).style !== 'compact',
   );
   const [mainToolbarDrawerStage, setMainToolbarDrawerStage] = useState(() =>
-    readJSON<Partial<ToolbarState>>(TB_KEY, {}).style !== 'compact' ? 2 : 0,
+    !hideMainToolbarInline && readJSON<Partial<ToolbarState>>(TB_KEY, {}).style !== 'compact' ? 2 : 0,
   );
   const [fileToolsToggleTop, setFileToolsToggleTop] = useState(44);
   const fileToolsPullRef = useRef<{

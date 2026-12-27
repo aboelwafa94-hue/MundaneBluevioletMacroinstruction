@@ -108,3 +108,9 @@ The collapsible bottom reader controls float over PDF and whiteboard viewports a
 **Why:** The user explicitly changed the requirement: the bottom bar may overlay content but must not consume any screen area.
 
 **How to apply:** Do not observe the bottom controls to compute reader insets or adjust fit/zoom. The separate compact Floating Bar rule still reserves only the overlap when that bar is docked to a reader edge.
+
+In floating PDF mode, start the shared file-tools drawer closed regardless of the saved main-toolbar style. Open it only after the user taps or pulls its handle; keep the shared handle and active-file toolbar ownership intact.
+
+**Why:** The user said the file-tools tab opens automatically for a floating file and should appear only when needed.
+
+**How to apply:** Initialize the drawer closed for floating-window workspaces only. Do not change normal, split, fullscreen, or toolbar-style behavior.

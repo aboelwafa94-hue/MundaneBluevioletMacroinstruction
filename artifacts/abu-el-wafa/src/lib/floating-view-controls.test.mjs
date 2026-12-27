@@ -69,6 +69,12 @@ test('floating windows share one fixed main toolbar owned by the active visible 
   assert.match(workspace, /mainToolbarPortalEnabled, hideMainToolbarInline/);
 });
 
+test('floating file tools start collapsed and open only through the shared handle', () => {
+  assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(\(\) =>\s*!hideMainToolbarInline && readJSON<Partial<ToolbarState>>\(TB_KEY, \{\}\)\.style !== 'compact'/);
+  assert.match(workspace, /const \[mainToolbarDrawerStage, setMainToolbarDrawerStage\] = useState\(\(\) =>\s*!hideMainToolbarInline && readJSON<Partial<ToolbarState>>\(TB_KEY, \{\}\)\.style !== 'compact' \? 2 : 0/);
+  assert.match(workspace, /onClick=\{\(\) => \{\s*if \(suppressFileToolsToggleClickRef\.current\)[\s\S]*?applyMainToolbarDrawerStage\(mainToolbarDrawerStage === 0 \? 1 : mainToolbarDrawerStage === 1 \? 2 : 0\)/);
+});
+
 test('settings expose the view-control group for adding and reordering', () => {
   assert.match(settings, /viewControls: 'أدوات العرض والتنقل'/);
   assert.match(settings, /toolbarPresentation\.barTools\.includes\(tool as FloatingBarTool\)/);

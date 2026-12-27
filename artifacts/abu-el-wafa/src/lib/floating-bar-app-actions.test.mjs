@@ -95,7 +95,8 @@ test('normal-mode fullscreen stays beside workspace modes while PowerPoint actio
 });
 
 test('file-tools toggle stays available in radial mode and clear of the top-docked Floating Bar', () => {
-  assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(\(\) =>\s*readJSON<Partial<ToolbarState>>\(TB_KEY, \{\}\)\.style !== 'compact'/);
+  assert.match(workspace, /const \[mainToolbarExpanded, setMainToolbarExpanded\] = useState\(\(\) =>\s*!hideMainToolbarInline && readJSON<Partial<ToolbarState>>\(TB_KEY, \{\}\)\.style !== 'compact'/);
+  assert.match(workspace, /const \[mainToolbarDrawerStage, setMainToolbarDrawerStage\] = useState\(\(\) =>\s*!hideMainToolbarInline && readJSON<Partial<ToolbarState>>\(TB_KEY, \{\}\)\.style !== 'compact' \? 2 : 0/);
   assert.match(workspace, /const mainToolbarToggleAvailable = !isFs && !sharedPaneLayout && !tb\.hidden/);
   assert.match(workspace, /data-file-tools-drawer=\{mainToolbarToggleAvailable \? 'true' : undefined\}/);
   assert.match(workspace, /data-file-tools-stage=\{mainToolbarToggleAvailable \? mainToolbarDrawerStage : undefined\}/);
