@@ -83,6 +83,17 @@ test('PDF prefetch and render holds adapt to current motion', () => {
   assert.match(workspace, /A still finger is not motion/);
 });
 
+test('PageSlot timing is opt-in and page changes do not invalidate every slot', () => {
+  assert.doesNotMatch(workspace, /currentPageNumber=\{page\}/);
+  const slotPropsStart = workspace.indexOf('interface SlotProps {');
+  const slotPropsEnd = workspace.indexOf('\n}', slotPropsStart);
+  assert.ok(slotPropsStart >= 0 && slotPropsEnd > slotPropsStart);
+  assert.doesNotMatch(workspace.slice(slotPropsStart, slotPropsEnd), /currentPageNumber/);
+  assert.match(workspace, /const tracePageSlotCommit = isAndroidDeviceRuntime\(\)\s*&& isAndroidPdfMotionFrameTraceCaptureArmed\(\)/);
+  assert.match(runtimeDiagnostics, /subscribeAppRenderHolds\(\(\) => \{\s*if \(isAppScrollRenderHeld\(\)\) \{\s*cancelAndroidPdfPageRenderFlush\(\)/);
+  assert.match(runtimeDiagnostics, /scheduleAndroidPdfPageRenderFlush\(ANDROID_PAGE_RENDER_IDLE_FLUSH_DELAY_MS\)/);
+});
+
 test('the PDF render-release timer waits for Android drag or fling completion', () => {
   const start = workspace.indexOf('const updatePdfRenderMotion = useCallback');
   const end = workspace.indexOf('renderMotionUpdateRef.current = updatePdfRenderMotion', start);

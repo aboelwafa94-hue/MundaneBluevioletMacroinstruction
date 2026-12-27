@@ -1,7 +1,7 @@
 import { MAX_CAPTURED_FRAME_INTERVAL_MS, type FrameTimingByQuality } from './frame-timing';
 import type { PdfDiagnostics } from './pdf-performance';
 import type { PerformanceSettings } from './performance-settings';
-import { isAppScrollRenderHeld } from './app-render-holds';
+import { isAppScrollRenderHeld, subscribeAppRenderHolds } from './app-render-holds';
 
 export const PDF_RUNTIME_DIAGNOSTICS_KEY = 'aew:pdf-runtime-diagnostics';
 export const ANDROID_PDF_PAGE_RENDER_DIAGNOSTICS_KEY = 'aew:android-pdf-page-render-diagnostics';
@@ -13,6 +13,7 @@ const MAX_EVENTS = 12;
 const MAX_ANDROID_PAGE_RENDER_EVENTS = 120;
 const MAX_ANDROID_PDF_CANVAS_BOUNDS_SAMPLES = 60;
 const ANDROID_PAGE_RENDER_FLUSH_DELAY_MS = 180;
+const ANDROID_PAGE_RENDER_IDLE_FLUSH_DELAY_MS = 140;
 const MAX_ANDROID_PDF_MOTION_FRAME_TRACES = 2;
 const MAX_ANDROID_PDF_MOTION_FRAME_SAMPLES = 3_000;
 const ANDROID_PDF_MOTION_FRAME_IDLE_MS = 140;
@@ -1109,9 +1110,32 @@ let androidPageRenderFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingAndroidPdfCanvasBoundsSamples: AndroidPdfCanvasBoundsSample[] = [];
 let androidPdfCanvasBoundsFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
-function flushAndroidPdfPageRenderEvents() {
+function cancelAndroidPdfPageRenderFlush() {
   if (androidPageRenderFlushTimer !== null) clearTimeout(androidPageRenderFlushTimer);
   androidPageRenderFlushTimer = null;
+}
+
+function scheduleAndroidPdfPageRenderFlush(delayMs: number) {
+  if (androidPageRenderFlushTimer !== null || isAppScrollRenderHeld()) return;
+  androidPageRenderFlushTimer = setTimeout(() => {
+    androidPageRenderFlushTimer = null;
+    if (isAppScrollRenderHeld()) return;
+    flushAndroidPdfPageRenderEvents();
+  }, delayMs);
+}
+
+subscribeAppRenderHolds(() => {
+  if (isAppScrollRenderHeld()) {
+    cancelAndroidPdfPageRenderFlush();
+    return;
+  }
+  if (pendingAndroidPageRenderEvents.length) {
+    scheduleAndroidPdfPageRenderFlush(ANDROID_PAGE_RENDER_IDLE_FLUSH_DELAY_MS);
+  }
+});
+
+function flushAndroidPdfPageRenderEvents() {
+  cancelAndroidPdfPageRenderFlush();
   if (!pendingAndroidPageRenderEvents.length) return;
   const pending = pendingAndroidPageRenderEvents;
   pendingAndroidPageRenderEvents = [];
@@ -1152,6 +1176,10 @@ if (typeof window !== 'undefined') {
 }
 
 export function readAndroidPdfPageRenderEvents(): AndroidPdfPageRenderEvent[] {
+  if (isAppScrollRenderHeld()) {
+    return [...readStoredAndroidPdfPageRenderEvents(), ...pendingAndroidPageRenderEvents]
+      .slice(-MAX_ANDROID_PAGE_RENDER_EVENTS);
+  }
   flushAndroidPdfPageRenderEvents();
   return readStoredAndroidPdfPageRenderEvents();
 }
@@ -1221,9 +1249,7 @@ export function recordAndroidPdfPageRenderEvent(
     if (pendingAndroidPageRenderEvents.length > MAX_ANDROID_PAGE_RENDER_EVENTS) {
       pendingAndroidPageRenderEvents.splice(0, pendingAndroidPageRenderEvents.length - MAX_ANDROID_PAGE_RENDER_EVENTS);
     }
-    if (androidPageRenderFlushTimer === null) {
-      androidPageRenderFlushTimer = setTimeout(flushAndroidPdfPageRenderEvents, ANDROID_PAGE_RENDER_FLUSH_DELAY_MS);
-    }
+    scheduleAndroidPdfPageRenderFlush(ANDROID_PAGE_RENDER_FLUSH_DELAY_MS);
   } catch {
     // Page diagnostics are optional and must never block PDF rendering.
   }

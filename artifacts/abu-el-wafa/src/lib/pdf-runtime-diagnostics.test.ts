@@ -139,6 +139,50 @@ test('Android motion trace keeps drag and fling samples in memory until scroll i
   }
 });
 
+test('Android PageSlot diagnostic events stay in memory until scrolling is idle', async () => {
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const storage = new MemoryStorage();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36' },
+  });
+  setAppScrollRenderHold(true, true);
+  try {
+    clearAndroidPdfPageRenderEvents();
+    storage.writes = 0;
+    recordAndroidPdfPageRenderEvent({
+      pageNumber: 6,
+      currentPageNumber: 6,
+      phase: 'page-slot-commit',
+      pageSlotRenderPhase: 'update',
+      pageSlotRenderDurationMs: 1.2,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 210));
+    assert.equal(storage.writes, 0, 'scroll-time PageSlot events must not write to storage');
+    assert.equal(readAndroidPdfPageRenderEvents().length, 1, 'the in-memory events remain available to the report');
+    assert.equal(storage.writes, 0, 'reading the report during motion must not force a write');
+
+    setAppScrollRenderHold(false);
+    await new Promise((resolve) => setTimeout(resolve, 175));
+    assert.equal(storage.writes, 1, 'the queued PageSlot events flush once after idle');
+    assert.equal(readAndroidPdfPageRenderEvents().length, 1);
+  } finally {
+    setAppScrollRenderHold(false);
+    clearAndroidPdfPageRenderEvents();
+    if (oldStorage) Object.defineProperty(globalThis, 'localStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});
+
 test('PDF import diagnostics identify the fingerprint byte type without storing filename or file contents', () => {
   const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');

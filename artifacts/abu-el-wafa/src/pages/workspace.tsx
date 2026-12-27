@@ -11023,7 +11023,6 @@ function Workspace({
         key={`${docId}-${layer}-${n}`}
         docId={docId}
         contentVersion={meta.contentVersion ?? docId}
-        currentPageNumber={page}
         pageSlotSurface={isFloatingViewScope ? 'floating' : pane ?? 'primary'}
         pageVisible={pageIsVisible}
         renderPriority={slotRenderPriority}
@@ -12765,7 +12764,6 @@ function Workspace({
                     key={`${docId}-${layer}-${n}`}
                     docId={docId}
                     contentVersion={meta!.contentVersion ?? docId}
-                    currentPageNumber={page}
                     pageSlotSurface={isFloatingViewScope ? 'floating' : pane ?? 'primary'}
                     pageVisible={pageIsVisible}
                     renderPriority={slotRenderPriority}
