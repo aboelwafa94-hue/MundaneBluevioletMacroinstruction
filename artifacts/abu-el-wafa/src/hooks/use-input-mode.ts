@@ -8,7 +8,6 @@ import {
   accumulatePointerPanDelta, applyPointerPan, canStartPointerPan, clampFlingPosition, dampPointerPanVelocity, drainPointerPanDelta, flingAxisVelocity, pointerFlingStep,
   didAndroidTwoFingerPanCrossSlop, pointerFlingVelocityAfterRelease,
   pointerPanGain, shouldStartPointerFling, POINTER_FLING_MIN_FRAME_MS, POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED, MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED,
-  ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
   shouldStartAndroidTwoFingerReleaseFling, shouldUseAndroidTwoFingerPanMomentum, shouldUsePointerMomentum, updatePointerPanVelocity, pushPointerPanSample, pointerPanVelocityFromSamples,
   isPointerFlingActive, type PointerPanSample, type PointerPanDeltaAccumulator,
 } from '@/lib/pointer-pan';
@@ -536,9 +535,9 @@ export function useInputMode(
       frame: 0, surface, snapType, lastAt: startedAt, startedAt,
       velocityX: carriedX, velocityY: carriedY,
       maxSpeed: carriedFaster ? MAX_POINTER_FLING_CARRY_SPEED : MAX_POINTER_FLING_SPEED,
-      decayMs: androidTouchGlide ? ANDROID_TOUCH_FLING_DECAY_MS : POINTER_FLING_DECAY_MS,
-      stopSpeed: androidTouchGlide ? ANDROID_TOUCH_FLING_STOP_SPEED : POINTER_FLING_STOP_SPEED,
-      maxDurationMs: androidTouchGlide ? ANDROID_TOUCH_FLING_MAX_MS : POINTER_FLING_MAX_MS,
+      decayMs: POINTER_FLING_DECAY_MS,
+      stopSpeed: POINTER_FLING_STOP_SPEED,
+      maxDurationMs: POINTER_FLING_MAX_MS,
       // The fling carries its own float position and touches the surface once per frame.
       // Reading the surface back after a write forces a layout in the middle of the glide,
       // which is what made fast flings step. The limits are read once, here.
@@ -563,10 +562,6 @@ export function useInputMode(
         elapsed,
         active.maxSpeed,
         active.decayMs,
-        {
-          decayFromFullElapsed: androidTouchGlide,
-          maxMovementMs: androidTouchGlide ? ANDROID_TOUCH_FLING_MAX_MOVEMENT_MS : undefined,
-        },
       );
       const nextX = clampFlingPosition(active.positionX + step.deltaX, active.maxX);
       const nextY = clampFlingPosition(active.positionY + step.deltaY, active.maxY);
@@ -1955,7 +1950,6 @@ export function useInputMode(
         sampled?.velocityX ?? activePan.velocityX,
         sampled?.velocityY ?? activePan.velocityY,
         releaseNow - activePan.lastAt,
-        activePan.exactTouchScroll ? ANDROID_TOUCH_FLING_DECAY_MS : undefined,
       );
       const flingStarted = startMomentumPan(
         e.currentTarget, releaseVelocity.velocityX, releaseVelocity.velocityY, activePan.snapType,

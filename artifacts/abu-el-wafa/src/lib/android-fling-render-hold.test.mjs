@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  ANDROID_TOUCH_FLING_DECAY_MS, ANDROID_TOUCH_FLING_MAX_MS, ANDROID_TOUCH_FLING_STOP_SPEED,
   MAX_POINTER_FLING_CARRY_SPEED, MAX_POINTER_FLING_SPEED, POINTER_FLING_CARRY_FACTOR,
   POINTER_FLING_DECAY_MS, POINTER_FLING_MAX_MS, POINTER_FLING_STOP_SPEED,
 } from './pointer-pan.ts';
@@ -25,16 +24,18 @@ test('the fling keeps its launch and decay while ending with a finer low-speed t
   assert.equal(MAX_POINTER_FLING_CARRY_SPEED, 10.5);
 });
 
-test('Android touch alone gets a longer gradual glide without changing desktop input', () => {
-  assert.equal(ANDROID_TOUCH_FLING_DECAY_MS, 420);
-  assert.equal(ANDROID_TOUCH_FLING_STOP_SPEED, 0.008);
-  assert.equal(ANDROID_TOUCH_FLING_MAX_MS, 3300);
-  assert.match(inputMode, /dampPointerPanVelocity\([\s\S]*?activePan\.exactTouchScroll \? ANDROID_TOUCH_FLING_DECAY_MS : undefined/);
+test('Android touch flings use web glide tuning while retaining Android motion hooks', () => {
+  assert.match(inputMode, /const releaseVelocity = dampPointerPanVelocity\([\s\S]*?releaseNow - activePan\.lastAt,\s*\)/);
   assert.match(inputMode, /activePan\.snapType,\s*activePan\.exactTouchScroll,\s*\)/,
-    'only exact Android finger scrolling enables the longer glide');
-  assert.match(inputMode, /decayMs: androidTouchGlide \? ANDROID_TOUCH_FLING_DECAY_MS : POINTER_FLING_DECAY_MS/);
-  assert.match(inputMode, /stopSpeed: androidTouchGlide \? ANDROID_TOUCH_FLING_STOP_SPEED : POINTER_FLING_STOP_SPEED/);
-  assert.match(inputMode, /maxDurationMs: androidTouchGlide \? ANDROID_TOUCH_FLING_MAX_MS : POINTER_FLING_MAX_MS/);
+    'exact Android finger scrolling still keeps its Android-specific motion hooks');
+  assert.match(inputMode, /decayMs: POINTER_FLING_DECAY_MS,/);
+  assert.match(inputMode, /stopSpeed: POINTER_FLING_STOP_SPEED,/);
+  assert.match(inputMode, /maxDurationMs: POINTER_FLING_MAX_MS,/);
+  assert.match(inputMode, /active\.decayMs,\s*\);/,
+    'fling frames use the shared web integrator defaults, including the 80ms movement cap');
+  assert.doesNotMatch(inputMode, /ANDROID_TOUCH_FLING_/);
+  assert.match(inputMode, /if \(androidTouchGlide && \(movedX \|\| movedY\)\) onAndroidFlingFrameRef\.current\?\.\(\)/,
+    'Android per-frame page measurement remains unchanged for this isolated trial');
 });
 
 test('Android yields visible cache-miss previews during motion and prioritizes current-page rasters after it settles', () => {
