@@ -114,6 +114,7 @@ function drawVisiblePdfImage(
 
 export type PdfPageSizeOptions = {
   waitForLayout?: boolean;
+  allowDuringMotion?: boolean;
   signal?: AbortSignal;
 };
 const livePdfCanvases = new Set<HTMLCanvasElement>();
@@ -863,6 +864,9 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
 
   useEffect(() => subscribeAppRenderHolds(() => {
     const androidRuntime = isAndroidTauriRuntime();
+    if (isAppScrollRenderHeld() && motionPreviewPriorityRef.current <= 1) {
+      motionPreviewRequestRef.current?.();
+    }
     if (!isAppInteractionRenderHeld('split-divider-resize')) tileRefreshRef.current?.();
     if (!shouldPausePdfRender(1, androidRuntime) && retryAfterHoldRef.current) {
       retryAfterHoldRef.current = false;
@@ -1222,11 +1226,20 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
     const previewKey = previewPdfImageKey({
       docId, generation, contentVersion, pageNumber, rotation, previewSize: PDF_DISK_PREVIEW_MAX_WIDTH,
     });
-    const waitForPageSize = async (width: number, height: number, signal: AbortSignal) => {
+    const waitForPageSize = async (
+      width: number,
+      height: number,
+      signal: AbortSignal,
+      allowDuringMotion = false,
+    ) => {
       if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
         throw new Error(`PDF_PAGE_SIZE_INVALID: page ${pageNumber} (${width}x${height})`);
       }
-      await onSizeRef.current?.(pageNumber, width, height, { waitForLayout: true, signal });
+      await onSizeRef.current?.(pageNumber, width, height, {
+        waitForLayout: true,
+        allowDuringMotion,
+        signal,
+      });
       return !signal.aborted;
     };
     const waitForCachedRasterGeometry = async (width: number, height: number, signal: AbortSignal) => {
@@ -1309,7 +1322,16 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       }
       const thumb = getCachedPdfPreview(previewKey);
       if (thumb?.width) {
-        if (!await waitForPageSize(thumb.baseWidth, thumb.baseHeight, controller.signal)) return;
+        const visiblePreviewDuringMotion = isAppScrollRenderHeld()
+          && motionPreviewPriorityRef.current <= 1
+          && !isAppInteractionRenderHeld()
+          && !isAppPinchZoomActive();
+        if (!await waitForPageSize(
+          thumb.baseWidth,
+          thumb.baseHeight,
+          controller.signal,
+          visiblePreviewDuringMotion,
+        )) return;
         canvas.width = thumb.width;
         canvas.height = thumb.height;
         const context = canvas.getContext('2d');
@@ -1883,11 +1905,12 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
     const quickPreview = async (motionRequested = false) => {
       const canvas = ref.current;
       const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef.current;
-      const visibleMotionPreview = androidDiagnosticsEnabled
-        && (motionRequested || isAppScrollRenderHeld())
+      const visiblePreviewDuringMotion = (motionRequested || isAppScrollRenderHeld())
         && motionPreviewPriorityRef.current <= 1
         && !isAppInteractionRenderHeld()
         && !isAppPinchZoomActive();
+      const visibleMotionPreview = androidDiagnosticsEnabled
+        && visiblePreviewDuringMotion;
       const canUpgradeMotionPreview = visibleMotionPreview
         && paintedFrameRef.current === 'preview'
         && paintedRasterKeyRef.current === null;
@@ -1926,7 +1949,12 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
         if (controller.signal.aborted
           || (androidDiagnosticsEnabled && isAppScrollRenderHeld() && !allowMotionPreview)) return;
         const base = page.getViewport({ scale: 1 });
-        if (!await waitForPageSize(base.width, base.height, controller.signal)) return;
+        if (!await waitForPageSize(
+          base.width,
+          base.height,
+          controller.signal,
+          visiblePreviewDuringMotion,
+        )) return;
         const motionPreviewScale = visibleMotionPreview
           ? androidMotionPreviewScale(base.width, base.height)
           : null;
@@ -1941,8 +1969,10 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
           continueRendering,
           {
             androidRuntime: androidDiagnosticsEnabled,
-            motionActive: androidDiagnosticsEnabled
-              && scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS,
+            motionActive: visiblePreviewDuringMotion
+              || (androidDiagnosticsEnabled
+                && scrollIdleFor(performance.now()) < SCROLL_SETTLE_IDLE_MS),
+            yieldDuringMotion: visiblePreviewDuringMotion,
             isAborted: () => controller.signal.aborted || cancelledForHold,
             requestFrame: (callback) => { window.requestAnimationFrame(callback); },
             scheduleTask: (callback) => { window.setTimeout(callback, 0); },
@@ -2057,7 +2087,7 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
       void quickPreview();
     };
     const requestVisibleMotionPreview = () => {
-      if (controller.signal.aborted || !androidDiagnosticsEnabled || !isAppScrollRenderHeld()
+      if (controller.signal.aborted || !isAppScrollRenderHeld()
         || motionPreviewPriorityRef.current > 1
         || isAppInteractionRenderHeld() || isAppPinchZoomActive()) return;
       void quickPreview(true);
@@ -2134,10 +2164,10 @@ export function PdfCanvas({ pdf, docId, contentVersion = docId, pageNumber, scal
   }, [pageJumpPreview]);
 
   useEffect(() => {
-    if (androidRuntime && isAppScrollRenderHeld() && motionPreviewPriority <= 1) {
+    if (isAppScrollRenderHeld() && motionPreviewPriority <= 1) {
       motionPreviewRequestRef.current?.();
     }
-  }, [androidRuntime, motionPreviewPriority, priority]);
+  }, [motionPreviewPriority, priority]);
 
   return (
     <>

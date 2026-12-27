@@ -28,7 +28,7 @@ test('a moving reader holds the raster until the surface settles, capped', () =>
   assert.equal(deferredRenderDelay(2000, 120), Math.min(SCROLL_SETTLE_MAX_WAIT_MS, 120 + SCROLL_SETTLE_IDLE_MS));
 });
 
-test('page layout checks pause during motion and wait out the shared settle window', () => {
+test('page layout checks pause during motion unless measured geometry is already applied', () => {
   assert.equal(shouldWaitForPageLayoutAfterMotion(true, 1000), true);
   assert.equal(shouldWaitForPageLayoutAfterMotion(false, 50), true);
   assert.equal(shouldWaitForPageLayoutAfterMotion(false, SCROLL_SETTLE_IDLE_MS), false);
@@ -85,13 +85,19 @@ test('Android PDF motion diagnostics observe inputs passively and never take ove
   assert.match(workspaceSource, /phase: 'virtualization-check'/);
 });
 
-test('page-size layout wait subscribes to motion release before reading DOM geometry', () => {
+test('visible preview geometry can apply promptly while other layout checks retain the settle barrier', () => {
   const start = workspaceSource.indexOf('const reportSize = useCallback(async');
   const end = workspaceSource.indexOf('const onPageRendered = useCallback', start);
   assert.ok(start >= 0 && end > start, 'page-size report callback must exist');
   const body = workspaceSource.slice(start, end);
   const waitGate = body.indexOf('shouldWaitForPageLayoutAfterMotion(');
   const domRead = body.indexOf('getBoundingClientRect()');
-  assert.ok(waitGate >= 0 && domRead > waitGate, 'motion must be checked before reading slot geometry');
+  const appliedGeometryCheck = body.indexOf('const sizeApplied =');
+  assert.ok(domRead >= 0 && appliedGeometryCheck >= 0
+    && domRead < waitGate && appliedGeometryCheck < waitGate,
+    'already-applied dimensions and slot bounds are checked before the settle barrier');
+  assert.match(body, /options\.allowDuringMotion[\s\S]*?applySizes\(true\)/,
+    'only an explicit visible-preview request can flush measured geometry during motion');
+  assert.match(body, /earlyMotionLayoutFrames = options\.allowDuringMotion \? 2 : 0/);
   assert.match(body, /subscribeAppRenderHolds/);
 });

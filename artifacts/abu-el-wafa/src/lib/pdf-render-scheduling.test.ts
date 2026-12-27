@@ -214,6 +214,25 @@ test('Android motion yields each PDF.js continuation until a frame has been pres
   assert.equal(continued, 1);
 });
 
+test('visible browser previews yield each PDF.js continuation during scrolling', () => {
+  const frameCallbacks: Array<() => void> = [];
+  const taskCallbacks: Array<() => void> = [];
+  let continued = 0;
+  schedulePdfRenderContinuation(() => { continued++; }, {
+    androidRuntime: false,
+    motionActive: true,
+    yieldDuringMotion: true,
+    isAborted: () => false,
+    requestFrame: (callback) => { frameCallbacks.push(callback); },
+    scheduleTask: (callback) => { taskCallbacks.push(callback); },
+  });
+  assert.equal(continued, 0);
+  frameCallbacks.shift()!();
+  assert.equal(continued, 0);
+  taskCallbacks.shift()!();
+  assert.equal(continued, 1);
+});
+
 test('aborted work does not schedule another frame', () => {
   schedulePdfRenderContinuation(() => assert.fail('aborted work must not continue'), {
     androidRuntime: true,

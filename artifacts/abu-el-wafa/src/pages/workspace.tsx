@@ -6129,7 +6129,8 @@ function Workspace({
     if (!options?.waitForLayout) return;
     if (options.signal?.aborted) return;
     if (pendingSizes.current.has(i) && !sizeFlushHold.current
-      && !shouldPauseLookahead(scrollIdleFor(performance.now()), SCROLL_SETTLE_IDLE_MS)) {
+      && (options.allowDuringMotion
+        || !shouldPauseLookahead(scrollIdleFor(performance.now()), SCROLL_SETTLE_IDLE_MS))) {
       if (sizeFlushTimer.current !== null) {
         window.clearTimeout(sizeFlushTimer.current);
         sizeFlushTimer.current = null;
@@ -6140,6 +6141,7 @@ function Workspace({
     await new Promise<void>((resolve) => {
       let frame = 0;
       let settleTimer = 0;
+      let earlyMotionLayoutFrames = options.allowDuringMotion ? 2 : 0;
       let unsubscribeRenderHolds: (() => void) | null = null;
       let settled = false;
       const finish = () => {
@@ -6179,12 +6181,6 @@ function Workspace({
           finish();
           return;
         }
-        const idleFor = scrollIdleFor(performance.now());
-        if (shouldWaitForPageLayoutAfterMotion(isAppScrollRenderHeld(), idleFor)) {
-          if (isAppScrollRenderHeld()) waitForMotionRelease();
-          else scheduleCheckAfterSettle();
-          return;
-        }
         const applied = sizesRef.current?.[i];
         const currentLayout = layoutRef.current;
         const wrapperWidth = currentLayout?.ws[i] ?? 0;
@@ -6197,6 +6193,19 @@ function Workspace({
         if (sizeApplied && wrapperWidth > 0 && wrapperHeight > 0
           && rect && rect.width > 0 && rect.height > 0) {
           finish();
+          return;
+        }
+        // Give React/layout a frame or two to apply a measured visible-page
+        // correction. If it has not landed, keep the existing settle barrier.
+        if (earlyMotionLayoutFrames > 0) {
+          earlyMotionLayoutFrames -= 1;
+          frame = window.requestAnimationFrame(checkAppliedLayout);
+          return;
+        }
+        const idleFor = scrollIdleFor(performance.now());
+        if (shouldWaitForPageLayoutAfterMotion(isAppScrollRenderHeld(), idleFor)) {
+          if (isAppScrollRenderHeld()) waitForMotionRelease();
+          else scheduleCheckAfterSettle();
           return;
         }
         frame = window.requestAnimationFrame(checkAppliedLayout);

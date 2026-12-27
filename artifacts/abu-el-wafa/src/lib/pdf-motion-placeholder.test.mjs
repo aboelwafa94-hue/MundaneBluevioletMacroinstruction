@@ -133,11 +133,11 @@ test('Android motion renders bounded detailed previews for visible cache misses 
   assert.match(src, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled[\s\S]*?isAppScrollRenderHeld\(\)[\s\S]*?motionPreviewPriorityRef\.current <= 1[\s\S]*?shouldGeneratePdfQuickPreview\(priorityRef\.current\)\);/);
   assert.match(src, /if \(\(pageChanged \|\| scaleChanged \|\| rotationChanged \|\| cacheInvalidated\)\s*&& shouldGenerateNewPreview\) void quickPreview\(\);/);
   assert.match(src, /const directPageJumpPreview = androidDiagnosticsEnabled && pageJumpPreviewRef\.current;/);
-  assert.match(src, /const visibleMotionPreview = androidDiagnosticsEnabled[\s\S]*?motionPreviewPriorityRef\.current <= 1[\s\S]*?!isAppInteractionRenderHeld\(\)[\s\S]*?!isAppPinchZoomActive\(\);/);
+  assert.match(src, /const visiblePreviewDuringMotion = \(motionRequested \|\| isAppScrollRenderHeld\(\)\)[\s\S]*?motionPreviewPriorityRef\.current <= 1[\s\S]*?!isAppInteractionRenderHeld\(\)[\s\S]*?!isAppPinchZoomActive\(\);[\s\S]*?const visibleMotionPreview = androidDiagnosticsEnabled\s*&&\s*visiblePreviewDuringMotion;/);
   assert.match(src, /const allowMotionPreview = directPageJumpPreview \|\| visibleMotionPreview;/);
   assert.match(src, /if \(androidDiagnosticsEnabled && isAppScrollRenderHeld\(\) && !allowMotionPreview\) return;/);
-  assert.match(src, /const requestVisibleMotionPreview = \(\) => \{[\s\S]*?motionPreviewPriorityRef\.current > 1[\s\S]*?void quickPreview\(true\);/);
-  assert.match(src, /if \(androidRuntime && isAppScrollRenderHeld\(\) && motionPreviewPriority <= 1\) \{\s*motionPreviewRequestRef\.current\?\.\(\);/);
+  assert.match(src, /const requestVisibleMotionPreview = \(\) => \{[\s\S]*?isAppScrollRenderHeld\(\)[\s\S]*?motionPreviewPriorityRef\.current > 1[\s\S]*?void quickPreview\(true\);/);
+  assert.match(src, /if \(isAppScrollRenderHeld\(\) && motionPreviewPriority <= 1\) \{\s*motionPreviewRequestRef\.current\?\.\(\);/);
   assert.match(src, /pageJumpPreviewRef\.current \? 'page-jump' : 'full'/);
   assert.doesNotMatch(src, /motionPreviewCanvasRef|motionOverlayReady|fastMotionPreview/,
     'fast motion must not put a downsampled overlay over an already sharp page');
@@ -150,8 +150,8 @@ test('Android motion renders bounded detailed previews for visible cache misses 
     'bounded preview rendering must yield through presented frames during motion');
   assert.match(previewBody, /source: visibleMotionPreview \? 'motion-preview' : 'generated-preview'/,
     'runtime diagnostics must identify an on-demand motion preview');
-  assert.match(previewBody, /motionActive: androidDiagnosticsEnabled\s*&&\s*scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS/,
-    'preview PDF.js work must yield during both slow and fast Android scrolling');
+  assert.match(previewBody, /motionActive: visiblePreviewDuringMotion\s*\|\|\s*\(androidDiagnosticsEnabled[\s\S]*?scrollIdleFor\(performance\.now\(\)\) < SCROLL_SETTLE_IDLE_MS/,
+    'preview PDF.js work must yield during scrolling');
   assert.match(previewBody, /cancelledForHold = true;\s*retryAfterHoldRef\.current = true/,
     'a preview cancelled by motion must retry after the hold ends');
 });
@@ -163,6 +163,20 @@ test('Android renders bounded previews ahead of motion and delays full rasters u
   const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
   assert.match(scheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*if \(kind === 'motion-preview'\) return priority > 1 \|\| isAppInteractionRenderHeld\(\);\s*return true;/,
     'Android allows only the bounded current/neighbor motion preview window while pausing full raster work');
+});
+
+test('web and Windows can show cached or generated low-resolution previews during motion', () => {
+  assert.match(src, /export type PdfPageSizeOptions = \{[\s\S]*?allowDuringMotion\?: boolean/);
+  assert.match(src, /const visiblePreviewDuringMotion = \(motionRequested \|\| isAppScrollRenderHeld\(\)\)[\s\S]*?motionPreviewPriorityRef\.current <= 1[\s\S]*?!isAppPinchZoomActive\(\)/);
+  assert.match(src, /waitForPageSize\(\s*base\.width,[\s\S]*?visiblePreviewDuringMotion/);
+  assert.match(src, /waitForPageSize\(\s*thumb\.baseWidth,[\s\S]*?visiblePreviewDuringMotion/);
+  assert.match(src, /const requestVisibleMotionPreview = \(\) => \{[\s\S]*?if \(controller\.signal\.aborted \|\| !isAppScrollRenderHeld\(\)/);
+  assert.match(src, /if \(isAppScrollRenderHeld\(\) && motionPreviewPriority <= 1\) \{\s*motionPreviewRequestRef\.current\?\.\(\);/);
+  assert.match(src, /subscribeAppRenderHolds\(\(\) => \{[\s\S]*?if \(isAppScrollRenderHeld\(\) && motionPreviewPriorityRef\.current <= 1\) \{\s*motionPreviewRequestRef\.current\?\.\(\);/,
+    'a preview is requested when scrolling starts even if the page was already mounted');
+  const scheduling = readFileSync(new URL('./pdf-render-scheduling.ts', import.meta.url), 'utf8');
+  assert.match(scheduling, /if \(kind === 'full'\) return true;/,
+    'full-quality rendering remains paused during browser motion');
 });
 
 test('cached full-page rasters do not wait for DOM measurements during active scroll', () => {

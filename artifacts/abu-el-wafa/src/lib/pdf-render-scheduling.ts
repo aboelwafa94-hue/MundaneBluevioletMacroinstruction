@@ -74,6 +74,7 @@ export function schedulePdfRenderContinuation(
   options: {
     androidRuntime: boolean;
     motionActive: boolean;
+    yieldDuringMotion?: boolean;
     isAborted: () => boolean;
     requestFrame: (callback: () => void) => void;
     scheduleTask: (callback: () => void) => void;
@@ -89,7 +90,7 @@ export function schedulePdfRenderContinuation(
       if (startedAt !== null) recordAndroidPdfFrameWork('pdfjs-continuation', performance.now() - startedAt);
     }
   };
-  if (!options.androidRuntime || !options.motionActive) {
+  if ((!options.androidRuntime && !options.yieldDuringMotion) || !options.motionActive) {
     runContinuation();
     return;
   }
