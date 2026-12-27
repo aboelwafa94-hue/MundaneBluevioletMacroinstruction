@@ -53,7 +53,7 @@ test('Android yields visible cache-miss previews during motion and prioritizes c
   assert.match(canvas, /isAppScrollRenderHeld\(\)\s*&&\s*pauseRenderJob\(priority\(\), kind, fullRaster, isAndroidTauriRuntime\(\)\)/);
   assert.match(renderScheduling, /if \(androidRuntime && isAppScrollRenderHeld\(\)\) \{\s*if \(kind === 'page-jump'\) return priority !== 0;\s*if \(kind === 'motion-preview'\) return priority > 1 \|\| isAppInteractionRenderHeld\(\);\s*return true;/);
   assert.match(canvas, /if \(androidDiagnosticsEnabled && isAppScrollRenderHeld\(\) && !pageJumpPreviewRef\.current\) \{\s*retryAfterHoldRef\.current = true;\s*return;\s*\}/);
-  assert.match(canvas, /const visibleMotionPreview = androidDiagnosticsEnabled\s*&& \(motionRequested \|\| isAppScrollRenderHeld\(\)\)\s*&& motionPreviewPriorityRef\.current <= 1/);
+  assert.match(canvas, /const visiblePreviewDuringMotion = \(motionRequested \|\| isAppScrollRenderHeld\(\)\)\s*&& motionPreviewPriorityRef\.current <= 1\s*&& !isAppInteractionRenderHeld\(\)\s*&& !isAppPinchZoomActive\(\);\s*const visibleMotionPreview = androidDiagnosticsEnabled\s*&& visiblePreviewDuringMotion/);
   assert.match(canvas, /const shouldGenerateNewPreview = !androidDiagnosticsEnabled\s*\|\|\s*pageJumpPreviewRef\.current\s*\|\|\s*\(isAppScrollRenderHeld\(\)\s*\?\s*motionPreviewPriorityRef\.current <= 1/);
   assert.match(canvas, /cancellationReason = 'scroll-hold';\s*retryAfterHoldRef\.current = true/);
   assert.match(canvas, /activePageRenders\.add\(activeTask\)/);
