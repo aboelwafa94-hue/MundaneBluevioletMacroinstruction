@@ -95,6 +95,18 @@ test('tool popovers have a visible heading without changing their dialog label',
   assert.match(source, /<h3 className="min-w-0 flex-1 text-xs font-semibold">\{label\}<\/h3>/);
 });
 
+test('collapsed toolbar handles stay above floating windows but yield to modal dialogs', async () => {
+  const [source, css] = await Promise.all([
+    readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),
+    readFile(resolve(appRoot, 'src/index.css'), 'utf8'),
+  ]);
+  assert.match(source, /data-toolbar-collapsed="true"[\s\S]*?data-toolbar-icon-priority="true"/);
+  assert.match(source, /data-toolbar-icon-priority=\{!open && \(!isMate \|\| mateRadialLevel === 0\) \? 'true' : undefined\}/);
+  assert.match(css, /\[data-testid="workspace-floating-toolbar-host"\]:has\(\[data-toolbar-icon-priority="true"\]\)\s*\{\s*z-index:\s*1100/s);
+  assert.match(css, /body:has\(\[role="dialog"\]\[data-state="open"\]\)[\s\S]*?z-index:\s*60 !important/s);
+  assert.match(css, /body:has\(\[role="alertdialog"\]\[data-state="open"\]\)[\s\S]*?z-index:\s*60 !important/s);
+});
+
 test('opening Brush Studio closes tool settings while both surfaces keep working close buttons', async () => {
   const [source, dialog] = await Promise.all([
     readFile(resolve(appRoot, 'src/components/floating-toolbar.tsx'), 'utf8'),

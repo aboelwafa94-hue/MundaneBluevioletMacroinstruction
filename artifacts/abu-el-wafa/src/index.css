@@ -4160,6 +4160,17 @@ html[data-student-mode="true"] [data-testid="button-pptx-actions"] {
   display: none !important;
 }
 
+/* Keep only closed toolbar handles above floating documents; modal surfaces retain priority. */
+[data-testid="workspace-floating-toolbar-host"]:has([data-toolbar-icon-priority="true"]) {
+  z-index: 1100;
+}
+body:has([role="dialog"][data-state="open"])
+  [data-testid="workspace-floating-toolbar-host"]:has([data-toolbar-icon-priority="true"]),
+body:has([role="alertdialog"][data-state="open"])
+  [data-testid="workspace-floating-toolbar-host"]:has([data-toolbar-icon-priority="true"]) {
+  z-index: 60 !important;
+}
+
 /* The hand/pen toggle always stays: on the tablet the screen takes a pen only. */
 html[data-student-mode="true"] [data-testid="button-pen-scroll-write-toggle"] {
   opacity: 0.55;
