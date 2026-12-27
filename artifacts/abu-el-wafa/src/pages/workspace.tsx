@@ -13666,7 +13666,7 @@ const EMPTY_MINI_WHITEBOARD_EXTENSIONS: MiniWhiteboardExtension[] = [];
 const EMPTY_MINI_WHITEBOARD_INK: Record<string, AnnObj[]> = {};
 
 interface SlotProps {
-  docId: string; contentVersion: string; currentPageNumber: number; pageSlotSurface: 'primary' | 'secondary' | 'floating'; pageVisible: boolean;
+  docId: string; contentVersion: string; pageSlotSurface: 'primary' | 'secondary' | 'floating'; pageVisible: boolean;
   renderPriority: number; motionPreviewPriority: number; pageJumpPreview: boolean;
   landscapePageCache: boolean; onPageRendered: (page: number) => void;
   teacherSelectionMode: Extract<TeacherAction, 'crop' | 'cover'> | null;
@@ -13745,12 +13745,15 @@ const MiniWhiteboardBackground = memo(function MiniWhiteboardBackground(props: M
  * mount the PDF canvas and the interactive annotation layer.
  */
 const PageSlot = memo(function PageSlot(p: SlotProps) {
-  const pageSlotRenderStartedAt = performance.now();
+  const tracePageSlotCommit = isAndroidDeviceRuntime()
+    && isAndroidPdfMotionFrameTraceCaptureArmed()
+    && p.kind === 'pdf'
+    && p.layer === 'page'
+    && (p.current || p.pageVisible);
+  const pageSlotRenderStartedAt = tracePageSlotCommit ? performance.now() : 0;
   const { annK, onCommit, onSelect } = p;
   const pageSlotHasCommittedRef = useRef(false);
   const pageSlotLastTracedRenderRef = useRef<number | null>(null);
-  const tracePageSlotCommit = isAndroidDeviceRuntime() && p.kind === 'pdf' && p.layer === 'page'
-    && Math.abs(p.n - p.currentPageNumber) <= 1 && (p.pageVisible || p.live);
   useLayoutEffect(() => {
     const renderPhase = pageSlotHasCommittedRef.current ? 'update' : 'mount';
     pageSlotHasCommittedRef.current = true;
@@ -13762,7 +13765,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     }
     recordAndroidPdfPageRenderEvent({
       pageNumber: p.n,
-      currentPageNumber: p.currentPageNumber,
+      ...(p.current ? { currentPageNumber: p.n } : {}),
       phase: 'page-slot-commit',
       pageSlotRenderPhase: renderPhase,
       pageSlotRenderDurationMs: pageSlotCommitDurationMs,
