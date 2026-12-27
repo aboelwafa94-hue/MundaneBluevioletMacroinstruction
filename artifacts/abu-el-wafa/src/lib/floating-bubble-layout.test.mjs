@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import {
   clampFloatingBubblePosition,
   floatingBubblesShouldGroup,
+  resizeFloatingWindowFromCorner,
   scaleFloatingWindow,
   separateFloatingBubblePositions,
   shouldAutoCollapseFloatingWindow,
@@ -100,6 +101,33 @@ test('floating window size controls scale and clamp the window inside fullscreen
     1.12,
   );
   assert.deepEqual(smallViewport, { x: 0, y: 0, width: 280, height: 240 });
+
+  const smaller = Array.from({ length: 12 }, () => null).reduce(
+    (rect) => scaleFloatingWindow(rect, { width: 1000, height: 800 }, 1 / 1.12),
+    { x: 0, y: 0, width: 470, height: 510 },
+  );
+  assert.deepEqual(smaller, { x: 0, y: 0, width: 220, height: 180 });
+});
+
+test('both lower floating-window corners resize both axes and preserve the opposite horizontal edge', () => {
+  const start = { x: 250, y: 120, width: 470, height: 510 };
+  const rightCorner = resizeFloatingWindowFromCorner(
+    start, { width: 1000, height: 800 }, 'right', -400, -400,
+  );
+  assert.deepEqual(rightCorner, { ...start, width: 220, height: 180 });
+
+  const leftCorner = resizeFloatingWindowFromCorner(
+    start, { width: 1000, height: 800 }, 'left', 300, -400,
+  );
+  assert.deepEqual(leftCorner, { x: 500, y: 120, width: 220, height: 180 });
+  assert.equal(leftCorner.x + leftCorner.width, start.x + start.width);
+
+  const expanded = resizeFloatingWindowFromCorner(
+    start, { width: 1000, height: 800 }, 'right', 1000, 1000,
+  );
+  assert.deepEqual(expanded, { x: 250, y: 120, width: 750, height: 680 });
+  assert.ok(expanded.x + expanded.width <= 1000);
+  assert.ok(expanded.y + expanded.height <= 800);
 });
 
 test('primary and floating PDFs have separate fullscreen controls and states', async () => {
@@ -116,6 +144,9 @@ test('primary and floating PDFs have separate fullscreen controls and states', a
   assert.match(workspace, /data-floating-fullscreen=\{isWindowFullscreen \? 'true' : 'false'\}/);
   assert.match(workspace, /inset: 0, zIndex: 999/);
   assert.match(workspace, /testId\('floating-pdf-resize'\)/);
+  assert.match(workspace, /testId\('floating-pdf-resize-left'\)/);
+  assert.match(workspace, /startFloatingResize\(floatingWindow\.id, 'left', event\)/);
+  assert.match(workspace, /startFloatingResize\(floatingWindow\.id, 'right', event\)/);
   assert.match(workspace, /floatingFitRevision/);
 });
 

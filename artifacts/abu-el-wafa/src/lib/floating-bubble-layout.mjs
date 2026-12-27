@@ -19,8 +19,8 @@ export function shouldAutoCollapseFloatingWindow({ primaryPdf = false, pinned = 
 export function scaleFloatingWindow(rect, viewport, factor) {
   const viewportWidth = Math.max(1, Number(viewport?.width) || 1);
   const viewportHeight = Math.max(1, Number(viewport?.height) || 1);
-  const minWidth = Math.min(320, viewportWidth);
-  const minHeight = Math.min(300, viewportHeight);
+  const minWidth = Math.min(220, viewportWidth);
+  const minHeight = Math.min(180, viewportHeight);
   const scale = Number.isFinite(factor) && factor > 0 ? factor : 1;
   const width = Math.max(minWidth, Math.min(viewportWidth, Math.round((Number(rect?.width) || minWidth) * scale)));
   const height = Math.max(minHeight, Math.min(viewportHeight, Math.round((Number(rect?.height) || minHeight) * scale)));
@@ -30,6 +30,32 @@ export function scaleFloatingWindow(rect, viewport, factor) {
     width,
     height,
   };
+}
+
+export function resizeFloatingWindowFromCorner(rect, viewport, corner, deltaX, deltaY) {
+  const viewportWidth = Math.max(1, Number(viewport?.width) || 1);
+  const viewportHeight = Math.max(1, Number(viewport?.height) || 1);
+  const minWidth = Math.min(220, viewportWidth);
+  const minHeight = Math.min(180, viewportHeight);
+  const numberOr = (value, fallback) => typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  const x = Math.max(0, Math.min(viewportWidth - minWidth, numberOr(rect?.x, 0)));
+  const y = Math.max(0, Math.min(viewportHeight - minHeight, numberOr(rect?.y, 0)));
+  const width = Math.max(minWidth, Math.min(viewportWidth - x, numberOr(rect?.width, minWidth)));
+  const height = Math.max(minHeight, Math.min(viewportHeight - y, numberOr(rect?.height, minHeight)));
+  const anchorRight = corner === 'left' ? Math.min(viewportWidth, x + width) : null;
+  const maxWidth = corner === 'left' ? anchorRight : viewportWidth - x;
+  const nextWidth = Math.max(
+    minWidth,
+    Math.min(maxWidth, width + (corner === 'left' ? -deltaX : deltaX)),
+  );
+  const nextX = corner === 'left'
+    ? Math.max(0, (anchorRight ?? x + width) - nextWidth)
+    : x;
+  const nextHeight = Math.max(
+    minHeight,
+    Math.min(viewportHeight - y, height + deltaY),
+  );
+  return { ...rect, x: nextX, y, width: nextWidth, height: nextHeight };
 }
 
 export function separateFloatingBubblePositions(point, viewport, bubbleSize = 48, gap = 6, margin = 8) {

@@ -169,7 +169,7 @@ import { computeWhiteboardPageFlow, WHITEBOARD_PAGE_GAP } from '@/lib/whiteboard
 import { shouldUpdateWhiteboardFitZoom } from '@/lib/whiteboard-fit-stability.mjs';
 import { fitWidthReferenceWidth } from '@/lib/fit-width-reference.mjs';
 import { capturePageFlowAnchor, capturePageFlowGeometryAnchor, pageFlowGeometryScrollPosition, pageFlowScrollPosition, type PageFlowGeometryAnchor } from '@/lib/page-flow-anchor';
-import { scaleFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
+import { resizeFloatingWindowFromCorner, scaleFloatingWindow } from '@/lib/floating-bubble-layout.mjs';
 import {
   collapseUnpinnedFloatingPdfWindows, createFloatingPdfWindow, focusFloatingPdfWindow,
   normalizeFloatingPdfWindows, removeFloatingPdfWindow, updateFloatingPdfWindow,
@@ -1025,7 +1025,10 @@ export default function WorkspaceRoute() {
   const floatingWindowRefs = useRef(new Map<string, HTMLDivElement>());
   const dividerDrag = useRef(false);
   const floatingDragOrigin = useRef<{ id: string; x: number; y: number; startX: number; startY: number } | null>(null);
-  const floatingResizeOrigin = useRef<{ id: string; x: number; y: number; width: number; height: number } | null>(null);
+  const floatingResizeOrigin = useRef<{
+    id: string; corner: 'left' | 'right'; x: number; y: number; windowX: number; windowY: number;
+    width: number; height: number;
+  } | null>(null);
   const floatingPreview = useRef<{ id: string; geometry: WorkspaceLayoutState['floating'] } | null>(null);
   const scrollContainers = useRef(new Map<WorkspacePaneInstance, HTMLDivElement>());
   const paneFlushers = useRef(new Map<string, () => Promise<void>>());
@@ -2248,7 +2251,11 @@ export default function WorkspaceRoute() {
       floating.style.top = `${y}px`;
     }
   };
-  const startFloatingResize = (windowId: string, event: ReactPointerEvent<HTMLButtonElement>) => {
+  const startFloatingResize = (
+    windowId: string,
+    corner: 'left' | 'right',
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ) => {
     const window = layout.floatingWindows.find((item) => item.id === windowId);
     if (!window || window.pinned) return;
     event.preventDefault();
@@ -2256,7 +2263,8 @@ export default function WorkspaceRoute() {
     focusFloatingWindow(windowId);
     floatingPreview.current = null;
     floatingResizeOrigin.current = {
-      id: windowId, x: event.clientX, y: event.clientY, width: window.width, height: window.height,
+      id: windowId, corner, x: event.clientX, y: event.clientY,
+      windowX: window.x, windowY: window.y, width: window.width, height: window.height,
     };
   };
   const moveFloatingResize = (event: ReactPointerEvent<HTMLElement>) => {
@@ -2266,17 +2274,26 @@ export default function WorkspaceRoute() {
     if (!window) return;
     const box = bodyRef.current?.getBoundingClientRect();
     if (!box) return;
-    const x = window.x;
-    const y = window.y;
-    const minWidth = Math.min(320, box.width);
-    const minHeight = Math.min(300, box.height);
-    const width = Math.max(minWidth, Math.min(Math.max(minWidth, box.width - x), start.width + event.clientX - start.x));
-    const height = Math.max(minHeight, Math.min(Math.max(minHeight, box.height - y), start.height + event.clientY - start.y));
-    floatingPreview.current = { id: start.id, geometry: { ...window, width, height } };
+    const next = resizeFloatingWindowFromCorner(
+      {
+        ...window,
+        x: start.windowX,
+        y: start.windowY,
+        width: start.width,
+        height: start.height,
+      },
+      { width: box.width, height: box.height },
+      start.corner,
+      event.clientX - start.x,
+      event.clientY - start.y,
+    );
+    floatingPreview.current = { id: start.id, geometry: { ...window, ...next } };
     const floating = floatingWindowRefs.current.get(start.id);
     if (floating) {
-      floating.style.width = `${width}px`;
-      floating.style.height = `${height}px`;
+      floating.style.left = `${next.x}px`;
+      floating.style.top = `${next.y}px`;
+      floating.style.width = `${next.width}px`;
+      floating.style.height = `${next.height}px`;
     }
   };
   const finishFloatingGesture = () => {
@@ -2950,13 +2967,24 @@ export default function WorkspaceRoute() {
             <div className="min-h-0 flex-1" style={{ opacity: floatingWindow.opacity / 100 }}>
               {renderPane(floatingWindow.docId, 'secondary', floatingWindow)}
             </div>
-            {!isWindowFullscreen && <button type="button" data-testid={testId('floating-pdf-resize')}
-              disabled={floatingWindow.pinned} onPointerDown={(event) => startFloatingResize(floatingWindow.id, event)}
-              aria-label={t('اسحب لتكبير أو تصغير الملف العائم', 'Drag to enlarge or shrink the floating PDF')}
-              title={t('اسحب لتكبير أو تصغير الملف العائم', 'Drag to enlarge or shrink the floating PDF')}
-              className="absolute bottom-0 right-0 z-50 grid size-8 touch-none cursor-nwse-resize place-items-center rounded-tl-lg border-s border-t border-border/70 bg-[hsl(221_46%_7%/0.8)] text-muted-foreground shadow-md hover:text-[hsl(var(--gold))] disabled:opacity-30">
-              <Maximize className="size-4 rotate-90" />
-            </button>}
+            {!isWindowFullscreen && <>
+              <button type="button" data-testid={testId('floating-pdf-resize-left')}
+                disabled={floatingWindow.pinned}
+                onPointerDown={(event) => startFloatingResize(floatingWindow.id, 'left', event)}
+                aria-label={t('اسحب الزاوية السفلية اليسرى لتغيير العرض والارتفاع', 'Drag the lower-left corner to resize the floating PDF')}
+                title={t('اسحب الزاوية السفلية اليسرى لتغيير العرض والارتفاع', 'Drag the lower-left corner to resize the floating PDF')}
+                className="absolute bottom-0 left-0 z-50 grid size-8 touch-none cursor-nesw-resize place-items-center rounded-tr-lg border-e border-t border-border/70 bg-[hsl(221_46%_7%/0.8)] text-muted-foreground shadow-md hover:text-[hsl(var(--gold))] disabled:opacity-30">
+                <Maximize className="size-3.5 -rotate-90" />
+              </button>
+              <button type="button" data-testid={testId('floating-pdf-resize')}
+                disabled={floatingWindow.pinned}
+                onPointerDown={(event) => startFloatingResize(floatingWindow.id, 'right', event)}
+                aria-label={t('اسحب الزاوية السفلية اليمنى لتغيير العرض والارتفاع', 'Drag the lower-right corner to resize the floating PDF')}
+                title={t('اسحب الزاوية السفلية اليمنى لتغيير العرض والارتفاع', 'Drag the lower-right corner to resize the floating PDF')}
+                className="absolute bottom-0 right-0 z-50 grid size-8 touch-none cursor-nwse-resize place-items-center rounded-tl-lg border-s border-t border-border/70 bg-[hsl(221_46%_7%/0.8)] text-muted-foreground shadow-md hover:text-[hsl(var(--gold))] disabled:opacity-30">
+                <Maximize className="size-3.5 rotate-90" />
+              </button>
+            </>}
           </div>;
         })}
       </>}
