@@ -12538,6 +12538,7 @@ function Workspace({
               {isPdfBookMode && meta.kind === 'pdf' && (
                 <PdfBookModeStage
                   documentId={docId}
+                  contentVersion={meta.contentVersion ?? docId}
                   currentPage={page}
                   pageCount={pageCount}
                   width={bookStageWidth}

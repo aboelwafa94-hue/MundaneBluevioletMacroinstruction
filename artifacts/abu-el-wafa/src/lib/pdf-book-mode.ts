@@ -68,3 +68,8 @@ export function pdfBookPageWindow(currentPage: number, pageCount: number): PdfBo
   };
 }
 
+export function pdfBookLocalPageIndex(pageNumbers: readonly number[], pageNumber: number): number {
+  const index = pageNumbers.indexOf(pageNumber);
+  return index >= 0 ? index : 0;
+}
+

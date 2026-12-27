@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   isPdfBookEdgeGestureAllowed,
+  pdfBookLocalPageIndex,
   pdfBookPageWindow,
   resolvePdfBookSwipeDirection,
 } from './pdf-book-mode.ts';
@@ -37,6 +38,13 @@ test('book mode clamps invalid page values and handles an empty document', () =>
     pageNumbers: [],
     initialIndex: 0,
   });
+});
+
+test('book mode maps the active document page to its local flipbook index', () => {
+  assert.equal(pdfBookLocalPageIndex([8, 9, 10], 9), 1);
+  assert.equal(pdfBookLocalPageIndex([1, 2], 1), 0);
+  assert.equal(pdfBookLocalPageIndex([499, 500], 500), 1);
+  assert.equal(pdfBookLocalPageIndex([1, 2], 8), 0);
 });
 
 test('book-mode edge swipes extend inward for touch without widening the pen writing zone', () => {

@@ -1,6 +1,6 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { FlipCorner, type BookSnapshot, type FlipBookHandle, type FlippingState, type Point } from '@gullabs/react-flipbook';
-import { isPdfBookEdgeGestureAllowed, resolvePdfBookSwipeDirection } from '@/lib/pdf-book-mode';
+import { isPdfBookEdgeGestureAllowed, pdfBookLocalPageIndex, resolvePdfBookSwipeDirection } from '@/lib/pdf-book-mode';
 import './pdf-book-mode-stage.css';
 
 const HTMLFlipBook = lazy(() => import('@gullabs/react-flipbook').then((module) => ({ default: module.default })));
@@ -55,6 +55,7 @@ export function isPdfBookFlipGestureEvent(event: BookFlipPointerEvent) {
 
 export function PdfBookModeStage({
   documentId,
+  contentVersion,
   currentPage,
   pageCount,
   width,
@@ -64,6 +65,7 @@ export function PdfBookModeStage({
   pageLabel,
 }: {
   documentId: string;
+  contentVersion: string;
   currentPage: number;
   pageCount: number;
   width: number;
@@ -82,6 +84,7 @@ export function PdfBookModeStage({
   } | null>(null);
   const pendingPageRef = useRef<number | null>(null);
   const fallbackTimerRef = useRef<number | null>(null);
+  const [turnTarget, setTurnTarget] = useState<{ fromPage: number; toPage: number } | null>(null);
   const pageChangeRef = useRef(onPageChange);
   pageChangeRef.current = onPageChange;
 
@@ -94,6 +97,15 @@ export function PdfBookModeStage({
     [pages],
   );
   const initialIndex = Math.max(0, pageNumbers.indexOf(currentPage));
+  const flipbookIdentity = `${documentId}:${contentVersion}:${pageCount}`;
+  const initialEnginePageRef = useRef({ identity: flipbookIdentity, page: initialIndex });
+  if (initialEnginePageRef.current.identity !== flipbookIdentity) {
+    initialEnginePageRef.current = { identity: flipbookIdentity, page: initialIndex };
+  }
+  const controlledPageNumber = turnTarget?.fromPage === currentPage
+    ? turnTarget.toPage
+    : currentPage;
+  const controlledPageIndex = pdfBookLocalPageIndex(pageNumbers, controlledPageNumber);
   const leaves = useMemo(
     () => pageNumbers.map((pageNumber) => (
       <div key={pageNumber} className="pdf-book-leaf" data-density="soft">
@@ -117,6 +129,7 @@ export function PdfBookModeStage({
     const target = pageNumbers[snapshot.page];
     if (target == null || target === currentPage) return;
     pendingPageRef.current = target;
+    setTurnTarget({ fromPage: currentPage, toPage: target });
     if (fallbackTimerRef.current != null) window.clearTimeout(fallbackTimerRef.current);
     if (bookRef.current?.pageFlip()?.getState() === 'read') {
       window.requestAnimationFrame(commitPendingPage);
@@ -124,6 +137,10 @@ export function PdfBookModeStage({
       fallbackTimerRef.current = window.setTimeout(commitPendingPage, 900);
     }
   }, [commitPendingPage, currentPage, pageNumbers]);
+
+  useEffect(() => {
+    if (turnTarget && turnTarget.fromPage !== currentPage) setTurnTarget(null);
+  }, [currentPage, turnTarget]);
 
   const onBookStateChanged = useCallback((event: { state: FlippingState }) => {
     if (event.state === 'read' && pendingPageRef.current != null) {
@@ -278,11 +295,12 @@ export function PdfBookModeStage({
           </div>
         }>
           <HTMLFlipBook
-            key={`${documentId}:${currentPage}:${width}:${height}`}
+            key={flipbookIdentity}
             ref={bookRef}
             width={Math.max(1, width)}
             height={Math.max(1, height)}
-            initialPage={initialIndex}
+            initialPage={initialEnginePageRef.current.page}
+            page={controlledPageIndex}
             usePortrait
             autoSize={false}
             sizing="fixed"
