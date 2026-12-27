@@ -28,7 +28,7 @@ import {
 } from '@/lib/pdf-quality-preview-storage';
 import {
   isAppFastScrollActive, isAppInteractionRenderHeld, isAppPinchZoomActive,
-  isAppScrollRenderHeld, setAppScrollRenderHold,
+  isAppScrollRenderHeld, setAppScrollRenderHold, setAppScrollRenderHoldForSource,
   subscribeAppRenderHolds,
 } from '@/lib/app-render-holds';
 import { retainAndroidPdfMemoryMonitor } from '@/lib/pdf-memory-monitor';
@@ -292,6 +292,9 @@ export function getPdfRenderQueueSnapshot() {
 /** Full rasters at this priority are offscreen prefetch; previews use distinct motion rules. */
 export function setPdfRenderHold(hold: boolean, fast?: boolean) {
   setAppScrollRenderHold(hold, fast);
+}
+export function setPdfRenderHoldForSource(hold: boolean, fast: boolean | undefined, sourceId: string) {
+  setAppScrollRenderHoldForSource(sourceId, hold, fast);
 }
 
 function drainQueue() {

@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import {
   getPdfLiveCanvasBytes, getPdfRenderQueueSnapshot, isAndroidFastScrollPreviewOnlyExperimentEnabled,
-  PdfCanvas, setPdfRenderHold, type PdfPageSizeOptions,
+  PdfCanvas, setPdfRenderHoldForSource, type PdfPageSizeOptions,
 } from '@/components/pdf-canvas';
 import {
   startAndroidPdfPreviewIndexing,
@@ -186,6 +186,7 @@ import {
   DEFAULT_EDGE_ZONE_SETTINGS, EDGE_ZONE_SETTINGS_KEY, normalizeEdgeZoneSettings,
   type EdgeZoneSettings,
 } from '@/lib/edge-zone-settings';
+import { classifyEdgeSwipeDiagnostic, writeEdgeSwipeDiagnostic } from '@/lib/edge-swipe-diagnostics';
 import {
   hasReachedPageScrollTarget,
   arrowScrollStepDistance,
@@ -1052,9 +1053,170 @@ export default function WorkspaceRoute() {
   const sessionSaveTimer = useRef<number | null>(null);
   const lastSessionSaveError = useRef<string | null>(null);
   const edgeGesture = useRef<{ edge: WorkspaceFileDrawerEdge; pointerId: number; x: number; y: number; moved: boolean; handle: boolean; pointerType: string } | null>(null);
+  const edgeSwipeDiagnostic = useRef<{
+    pointerId: number;
+    side: WorkspaceFileDrawerEdge;
+    inConfiguredZone: boolean;
+    zoneTargeted: boolean;
+    zoneHandlerStarted: boolean;
+    target: string;
+    startX: number;
+    startY: number;
+    distanceFromScreenEdge: number;
+    dx: number;
+    dy: number;
+    maxInwardDistance: number;
+    verticalAtMaxInward: number;
+    triggerDistance: number;
+    horizontalDominance: number;
+    movementConditionMet: boolean;
+    actionDispatched: boolean;
+    action: string;
+  } | null>(null);
   const suppressHandleClick = useRef(false);
 
   useEffect(() => { writeJSON(workspaceLayoutStorageKey, layout); }, [layout, workspaceLayoutStorageKey]);
+  useEffect(() => {
+    const zoneSelector = '[data-testid^="workspace-edge-swipe-"]';
+    const describeTarget = (target: EventTarget | null) => {
+      const element = target instanceof Element ? target : null;
+      const testId = element?.closest<HTMLElement>('[data-testid]')?.dataset.testid;
+      if (!testId) return element?.tagName.toLowerCase() ?? 'unknown';
+      if (testId.startsWith('floating-pdf-window-')) return 'testid:floating-pdf-window';
+      if (testId.startsWith('workspace-pane-')) return 'testid:workspace-pane';
+      return `testid:${testId}`;
+    };
+    const edgeForElement = (element: HTMLElement) => (
+      element.dataset.testid?.endsWith('-right') ? 'right' : 'left'
+    ) as WorkspaceFileDrawerEdge;
+    const activeGestureFor = (pointerId: number) => {
+      const active = edgeGesture.current;
+      return active?.pointerId === pointerId ? active : null;
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      const distanceFromScreenEdge = Math.max(0, Math.min(event.clientX, window.innerWidth - event.clientX));
+      if (distanceFromScreenEdge > 120) return;
+      const candidates = Array.from(document.querySelectorAll<HTMLElement>(zoneSelector)).map((element) => {
+        const bounds = element.getBoundingClientRect();
+        const inBounds = event.clientX >= bounds.left && event.clientX <= bounds.right
+          && event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+        return { element, bounds, inBounds, side: edgeForElement(element) };
+      });
+      const candidate = candidates.find((item) => item.inBounds);
+      const side = candidate?.side ?? (event.clientX < window.innerWidth / 2 ? 'left' : 'right');
+      const action = workspaceFileDrawerActionForEdge(fileDrawerSettings, side);
+      const tuning = workspaceEdgeSwipeTuning(fileDrawerSettings, androidEdgeGestures && event.pointerType === 'touch');
+      const targetElement = event.target instanceof Element ? event.target : null;
+      const zoneTargeted = !!targetElement?.closest(`[data-testid="workspace-edge-swipe-${side}"]`);
+      const active = activeGestureFor(event.pointerId);
+      edgeSwipeDiagnostic.current = {
+        pointerId: event.pointerId,
+        side,
+        inConfiguredZone: candidate?.inBounds ?? false,
+        zoneTargeted,
+        zoneHandlerStarted: !!active,
+        target: describeTarget(event.target),
+        startX: Math.round(event.clientX),
+        startY: Math.round(event.clientY),
+        distanceFromScreenEdge: Math.round(distanceFromScreenEdge),
+        dx: 0,
+        dy: 0,
+        maxInwardDistance: 0,
+        verticalAtMaxInward: 0,
+        triggerDistance: tuning.triggerDistance,
+        horizontalDominance: tuning.horizontalDominance,
+        movementConditionMet: false,
+        actionDispatched: false,
+        action,
+      };
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      const sample = edgeSwipeDiagnostic.current;
+      if (!sample || sample.pointerId !== event.pointerId) return;
+      sample.dx = Math.round(event.clientX - sample.startX);
+      sample.dy = Math.round(event.clientY - sample.startY);
+      const inwardDistance = sample.side === 'left' ? sample.dx : -sample.dx;
+      if (inwardDistance > sample.maxInwardDistance) {
+        sample.maxInwardDistance = Math.round(inwardDistance);
+        sample.verticalAtMaxInward = Math.abs(sample.dy);
+      }
+      sample.movementConditionMet ||= isInwardEdgeSwipe(
+        sample.side,
+        sample.dx,
+        sample.dy,
+        sample.triggerDistance,
+        sample.horizontalDominance,
+      );
+      const active = activeGestureFor(event.pointerId);
+      if (active) {
+        sample.zoneHandlerStarted = true;
+        sample.movementConditionMet ||= active.moved;
+        sample.actionDispatched ||= active.moved;
+      }
+    };
+    const finishPointer = (event: PointerEvent) => {
+      const sample = edgeSwipeDiagnostic.current;
+      if (!sample || sample.pointerId !== event.pointerId) return;
+      const active = activeGestureFor(event.pointerId);
+      if (active) {
+        sample.zoneHandlerStarted = true;
+        sample.movementConditionMet ||= active.moved;
+        sample.actionDispatched ||= active.moved;
+      }
+      const cancelled = event.type === 'pointercancel';
+      const report = {
+        capturedAt: Date.now(),
+        pointerType: event.pointerType || 'unknown',
+        side: sample.side,
+        inConfiguredZone: sample.inConfiguredZone,
+        zoneTargeted: sample.zoneTargeted,
+        zoneHandlerStarted: sample.zoneHandlerStarted,
+        target: sample.target,
+        startX: sample.startX,
+        startY: sample.startY,
+        distanceFromScreenEdge: sample.distanceFromScreenEdge,
+        dx: sample.dx,
+        dy: sample.dy,
+        maxInwardDistance: sample.maxInwardDistance,
+        verticalAtMaxInward: sample.verticalAtMaxInward,
+        triggerDistance: sample.triggerDistance,
+        horizontalDominance: sample.horizontalDominance,
+        movementConditionMet: sample.movementConditionMet,
+        action: sample.action,
+        actionDispatched: sample.actionDispatched,
+        cancelled,
+        outcome: classifyEdgeSwipeDiagnostic({
+          inConfiguredZone: sample.inConfiguredZone,
+          zoneTargeted: sample.zoneTargeted,
+          zoneHandlerStarted: sample.zoneHandlerStarted,
+          side: sample.side,
+          dx: sample.dx,
+          dy: sample.dy,
+          maxInwardDistance: sample.maxInwardDistance,
+          verticalAtMaxInward: sample.verticalAtMaxInward,
+          triggerDistance: sample.triggerDistance,
+          horizontalDominance: sample.horizontalDominance,
+          movementConditionMet: sample.movementConditionMet,
+          actionDispatched: sample.actionDispatched,
+          cancelled,
+        }),
+      };
+      window.setTimeout(() => writeEdgeSwipeDiagnostic(report), 0);
+      edgeSwipeDiagnostic.current = null;
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', finishPointer, true);
+    window.addEventListener('pointercancel', finishPointer, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
+      window.removeEventListener('pointerup', finishPointer, true);
+      window.removeEventListener('pointercancel', finishPointer, true);
+    };
+  }, [androidEdgeGestures, edgeZoneSettings, fileDrawerSettings]);
   const scheduleSessionSnapshotSave = useCallback(() => {
     if (snapshotSession.startupSnapshot || snapshotSession.initializationError) return;
     if (!layout.openIds.length || !libraryDocs.some((doc) => doc.id === layout.primaryId)) return;
@@ -3115,6 +3277,7 @@ function Workspace({
   sharedPaneLayout: boolean;
 }) {
   const [workspaceLocation, navigate] = useLocation();
+  const pdfScrollHoldSource = `reader:${viewStateScope ?? pane}:${docId}`;
   const [assistantMinimized, setAssistantMinimized] = useState(false);
   const [assistantRestore, setAssistantRestore] = useState<{ url?: string; width?: number; height?: number; x?: number; y?: number }>({});
   const [browserMinimized, setBrowserMinimized] = useState(false);
@@ -3729,8 +3892,8 @@ function Workspace({
     scrollMotionRenderHoldRef.current = false;
     androidDragRenderHoldRef.current = false;
     androidFlingRenderHoldRef.current = false;
-    setPdfRenderHold(false);
-  }, []);
+    setPdfRenderHoldForSource(false, undefined, pdfScrollHoldSource);
+  }, [pdfScrollHoldSource]);
   const {
     mode: inputMode, changeMode, scrollAxis, setScrollAxis, resetWindowsInput, pointerHandlers,
     androidFingerWritingEnabled, androidFingerOnlyEnabled, cycleAndroidInputMode,
@@ -4669,7 +4832,7 @@ function Workspace({
       : false;
 
     if (state !== null) {
-      setPdfRenderHold(true, fastScroll);
+      setPdfRenderHoldForSource(true, fastScroll, pdfScrollHoldSource);
       scrollMotionRenderHoldRef.current = true;
       adaptivePrefetchAheadRef.current = 0;
       const currentLayout = layoutRef.current;
@@ -4725,9 +4888,9 @@ function Workspace({
           meta?.pageCount ?? Number.MAX_SAFE_INTEGER,
         ));
       }
-      setPdfRenderHold(false);
+      setPdfRenderHoldForSource(false, undefined, pdfScrollHoldSource);
     }, renderResumeDelayMs);
-  }, [androidAutoInputRouting, docId, layer, meta?.kind, meta?.pageCount]);
+  }, [androidAutoInputRouting, docId, layer, meta?.kind, meta?.pageCount, pdfScrollHoldSource]);
   renderMotionUpdateRef.current = updatePdfRenderMotion;
   useEffect(() => { setGeometryTools(null); setGeometryPanelOpen(false); }, [docId, page, layer]);
   useEffect(() => {

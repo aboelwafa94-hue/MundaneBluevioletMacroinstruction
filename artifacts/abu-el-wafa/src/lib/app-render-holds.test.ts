@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  isAppFastScrollActive, isAppInteractionRenderHeld, isAppPinchZoomActive, setAppInteractionRenderHold,
-  setAppPinchZoomHold, setAppScrollRenderHold, shouldPauseBackgroundRender,
+  isAppFastScrollActive, isAppInteractionRenderHeld, isAppPinchZoomActive, isAppScrollRenderHeld, setAppInteractionRenderHold,
+  setAppPinchZoomHold, setAppScrollRenderHold, setAppScrollRenderHoldForSource, shouldPauseBackgroundRender,
   subscribeAppRenderHolds,
 } from './app-render-holds';
 
@@ -61,6 +61,21 @@ test('fast and slow scroll modes change without releasing the motion hold', () =
   setAppScrollRenderHold(true, false);
   assert.equal(isAppFastScrollActive(), false);
   setAppScrollRenderHold(false);
+  assert.equal(isAppFastScrollActive(), false);
+});
+
+test('one reader cannot release another pane’s active scroll render hold', () => {
+  setAppScrollRenderHoldForSource('reader:primary', false);
+  setAppScrollRenderHoldForSource('reader:floating', false);
+  setAppScrollRenderHoldForSource('reader:primary', true, false);
+  setAppScrollRenderHoldForSource('reader:floating', true, true);
+  setAppScrollRenderHoldForSource('reader:primary', false);
+  assert.equal(isAppScrollRenderHeld(), true);
+  assert.equal(isAppFastScrollActive(), true);
+  setAppScrollRenderHoldForSource('reader:floating', true, false);
+  assert.equal(isAppFastScrollActive(), false);
+  setAppScrollRenderHoldForSource('reader:floating', false);
+  assert.equal(isAppScrollRenderHeld(), false);
   assert.equal(isAppFastScrollActive(), false);
 });
 

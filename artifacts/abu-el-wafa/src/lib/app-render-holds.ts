@@ -1,4 +1,5 @@
 const activeInteractions = new Set<string>();
+const scrollMotionSources = new Map<string, boolean>();
 const listeners = new Set<() => void>();
 let scrollMotionActive = false;
 let fastScrollActive = false;
@@ -19,10 +20,23 @@ export function setAppInteractionRenderHold(interactionKey: string, active: bool
 
 /** Tracks active scrolling and whether the current motion is fast. */
 export function setAppScrollRenderHold(active: boolean, fast?: boolean): void {
-  const nextFast = active ? (fast ?? (scrollMotionActive && fastScrollActive)) : false;
-  if (scrollMotionActive === active && fastScrollActive === nextFast) return;
-  scrollMotionActive = active;
-  fastScrollActive = nextFast;
+  setAppScrollRenderHoldForSource('default', active, fast);
+}
+
+/** Keeps a reader's motion hold independent from other open PDF panes. */
+export function setAppScrollRenderHoldForSource(sourceId: string, active: boolean, fast?: boolean): void {
+  if (!sourceId) return;
+  if (active) {
+    const currentFast = scrollMotionSources.get(sourceId) ?? false;
+    scrollMotionSources.set(sourceId, fast ?? currentFast);
+  } else {
+    scrollMotionSources.delete(sourceId);
+  }
+  const nextScrollMotionActive = scrollMotionSources.size > 0;
+  const nextFastScrollActive = [...scrollMotionSources.values()].some(Boolean);
+  if (scrollMotionActive === nextScrollMotionActive && fastScrollActive === nextFastScrollActive) return;
+  scrollMotionActive = nextScrollMotionActive;
+  fastScrollActive = nextFastScrollActive;
   notify();
 }
 

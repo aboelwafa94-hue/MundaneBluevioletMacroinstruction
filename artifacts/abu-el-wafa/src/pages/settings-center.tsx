@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EdgeZoneMiniPreview, EdgeZonePreview } from '@/components/edge-zone-preview';
+import { EdgeSwipeDiagnosticReport } from '@/components/edge-swipe-diagnostic-report';
 import { useLocation } from 'wouter';
 import { isTauri } from '@tauri-apps/api/core';
 import {
@@ -3659,6 +3660,7 @@ export default function SettingsCenterPage() {
                   className="rounded-md border border-border px-3 py-2 text-xs hover:bg-secondary">
                   استعادة الحجم الافتراضي الأصغر
                 </button>
+                <EdgeSwipeDiagnosticReport />
               </div>
             </SettingCard>
         </div>
