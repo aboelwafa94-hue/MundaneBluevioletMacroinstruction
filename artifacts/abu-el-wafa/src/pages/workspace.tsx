@@ -12087,8 +12087,8 @@ function Workspace({
                         {isAndroidTauriRuntime() && meta?.kind === 'pdf' && layer === 'page' && (
                           <IconBtn testId="button-open-android-native-pdf-preview"
                             label={androidNativePdfBusy
-                              ? t('يُجهّز العارض الأصلي التجريبي', 'Preparing the native PDF viewer')
-                              : t('تجربة عارض Android الأصلي: عرض وسحب وتكبير', 'Try native Android PDF viewer: view, scroll, and zoom')}
+                              ? t('يُجهّز عارض Android الأصلي', 'Preparing the native Android viewer')
+                              : t('تجربة عارض Android الأصلي: القلم والإصبع والتكبير', 'Try native Android viewer: pen, finger, and zoom')}
                             disabled={androidNativePdfBusy || !pdf}
                             onClick={() => {
                               if (!pdf || !meta) return;
@@ -12099,15 +12099,29 @@ function Workspace({
                                   blob,
                                   fileName: meta.title,
                                   pageNumber: page,
+                                  docId,
+                                  penStyle: {
+                                    color: prefs.tool === 'highlight'
+                                      ? drawingToolSettings.profiles.highlight.color
+                                      : drawingToolSettings.profiles[prefs.brush].color,
+                                    width: prefs.tool === 'highlight'
+                                      ? drawingToolSettings.profiles.highlight.width
+                                      : drawingToolSettings.profiles[prefs.brush].width,
+                                    opacity: prefs.tool === 'highlight'
+                                      ? drawingToolSettings.profiles.highlight.opacity
+                                      : 1,
+                                    brush: prefs.brush,
+                                    brushPresetId: activeBrushPresetId,
+                                  },
                                 });
                               }).then(() => {
                                 toast({
-                                  title: t('فتح عارض Android الأصلي التجريبي', 'Opened the experimental native Android viewer'),
-                                  description: t('هذه المرحلة للعرض والسحب والتكبير فقط؛ التعليقات محفوظة وتظل متاحة في العارض المعتاد.', 'This stage is view, scroll, and zoom only. Saved annotations remain available in the regular viewer.'),
+                                  title: t('فتح عارض Android الأصلي', 'Opened the native Android viewer'),
+                                  description: t('القلم يكتب والإصبع يسحب. تُحفظ التعليقات بصيغتها المعتادة وتظهر في العارض الأصلي والعارض المعتاد.', 'The stylus writes and the finger scrolls. Annotations use the existing format and remain available in both readers.'),
                                 });
                               }).catch((error: unknown) => {
                                 toast({
-                                  title: t('تعذر فتح العارض الأصلي التجريبي', 'Could not open the experimental native viewer'),
+                                  title: t('تعذر فتح العارض الأصلي', 'Could not open the native viewer'),
                                   description: (error as Error)?.message ?? String(error),
                                   variant: 'destructive',
                                 });

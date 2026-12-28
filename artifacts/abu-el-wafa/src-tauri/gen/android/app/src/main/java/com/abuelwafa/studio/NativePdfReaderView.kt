@@ -323,7 +323,7 @@ internal class NativePdfReaderView(
             appendStrokePoint(event.getX(pointerIndex), event.getY(pointerIndex))
             invalidate()
           }
-        } else if (event.pointerCount == 1 && !scaleDetector.isInProgress && !scaling) {
+        } else if (!stylusEvent && event.pointerCount == 1 && !scaleDetector.isInProgress && !scaling) {
           val oldScrollY = scrollYpx
           scrollXpx += lastTouchX - event.x
           scrollYpx += lastTouchY - event.y
@@ -355,7 +355,7 @@ internal class NativePdfReaderView(
           val pointerIndex = event.findPointerIndex(activeStrokePointerId).takeIf { it >= 0 } ?: event.actionIndex
           appendStrokePoint(event.getX(pointerIndex), event.getY(pointerIndex))
           commitStroke()
-        } else if (!scaleDetector.isInProgress && !scaling) {
+        } else if (!stylusEvent && !scaleDetector.isInProgress && !scaling) {
           velocityTracker?.computeCurrentVelocity(1000, MAX_FLING_VELOCITY)
           val velocityY = -(velocityTracker?.yVelocity ?: 0f).roundToInt()
           if (abs(velocityY) > MIN_FLING_VELOCITY) {

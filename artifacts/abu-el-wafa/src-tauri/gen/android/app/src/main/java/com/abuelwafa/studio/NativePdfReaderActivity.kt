@@ -11,7 +11,13 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.util.LinkedHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /** Isolated stage-one viewer. The existing WebView reader remains underneath and unchanged. */
@@ -19,6 +25,11 @@ class NativePdfReaderActivity : Activity() {
   private var reader: NativePdfReaderView? = null
   private lateinit var pageLabel: TextView
   private lateinit var titleLabel: TextView
+  private val journalWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "NativePdfAnnotations").apply { isDaemon = true }
+  }
+  private val pendingJournalLock = Any()
+  private val pendingJournalStrokes = LinkedHashMap<String, Pair<Int, JSONObject>>()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -33,6 +44,9 @@ class NativePdfReaderActivity : Activity() {
       return
     }
     val initialPage = intent.getIntExtra(EXTRA_PAGE_NUMBER, 1).coerceAtLeast(1)
+    val docId = intent.getStringExtra(EXTRA_DOC_ID).orEmpty()
+    val initialAnnotations = readAnnotationSnapshot(intent.getStringExtra(EXTRA_ANNOTATIONS_PATH))
+    val penStyleJson = intent.getStringExtra(EXTRA_PEN_STYLE_JSON).orEmpty()
 
     val root = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
@@ -45,7 +59,7 @@ class NativePdfReaderActivity : Activity() {
       setPadding(dp(8), dp(6), dp(8), dp(6))
       setBackgroundColor(Color.rgb(17, 27, 43))
     }
-    val closeButton = nativeButton("رجوع") { finish() }
+    val closeButton = nativeButton("رجوع") { finishAfterJournalWrites() }
     titleLabel = TextView(this).apply {
       text = intent.getStringExtra(EXTRA_FILE_NAME).orEmpty().ifBlank { "PDF" }
       setTextColor(Color.WHITE)
@@ -69,9 +83,14 @@ class NativePdfReaderActivity : Activity() {
     toolbar.addView(zoomOut)
     toolbar.addView(zoomIn)
 
-    val surface = NativePdfReaderView(this, file, initialPage) { page, count ->
-      pageLabel.text = "$page / $count"
-    }
+    val surface = NativePdfReaderView(
+      this,
+      file,
+      initialPage,
+      initialAnnotations,
+      penStyleJson,
+      { pageNumber, stroke -> journalStroke(docId, pageNumber, stroke) },
+    ) { page, count -> pageLabel.text = "$page / $count" }
     surface.setErrorListener { message ->
       runOnUiThread {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -81,7 +100,7 @@ class NativePdfReaderActivity : Activity() {
     root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
     root.addView(surface, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     val note = TextView(this).apply {
-      text = "المرحلة الأولى: عرض وسحب وتكبير فقط. التعليقات محفوظة في العارض المعتاد."
+      text = "القلم يكتب، والإصبع يسحب، والتعليقات تُحفظ بالصيغة المعتادة."
       setTextColor(Color.rgb(232, 195, 91))
       textSize = 12f
       gravity = Gravity.CENTER
@@ -105,11 +124,96 @@ class NativePdfReaderActivity : Activity() {
 
   private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
+  private fun readAnnotationSnapshot(path: String?): Map<Int, List<JSONObject>> {
+    if (path.isNullOrBlank()) return emptyMap()
+    val file = File(path)
+    if (!file.isFile || file.length() > MAX_ANNOTATION_SNAPSHOT_BYTES) {
+      Toast.makeText(this, "تعذر تحميل بعض التعليقات المحفوظة.", Toast.LENGTH_LONG).show()
+      return emptyMap()
+    }
+    return runCatching {
+      val pages = mutableMapOf<Int, MutableList<JSONObject>>()
+      file.forEachLine(Charsets.UTF_8) { line ->
+        if (line.isBlank()) return@forEachLine
+        val row = JSONObject(line)
+        val pageNumber = row.optInt("page", 0)
+        val objects = row.optJSONArray("objects") ?: JSONArray()
+        if (pageNumber < 1) return@forEachLine
+        val page = pages.getOrPut(pageNumber - 1) { mutableListOf() }
+        for (index in 0 until objects.length()) {
+          val item = objects.optJSONObject(index) ?: continue
+          page.add(JSONObject(item.toString()))
+        }
+      }
+      pages
+    }.getOrElse {
+      Toast.makeText(this, "تعذر قراءة التعليقات المحفوظة لهذا الملف.", Toast.LENGTH_LONG).show()
+      emptyMap()
+    }
+  }
+
+  private fun journalStroke(docId: String, pageNumber: Int, stroke: JSONObject) {
+    if (docId.isBlank()) {
+      runOnUiThread {
+        Toast.makeText(this, "تعذر ربط الكتابة بالمستند.", Toast.LENGTH_LONG).show()
+      }
+      return
+    }
+    val strokeCopy = JSONObject(stroke.toString())
+    val strokeId = strokeCopy.optString("id")
+    synchronized(pendingJournalLock) {
+      pendingJournalStrokes[strokeId] = pageNumber to strokeCopy
+    }
+    journalWorker.execute {
+      persistPendingStroke(docId, strokeId)
+    }
+  }
+
+  private fun persistPendingStroke(docId: String, strokeId: String) {
+    val entry = synchronized(pendingJournalLock) { pendingJournalStrokes[strokeId] } ?: return
+    try {
+      NativePdfAnnotationJournal.append(this, docId, entry.first, JSONObject(entry.second.toString()))
+      synchronized(pendingJournalLock) { pendingJournalStrokes.remove(strokeId) }
+    } catch (error: Exception) {
+      runOnUiThread {
+        Toast.makeText(
+          this,
+          "تعذر حفظ القلم مؤقتًا: ${error.message ?: "خطأ في التخزين"}",
+          Toast.LENGTH_LONG,
+        ).show()
+      }
+    }
+  }
+
+  private fun finishAfterJournalWrites() {
+    val docId = intent.getStringExtra(EXTRA_DOC_ID).orEmpty()
+    val pendingIds = synchronized(pendingJournalLock) { pendingJournalStrokes.keys.toList() }
+    runCatching {
+      journalWorker.submit {
+        pendingIds.forEach { strokeId -> persistPendingStroke(docId, strokeId) }
+      }.get()
+    }
+    if (synchronized(pendingJournalLock) { pendingJournalStrokes.isNotEmpty() }) {
+      Toast.makeText(this, "لم يكتمل حفظ الكتابة؛ حرّر مساحة التخزين ثم جرّب الرجوع.", Toast.LENGTH_LONG).show()
+      return
+    }
+    finish()
+  }
+
+  @Deprecated("Deprecated in Android API 33, still used by the platform back dispatcher.")
+  override fun onBackPressed() {
+    finishAfterJournalWrites()
+  }
+
   override fun onDestroy() {
+    journalWorker.shutdown()
+    runCatching { journalWorker.awaitTermination(5, TimeUnit.SECONDS) }
     reader?.release()
     reader = null
     val path = intent.getStringExtra(EXTRA_PDF_PATH)
     if (!path.isNullOrBlank()) File(path).delete()
+    val annotationsPath = intent.getStringExtra(EXTRA_ANNOTATIONS_PATH)
+    if (!annotationsPath.isNullOrBlank()) File(annotationsPath).delete()
     super.onDestroy()
   }
 
@@ -117,5 +221,9 @@ class NativePdfReaderActivity : Activity() {
     const val EXTRA_PDF_PATH = "native_pdf_path"
     const val EXTRA_FILE_NAME = "native_pdf_file_name"
     const val EXTRA_PAGE_NUMBER = "native_pdf_page_number"
+    const val EXTRA_DOC_ID = "native_pdf_doc_id"
+    const val EXTRA_PEN_STYLE_JSON = "native_pdf_pen_style_json"
+    const val EXTRA_ANNOTATIONS_PATH = "native_pdf_annotations_path"
+    private const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
   }
 }

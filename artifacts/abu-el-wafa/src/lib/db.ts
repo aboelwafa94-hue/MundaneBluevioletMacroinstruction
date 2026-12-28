@@ -738,11 +738,19 @@ export async function mergeAnnotationBatch(docId: string, entries: Array<[string
     const store = tx.objectStore('annotations');
     for (const [key, additions] of entries) {
       if (!key.startsWith(`${docId}::`)) throw new Error('مفتاح تعليقات غير صالح');
-      const record = await req(store.get(key) as IDBRequest<{ objects: AnnObj[]; updatedAt: number } | undefined>);
-      const existing = Array.isArray(record?.objects) ? record.objects : [];
+      const record = await req(store.get(key) as IDBRequest<({ objects?: AnnObj[]; updatedAt?: number } & Record<string, unknown>) | undefined>);
+      if (record && !Array.isArray(record.objects)) throw new Error('سجل التعليقات المحفوظ غير صالح');
+      if (!Array.isArray(additions)) throw new Error('دفعة التعليقات غير صالحة');
+      const existing = record?.objects ?? [];
       const knownIds = new Set(existing.map((object) => object.id));
-      const merged = [...existing, ...additions.filter((object) => !knownIds.has(object.id))];
-      await req(store.put({ objects: merged, updatedAt: now }, key));
+      const merged = [...existing];
+      for (const object of additions) {
+        if (!object || typeof object.id !== 'string' || !object.id) throw new Error('تعليق جديد بلا معرّف صالح');
+        if (knownIds.has(object.id)) continue;
+        merged.push(object);
+        knownIds.add(object.id);
+      }
+      await req(store.put({ ...record, objects: merged, updatedAt: now }, key));
       saved.push([key, merged]);
     }
     const docs = tx.objectStore('docs');
