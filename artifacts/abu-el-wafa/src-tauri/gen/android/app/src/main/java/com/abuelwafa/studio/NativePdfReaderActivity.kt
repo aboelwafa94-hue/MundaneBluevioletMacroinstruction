@@ -211,7 +211,6 @@ private class NativePdfSurfaceView(
     holder.addCallback(this)
     holder.setFormat(android.graphics.PixelFormat.OPAQUE)
     isFocusable = true
-    setBackgroundColor(Color.rgb(14, 22, 35))
     worker.execute { openDocument(initialPage) }
   }
 
