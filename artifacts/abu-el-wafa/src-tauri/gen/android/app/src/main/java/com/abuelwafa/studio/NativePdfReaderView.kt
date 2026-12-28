@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.os.Handler
@@ -15,10 +16,13 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.widget.OverScroller
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.LinkedHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -32,6 +36,9 @@ internal class NativePdfReaderView(
   context: Context,
   private val file: File,
   initialPage: Int,
+  initialAnnotations: Map<Int, List<JSONObject>>,
+  penStyleJson: String,
+  private val onPenStrokeCommitted: (pageNumber: Int, stroke: JSONObject) -> Unit,
   private val onPageChanged: (page: Int, count: Int) -> Unit,
 ) : View(context) {
   private data class PageSize(val width: Int, val height: Int)
@@ -57,6 +64,12 @@ internal class NativePdfReaderView(
   // back through mainHandler; it never draws, replaces, or recycles a cached bitmap.
   private val pageSizes = mutableListOf<PageSize>()
   private val prefixPageHeights = mutableListOf<Float>()
+  private val annotationsByPage = initialAnnotations.mapValues { it.value.toMutableList() }.toMutableMap()
+  private val penStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
+  private var activeStroke: JSONObject? = null
+  private var activeStrokePoints: JSONArray? = null
+  private var activeStrokePageIndex = -1
+  private var activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
   private val cache = LinkedHashMap<Int, CachedPage>(6, 0.75f, true)
   private val visiblePages = mutableSetOf<Int>()
   private val failedRenderScales = mutableMapOf<Int, Float>()
@@ -88,6 +101,12 @@ internal class NativePdfReaderView(
   private val fling = OverScroller(context)
   private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+  private val annotationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+  }
+  private val annotationFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
   private val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(100, 112, 130)
     textAlign = Paint.Align.CENTER
@@ -195,10 +214,83 @@ internal class NativePdfReaderView(
       val message = if (failedRenderScales.containsKey(index)) "تعذر رسم الصفحة" else "جارٍ تجهيز الصفحة"
       canvas.drawText(message, destination.centerX(), destination.centerY(), placeholderPaint)
     }
+    drawPageAnnotations(canvas, index, destination, scale)
+  }
+
+  private fun drawPageAnnotations(canvas: Canvas, pageIndex: Int, destination: RectF, scale: Float) {
+    val objects = annotationsByPage[pageIndex].orEmpty()
+    if (objects.isEmpty() && activeStrokePageIndex != pageIndex) return
+    canvas.save()
+    canvas.translate(destination.left, destination.top)
+    canvas.scale(scale, scale)
+    for (annotation in objects) drawStoredAnnotation(canvas, annotation)
+    if (activeStrokePageIndex == pageIndex) activeStroke?.let { drawStoredAnnotation(canvas, it) }
+    canvas.restore()
+  }
+
+  private fun drawStoredAnnotation(canvas: Canvas, annotation: JSONObject) {
+    if (annotation.optBoolean("hidden", false)) return
+    val type = annotation.optString("type")
+    if (type != "pen" && type != "highlight") return
+    val points = annotation.optJSONArray("points") ?: return
+    if (points.length() < 2) return
+    val baseWidth = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
+    val opacity = annotation.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
+    val color = runCatching { Color.parseColor(annotation.optString("color", "#176d70")) }
+      .getOrDefault(Color.rgb(23, 109, 112))
+    val breaksArray = annotation.optJSONArray("breaks")
+    val breaks = buildSet {
+      if (breaksArray != null) {
+        for (index in 0 until breaksArray.length()) add(breaksArray.optInt(index, -1))
+      }
+    }
+    val widths = annotation.optJSONArray("widths")
+    val path = Path()
+    var previousX = Float.NaN
+    var previousY = Float.NaN
+    var pointIndex = 0
+    while (pointIndex * 2 + 1 < points.length()) {
+      val x = points.optDouble(pointIndex * 2, Double.NaN).toFloat()
+      val y = points.optDouble(pointIndex * 2 + 1, Double.NaN).toFloat()
+      if (!x.isFinite() || !y.isFinite()) {
+        pointIndex++
+        continue
+      }
+      if (pointIndex == 0 || pointIndex in breaks) path.moveTo(x, y) else path.lineTo(x, y)
+      previousX = x
+      previousY = y
+      pointIndex++
+    }
+    if (previousX.isNaN() || previousY.isNaN()) return
+    annotationPaint.color = color
+    annotationPaint.alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
+    annotationPaint.strokeWidth = baseWidth
+    if (widths == null) {
+      if (points.length() == 2) {
+        annotationFillPaint.color = color
+        annotationFillPaint.alpha = annotationPaint.alpha
+        canvas.drawCircle(previousX, previousY, baseWidth / 2f, annotationFillPaint)
+      } else {
+        canvas.drawPath(path, annotationPaint)
+      }
+      return
+    }
+    for (index in 0 until points.length() / 2 - 1) {
+      if (index + 1 in breaks) continue
+      val x1 = points.optDouble(index * 2, Double.NaN).toFloat()
+      val y1 = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+      val x2 = points.optDouble((index + 1) * 2, Double.NaN).toFloat()
+      val y2 = points.optDouble((index + 1) * 2 + 1, Double.NaN).toFloat()
+      if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) continue
+      val factor = widths.optDouble(index, 1.0).toFloat().coerceIn(0.1f, 4f)
+      annotationPaint.strokeWidth = baseWidth * factor
+      canvas.drawLine(x1, y1, x2, y2, annotationPaint)
+    }
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
-    scaleDetector.onTouchEvent(event)
+    val stylusEvent = containsStylusPointer(event)
+    if (!stylusEvent && activeStroke == null) scaleDetector.onTouchEvent(event)
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         fling.forceFinished(true)
@@ -207,15 +299,31 @@ internal class NativePdfReaderView(
         lastTouchX = event.x
         lastTouchY = event.y
         scaling = false
+        if (stylusEvent && !scaleDetector.isInProgress) beginStroke(event, event.actionIndex)
         return true
       }
       MotionEvent.ACTION_POINTER_DOWN -> {
         velocityTracker?.addMovement(event)
+        if (activeStroke == null && isStylusPointer(event, event.actionIndex)) {
+          beginStroke(event, event.actionIndex)
+        }
         return true
       }
       MotionEvent.ACTION_MOVE -> {
         velocityTracker?.addMovement(event)
-        if (event.pointerCount == 1 && !scaleDetector.isInProgress && !scaling) {
+        if (activeStroke != null) {
+          val pointerIndex = event.findPointerIndex(activeStrokePointerId)
+          if (pointerIndex >= 0) {
+            for (historyIndex in 0 until event.historySize) {
+              appendStrokePoint(
+                event.getHistoricalX(pointerIndex, historyIndex),
+                event.getHistoricalY(pointerIndex, historyIndex),
+              )
+            }
+            appendStrokePoint(event.getX(pointerIndex), event.getY(pointerIndex))
+            invalidate()
+          }
+        } else if (event.pointerCount == 1 && !scaleDetector.isInProgress && !scaling) {
           val oldScrollY = scrollYpx
           scrollXpx += lastTouchX - event.x
           scrollYpx += lastTouchY - event.y
@@ -229,6 +337,11 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_POINTER_UP -> {
         velocityTracker?.addMovement(event)
+        if (activeStroke != null && event.getPointerId(event.actionIndex) == activeStrokePointerId) {
+          appendStrokePoint(event.getX(event.actionIndex), event.getY(event.actionIndex))
+          commitStroke()
+          return true
+        }
         val remaining = if (event.actionIndex == 0) 1 else 0
         if (remaining < event.pointerCount) {
           lastTouchX = event.getX(remaining)
@@ -238,7 +351,11 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_UP -> {
         velocityTracker?.addMovement(event)
-        if (!scaleDetector.isInProgress && !scaling) {
+        if (activeStroke != null) {
+          val pointerIndex = event.findPointerIndex(activeStrokePointerId).takeIf { it >= 0 } ?: event.actionIndex
+          appendStrokePoint(event.getX(pointerIndex), event.getY(pointerIndex))
+          commitStroke()
+        } else if (!scaleDetector.isInProgress && !scaling) {
           velocityTracker?.computeCurrentVelocity(1000, MAX_FLING_VELOCITY)
           val velocityY = -(velocityTracker?.yVelocity ?: 0f).roundToInt()
           if (abs(velocityY) > MIN_FLING_VELOCITY) {
@@ -261,6 +378,7 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_CANCEL -> {
+        cancelStroke()
         velocityTracker?.recycle()
         velocityTracker = null
         refreshVisiblePages()
@@ -268,6 +386,82 @@ internal class NativePdfReaderView(
       }
     }
     return true
+  }
+
+  private fun containsStylusPointer(event: MotionEvent): Boolean =
+    (0 until event.pointerCount).any { isStylusPointer(event, it) }
+
+  private fun isStylusPointer(event: MotionEvent, pointerIndex: Int): Boolean {
+    if (pointerIndex !in 0 until event.pointerCount) return false
+    return event.getToolType(pointerIndex) == MotionEvent.TOOL_TYPE_STYLUS ||
+      event.getToolType(pointerIndex) == MotionEvent.TOOL_TYPE_ERASER
+  }
+
+  private fun beginStroke(event: MotionEvent, pointerIndex: Int) {
+    if (!documentReady || pointerIndex !in 0 until event.pointerCount || pageSizes.isEmpty()) return
+    val pageIndex = pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex)
+    val points = JSONArray()
+    val color = penStyle.optString("color", "#176d70")
+    val width = penStyle.optDouble("width", 2.0).toFloat().coerceIn(0.1f, 64f)
+    val opacity = penStyle.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
+    val brush = penStyle.optString("brush", "pen").takeIf { it in setOf("pen", "pencil", "highlight") } ?: "pen"
+    val stroke = JSONObject()
+      .put("id", UUID.randomUUID().toString())
+      .put("type", if (brush == "highlight") "highlight" else "pen")
+      .put("color", color)
+      .put("width", width)
+      .put("opacity", opacity)
+      .put("brush", brush)
+    penStyle.optString("brushPresetId").takeIf { it.isNotBlank() }?.let { stroke.put("brushPresetId", it) }
+    stroke.put("points", points)
+    activeStroke = stroke
+    activeStrokePoints = points
+    activeStrokePageIndex = pageIndex
+    activeStrokePointerId = event.getPointerId(pointerIndex)
+    appendStrokePoint(event.getX(pointerIndex), event.getY(pointerIndex))
+    invalidate()
+  }
+
+  private fun appendStrokePoint(viewX: Float, viewY: Float) {
+    val points = activeStrokePoints ?: return
+    val pageIndex = activeStrokePageIndex
+    if (pageIndex !in pageSizes.indices) return
+    val size = pageSizes[pageIndex]
+    val scale = baseScale() * zoom
+    if (scale <= 0f) return
+    val pageLeft = (frameWidth - size.width * scale) / 2f - scrollXpx
+    val pageTop = pageTop(pageIndex) - scrollYpx
+    val pdfX = ((viewX - pageLeft) / scale).coerceIn(0f, size.width.toFloat())
+    val pdfY = ((viewY - pageTop) / scale).coerceIn(0f, size.height.toFloat())
+    if (points.length() >= 2) {
+      val lastX = points.optDouble(points.length() - 2, 0.0).toFloat()
+      val lastY = points.optDouble(points.length() - 1, 0.0).toFloat()
+      if (abs(pdfX - lastX) + abs(pdfY - lastY) < MIN_STROKE_POINT_DISTANCE) return
+    }
+    points.put(pdfX.toDouble()).put(pdfY.toDouble())
+  }
+
+  private fun commitStroke() {
+    val stroke = activeStroke
+    val points = activeStrokePoints
+    val pageIndex = activeStrokePageIndex
+    if (stroke != null && points != null && points.length() >= 2 && pageIndex in pageSizes.indices) {
+      annotationsByPage.getOrPut(pageIndex) { mutableListOf() }.add(stroke)
+      onPenStrokeCommitted(pageIndex + 1, stroke)
+    }
+    activeStroke = null
+    activeStrokePoints = null
+    activeStrokePageIndex = -1
+    activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
+    invalidate()
+  }
+
+  private fun cancelStroke() {
+    activeStroke = null
+    activeStrokePoints = null
+    activeStrokePageIndex = -1
+    activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
+    invalidate()
   }
 
   private val flingFrame = object : Runnable {
@@ -659,6 +853,7 @@ internal class NativePdfReaderView(
   fun release() {
     if (released) return
     released = true
+    cancelStroke()
     fling.forceFinished(true)
     removeCallbacks(flingFrame)
     velocityTracker?.recycle()
@@ -701,5 +896,6 @@ internal class NativePdfReaderView(
     private const val MIN_FLING_VELOCITY = 90
     private const val MAX_FLING_VELOCITY = 16_000f
     private const val SCALE_END_SETTLE_MS = 80L
+    private const val MIN_STROKE_POINT_DISTANCE = 0.15f
   }
 }

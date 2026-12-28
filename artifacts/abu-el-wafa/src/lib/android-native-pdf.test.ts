@@ -9,10 +9,10 @@ function fakeBridge(acceptChunks = true) {
   let nextId = 0;
   const chunks: string[] = [];
   const cancelled: string[] = [];
-  const calls: Array<{ fileName: string; pageNumber: number; byteCount: number }> = [];
+  const calls: Array<{ fileName: string; pageNumber: number; byteCount: number; docId: string; penStyleJson: string }> = [];
   const bridge: AndroidNativePdfBridge = {
-    beginTransfer(fileName, pageNumber, byteCount) {
-      calls.push({ fileName, pageNumber, byteCount });
+    beginTransfer(fileName, pageNumber, byteCount, docId, penStyleJson) {
+      calls.push({ fileName, pageNumber, byteCount, docId, penStyleJson });
       nextId += 1;
       return `transfer-${nextId}`;
     },
@@ -21,6 +21,9 @@ function fakeBridge(acceptChunks = true) {
       chunks.push(value);
       return acceptChunks;
     },
+    beginAnnotationSnapshot() { return true; },
+    appendAnnotationSnapshotChunk() { return acceptChunks; },
+    finishAnnotationSnapshot() { return true; },
     finishTransfer(id) {
       assert.equal(id, 'transfer-1');
       return 'OK';
@@ -28,6 +31,8 @@ function fakeBridge(acceptChunks = true) {
     cancelTransfer(id) {
       cancelled.push(id);
     },
+    getPendingAnnotationJournal() { return '[]'; },
+    acknowledgeAnnotationJournal() { return true; },
   };
   return { bridge, chunks, cancelled, calls };
 }
@@ -42,7 +47,13 @@ test('streams PDF in bounded chunks and preserves every source byte', async () =
     pageNumber: 9,
   }, state.bridge);
 
-  assert.deepEqual(state.calls, [{ fileName: 'biology.pdf', pageNumber: 9, byteCount: source.byteLength }]);
+  assert.deepEqual(state.calls, [{
+    fileName: 'biology.pdf',
+    pageNumber: 9,
+    byteCount: source.byteLength,
+    docId: '',
+    penStyleJson: JSON.stringify({ color: '#176d70', width: 2, opacity: 1, brush: 'pen' }),
+  }]);
   const decodedChunks = state.chunks.map((chunk) =>
     Uint8Array.from(atob(chunk), (character) => character.charCodeAt(0)));
   const recovered = new Uint8Array(decodedChunks.reduce((total, chunk) => total + chunk.length, 0));

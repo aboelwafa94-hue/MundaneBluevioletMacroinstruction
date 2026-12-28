@@ -730,6 +730,29 @@ export async function saveAnnotationBatch(docId: string, entries: Array<[string,
   });
 }
 
+/** Atomically appends annotation objects by ID without replacing page records or unknown fields. */
+export async function mergeAnnotationBatch(docId: string, entries: Array<[string, AnnObj[]]>): Promise<Array<[string, AnnObj[]]>> {
+  const now = Date.now();
+  const saved: Array<[string, AnnObj[]]> = [];
+  await run(['annotations', 'docs'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('annotations');
+    for (const [key, additions] of entries) {
+      if (!key.startsWith(`${docId}::`)) throw new Error('مفتاح تعليقات غير صالح');
+      const record = await req(store.get(key) as IDBRequest<{ objects: AnnObj[]; updatedAt: number } | undefined>);
+      const existing = Array.isArray(record?.objects) ? record.objects : [];
+      const knownIds = new Set(existing.map((object) => object.id));
+      const merged = [...existing, ...additions.filter((object) => !knownIds.has(object.id))];
+      await req(store.put({ objects: merged, updatedAt: now }, key));
+      saved.push([key, merged]);
+    }
+    const docs = tx.objectStore('docs');
+    const current = (await req(docs.get(docId))) as DocMeta | undefined;
+    if (current) await req(docs.put({ ...current, updatedAt: now }));
+  });
+  emit();
+  return saved;
+}
+
 const miniWhiteboardRecordKey = (docId: string) => `${docId}::mini-whiteboard::state`;
 
 /** Mini whiteboard metadata shares the existing local annotation store; no store/version migration is needed. */
