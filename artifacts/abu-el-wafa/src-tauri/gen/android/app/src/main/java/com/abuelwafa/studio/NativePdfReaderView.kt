@@ -515,7 +515,11 @@ internal class NativePdfReaderView(
 
   private fun trimCache() {
     while (cache.size > MAX_CACHED_PAGES || bitmapBytes > MAX_BITMAP_CACHE_BYTES) {
-      val candidate = cache.entries.firstOrNull { it.key !in visiblePages } ?: return
+      // Never evict a page the current render plan still wants: it would be requested again at once,
+      // and large landscape pages would then re-render forever.
+      val candidate = cache.entries.firstOrNull {
+        it.key !in visiblePages && !isPageDesired(it.key)
+      } ?: return
       cache.remove(candidate.key)
       bitmapBytes -= candidate.value.bitmap.allocationByteCount
       // Do not recycle cached bitmaps here: a submitted hardware frame may still reference them.
