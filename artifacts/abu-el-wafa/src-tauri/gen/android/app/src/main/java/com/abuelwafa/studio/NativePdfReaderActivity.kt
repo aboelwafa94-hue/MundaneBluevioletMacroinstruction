@@ -34,7 +34,7 @@ import kotlin.math.roundToInt
 
 /** Isolated stage-one viewer. The existing WebView reader remains underneath and unchanged. */
 class NativePdfReaderActivity : Activity() {
-  private var reader: NativePdfSurfaceView? = null
+  private var reader: NativePdfReaderView? = null
   private lateinit var pageLabel: TextView
   private lateinit var titleLabel: TextView
 
@@ -87,8 +87,13 @@ class NativePdfReaderActivity : Activity() {
     toolbar.addView(zoomOut)
     toolbar.addView(zoomIn)
 
-    val surface = NativePdfSurfaceView(this, file, initialPage) { page, count ->
+    val surface = NativePdfReaderView(this, file, initialPage) { page, count ->
       pageLabel.text = "$page / $count"
+    }
+    surface.setErrorListener { message ->
+      runOnUiThread {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+      }
     }
     reader = surface
     root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
@@ -103,11 +108,6 @@ class NativePdfReaderActivity : Activity() {
     }
     root.addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     setContentView(root)
-    surface.setErrorListener { message ->
-      runOnUiThread {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-      }
-    }
   }
 
   private fun nativeButton(label: String, action: () -> Unit) = Button(this).apply {
