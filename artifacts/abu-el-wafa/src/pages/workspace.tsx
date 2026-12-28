@@ -80,6 +80,7 @@ import {
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
+import { openAndroidNativePdfPreview } from '@/lib/android-native-pdf';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
 import {
   canStartPptxSwipe,
@@ -4486,6 +4487,7 @@ function Workspace({
   const [pdfAnnotationExportOpen, setPdfAnnotationExportOpen] = useState(false);
   const [pdfAnnotationExportBusy, setPdfAnnotationExportBusy] = useState(false);
   const [pdfAnnotationExportProgress, setPdfAnnotationExportProgress] = useState({ done: 0, total: 0 });
+  const [androidNativePdfBusy, setAndroidNativePdfBusy] = useState(false);
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
@@ -12082,6 +12084,38 @@ function Workspace({
                       </ReaderDrawerSlot>
                    ) : (
                       <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="document-tools" className="gap-0.5">
+                        {isAndroidTauriRuntime() && meta?.kind === 'pdf' && layer === 'page' && (
+                          <IconBtn testId="button-open-android-native-pdf-preview"
+                            label={androidNativePdfBusy
+                              ? t('يُجهّز العارض الأصلي التجريبي', 'Preparing the native PDF viewer')
+                              : t('تجربة عارض Android الأصلي: عرض وسحب وتكبير', 'Try native Android PDF viewer: view, scroll, and zoom')}
+                            disabled={androidNativePdfBusy || !pdf}
+                            onClick={() => {
+                              if (!pdf || !meta) return;
+                              setAndroidNativePdfBusy(true);
+                              void getBlob(docId).then((blob) => {
+                                if (!blob) throw new Error('بيانات PDF غير موجودة في المكتبة المحلية.');
+                                return openAndroidNativePdfPreview({
+                                  blob,
+                                  fileName: meta.title,
+                                  pageNumber: page,
+                                });
+                              }).then(() => {
+                                toast({
+                                  title: t('فتح عارض Android الأصلي التجريبي', 'Opened the experimental native Android viewer'),
+                                  description: t('هذه المرحلة للعرض والسحب والتكبير فقط؛ التعليقات محفوظة وتظل متاحة في العارض المعتاد.', 'This stage is view, scroll, and zoom only. Saved annotations remain available in the regular viewer.'),
+                                });
+                              }).catch((error: unknown) => {
+                                toast({
+                                  title: t('تعذر فتح العارض الأصلي التجريبي', 'Could not open the experimental native viewer'),
+                                  description: (error as Error)?.message ?? String(error),
+                                  variant: 'destructive',
+                                });
+                              }).finally(() => setAndroidNativePdfBusy(false));
+                            }}>
+                            {androidNativePdfBusy ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />}
+                          </IconBtn>
+                        )}
                        <IconBtn testId="button-reader-controls-pan-lock" label={horizontalPanLocked ? t('إلغاء قفل التحريك الأفقي', 'Unlock horizontal pan') : t('قفل التحريك الأفقي وتوسيط الصفحة', 'Lock horizontal pan and center the page')}
                          active={horizontalPanLocked} onClick={toggleHorizontalPanLock}>
                          {horizontalPanLocked ? <Lock className="size-4" /> : <ArrowLeftRight className="size-4" />}

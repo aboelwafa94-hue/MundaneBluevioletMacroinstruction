@@ -59,3 +59,4 @@
 - [Per-tool drawing settings](ink-nib-selection.md) — preserve ink and pencil tips, custom presets, and each tool’s own style across switches.
 - [Floating Bar tool customization](floating-bar-tool-customization.md) — keep tool shortcuts configurable and show the collapsed active tip, color, and width at a glance.
 - [Active PDF page outline](active-pdf-page-outline.md) — keep the active page’s colored frame transparent while preserving its subtle depth shadow.
+- [Android native PDF migration](android-native-pdf-migration.md) — migrate in three Android-only stages; keep the WebView reader available and preserve existing annotations.

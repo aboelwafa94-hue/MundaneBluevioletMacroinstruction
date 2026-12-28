@@ -76,6 +76,7 @@ open class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     webView.addJavascriptInterface(SciBrowserBridge(this, webView), "AewSciBrowser")
     webView.addJavascriptInterface(KeepScreenOnBridge(), "AewKeepScreenOn")
+    webView.addJavascriptInterface(NativePdfTransferBridge(this), "AewNativePdfReader")
   }
 
   override fun onStart() {
