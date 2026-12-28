@@ -10,6 +10,7 @@ import android.graphics.pdf.PdfRenderer
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -62,6 +63,7 @@ internal class NativePdfReaderView(
   private var bitmapBytes = 0L
   private var documentReady = false
   private var initialPositionApplied = false
+  private var widestPageWidth = 1f
   private var errorListener: ((String) -> Unit)? = null
 
   // PdfRenderer, its descriptor, and workerPageSizes are only accessed by renderWorker.
@@ -146,7 +148,10 @@ internal class NativePdfReaderView(
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     canvas.drawColor(Color.rgb(11, 18, 31))
-    if (!documentReady || pageSizes.isEmpty() || frameWidth <= 0 || frameHeight <= 0) return
+    if (!documentReady || pageSizes.isEmpty() || frameWidth <= 0 || frameHeight <= 0) {
+      canvas.drawText("جارٍ فتح الملف", frameWidth / 2f, frameHeight / 2f, placeholderPaint)
+      return
+    }
 
     val scale = baseScale() * zoom
     val visibleTop = scrollYpx
@@ -157,6 +162,19 @@ internal class NativePdfReaderView(
       drawPage(canvas, pageIndex, scale, visibleTop, visibleBottom)
       pageIndex++
     }
+  }
+
+  fun zoomBy(factor: Float) {
+    val next = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
+    if (next == zoom || frameWidth <= 0 || frameHeight <= 0) return
+    val centerY = frameHeight / 2f
+    val centerX = frameWidth / 2f
+    val ratio = next / zoom
+    scrollYpx = ((scrollYpx + centerY) * ratio - centerY).coerceAtLeast(0f)
+    scrollXpx = ((scrollXpx + centerX) * ratio - centerX)
+    zoom = next
+    clampScroll()
+    refreshVisiblePages()
   }
 
   private fun drawPage(canvas: Canvas, index: Int, scale: Float, visibleTop: Float, visibleBottom: Float) {
@@ -379,25 +397,34 @@ internal class NativePdfReaderView(
       }
 
       val bitmap = renderPage(request)
-      synchronized(renderLock) {
-        if (inFlightScales[request.pageIndex] == request.scale) {
-          inFlightScales.remove(request.pageIndex)
-        }
-      }
       if (bitmap != null) {
         val stillDesired = synchronized(renderLock) {
           desiredScales.containsKey(request.pageIndex)
         }
         if (stillDesired && !released) {
-          mainHandler.post { acceptRenderedPage(request, bitmap) }
+          mainHandler.post {
+            clearInFlight(request)
+            acceptRenderedPage(request, bitmap)
+          }
         } else {
+          clearInFlight(request)
           bitmap.recycle()
         }
+      } else {
+        clearInFlight(request)
       }
     }
 
     synchronized(renderLock) {
       renderDrainQueued = false
+    }
+  }
+
+  private fun clearInFlight(request: RenderRequest) {
+    synchronized(renderLock) {
+      if (inFlightScales[request.pageIndex] == request.scale) {
+        inFlightScales.remove(request.pageIndex)
+      }
     }
   }
 
@@ -410,19 +437,20 @@ internal class NativePdfReaderView(
     val height = max(1, (size.height * scale).roundToInt())
     var bitmap: Bitmap? = null
     try {
-      bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-      bitmap.eraseColor(Color.WHITE)
+      val renderedBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      bitmap = renderedBitmap
+      renderedBitmap.eraseColor(Color.WHITE)
       val page = pdf.openPage(request.pageIndex)
       try {
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        page.render(renderedBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
       } finally {
         page.close()
       }
       if (released || !isPageDesired(request.pageIndex)) {
-        bitmap.recycle()
+        renderedBitmap.recycle()
         return null
       }
-      return bitmap
+      return renderedBitmap
     } catch (error: Exception) {
       bitmap?.recycle()
       postRenderError(request, error)
@@ -456,8 +484,8 @@ internal class NativePdfReaderView(
     bitmapBytes += bitmap.allocationByteCount
     if (current != null) {
       bitmapBytes -= current.bitmap.allocationByteCount
-      // Cache mutations and onDraw share the UI thread, so the old image is no longer in use.
-      current.bitmap.recycle()
+      // The hardware renderer may still hold the previous frame's bitmap after onDraw returns.
+      // Drop our reference and let GC reclaim it after that display-list reference is released.
     }
     failedRenderScales.remove(request.pageIndex)
     trimCache()
@@ -466,13 +494,16 @@ internal class NativePdfReaderView(
   }
 
   private fun postRenderError(request: RenderRequest, error: Throwable) {
+    Log.e(TAG, "Failed to render PDF page ${request.pageIndex + 1}", error)
     val failedAtScale = request.scale
     mainHandler.post {
-      if (released || request.pageIndex !in visiblePages) return@post
+      if (released || !isPageDesired(request.pageIndex)) return@post
       val previous = failedRenderScales[request.pageIndex]
       if (previous == null || failedAtScale > previous) {
         failedRenderScales[request.pageIndex] = failedAtScale
-        errorListener?.invoke("تعذر رسم الصفحة ${request.pageIndex + 1} في العارض الأصلي.")
+        if (request.pageIndex in visiblePages) {
+          errorListener?.invoke("تعذر رسم الصفحة ${request.pageIndex + 1} في العارض الأصلي.")
+        }
       }
       invalidate()
     }
@@ -487,14 +518,19 @@ internal class NativePdfReaderView(
       val candidate = cache.entries.firstOrNull { it.key !in visiblePages } ?: return
       cache.remove(candidate.key)
       bitmapBytes -= candidate.value.bitmap.allocationByteCount
-      candidate.value.bitmap.recycle()
+      // Do not recycle cached bitmaps here: a submitted hardware frame may still reference them.
     }
   }
 
   private fun openDocument(requestedPage: Int) {
     try {
       val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-      val pdf = PdfRenderer(descriptor)
+      val pdf = try {
+        PdfRenderer(descriptor)
+      } catch (error: Exception) {
+        descriptor.close()
+        throw error
+      }
       val sizes = ArrayList<PageSize>(pdf.pageCount)
       val prefixHeights = ArrayList<Float>(pdf.pageCount)
       var accumulatedHeight = 0f
@@ -502,8 +538,11 @@ internal class NativePdfReaderView(
         for (index in 0 until pdf.pageCount) {
           if (released) break
           val page = pdf.openPage(index)
-          val size = PageSize(page.width, page.height)
-          page.close()
+          val size = try {
+            PageSize(page.width, page.height)
+          } finally {
+            page.close()
+          }
           sizes.add(size)
           accumulatedHeight += size.height
           prefixHeights.add(accumulatedHeight)
@@ -526,6 +565,7 @@ internal class NativePdfReaderView(
         if (released) return@post
         pageSizes.clear()
         pageSizes.addAll(sizes)
+        widestPageWidth = pageSizes.maxOfOrNull { it.width }?.toFloat() ?: 1f
         prefixPageHeights.clear()
         prefixPageHeights.addAll(prefixHeights)
         documentReady = true
@@ -563,8 +603,8 @@ internal class NativePdfReaderView(
   }
 
   private fun baseScale(): Float {
-    val widest = pageSizes.maxOfOrNull { it.width }?.toFloat() ?: 1f
-    return ((frameWidth - dp(PAGE_HORIZONTAL_INSET_DP)).coerceAtLeast(1) / widest).coerceAtLeast(0.01f)
+    return ((frameWidth - dp(PAGE_HORIZONTAL_INSET_DP)).coerceAtLeast(1) / widestPageWidth)
+      .coerceAtLeast(0.01f)
   }
 
   private fun pageTop(index: Int): Float {
@@ -592,8 +632,7 @@ internal class NativePdfReaderView(
   private fun maxScrollY(): Float = (totalHeight() - frameHeight).coerceAtLeast(0f)
 
   private fun maxHorizontalOffset(): Float {
-    val widest = pageSizes.maxOfOrNull { it.width }?.toFloat() ?: 0f
-    val totalWidth = widest * baseScale() * zoom
+    val totalWidth = widestPageWidth * baseScale() * zoom
     return ((totalWidth - frameWidth).coerceAtLeast(0f) / 2f)
   }
 
@@ -624,7 +663,7 @@ internal class NativePdfReaderView(
       pendingRequests.clear()
       desiredScales.clear()
     }
-    cache.values.forEach { it.bitmap.recycle() }
+    // Leave cached bitmaps to GC; Android's render thread may still reference the last submitted frame.
     cache.clear()
     failedRenderScales.clear()
     visiblePages.clear()
@@ -642,6 +681,7 @@ internal class NativePdfReaderView(
   }
 
   companion object {
+    private const val TAG = "NativePdfReader"
     private const val MIN_ZOOM = 0.6f
     private const val MAX_ZOOM = 5f
     private const val MIN_BITMAP_SCALE = 0.05f
