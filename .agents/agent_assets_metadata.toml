@@ -518,3 +518,17 @@ mtime_ms = 1798404222449
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/71a6f0e1-7976-4f60-a5d0-d8ff6b87e01d/5d2cdadd-27e6-42ee-b578-85e4d31a95ba"
 storage_version_token = "1798404233289122"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "yMXeEh0SVuASWXYMVSHwj"
+uri = "file://generated-artifacts/android/github-run-52282299183/android-apk-artifact.zip"
+type = "unspecified"
+title = "APK Android الأصلي للمرحلة الأولى"
+description = "أثر APK من GitHub Actions للفرع التجريبي. فك ضغط الملف ثم ثبّت APK. توقيع APK وفحصه نجحا."
+logical_id = "e76bab04-1b4d-48d1-a4b2-81088ea43826"
+content_hash = "sha256:bf5be83fe92ac118476855c8293ef42c9531a6bc5d042e3a64df656e3ef260d5"
+size = 32486477
+mtime_ms = 1798457190574
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e76bab04-1b4d-48d1-a4b2-81088ea43826/1526f6fc-0176-4711-97d5-307023a346db"
+storage_version_token = "1798457221346131"
+content_type = "application/octet-stream"
