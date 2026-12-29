@@ -57,8 +57,11 @@ internal class NativePdfReaderView(
     val objectId: String,
     val pointerId: Int,
     val startY: Float,
+    val startViewX: Float,
+    val startViewY: Float,
     val startProgress: Float,
     val coverHeight: Float,
+    val toggleEyeOnTap: Boolean,
     val original: JSONObject,
   )
   private data class RenderRequest(
@@ -576,7 +579,10 @@ internal class NativePdfReaderView(
     if (activeShapePageIndex == pageIndex) activeShapeDraft?.let(visibleObjects::add)
     annotationRenderer.draw(canvas, visibleObjects)
     if (activeTool == "cover-reveal") {
-      objects.filter { it.optString("type") == "solution-cover" && !it.optBoolean("revealed", false) }
+      objects.filter {
+        it.optString("type") == "solution-cover" &&
+          !it.optBoolean("hidden", false)
+      }
         .forEach { drawSolutionCoverHandle(canvas, pageIndex, it, scale) }
     }
     if (selectedAnnotationPage == pageIndex) {
@@ -586,30 +592,40 @@ internal class NativePdfReaderView(
   }
 
   private fun drawSolutionCoverHandle(canvas: Canvas, pageIndex: Int, cover: JSONObject, scale: Float) {
-    val bounds = annotationBounds(cover) ?: return
-    val pageSize = pageSizes.getOrNull(pageIndex) ?: return
-    val handleWidth = dp(COVER_HANDLE_WIDTH_DP) / scale
-    val handleHeight = dp(COVER_HANDLE_HEIGHT_DP) / scale
-    val progress = cover.optDouble("revealProgress", 0.0).toFloat().coerceIn(0f, 1f)
-    val centerX = bounds.right.coerceIn(handleWidth / 2f, pageSize.width - handleWidth / 2f)
-    val centerY = (bounds.top + bounds.height() * progress)
-      .coerceIn(handleHeight / 2f, pageSize.height - handleHeight / 2f)
-    val handle = RectF(
-      centerX - handleWidth / 2f,
-      centerY - handleHeight / 2f,
-      centerX + handleWidth / 2f,
-      centerY + handleHeight / 2f,
-    )
+    val handle = solutionCoverHandleBounds(pageIndex, cover, scale) ?: return
     val radius = dp(6) / scale
     coverHandleBorderPaint.strokeWidth = dp(2) / scale
     coverHandleGripPaint.strokeWidth = dp(1) / scale
     canvas.drawRoundRect(handle, radius, radius, coverHandleFillPaint)
     canvas.drawRoundRect(handle, radius, radius, coverHandleBorderPaint)
-    val gripCenterX = handle.centerX()
+    val gripCenterX = handle.left + dp(16) / scale
     for (offset in -1..1) {
       val gripY = handle.centerY() + offset * dp(5) / scale
       canvas.drawLine(gripCenterX - dp(5) / scale, gripY, gripCenterX + dp(5) / scale, gripY, coverHandleGripPaint)
     }
+    val eyeCenterX = handle.left + dp(50) / scale
+    val eyeBounds = RectF(eyeCenterX - dp(7) / scale, handle.centerY() - dp(4) / scale, eyeCenterX + dp(7) / scale, handle.centerY() + dp(4) / scale)
+    canvas.drawOval(eyeBounds, coverHandleBorderPaint)
+    canvas.drawCircle(eyeCenterX, handle.centerY(), dp(2) / scale, coverHandleBorderPaint)
+  }
+
+  private fun solutionCoverHandleBounds(pageIndex: Int, cover: JSONObject, scale: Float): RectF? {
+    if (scale <= 0f) return null
+    val bounds = annotationBounds(cover) ?: return null
+    val pageSize = pageSizes.getOrNull(pageIndex) ?: return null
+    val handleWidth = dp(COVER_HANDLE_WIDTH_DP) / scale
+    val handleHeight = dp(COVER_HANDLE_HEIGHT_DP) / scale
+    val progress = if (cover.optBoolean("revealed", false)) 1f
+    else cover.optDouble("revealProgress", 0.0).toFloat().coerceIn(0f, 1f)
+    val centerX = (bounds.right - handleWidth / 2f).coerceIn(0f, (pageSize.width - handleWidth).coerceAtLeast(0f)) + handleWidth / 2f
+    val centerY = (bounds.top + bounds.height() * progress)
+      .coerceIn(handleHeight / 2f, (pageSize.height - handleHeight / 2f).coerceAtLeast(handleHeight / 2f))
+    return RectF(
+      centerX - handleWidth / 2f,
+      centerY - handleHeight / 2f,
+      centerX + handleWidth / 2f,
+      centerY + handleHeight / 2f,
+    )
   }
 
   private fun drawSelectionOutline(canvas: Canvas, annotation: JSONObject) {
@@ -739,6 +755,10 @@ internal class NativePdfReaderView(
           refreshVisiblePages()
           flushViewportState()
           return true
+        }
+        if (activeGestureTool == "cover-reveal") {
+          activeGestureTool = activeTool
+          activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
         }
         var flingStarted = false
         velocityTracker?.addMovement(event)
@@ -972,11 +992,117 @@ internal class NativePdfReaderView(
     invalidate()
   }
 
-  private fun revealCoverAt(pageIndex: Int, point: PagePoint) {
-    val cover = hitAnnotation(pageIndex, point)?.takeIf { it.optString("type") == "solution-cover" } ?: return
+  private fun revealCoverAt(
+    pageIndex: Int,
+    point: PagePoint,
+    viewX: Float,
+    viewY: Float,
+    pointerId: Int,
+    isStylus: Boolean,
+  ) {
+    val scale = (baseScale() * zoom).coerceAtLeast(0.01f)
+    val handleMatch = annotationsByPage[pageIndex].orEmpty().asReversed().firstNotNullOfOrNull { cover ->
+      if (cover.optString("type") != "solution-cover" || cover.optBoolean("hidden", false)) {
+        return@firstNotNullOfOrNull null
+      }
+      val handle = solutionCoverHandleBounds(pageIndex, cover, scale) ?: return@firstNotNullOfOrNull null
+      if (handle.contains(point.x, point.y)) cover to handle else null
+    }
+    if (handleMatch != null) {
+      val (cover, handle) = handleMatch
+      val coverBounds = annotationBounds(cover) ?: return
+      val progress = if (cover.optBoolean("revealed", false)) 1f
+      else cover.optDouble("revealProgress", 0.0).toFloat().coerceIn(0f, 1f)
+      coverRevealDrag = CoverRevealDrag(
+        pageIndex = pageIndex,
+        objectId = cover.optString("id"),
+        pointerId = pointerId,
+        startY = point.y,
+        startViewX = viewX,
+        startViewY = viewY,
+        startProgress = progress,
+        coverHeight = coverBounds.height(),
+        toggleEyeOnTap = point.x >= handle.left + dp(32) / scale,
+        original = JSONObject(cover.toString()),
+      )
+      activeStrokePointerId = pointerId
+      activeGestureTool = "cover-reveal"
+      return
+    }
+
+    if (!isStylus) return
+    val cover = hitAnnotation(pageIndex, point)
+      ?.takeIf { it.optString("type") == "solution-cover" && !it.optBoolean("hidden", false) }
+      ?: return
     cover.put("revealed", true).put("revealProgress", 1.0)
     emitUpsert(pageIndex, cover)
     invalidate()
+  }
+
+  private fun updateCoverRevealGesture(viewX: Float, viewY: Float) {
+    val drag = coverRevealDrag ?: return
+    if (drag.toggleEyeOnTap) return
+    val point = pagePoint(drag.pageIndex, viewX, viewY)
+    if (drag.coverHeight <= 0f) return
+    val nextProgress = (drag.startProgress + (point.y - drag.startY) / drag.coverHeight)
+      .coerceIn(0f, 1f)
+      .let { (it * 4f).roundToInt() / 4f }
+    val cover = annotationsByPage[drag.pageIndex]?.firstOrNull { it.optString("id") == drag.objectId } ?: return
+    val currentProgress = if (cover.optBoolean("revealed", false)) 1f
+    else cover.optDouble("revealProgress", 0.0).toFloat().coerceIn(0f, 1f)
+    if (nextProgress == currentProgress && cover.optBoolean("revealed", false) == (nextProgress >= 1f)) return
+    cover.put("revealProgress", nextProgress.toDouble())
+      .put("revealed", nextProgress >= 1f)
+    emitUpsert(drag.pageIndex, cover)
+    invalidate()
+  }
+
+  private fun finishCoverRevealGesture(viewX: Float, viewY: Float, commit: Boolean) {
+    val drag = coverRevealDrag ?: return
+    if (commit) {
+      if (drag.toggleEyeOnTap) {
+        val movedX = viewX - drag.startViewX
+        val movedY = viewY - drag.startViewY
+        val tapSlop = dp(12).toFloat()
+        if (movedX * movedX + movedY * movedY <= tapSlop * tapSlop) {
+          annotationsByPage[drag.pageIndex]?.firstOrNull { it.optString("id") == drag.objectId }?.let { cover ->
+            val reveal = cover.optBoolean("revealed", false).not() &&
+              cover.optDouble("revealProgress", 0.0) < 1.0
+            cover.put("revealProgress", if (reveal) 1.0 else 0.0)
+              .put("revealed", reveal)
+            emitUpsert(drag.pageIndex, cover)
+          }
+        }
+      } else {
+        updateCoverRevealGesture(viewX, viewY)
+      }
+    } else {
+      restoreCoverRevealGesture(drag)
+    }
+    coverRevealDrag = null
+    activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
+    activeGestureTool = activeTool
+    invalidate()
+  }
+
+  private fun cancelCoverRevealGesture() {
+    coverRevealDrag?.let(::restoreCoverRevealGesture)
+    coverRevealDrag = null
+    if (activeGestureTool == "cover-reveal") activeGestureTool = activeTool
+    if (activeStrokePointerId != MotionEvent.INVALID_POINTER_ID) {
+      activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
+    }
+  }
+
+  private fun restoreCoverRevealGesture(drag: CoverRevealDrag) {
+    val objects = annotationsByPage[drag.pageIndex] ?: return
+    val index = objects.indexOfFirst { it.optString("id") == drag.objectId }
+    if (index < 0) return
+    val current = objects[index]
+    if (current.toString() == drag.original.toString()) return
+    val restored = JSONObject(drag.original.toString())
+    objects[index] = restored
+    emitUpsert(drag.pageIndex, restored, false)
   }
 
   private fun selectExamAnswerAt(pageIndex: Int, point: PagePoint, reveal: Boolean) {

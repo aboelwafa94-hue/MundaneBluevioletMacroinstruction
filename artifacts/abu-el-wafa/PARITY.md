@@ -126,7 +126,7 @@ device.
 | Editable text and handwriting conversion | Text editor and review-only offline conversion | Dialog adds text; no editing/conversion flow | `ناقصة` | No text edit handles or conversion UI |
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Inserts a data URL and renders stored images | `ناقصة` | Crop, transforms, asset lifecycle, and layer placement unverified |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Basic create/select/reveal paths | `ناقصة` | Native interaction and export parity not tested |
-| Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Tap reveals the whole cover | `ناقصة` | Drag handle and partial reveal behavior are missing |
+| Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
 | Geometry tools and drawing guides | Ruler/protractor overlays and drawing action | Not present | `ناقصة` | No native geometry overlay |
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
 | Undo/redo and edit recovery | React history and recovery records | Workspace undo/redo actions route to the native view; edits persist through the journal | `ناقصة` | Tool routing and recovery still need device validation |
@@ -164,6 +164,7 @@ device.
 | Split native scroll bridge | Implemented in source; device verification pending | Sync-enabled active pane sends settled anchor to the paired native viewport |
 | Brush opacity bridge | Implemented in source; device verification pending | Active pen/highlighter opacity reaches native stroke creation and selected annotation style |
 | Shape style bridge | Implemented in source; device verification pending | Supported native shape creation uses the selected React shape style |
+| Native solution-cover handle | Implemented in source; device verification pending | Native handle uses the canonical `revealProgress`/`revealed` fields; partial reveal and eye toggle are wired to the annotation journal |
 
 ## Batch history
 
