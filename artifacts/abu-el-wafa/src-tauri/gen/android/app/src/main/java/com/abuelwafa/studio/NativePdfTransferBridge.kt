@@ -33,7 +33,17 @@ class NativePdfTransferBridge(private val activity: Activity) {
     var annotationsBytes: Long = 0,
   )
 
+  private data class WorkspaceImageTransfer(
+    val viewportId: String,
+    val assetId: String,
+    val file: File,
+    val expectedBytes: Long,
+    val output: FileOutputStream,
+    var writtenBytes: Long = 0,
+  )
+
   private val transfers = mutableMapOf<String, Transfer>()
+  private val workspaceImageTransfers = mutableMapOf<String, WorkspaceImageTransfer>()
 
   @JavascriptInterface
   @Synchronized
@@ -389,6 +399,101 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  @Synchronized
+  fun beginWorkspaceImageTransfer(viewportId: String, assetId: String, byteCount: Long): String {
+    if (viewportId.isBlank() || viewportId.length > 240 || assetId.isBlank() || assetId.length > 240 ||
+      viewportId.any(Char::isISOControl) || assetId.any(Char::isISOControl)
+    ) return "ERROR:معرف الصورة أو مساحة العمل غير صالح."
+    if (byteCount !in 1..MAX_WORKSPACE_IMAGE_BYTES) return "ERROR:حجم صورة التعليق يتجاوز الحد المسموح."
+    if (workspaceImageTransfers.size >= MAX_PENDING_WORKSPACE_IMAGE_TRANSFERS) return "ERROR:هناك نقل صورة آخر قيد التنفيذ."
+    val directory = File(activity.cacheDir, NATIVE_PDF_CACHE_DIR)
+    if (!directory.exists() && !directory.mkdirs()) return "ERROR:تعذر تجهيز مساحة صورة التعليق."
+    val reservedBytes = workspaceImageTransfers.values.sumOf { it.expectedBytes }
+    if (directory.usableSpace < byteCount + reservedBytes + MIN_FREE_BYTES) {
+      return "ERROR:المساحة المؤقتة لا تكفي لصورة التعليق."
+    }
+    val transferId = UUID.randomUUID().toString()
+    val file = File(directory, "$transferId.image")
+    return try {
+      workspaceImageTransfers[transferId] = WorkspaceImageTransfer(
+        viewportId, assetId, file, byteCount, FileOutputStream(file, false),
+      )
+      transferId
+    } catch (_: Exception) {
+      file.delete()
+      "ERROR:تعذر إنشاء ملف صورة مؤقت."
+    }
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun appendWorkspaceImageChunk(transferId: String, base64Chunk: String): Boolean {
+    val transfer = workspaceImageTransfers[transferId] ?: return false
+    return try {
+      if (base64Chunk.length > MAX_WORKSPACE_IMAGE_CHUNK_CHARS) {
+        cancelWorkspaceImageTransferInternal(transferId)
+        return false
+      }
+      val bytes = Base64.decode(base64Chunk, Base64.DEFAULT)
+      if (bytes.isEmpty() || transfer.writtenBytes + bytes.size > transfer.expectedBytes) {
+        cancelWorkspaceImageTransferInternal(transferId)
+        return false
+      }
+      transfer.output.write(bytes)
+      transfer.writtenBytes += bytes.size
+      true
+    } catch (_: Exception) {
+      cancelWorkspaceImageTransferInternal(transferId)
+      false
+    }
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun finishWorkspaceImageTransfer(transferId: String, viewportId: String, assetId: String): Boolean {
+    val transfer = workspaceImageTransfers.remove(transferId) ?: return false
+    if (transfer.viewportId != viewportId || transfer.assetId != assetId ||
+      transfer.writtenBytes != transfer.expectedBytes
+    ) {
+      runCatching { transfer.output.close() }
+      transfer.file.delete()
+      return false
+    }
+    try {
+      transfer.output.fd.sync()
+      transfer.output.close()
+    } catch (_: Exception) {
+      transfer.file.delete()
+      return false
+    }
+    val mainActivity = activity as? MainActivity
+    if (mainActivity == null) {
+      transfer.file.delete()
+      return false
+    }
+    val latch = CountDownLatch(1)
+    var cached = false
+    activity.runOnUiThread {
+      cached = mainActivity.cacheNativePdfWorkspaceAnnotationImage(viewportId, assetId, transfer.file.absolutePath)
+      latch.countDown()
+    }
+    val completed = try {
+      latch.await(WORKSPACE_IMAGE_CACHE_TIMEOUT_SECONDS, TimeUnit.SECONDS) && cached
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
+    if (!completed) transfer.file.delete()
+    return completed
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun cancelWorkspaceImageTransfer(transferId: String) {
+    cancelWorkspaceImageTransferInternal(transferId)
+  }
+
+  @JavascriptInterface
   fun closeWorkspaceViewport(viewportId: String) {
     val mainActivity = activity as? MainActivity ?: return
     activity.runOnUiThread { mainActivity.closeNativePdfWorkspaceViewport(viewportId) }
@@ -421,6 +526,12 @@ class NativePdfTransferBridge(private val activity: Activity) {
     transfer.annotationsFile?.delete()
   }
 
+  private fun cancelWorkspaceImageTransferInternal(transferId: String) {
+    val transfer = workspaceImageTransfers.remove(transferId) ?: return
+    runCatching { transfer.output.close() }
+    transfer.file.delete()
+  }
+
   private val transferNames = mutableMapOf<String, String>()
   private val transferPages = mutableMapOf<String, Int>()
   private val transferDocIds = mutableMapOf<String, String>()
@@ -430,8 +541,12 @@ class NativePdfTransferBridge(private val activity: Activity) {
     const val NATIVE_PDF_CACHE_DIR = "native-pdf-experiment"
     const val WORKSPACE_ATTACH_TIMEOUT_SECONDS = 5L
     const val WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS = 3L
+    const val WORKSPACE_IMAGE_CACHE_TIMEOUT_SECONDS = 3L
     const val MAX_PDF_BYTES = 1024L * 1024L * 1024L
     const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
+    const val MAX_WORKSPACE_IMAGE_BYTES = 30L * 1024L * 1024L
+    const val MAX_PENDING_WORKSPACE_IMAGE_TRANSFERS = 4
+    const val MAX_WORKSPACE_IMAGE_CHUNK_CHARS = 360_000
     const val MIN_FREE_BYTES = 32L * 1024L * 1024L
     const val MAX_FILE_NAME_LENGTH = 160
     const val MAX_DOC_ID_LENGTH = 512

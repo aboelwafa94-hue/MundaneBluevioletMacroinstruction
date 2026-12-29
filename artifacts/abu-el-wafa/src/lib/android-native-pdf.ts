@@ -13,6 +13,9 @@ import { localImageBlobAsDataUrl } from '@/lib/local-image-assets';
 const TRANSFER_CHUNK_BYTES = 256 * 1024;
 const MAX_ANNOTATION_OBJECT_JSON_BYTES = 8 * 1024 * 1024;
 const MAX_ANNOTATION_SNAPSHOT_BYTES_PER_PAGE = 8 * 1024 * 1024;
+const MAX_NATIVE_ANNOTATION_IMAGE_BYTES = 30 * 1024 * 1024;
+const nativeImageTransfers = new Map<string, Promise<void>>();
+const nativeImageTransferKeys = new Set<string>();
 
 export type NativePdfPenStyle = {
   tool?: 'pen' | 'pencil' | 'highlight';
@@ -99,6 +102,10 @@ export type AndroidNativePdfBridge = {
   undoWorkspace?(viewportId: string): boolean;
   redoWorkspace?(viewportId: string): boolean;
   updateWorkspacePageAnnotations?(viewportId: string, pageNumber: number, annotationsJson: string): boolean;
+  beginWorkspaceImageTransfer?(viewportId: string, assetId: string, byteCount: number): string;
+  appendWorkspaceImageChunk?(transferId: string, base64Chunk: string): boolean;
+  finishWorkspaceImageTransfer?(transferId: string, viewportId: string, assetId: string): boolean;
+  cancelWorkspaceImageTransfer?(transferId: string): void;
   closeWorkspaceViewport?(viewportId: string): void;
 };
 
@@ -263,11 +270,63 @@ export function updateAndroidNativePdfViewportPageAnnotations(
   if (!bridge?.updateWorkspacePageAnnotations || !Number.isInteger(pageNumber) || pageNumber < 1) return false;
   const serialized = JSON.stringify(annotations);
   if (new TextEncoder().encode(serialized).byteLength > MAX_ANNOTATION_SNAPSHOT_BYTES_PER_PAGE) return false;
-  return bridge.updateWorkspacePageAnnotations(viewportId, pageNumber, serialized);
+  const accepted = bridge.updateWorkspacePageAnnotations(viewportId, pageNumber, serialized);
+  if (accepted) {
+    annotations.forEach((annotation) => {
+      if (annotation.type === 'image' && annotation.assetId && !annotation.src.startsWith('data:image/')) {
+        queueNativeAnnotationImage(viewportId, annotation.assetId, bridge);
+      }
+    });
+  }
+  return accepted;
 }
 
 export function closeAndroidNativePdfViewport(viewportId: string): void {
   androidNativePdfBridge()?.closeWorkspaceViewport?.(viewportId);
+  const prefix = `${viewportId}\u0000`;
+  for (const key of nativeImageTransferKeys) if (key.startsWith(prefix)) nativeImageTransferKeys.delete(key);
+}
+
+function queueNativeAnnotationImage(viewportId: string, assetId: string, bridge: AndroidNativePdfBridge): void {
+  const transferKey = `${viewportId}\u0000${assetId}`;
+  if (nativeImageTransferKeys.has(transferKey) || !bridge.beginWorkspaceImageTransfer ||
+    !bridge.appendWorkspaceImageChunk || !bridge.finishWorkspaceImageTransfer
+  ) return;
+  const previous = nativeImageTransfers.get(viewportId) ?? Promise.resolve();
+  nativeImageTransferKeys.add(transferKey);
+  const transfer = previous.catch(() => undefined).then(async () => {
+    const imageBlob = await getBlob(assetId);
+    if (!imageBlob) throw new Error('الصورة المحلية المرتبطة بالتعليق غير موجودة.');
+    if (imageBlob.size < 1 || imageBlob.size > MAX_NATIVE_ANNOTATION_IMAGE_BYTES) {
+      throw new Error('حجم صورة التعليق يتجاوز حد نقل Android البالغ 30 ميجابايت.');
+    }
+    const transferId = bridge.beginWorkspaceImageTransfer!(viewportId, assetId, imageBlob.size);
+    if (!transferId || transferId.startsWith('ERROR:')) {
+      throw new Error(transferId?.slice('ERROR:'.length) || 'تعذر بدء نقل صورة التعليق إلى Android.');
+    }
+    try {
+      for (let offset = 0; offset < imageBlob.size; offset += TRANSFER_CHUNK_BYTES) {
+        const buffer = await imageBlob.slice(offset, offset + TRANSFER_CHUNK_BYTES).arrayBuffer();
+        if (!bridge.appendWorkspaceImageChunk!(transferId, encodeBase64(new Uint8Array(buffer)))) {
+          throw new Error('توقف نقل صورة التعليق إلى Android.');
+        }
+        if ((offset / TRANSFER_CHUNK_BYTES) % 8 === 7) await yieldToWebView();
+      }
+      if (!bridge.finishWorkspaceImageTransfer!(transferId, viewportId, assetId)) {
+        throw new Error('لم تكتمل إضافة صورة التعليق إلى العارض الأصلي.');
+      }
+    } catch (error) {
+      bridge.cancelWorkspaceImageTransfer?.(transferId);
+      throw error;
+    }
+  }).catch((error: unknown) => {
+    console.error('Native PDF annotation image transfer failed', error);
+    nativeImageTransferKeys.delete(transferKey);
+  });
+  const tracked = transfer.finally(() => {
+    if (nativeImageTransfers.get(viewportId) === tracked) nativeImageTransfers.delete(viewportId);
+  });
+  nativeImageTransfers.set(viewportId, tracked);
 }
 
 type AnnotationPageSnapshot = { pageNumber: number; objects: AnnObj[] };

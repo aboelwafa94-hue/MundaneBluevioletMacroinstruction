@@ -203,6 +203,12 @@ open class MainActivity : TauriActivity() {
     annotationsJson: String,
   ): Boolean = nativePdfWorkspaceOverlay?.replacePageAnnotations(viewportId, pageNumber, annotationsJson) ?: false
 
+  internal fun cacheNativePdfWorkspaceAnnotationImage(
+    viewportId: String,
+    assetId: String,
+    filePath: String,
+  ): Boolean = nativePdfWorkspaceOverlay?.cacheAnnotationImage(viewportId, assetId, filePath) ?: false
+
   internal fun closeNativePdfWorkspaceViewport(viewportId: String) {
     nativePdfWorkspaceOverlay?.closeViewport(viewportId)
   }

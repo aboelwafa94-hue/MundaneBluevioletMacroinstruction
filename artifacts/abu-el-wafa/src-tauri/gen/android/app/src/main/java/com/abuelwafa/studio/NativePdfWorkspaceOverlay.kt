@@ -273,6 +273,9 @@ internal class NativePdfWorkspaceOverlay(
     return viewports[viewportId]?.view?.replacePageAnnotationsFromWorkspace(pageNumber, objects) ?: false
   }
 
+  fun cacheAnnotationImage(viewportId: String, assetId: String, filePath: String): Boolean =
+    viewports[viewportId]?.view?.cacheAnnotationAsset(assetId, filePath) ?: false
+
   fun closeViewport(viewportId: String) {
     viewports.remove(viewportId)?.let { viewport ->
       viewport.view.flushViewportState()

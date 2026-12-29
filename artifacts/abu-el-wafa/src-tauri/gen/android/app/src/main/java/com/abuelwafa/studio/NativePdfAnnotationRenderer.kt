@@ -348,8 +348,9 @@ internal class NativePdfAnnotationRenderer(
 
   private fun drawImage(canvas: Canvas, annotation: JSONObject) {
     val src = annotation.optString("src")
-    if (!src.startsWith("data:image/")) return
-    val bitmap = imageFor(src) ?: return
+    val assetId = annotation.optString("assetId")
+    val imageKey = if (src.startsWith("data:image/")) src else assetId.takeIf(String::isNotBlank)?.let { "asset:$it" } ?: return
+    val bitmap = imageFor(imageKey) ?: return
     val x = annotation.optDouble("x", 0.0).toFloat()
     val y = annotation.optDouble("y", 0.0).toFloat()
     val width = annotation.optDouble("width", bitmap.width.toDouble()).toFloat()
@@ -520,5 +521,17 @@ internal fun decodeNativePdfAnnotationImage(src: String): Bitmap? = runCatching 
   BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }.getOrNull()
 
+internal fun decodeNativePdfAnnotationImage(file: java.io.File): Bitmap? = runCatching {
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeFile(file.absolutePath, bounds)
+  require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid image dimensions" }
+  var sampleSize = 1
+  while (bounds.outWidth / sampleSize > MAX_IMAGE_SIDE || bounds.outHeight / sampleSize > MAX_IMAGE_SIDE ||
+    (bounds.outWidth / sampleSize).toLong() * (bounds.outHeight / sampleSize) > MAX_IMAGE_PIXELS
+  ) sampleSize *= 2
+  val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+  BitmapFactory.decodeFile(file.absolutePath, options)
+}.getOrNull()
+
 private const val MAX_IMAGE_SIDE = 4096
-private const val MAX_IMAGE_PIXELS = 12_000_000L
+private const val MAX_IMAGE_PIXELS = 6_000_000L

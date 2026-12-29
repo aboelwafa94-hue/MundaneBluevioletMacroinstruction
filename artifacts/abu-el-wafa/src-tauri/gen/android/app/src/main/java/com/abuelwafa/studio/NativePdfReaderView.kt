@@ -117,6 +117,7 @@ internal class NativePdfReaderView(
   private var highlightBehindInk = penStyle.optBoolean("highlightBehindInk", false)
   private val annotationBitmapCache = LinkedHashMap<String, Bitmap>(4, 0.75f, true)
   private val annotationBitmapRequests = mutableSetOf<String>()
+  private val annotationAssetFiles = mutableMapOf<String, File>()
   private var annotationBitmapBytes = 0L
   private val annotationRenderer = NativePdfAnnotationRenderer(::annotationBitmapFor)
   private var activeStroke: JSONObject? = null
@@ -573,6 +574,7 @@ internal class NativePdfReaderView(
       }
     }
     annotationsByPage[pageIndex] = next.toMutableList()
+    pruneUnusedAnnotationAssets()
     if (selectedAnnotationPage == pageIndex) {
       val priorSelectionSize = selectedAnnotationIds.size
       selectedAnnotationIds.retainAll(nextById.keys)
@@ -831,12 +833,37 @@ internal class NativePdfReaderView(
     }?.key
   }
 
+  fun cacheAnnotationAsset(assetId: String, filePath: String): Boolean {
+    if (released || assetId.isBlank() || assetId.length > 240 || filePath.length > 2_048) return false
+    val directory = runCatching { File(context.cacheDir, "native-pdf-experiment").canonicalFile }.getOrNull() ?: return false
+    val file = runCatching { File(filePath).canonicalFile }.getOrNull() ?: return false
+    if (file.parentFile != directory || !file.isFile || file.length() !in 1..MAX_ANNOTATION_ASSET_BYTES) return false
+    annotationAssetFiles.put(assetId, file)?.takeIf { it != file }?.delete()
+    invalidate()
+    return true
+  }
+
+  private fun pruneUnusedAnnotationAssets() {
+    val usedAssetIds = annotationsByPage.values.asSequence().flatten()
+      .filter { it.optString("type") == "image" }
+      .map { it.optString("assetId") }
+      .filter(String::isNotBlank)
+      .toSet()
+    val unused = annotationAssetFiles.keys.filter { it !in usedAssetIds }
+    unused.forEach { assetId ->
+      annotationBitmapCache.remove("asset:$assetId")?.let { annotationBitmapBytes -= it.allocationByteCount.toLong() }
+      annotationAssetFiles.remove(assetId)?.delete()
+    }
+  }
+
   private fun annotationBitmapFor(src: String): Bitmap? {
     annotationBitmapCache[src]?.let { return it }
+    val assetFile = if (src.startsWith("asset:")) annotationAssetFiles[src.removePrefix("asset:")] else null
+    if (src.startsWith("asset:") && assetFile == null) return null
     if (!released && annotationBitmapRequests.add(src)) {
       runCatching {
         renderWorker.execute {
-          val bitmap = decodeNativePdfAnnotationImage(src)
+          val bitmap = assetFile?.let(::decodeNativePdfAnnotationImage) ?: decodeNativePdfAnnotationImage(src)
           mainHandler.post {
             annotationBitmapRequests.remove(src)
             if (released || bitmap == null) return@post
@@ -2707,10 +2734,15 @@ internal class NativePdfReaderView(
     cache.clear()
     annotationBitmapCache.clear()
     annotationBitmapRequests.clear()
+    val assetFiles = annotationAssetFiles.values.toList()
+    annotationAssetFiles.clear()
     failedRenderScales.clear()
     visiblePages.clear()
     bitmapBytes = 0L
-    renderWorker.execute { closeWorkerDocument() }
+    renderWorker.execute {
+      closeWorkerDocument()
+      assetFiles.forEach(File::delete)
+    }
     renderWorker.shutdown()
   }
 
@@ -2741,6 +2773,7 @@ internal class NativePdfReaderView(
     private const val MAX_CACHED_PAGES = 6
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
+    private const val MAX_ANNOTATION_ASSET_BYTES = 30L * 1024L * 1024L
     private const val MAX_UNDO_HISTORY_COUNT = 100
     private const val MAX_UNDO_HISTORY_BYTES = 16L * 1024L * 1024L
     private const val MAX_BITMAP_PIXELS = 12_000_000
