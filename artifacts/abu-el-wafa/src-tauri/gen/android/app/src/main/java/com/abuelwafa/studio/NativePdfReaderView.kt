@@ -18,7 +18,10 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.OverScroller
+import android.widget.SeekBar
+import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -1005,14 +1008,17 @@ internal class NativePdfReaderView(
           annotationsByPage[pageIndex]?.firstOrNull { it.optString("id") == selectedAnnotationId }
         } else null
         val hit = hitAnnotation(pageIndex, point)
-        if (previouslySelected?.optString("type") == "text" &&
-          hit?.optString("id") == previouslySelected.optString("id") &&
-          lastTextTapId == previouslySelected.optString("id") &&
+        val selectedForDoubleTap = previouslySelected
+        if (selectedForDoubleTap != null &&
+          selectedForDoubleTap.optString("type") in setOf("text", "image") &&
+          hit?.optString("id") == selectedForDoubleTap.optString("id") &&
+          lastTextTapId == selectedForDoubleTap.optString("id") &&
           event.eventTime - lastTextTapTime in 1..TEXT_EDIT_DOUBLE_TAP_MS
         ) {
           lastTextTapId = null
           lastTextTapTime = 0L
-          showTextEditor(pageIndex, previouslySelected)
+          if (selectedForDoubleTap.optString("type") == "text") showTextEditor(pageIndex, selectedForDoubleTap)
+          else showImageCropEditor(pageIndex, selectedForDoubleTap)
           return
         }
         val rotateImage = previouslySelected?.let { hitImageRotationHandle(it, point, scale) } == true
@@ -1044,7 +1050,7 @@ internal class NativePdfReaderView(
         movingAnnotationStart = point
         movingAnnotationLast = point
         onSelectionChanged(pageIndex + 1, selectedAnnotationId)
-        if (hit?.optString("type") == "text") {
+        if (hit != null && hit.optString("type") in setOf("text", "image")) {
           lastTextTapId = hit.optString("id")
           lastTextTapTime = event.eventTime
         } else {
@@ -1543,6 +1549,74 @@ internal class NativePdfReaderView(
     objects[index] = updated
     emitUpsert(pageIndex, updated)
     invalidate()
+  }
+
+  private fun showImageCropEditor(pageIndex: Int, annotation: JSONObject) {
+    val objectId = annotation.optString("id")
+    val crop = annotation.optJSONObject("crop") ?: JSONObject()
+    val controls = linkedMapOf(
+      "left" to Pair("قص من اليسار", crop.optDouble("left", 0.0)),
+      "top" to Pair("قص من الأعلى", crop.optDouble("top", 0.0)),
+      "right" to Pair("قص من اليمين", crop.optDouble("right", 0.0)),
+      "bottom" to Pair("قص من الأسفل", crop.optDouble("bottom", 0.0)),
+    )
+    val sliders = linkedMapOf<String, SeekBar>()
+    val panel = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(20), dp(8), dp(20), dp(8))
+    }
+    controls.forEach { (key, control) ->
+      panel.addView(TextView(context).apply { text = control.first })
+      val slider = SeekBar(context).apply {
+        max = 45
+        progress = (control.second.coerceIn(0.0, 0.45) * 100.0).roundToInt()
+      }
+      sliders[key] = slider
+      panel.addView(slider)
+    }
+    AlertDialog.Builder(context)
+      .setTitle("قص الصورة")
+      .setView(panel)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("حفظ") { _, _ ->
+        val objects = annotationsByPage[pageIndex] ?: return@setPositiveButton
+        val index = objects.indexOfFirst { it.optString("id") == objectId }
+        if (index < 0) return@setPositiveButton
+        val previous = objects[index]
+        val horizontal = normalizeCropPair(
+          (sliders["left"]?.progress ?: 0) / 100f,
+          (sliders["right"]?.progress ?: 0) / 100f,
+        )
+        val vertical = normalizeCropPair(
+          (sliders["top"]?.progress ?: 0) / 100f,
+          (sliders["bottom"]?.progress ?: 0) / 100f,
+        )
+        val updated = JSONObject(previous.toString())
+        if (horizontal.first == 0f && horizontal.second == 0f && vertical.first == 0f && vertical.second == 0f) {
+          updated.remove("crop")
+        } else {
+          updated.put("crop", JSONObject()
+            .put("left", horizontal.first.toDouble())
+            .put("right", horizontal.second.toDouble())
+            .put("top", vertical.first.toDouble())
+            .put("bottom", vertical.second.toDouble()))
+        }
+        if (updated.toString() != previous.toString()) {
+          objects[index] = updated
+          emitUpsert(pageIndex, updated)
+          invalidate()
+        }
+      }
+      .show()
+  }
+
+  private fun normalizeCropPair(first: Float, second: Float): Pair<Float, Float> {
+    val safeFirst = first.coerceIn(0f, 0.45f)
+    val safeSecond = second.coerceIn(0f, 0.45f)
+    val total = safeFirst + safeSecond
+    if (total <= 0.9f) return safeFirst to safeSecond
+    val factor = 0.9f / total
+    return safeFirst * factor to safeSecond * factor
   }
 
   private fun showTextEditor(pageIndex: Int, annotation: JSONObject) {
