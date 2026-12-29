@@ -1143,7 +1143,11 @@ internal class NativePdfReaderView(
           selectedAnnotationPage == pageIndex && selectedAnnotationIds.size > 1
         if (!keepMultiSelection) {
           selectedAnnotationIds.clear()
-          selectedAnnotationIds.add(hit.optString("id"))
+          val groupId = hit.optString("groupId").takeIf { it.isNotBlank() }
+          val groupMembers = if (groupId == null) emptyList() else annotationsByPage[pageIndex].orEmpty()
+            .filter { !it.optBoolean("hidden", false) && it.optString("groupId") == groupId }
+          if (groupMembers.size > 1) selectedAnnotationIds.addAll(groupMembers.map { it.optString("id") })
+          else selectedAnnotationIds.add(hit.optString("id"))
         }
         selectedAnnotationId = hit?.optString("id")
         selectedAnnotationPage = pageIndex
@@ -1245,6 +1249,17 @@ internal class NativePdfReaderView(
         .map { it.optString("id") }
         .filter(String::isNotBlank)
         .toCollection(linkedSetOf())
+      val groupIds = objects.asSequence()
+        .filter { it.optString("id") in ids }
+        .map { it.optString("groupId") }
+        .filter(String::isNotBlank)
+        .toSet()
+      objects.asSequence()
+        .filterNot { it.optBoolean("hidden", false) }
+        .filter { it.optString("groupId") in groupIds }
+        .map { it.optString("id") }
+        .filter(String::isNotBlank)
+        .forEach(ids::add)
       selectedAnnotationIds.clear()
       selectedAnnotationIds.addAll(ids)
       selectedAnnotationId = ids.firstOrNull()
