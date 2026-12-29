@@ -39,11 +39,12 @@ hardware.
 
 On Android, the native reader preference defaults to native and the workspace
 attaches it automatically when a PDF is ready; opening a library PDF no longer
-depends on a separate preview/try action. The workspace header provides a small
-reader switch so the existing WebView reader remains available as a temporary
-fallback for tabs, split panes, and tools. Switching readers flushes pane state
-and the annotation journal first. This route and its back-to-library behavior
-are automated-test covered, but still require device verification.
+depends on a separate preview/try action. The workspace header and fullscreen
+controls provide a small reader switch so the existing WebView reader remains
+available as a temporary fallback for tabs, split panes, and tools. Switching
+readers flushes pane state and the annotation journal first. This route and its
+back-to-library behavior are automated-test covered, but still require device
+verification.
 
 ### Prototype risks to measure
 
@@ -203,7 +204,7 @@ device.
 | Native crystal lattice labels | Implemented in source; device verification pending | Renders axis and lattice-angle labels from saved cell geometry and keeps them clamped inside the cell frame |
 | Native geometry rotation | Implemented in source; device verification pending | Adds a rotation grip and rotates editable 2D geometry and curve control handles around their shared geometry center |
 | Native eraser undo grouping | Implemented in source; device verification pending | Treats all affected objects and split records on one page as one undo/redo history entry |
-| Android native-first entry and fallback | Implemented in source; device verification pending | Library PDF auto-attaches to the native viewport; the workspace header switches to the old reader after flushing pane and journal state |
+| Android native-first entry and fallback | Implemented in source; device verification pending | Library PDF auto-attaches to the native viewport; workspace and fullscreen controls switch to the old reader after flushing pane and journal state |
 | Android return-to-library flush | Implemented in source; device verification pending | The workspace back button flushes pane state and native annotation operations before leaving the reader |
 
 ## Batch history
@@ -248,3 +249,4 @@ device.
 | Native open-polyline area eraser | `4524712` | Split unfilled open multi-point paths while leaving closed or arrowed paths untouched | Typecheck, Kotlin compile, and 8 eraser unit tests passed; on-device precision, undo, and persistence remain untested |
 | Android native-first entry and fallback | `fbf9329` | Open library PDFs directly in the native view, expose the old reader in the workspace header, and flush before switching or returning to the library | Typecheck and 11 focused tests passed; Android Kotlin compile is blocked because the Android SDK is unavailable in this workspace; device checks remain pending |
 | Android reader exit flush | `1d33be8` | Flush React annotation saves and the native journal before using the fullscreen or inner-toolbar back controls | Typecheck and 11 focused tests passed; Android return flow still needs device verification |
+| Fullscreen legacy-reader switch | `ea5e180` | Keep the Android old/native reader switch available when the workspace header is hidden in fullscreen | Typecheck and 11 focused tests passed; Android fullscreen interaction still needs device verification |
