@@ -3430,6 +3430,7 @@ function Workspace({
   const [browserRestore, setBrowserRestore] = useState<{ url?: string; width?: number; height?: number; x?: number; y?: number }>({});
   const [assistantPickerOpen, setAssistantPickerOpen] = useState(false);
   const persistViewRef = useRef<((force?: boolean, fullscreenOverride?: boolean) => void) | null>(null);
+  const readerExitFlushRef = useRef<() => Promise<void>>(async () => undefined);
   const browserWorkspaceLocation = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   const scientificInsertRequest = useMemo(
     () => scientificDiagramInsertRequest(browserWorkspaceLocation),
@@ -3503,13 +3504,19 @@ function Workspace({
       leaveWorkspace();
       return;
     }
-    void syncAndroidNativePdfAnnotationJournal().then(leaveWorkspace).catch((error: unknown) => {
-      toast({
-        title: t('تعذر حفظ التعليقات قبل العودة للمكتبة', 'Could not save annotations before returning to the library'),
-        description: (error as Error).message,
-        variant: 'destructive',
-      });
-    });
+    void (async () => {
+      try {
+        await readerExitFlushRef.current();
+        await syncAndroidNativePdfAnnotationJournal();
+        leaveWorkspace();
+      } catch (error) {
+        toast({
+          title: t('تعذر حفظ التعليقات قبل العودة للمكتبة', 'Could not save annotations before returning to the library'),
+          description: (error as Error).message,
+          variant: 'destructive',
+        });
+      }
+    })();
   };
   const {
     t, language, boardBackground, boardCustomColor, boardLineSpacing, boardLineColor, boardLineOpacity,
@@ -8889,6 +8896,7 @@ function Workspace({
       throw new Error(saveError ?? 'تعذر تأكيد حفظ التعليقات. أعد المحاولة قبل مغادرة مساحة العمل.');
     }
   }, [flush, saveError]);
+  readerExitFlushRef.current = flushBeforeLeaving;
   useEffect(() => {
     onRegisterFlush?.(pane, flushBeforeLeaving);
     return () => onRegisterFlush?.(pane, null);

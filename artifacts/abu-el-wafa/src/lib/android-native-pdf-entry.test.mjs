@@ -22,6 +22,6 @@ test('Android workspace exposes an old-reader switch and flushes annotations bef
 test('Android back-to-library control flushes pane state and the native annotation journal', () => {
   assert.match(workspaceSource, /const returnToLibrary = useCallback\(async \(\) => \{[\s\S]*?await flushWorkspacePanes\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\);[\s\S]*?navigate\('\//);
   assert.match(workspaceSource, /data-testid="button-workspace-back-library" onClick=\{\(\) => \{ void returnToLibrary\(\); \}\}/);
-  assert.match(workspaceSource, /const backToLibrary = \(\) => \{[\s\S]*?syncAndroidNativePdfAnnotationJournal\(\)\.then\(leaveWorkspace\)/);
+  assert.match(workspaceSource, /const backToLibrary = \(\) => \{[\s\S]*?await readerExitFlushRef\.current\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\);[\s\S]*?leaveWorkspace\(\)/);
   assert.match(workspaceSource, /const back = async \(\) => \{[\s\S]*?await flush\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\)/);
 });
