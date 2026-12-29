@@ -117,6 +117,16 @@ internal class NativePdfReaderView(
     var points: List<Float> = emptyList(),
     var compassStartAngle: Double = 0.0,
   )
+  private data class PageSelectionGesture(
+    val mode: String,
+    val shape: String,
+    val pointerId: Int,
+    val pageIndex: Int,
+    val pageWidth: Int,
+    val pageHeight: Int,
+    val start: PagePoint,
+    val points: MutableList<Float>,
+  )
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val renderWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -187,6 +197,12 @@ internal class NativePdfReaderView(
   private var geometryGuideGesture: GeometryGuideGesture? = null
   private var geometryGuideListener: ((String) -> Unit)? = null
   private var geometryGuideGestureConsumed = false
+  private var pageSelectionMode = "none"
+  private var pageSelectionShape = "rectangle"
+  private var pageSelectionAllowTouch = false
+  private var pageSelectionGesture: PageSelectionGesture? = null
+  private var pageSelectionGestureConsumed = false
+  private var pageSelectionListener: ((Int, String, List<Float>, Int, Int) -> Unit)? = null
   private var movingAnnotationId: String? = null
   private var movingAnnotationStart: PagePoint? = null
   private var movingAnnotationLast: PagePoint? = null
@@ -275,6 +291,12 @@ internal class NativePdfReaderView(
     textAlign = Paint.Align.CENTER
     typeface = android.graphics.Typeface.DEFAULT
   }
+  private val pageSelectionFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  private val pageSelectionBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+  }
   private val selectionHandleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(11, 18, 31)
     style = Paint.Style.FILL
@@ -355,6 +377,10 @@ internal class NativePdfReaderView(
 
   fun setGeometryGuideListener(listener: (String) -> Unit) {
     geometryGuideListener = listener
+  }
+
+  fun setPageSelectionListener(listener: (Int, String, List<Float>, Int, Int) -> Unit) {
+    pageSelectionListener = listener
   }
 
   fun flushViewportState() {
@@ -492,6 +518,20 @@ internal class NativePdfReaderView(
     if (geometryGuideGesture != null && next?.optString("tool") != geometryGuideGesture?.tool) {
       geometryGuideGesture = null
       geometryGuideGestureConsumed = false
+    }
+    invalidate()
+    return true
+  }
+
+  fun setPageSelectionMode(mode: String, shape: String, allowTouch: Boolean): Boolean {
+    if (mode !in setOf("none", "teacher-crop", "teacher-cover")
+      || shape !in setOf("rectangle", "freehand")
+    ) return false
+    pageSelectionMode = mode
+    pageSelectionShape = shape
+    pageSelectionAllowTouch = allowTouch
+    if (mode == "none") {
+      pageSelectionGesture = null
     }
     invalidate()
     return true
@@ -767,8 +807,9 @@ internal class NativePdfReaderView(
     val showGeometryGuide = pageIndex == activePage - 1
       && geometryGuide?.optBoolean("visible", false) == true
       && geometryGuide?.optString("tool") in setOf("ruler", "protractor", "compass")
+    val selectionPreview = pageSelectionGesture?.takeIf { it.pageIndex == pageIndex }
     if (objects.isEmpty() && activeStrokePageIndex != pageIndex
-      && activeShapePageIndex != pageIndex && !showGeometryGuide
+      && activeShapePageIndex != pageIndex && !showGeometryGuide && selectionPreview == null
     ) return
     canvas.save()
     canvas.translate(destination.left, destination.top)
@@ -801,7 +842,42 @@ internal class NativePdfReaderView(
       canvas.drawPath(lassoPath, selectionLassoPaint)
     }
     if (showGeometryGuide) drawGeometryGuide(canvas, scale)
+    selectionPreview?.let { drawPageSelectionPreview(canvas, it, scale) }
     canvas.restore()
+  }
+
+  private fun drawPageSelectionPreview(canvas: Canvas, gesture: PageSelectionGesture, scale: Float) {
+    if (gesture.points.size < 4) return
+    val path = Path()
+    if (gesture.shape == "rectangle") {
+      val startX = gesture.start.x
+      val startY = gesture.start.y
+      val endX = gesture.points[2]
+      val endY = gesture.points[3]
+      path.moveTo(startX, startY)
+      path.lineTo(endX, startY)
+      path.lineTo(endX, endY)
+      path.lineTo(startX, endY)
+      path.close()
+    } else {
+      path.moveTo(gesture.points[0], gesture.points[1])
+      var index = 2
+      while (index + 1 < gesture.points.size) {
+        path.lineTo(gesture.points[index], gesture.points[index + 1])
+        index += 2
+      }
+      path.close()
+    }
+    pageSelectionFillPaint.color = Color.argb(22, 15, 110, 115)
+    canvas.drawPath(path, pageSelectionFillPaint)
+    pageSelectionBorderPaint.color = Color.rgb(201, 160, 63)
+    pageSelectionBorderPaint.strokeWidth = 2f / scale.coerceAtLeast(0.01f)
+    pageSelectionBorderPaint.pathEffect = DashPathEffect(
+      floatArrayOf(8f / scale.coerceAtLeast(0.01f), 5f / scale.coerceAtLeast(0.01f)),
+      0f,
+    )
+    canvas.drawPath(path, pageSelectionBorderPaint)
+    pageSelectionBorderPaint.pathEffect = null
   }
 
   private fun drawGeometryGuide(canvas: Canvas, scale: Float) {
@@ -1266,15 +1342,19 @@ internal class NativePdfReaderView(
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     val stylusEvent = containsStylusPointer(event)
-    if (!stylusEvent && activeStroke == null && geometryGuideGesture == null) scaleDetector.onTouchEvent(event)
+    if (!stylusEvent && activeStroke == null && geometryGuideGesture == null && pageSelectionGesture == null) {
+      scaleDetector.onTouchEvent(event)
+    }
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
+        pageSelectionGestureConsumed = false
         fling.forceFinished(true)
         velocityTracker?.recycle()
         velocityTracker = VelocityTracker.obtain().also { it.addMovement(event) }
         lastTouchX = event.x
         lastTouchY = event.y
         scaling = false
+        if (beginPageSelection(event, event.actionIndex)) return true
         if (beginGeometryGuideAdjustment(event, event.actionIndex)) return true
         if (nativeGeometryDrawingEnabled() && geometryPointerAllowed(event, event.actionIndex)) {
           if (geometryGuide?.optString("tool") == "ruler") {
@@ -1294,6 +1374,7 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_POINTER_DOWN -> {
         velocityTracker?.addMovement(event)
+        if (pageSelectionGesture == null && beginPageSelection(event, event.actionIndex)) return true
         if (activeStroke == null && geometryGuideGesture == null && nativeGeometryDrawingEnabled()
           && geometryPointerAllowed(event, event.actionIndex)
           && !scaleDetector.isInProgress
@@ -1319,7 +1400,13 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_MOVE -> {
         velocityTracker?.addMovement(event)
-        if (geometryGuideGesture != null) {
+        if (pageSelectionGesture != null) {
+          val pointerIndex = event.findPointerIndex(pageSelectionGesture!!.pointerId)
+          if (pointerIndex >= 0) updatePageSelection(
+            pageSelectionGesture!!,
+            pagePoint(pageSelectionGesture!!.pageIndex, event.getX(pointerIndex), event.getY(pointerIndex)),
+          )
+        } else if (geometryGuideGesture != null) {
           val pointerIndex = event.findPointerIndex(geometryGuideGesture!!.pointerId)
           if (pointerIndex >= 0) updateGeometryGuideAdjustment(
             pagePoint(
@@ -1391,6 +1478,10 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_POINTER_UP -> {
         velocityTracker?.addMovement(event)
+        if (pageSelectionGesture?.pointerId == event.getPointerId(event.actionIndex)) {
+          finishPageSelection(cancelled = false)
+          return true
+        }
         if (geometryGuideGesture?.pointerId == event.getPointerId(event.actionIndex)) {
           finishGeometryGuideAdjustment(cancelled = false)
           return true
@@ -1426,6 +1517,13 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_UP -> {
+        if (pageSelectionGesture != null) finishPageSelection(cancelled = false)
+        if (pageSelectionGestureConsumed) {
+          pageSelectionGestureConsumed = false
+          velocityTracker?.recycle()
+          velocityTracker = null
+          return true
+        }
         if (geometryGuideGesture != null) {
           finishGeometryGuideAdjustment(cancelled = false)
         }
@@ -1492,6 +1590,9 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_CANCEL -> {
+        pageSelectionGesture = null
+        pageSelectionGestureConsumed = false
+        invalidate()
         finishGeometryGuideAdjustment(cancelled = true)
         geometryGuideGestureConsumed = false
         cancelCoverRevealGesture()
@@ -1548,6 +1649,110 @@ internal class NativePdfReaderView(
       MotionEvent.TOOL_TYPE_FINGER -> geometryAllowTouch
       else -> false
     }
+  }
+
+  private fun pageSelectionPointerAllowed(event: MotionEvent, pointerIndex: Int): Boolean {
+    if (pointerIndex !in 0 until event.pointerCount) return false
+    return when (event.getToolType(pointerIndex)) {
+      MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER, MotionEvent.TOOL_TYPE_MOUSE -> true
+      MotionEvent.TOOL_TYPE_FINGER -> pageSelectionAllowTouch
+      else -> false
+    }
+  }
+
+  private fun beginPageSelection(event: MotionEvent, pointerIndex: Int): Boolean {
+    if (pageSelectionMode == "none" || !pageSelectionPointerAllowed(event, pointerIndex)
+      || pageSizes.isEmpty()
+    ) return false
+    val pageIndex = pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex)
+    if (pageIndex != activePage - 1) return false
+    val point = pagePoint(pageIndex, event.getX(pointerIndex), event.getY(pointerIndex))
+    val pageSize = pageSizes[pageIndex]
+    pageSelectionGesture = PageSelectionGesture(
+      mode = pageSelectionMode,
+      shape = pageSelectionShape,
+      pointerId = event.getPointerId(pointerIndex),
+      pageIndex = pageIndex,
+      pageWidth = pageSize.width,
+      pageHeight = pageSize.height,
+      start = point,
+      points = mutableListOf(point.x, point.y),
+    )
+    pageSelectionGestureConsumed = true
+    fling.forceFinished(true)
+    invalidate()
+    return true
+  }
+
+  private fun updatePageSelection(gesture: PageSelectionGesture, point: PagePoint) {
+    if (gesture.shape == "rectangle") {
+      gesture.points.clear()
+      gesture.points.addAll(listOf(gesture.start.x, gesture.start.y, point.x, point.y))
+    } else {
+      val previousX = gesture.points.getOrNull(gesture.points.size - 2) ?: gesture.start.x
+      val previousY = gesture.points.lastOrNull() ?: gesture.start.y
+      if (hypot(point.x - previousX, point.y - previousY) > 1.5f) {
+        gesture.points.add(point.x)
+        gesture.points.add(point.y)
+      }
+      if (gesture.points.size > 2_400) {
+        val reduced = mutableListOf<Float>()
+        var index = 0
+        while (index + 1 < gesture.points.size) {
+          if (index % 6 == 0) {
+            reduced.add(gesture.points[index])
+            reduced.add(gesture.points[index + 1])
+          }
+          index += 2
+        }
+        val lastX = gesture.points[gesture.points.size - 2]
+        val lastY = gesture.points.last()
+        if (reduced.takeLast(2) != listOf(lastX, lastY)) {
+          reduced.add(lastX)
+          reduced.add(lastY)
+        }
+        gesture.points.clear()
+        gesture.points.addAll(reduced)
+      }
+    }
+    invalidate()
+  }
+
+  private fun finishPageSelection(cancelled: Boolean) {
+    val gesture = pageSelectionGesture ?: return
+    pageSelectionGesture = null
+    if (cancelled) {
+      invalidate()
+      return
+    }
+    val rawPoints = if (gesture.shape == "rectangle" && gesture.points.size >= 4) {
+      val left = min(gesture.start.x, gesture.points[2])
+      val top = min(gesture.start.y, gesture.points[3])
+      val right = max(gesture.start.x, gesture.points[2])
+      val bottom = max(gesture.start.y, gesture.points[3])
+      listOf(left, top, right, top, right, bottom, left, bottom)
+    } else gesture.points.toList()
+    if (rawPoints.size < 6 || rawPoints.size % 2 != 0) {
+      invalidate()
+      return
+    }
+    val points = rawPoints.mapIndexed { index, value ->
+      value.coerceIn(0f, if (index % 2 == 0) gesture.pageWidth.toFloat() else gesture.pageHeight.toFloat())
+    }
+    val xs = points.filterIndexed { index, _ -> index % 2 == 0 }
+    val ys = points.filterIndexed { index, _ -> index % 2 == 1 }
+    val width = (xs.maxOrNull() ?: 0f) - (xs.minOrNull() ?: 0f)
+    val height = (ys.maxOrNull() ?: 0f) - (ys.minOrNull() ?: 0f)
+    if (width * height >= 16f) {
+      pageSelectionListener?.invoke(
+        gesture.pageIndex + 1,
+        gesture.mode,
+        points,
+        gesture.pageWidth,
+        gesture.pageHeight,
+      )
+    }
+    invalidate()
   }
 
   private fun nativeGeometryDrawingEnabled(): Boolean {

@@ -147,6 +147,9 @@ internal class NativePdfWorkspaceOverlay(
       dispatchPageChanged(viewportId, docId, page, count, anchorPage, anchorOffset, zoom)
     }
     reader.setGeometryGuideListener { guideJson -> dispatchGeometryGuideChanged(viewportId, docId, guideJson) }
+    reader.setPageSelectionListener { page, mode, points, pageWidth, pageHeight ->
+      dispatchPageRegionSelection(viewportId, docId, page, mode, points, pageWidth, pageHeight)
+    }
 
     val viewport = Viewport(viewportId, docId, pdfFile, reader, zIndex)
     viewports[viewportId] = viewport
@@ -261,6 +264,11 @@ internal class NativePdfWorkspaceOverlay(
   fun setGeometryGuide(viewportId: String, guideJson: String, inputMode: String, allowTouch: Boolean): Boolean {
     if (guideJson.length > 8_192 || inputMode !in setOf("write", "scroll")) return false
     return viewports[viewportId]?.view?.setGeometryGuide(guideJson, inputMode, allowTouch) ?: false
+  }
+
+  fun setPageSelection(viewportId: String, mode: String, shape: String, allowTouch: Boolean): Boolean {
+    if (mode !in setOf("none", "teacher-crop", "teacher-cover") || shape !in setOf("rectangle", "freehand")) return false
+    return viewports[viewportId]?.view?.setPageSelectionMode(mode, shape, allowTouch) ?: false
   }
 
   fun undo(viewportId: String): Boolean = viewports[viewportId]?.view?.undoLastEdit() ?: false
@@ -414,6 +422,30 @@ internal class NativePdfWorkspaceOverlay(
       .put("docId", docId)
       .put("guide", guide)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-geometry-guide-change',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
+  private fun dispatchPageRegionSelection(
+    viewportId: String,
+    docId: String,
+    page: Int,
+    mode: String,
+    points: List<Float>,
+    pageWidth: Int,
+    pageHeight: Int,
+  ) {
+    if (points.size !in 6..2_400 || points.size % 2 != 0 || pageWidth <= 0 || pageHeight <= 0) return
+    val pointArray = JSONArray()
+    points.forEach { pointArray.put(it.toDouble()) }
+    val detail = JSONObject()
+      .put("viewportId", viewportId)
+      .put("docId", docId)
+      .put("page", page)
+      .put("mode", mode)
+      .put("points", pointArray)
+      .put("pageWidth", pageWidth)
+      .put("pageHeight", pageHeight)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-page-region-selected',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }
 

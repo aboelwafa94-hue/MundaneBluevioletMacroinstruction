@@ -105,6 +105,12 @@ export type AndroidNativePdfBridge = {
     inputMode: 'write' | 'scroll',
     allowTouch: boolean,
   ): boolean;
+  setWorkspacePageSelection?(
+    viewportId: string,
+    mode: 'none' | 'teacher-crop' | 'teacher-cover',
+    shape: 'rectangle' | 'freehand',
+    allowTouch: boolean,
+  ): boolean;
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
   zoomWorkspace?(viewportId: string, factor: number): boolean;
   setWorkspaceFitMode?(viewportId: string, mode: 'width' | 'page' | 'custom', referencePage: number): boolean;
@@ -253,6 +259,22 @@ export function setAndroidNativePdfGeometryGuide(input: {
     input.viewportId,
     guideJson,
     input.inputMode,
+    input.allowTouch,
+  );
+}
+
+export function setAndroidNativePdfPageSelection(input: {
+  viewportId: string;
+  mode: 'none' | 'teacher-crop' | 'teacher-cover';
+  shape: 'rectangle' | 'freehand';
+  allowTouch: boolean;
+}): boolean {
+  const bridge = androidNativePdfBridge();
+  if (!bridge?.setWorkspacePageSelection) return false;
+  return bridge.setWorkspacePageSelection(
+    input.viewportId,
+    input.mode,
+    input.shape,
     input.allowTouch,
   );
 }

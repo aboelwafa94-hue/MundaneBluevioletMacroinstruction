@@ -89,6 +89,7 @@ import {
   scrollAndroidNativePdfViewportToAnchor,
   setAndroidNativePdfViewportFitMode,
   setAndroidNativePdfGeometryGuide,
+  setAndroidNativePdfPageSelection,
   setAndroidNativePdfViewportTool,
   syncAndroidNativePdfAnnotationJournal,
   undoAndroidNativePdfViewport,
@@ -3918,6 +3919,7 @@ function Workspace({
   const [pageSettingsOpen, setPageSettingsOpen] = useState(false);
   const [teacherMenuOpen, setTeacherMenuOpen] = useState(false);
   const [teacherSelectionMode, setTeacherSelectionMode] = useState<Extract<TeacherAction, 'crop' | 'cover'> | null>(null);
+  const [teacherSelectionShape, setTeacherSelectionShape] = useState<'rectangle' | 'freehand'>('rectangle');
   const [examQuestionOpen, setExamQuestionOpen] = useState(false);
   const calc = useCalculator();
   const pinchZoomRef = useRef<(factor: number, point?: { clientX: number; clientY: number }) => void>(() => undefined);
@@ -9359,6 +9361,7 @@ function Workspace({
       return;
     }
     if (layer !== 'page') switchLayer('page');
+    setTeacherSelectionShape('rectangle');
     setTeacherSelectionMode(action);
   }, [layer, meta?.kind, stopPresenter, switchLayer]);
 
@@ -11258,6 +11261,13 @@ function Workspace({
       && androidNativePdfPreference === 'native'
       && androidNativePdfAttached
       && Boolean(geometryTools?.tool);
+    const nativeTeacherSelectionActive = n === page
+      && layer === 'page'
+      && meta.kind === 'pdf'
+      && isAndroidTauriRuntime()
+      && androidNativePdfPreference === 'native'
+      && androidNativePdfAttached
+      && teacherSelectionMode !== null;
     const bookSlotTop = inBookMode ? Math.max(0, Math.round((bookStageHeight - layout.hs[i]) / 2)) : layout.tops[i];
     const bookSlotLeft = inBookMode ? Math.max(0, Math.round((bookStageWidth - layout.ws[i]) / 2)) : null;
     return (
@@ -11273,7 +11283,7 @@ function Workspace({
         landscapePageCache={landscapePageCacheMode
           && (layout.renderScales[i] ?? zoom) <= 2.5}
         onPageRendered={onPageRendered}
-        teacherSelectionMode={layer === 'page' && meta.kind === 'pdf' && n === page ? teacherSelectionMode : null}
+        teacherSelectionMode={layer === 'page' && meta.kind === 'pdf' && n === page && !nativeTeacherSelectionActive ? teacherSelectionMode : null}
         onTeacherSelectionComplete={finishTeacherSelection}
         onTeacherSelectionCancel={cancelTeacherSelection}
         windowsDesktopInput={windowsDesktopInput}
@@ -12070,7 +12080,6 @@ function Workspace({
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
     const reactPageGestureNeedsPdfJs = meta?.kind === 'pdf' && layer === 'page' && (
       translatorSelectionActive
-      || teacherSelectionMode !== null
       || miniWhiteboardPlacementActive
       || miniWhiteboardResizeActive
       || (presenterOn && !androidSourceScopedPresenter)
@@ -12097,6 +12106,14 @@ function Workspace({
         bounds,
         active && rect.width > 0 && rect.height > 0,
       );
+      setAndroidNativePdfPageSelection({
+        viewportId: nativeViewportId,
+        mode: active && teacherSelectionMode
+          ? teacherSelectionMode === 'crop' ? 'teacher-crop' : 'teacher-cover'
+          : 'none',
+        shape: teacherSelectionShape,
+        allowTouch: active && teacherSelectionMode === 'crop',
+      });
       if (active) {
         setAndroidNativePdfViewportTool({
           viewportId: nativeViewportId,
@@ -12149,7 +12166,7 @@ function Workspace({
     highlightBehindInk,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
     miniWhiteboardPlacementActive, miniWhiteboardResizeActive, nativeViewportLayoutRevision, nativeViewportZIndex,
-    presenterOn, prefs.eraserMode, prefs.eraserSensitivity,
+    presenterOn, prefs.eraserMode, prefs.eraserSensitivity, teacherSelectionShape,
     prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked,
     remote.presenter.visible, teacherSelectionMode, translatorSelectionActive,
   ]);
@@ -12170,6 +12187,42 @@ function Workspace({
     window.addEventListener('aew:native-pdf-geometry-guide-change', onNativeGeometryGuideChanged);
     return () => window.removeEventListener('aew:native-pdf-geometry-guide-change', onNativeGeometryGuideChanged);
   }, [docId, nativeViewportId]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime() || !teacherSelectionMode) return;
+    const onNativePageRegionSelected = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        page?: number;
+        mode?: string;
+        points?: unknown;
+        pageWidth?: number;
+        pageHeight?: number;
+      }>).detail;
+      const expectedMode = teacherSelectionMode === 'crop' ? 'teacher-crop' : 'teacher-cover';
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || detail.mode !== expectedMode
+        || !Number.isInteger(detail.page) || (detail.page ?? 0) < 1
+        || (meta && (detail.page ?? 0) > meta.pageCount)
+        || !Number.isFinite(detail.pageWidth) || (detail.pageWidth ?? 0) <= 0
+        || !Number.isFinite(detail.pageHeight) || (detail.pageHeight ?? 0) <= 0
+        || !Array.isArray(detail.points) || detail.points.length < 6
+        || detail.points.length > 2_400 || detail.points.length % 2 !== 0
+        || !detail.points.every((value) => typeof value === 'number' && Number.isFinite(value))
+      ) return;
+      void finishTeacherSelection(
+        teacherSelectionMode,
+        detail.points as number[],
+        detail.page!,
+        detail.pageWidth!,
+        detail.pageHeight!,
+        0,
+      );
+    };
+    window.addEventListener('aew:native-pdf-page-region-selected', onNativePageRegionSelected);
+    return () => window.removeEventListener('aew:native-pdf-page-region-selected', onNativePageRegionSelected);
+  }, [docId, finishTeacherSelection, meta, nativeViewportId, teacherSelectionMode]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
@@ -12411,6 +12464,25 @@ function Workspace({
             onClick={() => setTeacherMenuOpen((open) => !open)}
             className={teacherMenuOpen || !!teacherSelectionMode ? undefined : 'text-foreground'}><ClipboardCheck className="size-4" /></IconBtn>
         </div>}
+        {isAndroidTauriRuntime() && androidNativePdfPreference === 'native' && androidNativePdfAttached && teacherSelectionMode && (
+          <div data-testid="native-teacher-selection-controls" className="flex shrink-0 items-center gap-1 rounded-lg border border-border/80 bg-secondary/35 p-1">
+            <span className="px-1 text-[10px] font-semibold">{teacherSelectionMode === 'crop' ? t('حدد السؤال', 'Select question') : t('حدد الحل', 'Select answer')}</span>
+            <button type="button" data-testid="button-native-selection-rectangle" aria-pressed={teacherSelectionShape === 'rectangle'}
+              onClick={() => setTeacherSelectionShape('rectangle')}
+              className={`min-h-8 rounded-md px-2 text-[10px] font-semibold ${teacherSelectionShape === 'rectangle' ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-secondary'}`}>
+              {t('مستطيل', 'Rectangle')}
+            </button>
+            <button type="button" data-testid="button-native-selection-freehand" aria-pressed={teacherSelectionShape === 'freehand'}
+              onClick={() => setTeacherSelectionShape('freehand')}
+              className={`min-h-8 rounded-md px-2 text-[10px] font-semibold ${teacherSelectionShape === 'freehand' ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-secondary'}`}>
+              {t('حر بالقلم', 'Freehand')}
+            </button>
+            <button type="button" data-testid="button-native-selection-cancel" onClick={() => setTeacherSelectionMode(null)}
+              className="min-h-8 rounded-md px-2 text-[10px] font-semibold text-destructive hover:bg-destructive/10">
+              {t('إلغاء', 'Cancel')}
+            </button>
+          </div>
+        )}
         {visibleMainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
           <IconBtn testId="button-zoom-out" label={t('تصغير (Ctrl -)', 'Zoom out')} onClick={() => zoomBy(1 / 1.15)} disabled={zoomLocked}><Minus className="size-4" /></IconBtn>
           <span data-testid="text-zoom" className="w-9 text-center text-[11px] font-mono-num sm:w-10 sm:text-xs">{zoomLabel}</span>
@@ -13379,6 +13451,20 @@ function Workspace({
                 const selectedSlotKey = sel.key === k || miniExtensionsForPage.some(
                   (extension) => miniWhiteboardInkStorageKey(docId, extension.id) === sel.key,
                 ) ? sel.ids : EMPTY;
+                const nativeGeometryGuideActive = n === page
+                  && layer === 'page'
+                  && meta!.kind === 'pdf'
+                  && isAndroidTauriRuntime()
+                  && androidNativePdfPreference === 'native'
+                  && androidNativePdfAttached
+                  && Boolean(geometryTools?.tool);
+                const nativeTeacherSelectionActive = n === page
+                  && layer === 'page'
+                  && meta!.kind === 'pdf'
+                  && isAndroidTauriRuntime()
+                  && androidNativePdfPreference === 'native'
+                  && androidNativePdfAttached
+                  && teacherSelectionMode !== null;
                 return (
                   <PageSlot
                     key={`${docId}-${layer}-${n}`}
@@ -13392,7 +13478,7 @@ function Workspace({
                     landscapePageCache={landscapePageCacheMode
                       && (layout.renderScales[i] ?? zoom) <= 2.5}
                     onPageRendered={onPageRendered}
-                    teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page ? teacherSelectionMode : null}
+                    teacherSelectionMode={layer === 'page' && meta!.kind === 'pdf' && n === page && !nativeTeacherSelectionActive ? teacherSelectionMode : null}
                     onTeacherSelectionComplete={finishTeacherSelection}
                     onTeacherSelectionCancel={cancelTeacherSelection}
                     windowsDesktopInput={windowsDesktopInput}
@@ -13499,7 +13585,7 @@ function Workspace({
                         ? t(`سبورة الصفحة ${n} · غير مرتبطة بصفحة PDF`, `Board page ${n} · unlinked from PDF`)
                         : t(`سبورة الصفحة ${n} · صفحة PDF ${sourcePdfPage}`, `Board page ${n} · PDF page ${sourcePdfPage}`)
                       : t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
-                    geometryTools={n === page && layer === 'page' && meta!.kind === 'pdf' ? geometryTools : null}
+                    geometryTools={n === page && layer === 'page' && meta!.kind === 'pdf' && !nativeGeometryGuideActive ? geometryTools : null}
                     onGeometryChange={updateGeometryTools}
                     onGeometryCommit={commitGeometryObject}
                     canPasteSelection={(layer === 'board' || (meta!.kind === 'pdf' && layer === 'page'))

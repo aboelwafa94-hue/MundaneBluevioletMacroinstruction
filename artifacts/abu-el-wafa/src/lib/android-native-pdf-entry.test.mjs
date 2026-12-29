@@ -32,7 +32,7 @@ test('Android back-to-library control flushes pane state and the native annotati
 test('Android routes only non-geometry page overlays through the migration compatibility path', () => {
   assert.match(workspaceSource, /if \(!nativeViewportId \|\| !isAndroidTauriRuntime\(\)\) return;[\s\S]*?const reactPageGestureNeedsPdfJs = meta\?\.kind === 'pdf' && layer === 'page' && \(/);
   assert.doesNotMatch(workspaceSource.slice(workspaceSource.indexOf('const reactPageGestureNeedsPdfJs'), workspaceSource.indexOf('const active = androidNativePdfPreference')), /geometryTools/);
-  assert.match(workspaceSource, /translatorSelectionActive[\s\S]*?teacherSelectionMode !== null[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
+  assert.match(workspaceSource, /translatorSelectionActive[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
   assert.match(workspaceSource, /&& !reactPageGestureNeedsPdfJs;/);
   assert.match(workspaceSource, /miniWhiteboardPlacementActive, miniWhiteboardResizeActive[\s\S]*?remote\.presenter\.visible, teacherSelectionMode, translatorSelectionActive/);
   assert.match(workspaceSource, /<GeometryToolOverlay[\s\S]*?onCommit=\{p\.onGeometryCommit\}/);
@@ -53,4 +53,16 @@ test('Android ruler, protractor, and compass run in the native viewport', () => 
   assert.match(nativeReaderSource, /"draw-protractor" ->/);
   assert.match(nativeReaderSource, /"draw-compass" ->/);
   assert.match(nativeReaderSource, /geometryGuideListener\?\.invoke\(guide\.toString\(\)\)/);
+});
+
+test('Android teacher crop and solution-cover selection use native page gestures', () => {
+  assert.match(workspaceSource, /setAndroidNativePdfPageSelection\(\{[\s\S]*?teacherSelectionMode === 'crop' \? 'teacher-crop' : 'teacher-cover'/);
+  assert.match(workspaceSource, /nativeTeacherSelectionActive[\s\S]*?teacherSelectionMode !== null/);
+  assert.match(workspaceSource, /aew:native-pdf-page-region-selected/);
+  assert.match(workspaceSource, /button-native-selection-rectangle/);
+  assert.match(workspaceSource, /button-native-selection-freehand/);
+  assert.match(workspaceSource, /finishTeacherSelection\([\s\S]*?detail\.pageWidth![\s\S]*?detail\.pageHeight![\s\S]*?0,/);
+  assert.match(nativeReaderSource, /fun setPageSelectionMode\(/);
+  assert.match(nativeReaderSource, /private fun beginPageSelection\(/);
+  assert.match(nativeReaderSource, /private fun finishPageSelection\(/);
 });

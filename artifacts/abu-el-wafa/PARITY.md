@@ -55,11 +55,12 @@ verification.
   not compete with WebView pointer handlers. Floating-window order is passed to
   the overlay but remains unverified on hardware.
 - The native view covers the page rectangle above the WebView. Shared workspace
-  chrome remains mounted. Ruler, protractor, and compass now render and handle
-  gestures in the native view. Other React overlays inside the page rectangle,
-  including PDF text-selection layers, still need native implementations. A
-  temporary PDF.js routing path does not count as parity; the Android release
-  target is the native reader.
+  chrome remains mounted. Ruler, protractor, compass, and teacher region-selection
+  gestures now run in the native view. Crop still uses the existing PDF.js code
+  to rasterize the chosen region offscreen. Text-selection/OCR, translation,
+  mini-board placement, and presenter overlays still need native implementations.
+  A temporary PDF.js path does not count as parity; the Android release target is
+  the native reader.
 - A native viewport can scroll and render independently, but React page labels,
   saved view anchors, fit settings, rotation, and synchronized split-pane
   controls need a well-defined low-frequency state contract.
@@ -142,6 +143,7 @@ device.
 | Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap opens a native multiline editor; selection bounds now account for every saved text line; save updates canonical text/width and journals it | `ناقصة` | Keyboard, undo, line-height hit bounds, and cross-viewer text rendering need device verification; handwriting conversion remains missing |
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Double-tap crop stores canonical fractions; images rotate/resize and honor front/behind; local asset-ID images transfer in bounded chunks to temporary files without changing annotation records; closing the viewport or removing the last page reference invalidates transfer state so undo/re-add can transfer again | `ناقصة` | Image data is capped at 30 MiB per asset and downsampled for the bounded bitmap cache; crop, layering, transfer, and cleanup require Android device validation |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Double-tap editing for question/options/correct index/reveal state; answer selection and reveal paths are available | `ناقصة` | Dialog keyboard, answer hit areas, creation flow, and export parity need device validation |
+| Teacher crop and solution-cover region selection | Rectangle or freehand region selection before crop/cover | Android native view captures stylus or permitted finger gestures and sends page-space points into the existing crop/cover workflows; crop rasterization still uses PDF.js offscreen | `ناقصة` | Native input bridge has source tests only; rotation, pointer feel, saved cover compatibility, and on-device crop results are not verified |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
 | Geometry tools and drawing guides | Ruler/protractor/compass overlays, adjustment handles, and guided drawing | All three guides are rendered and adjusted natively. Locked ruler strokes follow the ruler; protractor creates snapped rays; compass creates circles or pen-traced arcs. Resulting marks use the current canonical annotation journal | `ناقصة` | Source regression coverage is present; Android interaction, snap behavior, guide alignment, and annotation cross-viewer compatibility still need device verification |
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
@@ -254,5 +256,6 @@ device.
 | Android native-first entry and fallback | `fbf9329` | Open library PDFs directly in the native view, expose the old reader in the workspace header, and flush before switching or returning to the library | Typecheck and 11 focused tests passed; Android Kotlin compile is blocked because the Android SDK is unavailable in this workspace; device checks remain pending |
 | Android reader exit flush | `1d33be8` | Flush React annotation saves and the native journal before using the fullscreen or inner-toolbar back controls | Typecheck and 11 focused tests passed; Android return flow still needs device verification |
 | Fullscreen legacy-reader switch | `ea5e180` | Keep the Android old/native reader switch available when the workspace header is hidden in fullscreen | Typecheck and 11 focused tests passed; Android fullscreen interaction still needs device verification |
-| Android geometry-guide compatibility path | `a5bae4f` | Reveal the existing React PDF renderer beneath the native viewport only while a geometry guide is visible, so ruler/protractor/compass interactions and canonical commits remain available | Typecheck and 4 focused source tests passed; scroll/zoom handoff and pen/finger gestures need Android device verification |
-| Android React page-overlay compatibility path | `ae1231c` | Reveal the existing React PDF page while geometry, text selection/OCR, translation selection, teacher selection, mini-board placement, or presenter overlays need page input | Typecheck and 12 focused Android bridge/source tests passed; scroll/zoom handoff and pen/finger gestures need Android device verification |
+| Native geometry guides | `78cf428` | Render and operate ruler, protractor, and compass directly over Android native PDF pages | Typecheck and 18 source/unit tests passed; Android build and device gestures remain unverified |
+| Android React page-overlay compatibility path | `ae1231c` | Reveal the existing React PDF page only while text selection/OCR, translation selection, mini-board placement, or presenter overlays need page input | Typecheck and focused source tests passed; these remaining paths are temporary and are not parity |
+| Native teacher region selection | Pending | Capture crop and solution-cover rectangles/freehand paths in the native PDF view, then reuse the current workflows | Typecheck and native bridge source tests pass; Android SDK is unavailable here, and actual crop/cover gestures and compatibility remain unverified |
