@@ -146,6 +146,7 @@ internal class NativePdfWorkspaceOverlay(
     reader.setViewportStateListener { page, count, anchorPage, anchorOffset, zoom ->
       dispatchPageChanged(viewportId, docId, page, count, anchorPage, anchorOffset, zoom)
     }
+    reader.setGeometryGuideListener { guideJson -> dispatchGeometryGuideChanged(viewportId, docId, guideJson) }
 
     val viewport = Viewport(viewportId, docId, pdfFile, reader, zIndex)
     viewports[viewportId] = viewport
@@ -255,6 +256,11 @@ internal class NativePdfWorkspaceOverlay(
     if (!viewport.view.setFitMode(mode, referencePage)) return false
     dispatchZoomChanged(viewportId, viewport.docId, viewport.view.currentZoom(), preserveFit = true)
     return true
+  }
+
+  fun setGeometryGuide(viewportId: String, guideJson: String, inputMode: String, allowTouch: Boolean): Boolean {
+    if (guideJson.length > 8_192 || inputMode !in setOf("write", "scroll")) return false
+    return viewports[viewportId]?.view?.setGeometryGuide(guideJson, inputMode, allowTouch) ?: false
   }
 
   fun undo(viewportId: String): Boolean = viewports[viewportId]?.view?.undoLastEdit() ?: false
@@ -398,6 +404,16 @@ internal class NativePdfWorkspaceOverlay(
       .put("anchorOffset", anchorOffset)
       .put("zoom", zoom)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-page-change',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
+  private fun dispatchGeometryGuideChanged(viewportId: String, docId: String, guideJson: String) {
+    val guide = runCatching { JSONObject(guideJson) }.getOrNull() ?: return
+    val detail = JSONObject()
+      .put("viewportId", viewportId)
+      .put("docId", docId)
+      .put("guide", guide)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-geometry-guide-change',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }
 

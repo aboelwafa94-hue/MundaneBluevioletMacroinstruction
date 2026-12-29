@@ -359,6 +359,23 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun setWorkspaceGeometryGuide(
+    viewportId: String,
+    guideJson: String,
+    inputMode: String,
+    allowTouch: Boolean,
+  ): Boolean {
+    if (viewportId.isBlank() || viewportId.length > 240 || guideJson.length > 8_192
+      || inputMode !in setOf("write", "scroll")
+    ) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread {
+      mainActivity.setNativePdfWorkspaceGeometryGuide(viewportId, guideJson, inputMode, allowTouch)
+    }
+    return true
+  }
+
+  @JavascriptInterface
   fun scrollWorkspaceToAnchor(viewportId: String, pageNumber: Int, offset: Float): Boolean {
     if (pageNumber < 1 || !offset.isFinite() || offset !in 0f..1f) return false
     val mainActivity = activity as? MainActivity ?: return false

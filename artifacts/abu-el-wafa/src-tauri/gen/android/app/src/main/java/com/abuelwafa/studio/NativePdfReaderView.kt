@@ -99,6 +99,15 @@ internal class NativePdfReaderView(
     val priority: Int,
     val distance: Int,
   )
+  private data class GeometryGuideGesture(
+    val kind: String,
+    val pointerId: Int,
+    val start: PagePoint,
+    val startX: Float,
+    val startY: Float,
+    val startAngle: Float,
+    val startLength: Float,
+  )
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val renderWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -163,6 +172,11 @@ internal class NativePdfReaderView(
   private var activeSelectionLassoPage = -1
   private val activeSelectionLasso = mutableListOf<PagePoint>()
   private var coverRevealDrag: CoverRevealDrag? = null
+  private var geometryGuide: JSONObject? = null
+  private var geometryInputMode = "scroll"
+  private var geometryAllowTouch = false
+  private var geometryGuideGesture: GeometryGuideGesture? = null
+  private var geometryGuideListener: ((String) -> Unit)? = null
   private var movingAnnotationId: String? = null
   private var movingAnnotationStart: PagePoint? = null
   private var movingAnnotationLast: PagePoint? = null
@@ -241,6 +255,16 @@ internal class NativePdfReaderView(
     strokeWidth = 1.6f
     strokeCap = Paint.Cap.ROUND
   }
+  private val geometryFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  private val geometryStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+  }
+  private val geometryTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    textAlign = Paint.Align.CENTER
+    typeface = android.graphics.Typeface.DEFAULT
+  }
   private val selectionHandleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(11, 18, 31)
     style = Paint.Style.FILL
@@ -317,6 +341,10 @@ internal class NativePdfReaderView(
 
   fun setViewportStateListener(listener: (Int, Int, Int, Float, Float) -> Unit) {
     viewportStateListener = listener
+  }
+
+  fun setGeometryGuideListener(listener: (String) -> Unit) {
+    geometryGuideListener = listener
   }
 
   fun flushViewportState() {
@@ -413,6 +441,37 @@ internal class NativePdfReaderView(
     movingAnnotationId = null
     eraserLastPoint = null
     invalidate()
+  }
+
+  fun setGeometryGuide(guideJson: String, inputMode: String, allowTouch: Boolean): Boolean {
+    if (guideJson.length > 8_192 || inputMode !in setOf("write", "scroll")) return false
+    val next = runCatching {
+      val parsed = JSONObject(guideJson)
+      if (parsed.isNull("tool") || parsed.optString("tool") != "ruler") null
+      else {
+        val ruler = parsed.optJSONObject("ruler") ?: return false
+        val x = ruler.optDouble("x", Double.NaN)
+        val y = ruler.optDouble("y", Double.NaN)
+        val length = ruler.optDouble("length", Double.NaN)
+        val angle = ruler.optDouble("angle", Double.NaN)
+        val opacity = parsed.optInt("opacity", 68)
+        if (!x.isFinite() || !y.isFinite() || !length.isFinite() || length !in 20.0..100_000.0
+          || !angle.isFinite() || opacity !in 0..100
+          || parsed.optString("mode") !in setOf("adjust", "draw")
+        ) return false
+        parsed
+      }
+    }.getOrNull()
+    if (next == null && guideJson != "null") {
+      val hasNonRulerGuide = runCatching { JSONObject(guideJson).optString("tool") != "ruler" }.getOrDefault(false)
+      if (!hasNonRulerGuide) return false
+    }
+    geometryGuide = next
+    geometryInputMode = inputMode
+    geometryAllowTouch = allowTouch
+    if (geometryGuideGesture != null && next?.optString("tool") != "ruler") geometryGuideGesture = null
+    invalidate()
+    return true
   }
 
   fun setAnnotationStyle(color: String = activeColor, width: Float = activeWidth, opacity: Float = activeOpacity) {
@@ -713,6 +772,58 @@ internal class NativePdfReaderView(
       selectionLassoPaint.strokeWidth = dp(2) / scale
       canvas.drawPath(lassoPath, selectionLassoPaint)
     }
+    if (activePage == pageIndex + 1) drawGeometryGuide(canvas, scale)
+    canvas.restore()
+  }
+
+  private fun drawGeometryGuide(canvas: Canvas, scale: Float) {
+    val guide = geometryGuide ?: return
+    if (!guide.optBoolean("visible", false) || guide.optString("tool") != "ruler" || scale <= 0f) return
+    val ruler = guide.optJSONObject("ruler") ?: return
+    val x = ruler.optDouble("x", Double.NaN).toFloat()
+    val y = ruler.optDouble("y", Double.NaN).toFloat()
+    val length = ruler.optDouble("length", Double.NaN).toFloat()
+    val angle = ruler.optDouble("angle", 0.0).toFloat()
+    if (!x.isFinite() || !y.isFinite() || !length.isFinite() || length <= 0f || !angle.isFinite()) return
+
+    val opacity = guide.optInt("opacity", 68).coerceIn(0, 100) / 100f
+    val alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
+    val lineWidth = 1.5f / scale
+    val halfLength = length / 2f
+    val top = -23f / scale
+    val bottom = 23f / scale
+
+    canvas.save()
+    canvas.translate(x, y)
+    canvas.rotate(angle)
+    geometryFillPaint.color = Color.argb((alpha * 0.82f).roundToInt(), 248, 239, 205)
+    canvas.drawRoundRect(-halfLength, top, halfLength, bottom, 7f / scale, 7f / scale, geometryFillPaint)
+    geometryStrokePaint.color = Color.argb(alpha, 15, 110, 115)
+    geometryStrokePaint.strokeWidth = lineWidth
+    canvas.drawRoundRect(-halfLength, top, halfLength, bottom, 7f / scale, 7f / scale, geometryStrokePaint)
+    canvas.drawLine(-halfLength, 12f / scale, halfLength, 12f / scale, geometryStrokePaint)
+
+    val tickSpacing = 25f / scale
+    val markCount = min(101, (length / tickSpacing).toInt() + 1)
+    geometryTextPaint.color = Color.argb(alpha, 49, 92, 97)
+    geometryTextPaint.textSize = 9f / scale
+    for (index in 0 until markCount) {
+      val tickX = -halfLength + index * tickSpacing
+      val major = index % 4 == 0
+      canvas.drawLine(tickX, -20f / scale, tickX, (if (major) 8f else -4f) / scale, geometryStrokePaint)
+      if (major) canvas.drawText((index / 4).toString(), tickX + 2f / scale, -7f / scale, geometryTextPaint)
+    }
+
+    if (!guide.optBoolean("locked", false) && guide.optString("mode") == "adjust") {
+      val handleRadius = 16f / scale
+      geometryFillPaint.color = Color.rgb(15, 110, 115)
+      geometryStrokePaint.color = Color.WHITE
+      geometryStrokePaint.strokeWidth = lineWidth
+      canvas.drawCircle(halfLength, 0f, handleRadius, geometryFillPaint)
+      canvas.drawCircle(halfLength, 0f, handleRadius, geometryStrokePaint)
+      canvas.drawCircle(0f, -42f / scale, handleRadius, geometryFillPaint)
+      canvas.drawCircle(0f, -42f / scale, handleRadius, geometryStrokePaint)
+    }
     canvas.restore()
   }
 
@@ -972,13 +1083,33 @@ internal class NativePdfReaderView(
         lastTouchX = event.x
         lastTouchY = event.y
         scaling = false
-        if ((stylusEvent || activeTool == "cover-reveal") && !scaleDetector.isInProgress) {
+        if (beginGeometryGuideAdjustment(event, event.actionIndex)) return true
+        if (nativeRulerDrawingEnabled() && geometryPointerAllowed(event, event.actionIndex)) {
+          activeGestureTool = when (activeTool) {
+            "highlight" -> "highlight"
+            "pencil" -> "pencil"
+            else -> "pen"
+          }
+          beginStroke(event, event.actionIndex)
+        } else if ((stylusEvent || activeTool == "cover-reveal") && !scaleDetector.isInProgress) {
           beginAnnotationGesture(event, event.actionIndex)
         }
         return true
       }
       MotionEvent.ACTION_POINTER_DOWN -> {
         velocityTracker?.addMovement(event)
+        if (activeStroke == null && nativeRulerDrawingEnabled()
+          && geometryPointerAllowed(event, event.actionIndex)
+          && !scaleDetector.isInProgress
+        ) {
+          activeGestureTool = when (activeTool) {
+            "highlight" -> "highlight"
+            "pencil" -> "pencil"
+            else -> "pen"
+          }
+          beginStroke(event, event.actionIndex)
+          return true
+        }
         if (activeStroke == null && !scaleDetector.isInProgress && !scaling
           && isStylusPointer(event, event.actionIndex)
         ) {
@@ -988,7 +1119,16 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_MOVE -> {
         velocityTracker?.addMovement(event)
-        if (coverRevealDrag != null) {
+        if (geometryGuideGesture != null) {
+          val pointerIndex = event.findPointerIndex(geometryGuideGesture!!.pointerId)
+          if (pointerIndex >= 0) updateGeometryGuideAdjustment(
+            pagePoint(
+              pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex),
+              event.getX(pointerIndex),
+              event.getY(pointerIndex),
+            ),
+          )
+        } else if (coverRevealDrag != null) {
           val pointerIndex = event.findPointerIndex(coverRevealDrag!!.pointerId)
           if (pointerIndex >= 0) updateCoverRevealGesture(event.getX(pointerIndex), event.getY(pointerIndex))
         } else if (activeStroke != null) {
@@ -1051,6 +1191,10 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_POINTER_UP -> {
         velocityTracker?.addMovement(event)
+        if (geometryGuideGesture?.pointerId == event.getPointerId(event.actionIndex)) {
+          finishGeometryGuideAdjustment(cancelled = false)
+          return true
+        }
         if (coverRevealDrag?.pointerId == event.getPointerId(event.actionIndex)) {
           finishCoverRevealGesture(event.getX(event.actionIndex), event.getY(event.actionIndex), true)
           return true
@@ -1082,6 +1226,12 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_UP -> {
+        if (geometryGuideGesture != null) {
+          finishGeometryGuideAdjustment(cancelled = false)
+          velocityTracker?.recycle()
+          velocityTracker = null
+          return true
+        }
         if (coverRevealDrag != null) {
           val pointerIndex = event.findPointerIndex(coverRevealDrag!!.pointerId).takeIf { it >= 0 } ?: event.actionIndex
           finishCoverRevealGesture(event.getX(pointerIndex), event.getY(pointerIndex), true)
@@ -1139,6 +1289,7 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_CANCEL -> {
+        finishGeometryGuideAdjustment(cancelled = true)
         cancelCoverRevealGesture()
         cancelEraserGesture()
         cancelStroke()
@@ -1184,6 +1335,125 @@ internal class NativePdfReaderView(
     if (pointerIndex !in 0 until event.pointerCount) return false
     return event.getToolType(pointerIndex) == MotionEvent.TOOL_TYPE_STYLUS ||
       event.getToolType(pointerIndex) == MotionEvent.TOOL_TYPE_ERASER
+  }
+
+  private fun geometryPointerAllowed(event: MotionEvent, pointerIndex: Int): Boolean {
+    if (pointerIndex !in 0 until event.pointerCount) return false
+    return when (event.getToolType(pointerIndex)) {
+      MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER, MotionEvent.TOOL_TYPE_MOUSE -> true
+      MotionEvent.TOOL_TYPE_FINGER -> geometryAllowTouch
+      else -> false
+    }
+  }
+
+  private fun nativeRulerDrawingEnabled(): Boolean {
+    val guide = geometryGuide ?: return false
+    return geometryInputMode == "write" && guide.optString("tool") == "ruler"
+      && guide.optBoolean("visible", false)
+      && guide.optBoolean("locked", false)
+      && guide.optString("mode") == "draw"
+  }
+
+  private fun beginGeometryGuideAdjustment(event: MotionEvent, pointerIndex: Int): Boolean {
+    val guide = geometryGuide ?: return false
+    if (geometryInputMode != "write" || !geometryPointerAllowed(event, pointerIndex)
+      || guide.optString("tool") != "ruler" || !guide.optBoolean("visible", false)
+      || guide.optBoolean("locked", false) || guide.optString("mode") != "adjust"
+      || pageSizes.isEmpty()
+    ) return false
+    val pageIndex = pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex)
+    if (pageIndex != activePage - 1) return false
+    val point = pagePoint(pageIndex, event.getX(pointerIndex), event.getY(pointerIndex))
+    val ruler = guide.optJSONObject("ruler") ?: return false
+    val x = ruler.optDouble("x", Double.NaN).toFloat()
+    val y = ruler.optDouble("y", Double.NaN).toFloat()
+    val length = ruler.optDouble("length", Double.NaN).toFloat()
+    val angle = ruler.optDouble("angle", 0.0).toFloat()
+    if (!x.isFinite() || !y.isFinite() || !length.isFinite() || !angle.isFinite()) return false
+
+    val radians = Math.toRadians(angle.toDouble())
+    val dx = point.x - x
+    val dy = point.y - y
+    val localX = dx * cos(radians).toFloat() + dy * sin(radians).toFloat()
+    val localY = -dx * sin(radians).toFloat() + dy * cos(radians).toFloat()
+    val scale = (baseScale() * zoom).coerceAtLeast(0.01f)
+    val tolerance = dp(24) / scale
+    val kind = when {
+      hypot(localX - length / 2f, localY) <= tolerance -> "length"
+      hypot(localX, localY + 42f / scale) <= tolerance -> "rotate"
+      abs(localX) <= length / 2f && abs(localY) <= 23f / scale -> "move"
+      else -> return false
+    }
+    geometryGuideGesture = GeometryGuideGesture(
+      kind,
+      event.getPointerId(pointerIndex),
+      point,
+      x,
+      y,
+      angle,
+      length,
+    )
+    fling.forceFinished(true)
+    return true
+  }
+
+  private fun updateGeometryGuideAdjustment(point: PagePoint) {
+    val gesture = geometryGuideGesture ?: return
+    val guide = geometryGuide ?: return
+    val scale = (baseScale() * zoom).coerceAtLeast(0.01f)
+    var x = gesture.startX
+    var y = gesture.startY
+    var angle = gesture.startAngle
+    var length = gesture.startLength
+    when (gesture.kind) {
+      "move" -> {
+        x += point.x - gesture.start.x
+        y += point.y - gesture.start.y
+      }
+      "length" -> {
+        val radians = Math.toRadians(gesture.startAngle.toDouble())
+        val projection = (point.x - gesture.startX) * cos(radians).toFloat() +
+          (point.y - gesture.startY) * sin(radians).toFloat()
+        length = max(70f / scale, projection * 2f)
+      }
+      "rotate" -> {
+        val degrees = Math.toDegrees(atan2(
+          (point.y - gesture.startY).toDouble(),
+          (point.x - gesture.startX).toDouble(),
+        )).toFloat()
+        val raw = if (guide.optBoolean("snap", true)) {
+          val step = guide.optInt("snapStep", 15).takeIf { it in setOf(5, 15, 30, 45, 90) } ?: 15
+          ((degrees / step).roundToInt() * step % 360 + 360) % 360
+        } else ((degrees % 360f) + 360f) % 360f
+        angle = raw
+      }
+    }
+    val updated = JSONObject(guide.toString())
+    val updatedRuler = JSONObject(guide.optJSONObject("ruler")?.toString() ?: return)
+      .put("x", x.toDouble())
+      .put("y", y.toDouble())
+      .put("angle", angle.toDouble())
+      .put("length", length.toDouble())
+    updated.put("ruler", updatedRuler)
+    geometryGuide = updated
+    invalidate()
+  }
+
+  private fun finishGeometryGuideAdjustment(cancelled: Boolean) {
+    val gesture = geometryGuideGesture ?: return
+    geometryGuideGesture = null
+    val guide = geometryGuide ?: return
+    if (cancelled) {
+      val ruler = JSONObject(guide.optJSONObject("ruler")?.toString() ?: return)
+        .put("x", gesture.startX.toDouble())
+        .put("y", gesture.startY.toDouble())
+        .put("angle", gesture.startAngle.toDouble())
+        .put("length", gesture.startLength.toDouble())
+      geometryGuide = JSONObject(guide.toString()).put("ruler", ruler)
+      invalidate()
+      return
+    }
+    geometryGuideListener?.invoke(guide.toString())
   }
 
   private fun beginAnnotationGesture(event: MotionEvent, pointerIndex: Int) {
@@ -2532,8 +2802,23 @@ internal class NativePdfReaderView(
     if (scale <= 0f) return
     val pageLeft = (frameWidth - size.width * scale) / 2f - scrollXpx
     val pageTop = pageTop(pageIndex) - scrollYpx
-    val pdfX = ((viewX - pageLeft) / scale).coerceIn(0f, size.width.toFloat())
-    val pdfY = ((viewY - pageTop) / scale).coerceIn(0f, size.height.toFloat())
+    var pdfX = ((viewX - pageLeft) / scale).coerceIn(0f, size.width.toFloat())
+    var pdfY = ((viewY - pageTop) / scale).coerceIn(0f, size.height.toFloat())
+    val guide = geometryGuide
+    val ruler = guide?.optJSONObject("ruler")
+    if (geometryInputMode == "write" && guide?.optBoolean("visible", false) == true
+      && guide.optBoolean("locked", false) && guide.optString("mode") == "draw"
+      && guide.optString("tool") == "ruler" && ruler != null
+    ) {
+      val angle = Math.toRadians(ruler.optDouble("angle", 0.0))
+      val originX = ruler.optDouble("x", 0.0).toFloat() - sin(angle).toFloat() * 12f / scale
+      val originY = ruler.optDouble("y", 0.0).toFloat() + cos(angle).toFloat() * 12f / scale
+      val deltaX = pdfX - originX
+      val deltaY = pdfY - originY
+      val distance = deltaX * cos(angle).toFloat() + deltaY * sin(angle).toFloat()
+      pdfX = originX + distance * cos(angle).toFloat()
+      pdfY = originY + distance * sin(angle).toFloat()
+    }
     if (points.length() >= 2) {
       val lastX = points.optDouble(points.length() - 2, 0.0).toFloat()
       val lastY = points.optDouble(points.length() - 1, 0.0).toFloat()
