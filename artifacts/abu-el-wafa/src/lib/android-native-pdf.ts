@@ -167,7 +167,7 @@ export async function openAndroidNativePdfPreview(input: {
   viewportBounds?: AndroidNativePdfViewportBounds;
 }): Promise<void> {
   const bridge = androidNativePdfBridge();
-  if (!bridge) throw new Error('العارض الأصلي التجريبي غير متاح في هذا الإصدار.');
+  if (!bridge) throw new Error('عارض PDF الأصلي غير متاح في هذا الإصدار.');
   installAndroidNativePdfAnnotationJournalSync();
   await syncAndroidNativePdfAnnotationJournal();
   return streamAndroidNativePdf({

@@ -37,6 +37,14 @@ The isolated `NativePdfReaderActivity` remains available as a fallback path.
 This is source- and compile-verified only; it has not been exercised on Android
 hardware.
 
+On Android, the native reader preference defaults to native and the workspace
+attaches it automatically when a PDF is ready; opening a library PDF no longer
+depends on a separate preview/try action. The workspace header provides a small
+reader switch so the existing WebView reader remains available as a temporary
+fallback for tabs, split panes, and tools. Switching readers flushes pane state
+and the annotation journal first. This route and its back-to-library behavior
+are automated-test covered, but still require device verification.
+
 ### Prototype risks to measure
 
 - Overlay bounds can drift or be clipped while split dividers, floating windows,
@@ -70,7 +78,8 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
-| Open a local library PDF | Opens document by library ID | Streams the PDF and attaches a native view over its workspace pane | `ناقصة` | Embedded host compiles; no device test |
+| Open a local library PDF | Opens document by library ID | Native is the default and attaches automatically when the workspace PDF is ready; there is no separate preview/try button | `ناقصة` | Entry and preference source tests pass; no device test |
+| Return to library from the native workspace | Workspace header back button | Flushes pane state and the native annotation journal before navigating to the library | `ناقصة` | Source regression test passes; Android device/back-button behavior is not verified |
 | Open a PDF shared from Android | Imports incoming URI into the local library | No native-activity share flow of its own | `ناقصة` | `library.tsx`; Android intent import remains in React |
 | Display every PDF page | PDF.js page slots, lazy raster rendering | `PdfRenderer` worker and visible-page bitmap cache | `ناقصة` | `NativePdfReaderView.kt`; Android device rendering not checked |
 | Continuous page scrolling | React scroll container, cached preview/full-quality scheduling | One native view scrolls a vertical page stack | `ناقصة` | Native view uses `OverScroller`; page geometry parity not checked |
@@ -156,6 +165,7 @@ device.
 | --- | --- | --- |
 | Code inventory | Done for the React workspace, library, annotation model, current native Activity/View, transfer bridge, and native journal | Source review on the current experiment branch |
 | Existing native transfer/journal unit tests | Passed: 9/9 | `android-native-pdf`, annotation storage, journal, and preference tests |
+| Native-first library entry and old-reader switch | Passed: 3 focused source regression tests and preference persistence test | `android-native-pdf-entry.test.mjs`; old/new reader control, automatic opening, annotation flush, and library return paths |
 | React typecheck | Passed | `pnpm run typecheck` |
 | Android Kotlin compile | Passed: `:app:compileArm64DebugKotlin` | SDK/NDK local workspace toolchain |
 | Android physical-device testing | Blocked in this environment | `adb` is not installed and no device is connected |
@@ -193,6 +203,8 @@ device.
 | Native crystal lattice labels | Implemented in source; device verification pending | Renders axis and lattice-angle labels from saved cell geometry and keeps them clamped inside the cell frame |
 | Native geometry rotation | Implemented in source; device verification pending | Adds a rotation grip and rotates editable 2D geometry and curve control handles around their shared geometry center |
 | Native eraser undo grouping | Implemented in source; device verification pending | Treats all affected objects and split records on one page as one undo/redo history entry |
+| Android native-first entry and fallback | Implemented in source; device verification pending | Library PDF auto-attaches to the native viewport; the workspace header switches to the old reader after flushing pane and journal state |
+| Android return-to-library flush | Implemented in source; device verification pending | The workspace back button flushes pane state and native annotation operations before leaving the reader |
 
 ## Batch history
 
@@ -234,3 +246,4 @@ device.
 | Native geometry rotation | `55021de` | Rotate selected native 2D geometry from a dedicated grip | Typecheck, Kotlin compile, and 25 reference geometry/selection tests passed; native grip precision and per-shape results need Android device testing |
 | Native eraser undo grouping | `ca250e7` | Group multiple eraser changes on a page into one undo/redo action | Typecheck, Kotlin compile, and 6 line/arrow clipping tests passed; grouped undo/redo and persistence still need Android device testing |
 | Native open-polyline area eraser | `4524712` | Split unfilled open multi-point paths while leaving closed or arrowed paths untouched | Typecheck, Kotlin compile, and 8 eraser unit tests passed; on-device precision, undo, and persistence remain untested |
+| Android native-first entry and fallback | `f0e8830` | Open library PDFs directly in the native view, expose the old reader in the workspace header, and flush before switching or returning to the library | Typecheck and 11 focused tests passed; Android Kotlin compile is blocked because the Android SDK is unavailable in this workspace; device checks remain pending |

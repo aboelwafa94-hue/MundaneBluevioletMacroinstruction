@@ -11,7 +11,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Streams one local IndexedDB PDF into private cache before opening the isolated native experiment. */
+/** Streams one local IndexedDB PDF into private cache before opening the native reader. */
 class NativePdfTransferBridge(private val activity: Activity) {
   private data class WorkspaceDestination(
     val viewportId: String,
@@ -50,7 +50,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
   fun beginTransfer(fileName: String, pageNumber: Int, byteCount: Long, docId: String, penStyleJson: String): String {
     if (pageNumber < 1) return "ERROR:رقم الصفحة غير صالح."
     if (docId.isBlank()) return "ERROR:معرّف الملف غير متاح لحفظ التعليقات."
-    if (byteCount !in 1..MAX_PDF_BYTES) return "ERROR:حجم الملف خارج حد تجربة العارض الأصلي."
+    if (byteCount !in 1..MAX_PDF_BYTES) return "ERROR:حجم الملف أكبر من الحد المسموح للعارض الأصلي."
     if (runCatching { JSONObject(penStyleJson) }.isFailure) return "ERROR:إعداد القلم غير صالح."
     val directory = File(activity.cacheDir, NATIVE_PDF_CACHE_DIR)
     if (!directory.exists() && !directory.mkdirs()) return "ERROR:تعذر تجهيز مساحة العارض الأصلي."

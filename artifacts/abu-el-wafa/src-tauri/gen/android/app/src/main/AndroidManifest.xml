@@ -45,12 +45,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Isolated Android native PDF experiment; the WebView reader stays available underneath. -->
+        <!-- Android native PDF reader; the WebView reader remains available as a fallback. -->
         <activity
             android:name=".NativePdfReaderActivity"
             android:exported="false"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode"
-            android:label="عارض PDF الأصلي التجريبي"
+            android:label="عارض PDF الأصلي"
             android:theme="@style/Theme.abu_el_wafa_studio" />
 
         <!-- Scientific Browser: separate screen, not exported. -->

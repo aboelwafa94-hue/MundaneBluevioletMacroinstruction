@@ -766,6 +766,8 @@ export default function WorkspaceRoute() {
   const remote = useRemote();
   const routeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
   const androidEdgeGestures = routeInputEnvironment.platform === 'android' && routeInputEnvironment.runtime === 'tauri';
+  const [androidNativeReaderPreference, setAndroidNativeReaderPreferenceState] = useState<AndroidNativePdfReaderPreference>('native');
+  const [androidNativeReaderSwitchBusy, setAndroidNativeReaderSwitchBusy] = useState(false);
   const calculator = useCalculator();
   const [domFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const softFullscreen = useSyncExternalStore(subscribeSoftFullscreen, getSoftFullscreen, getSoftFullscreen);
@@ -774,6 +776,13 @@ export default function WorkspaceRoute() {
   useEffect(() => {
     installAndroidNativePdfAnnotationJournalSync();
   }, []);
+  useEffect(() => {
+    if (!androidEdgeGestures) return;
+    const syncPreference = () => setAndroidNativeReaderPreferenceState(getAndroidNativePdfReaderPreference());
+    syncPreference();
+    window.addEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, syncPreference);
+    return () => window.removeEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, syncPreference);
+  }, [androidEdgeGestures]);
   useEffect(() => {
     const onFullscreenChange = () => {
       const on = !!document.fullscreenElement;
@@ -1078,6 +1087,45 @@ export default function WorkspaceRoute() {
   const flushWorkspacePanes = useCallback(async () => {
     await Promise.all([...paneFlushers.current.values()].map((flush) => flush()));
   }, []);
+  const returnToLibrary = useCallback(async () => {
+    if (!androidEdgeGestures) {
+      navigate('/');
+      return;
+    }
+    try {
+      await flushWorkspacePanes();
+      await syncAndroidNativePdfAnnotationJournal();
+      navigate('/');
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل العودة للمكتبة', 'Could not save annotations before returning to the library'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+    }
+  }, [androidEdgeGestures, flushWorkspacePanes, navigate, t, toast]);
+  const switchAndroidReader = useCallback(async () => {
+    if (!androidEdgeGestures || androidNativeReaderSwitchBusy) return;
+    const nextPreference = androidNativeReaderPreference === 'native' ? 'legacy' : 'native';
+    setAndroidNativeReaderSwitchBusy(true);
+    try {
+      await flushWorkspacePanes();
+      await syncAndroidNativePdfAnnotationJournal();
+      setAndroidNativePdfReaderPreference(nextPreference);
+      setAndroidNativeReaderPreferenceState(nextPreference);
+    } catch (error) {
+      toast({
+        title: t('تعذر تغيير عارض PDF', 'Could not switch the PDF reader'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+    } finally {
+      setAndroidNativeReaderSwitchBusy(false);
+    }
+  }, [
+    androidEdgeGestures, androidNativeReaderPreference, androidNativeReaderSwitchBusy,
+    flushWorkspacePanes, t, toast,
+  ]);
   const syncGuard = useRef(false);
   const paneZooms = useRef<Partial<Record<WorkspacePane, number>>>({});
   const pendingSyncedZooms = useRef<Partial<Record<WorkspacePane, number>>>({});
@@ -2775,6 +2823,13 @@ export default function WorkspaceRoute() {
   );
   const showWorkspaceFullscreenToggle = !workspacePickerMode
     && !(layout.mode === 'floating' && layout.floatingWindows.some((item) => item.hidden) && layout.activePane === 'primary');
+  const activeWorkspaceDocumentId = layout.mode === 'floating' && layout.activeFloatingWindowId
+    ? layout.floatingWindows.find((item) => item.id === layout.activeFloatingWindowId)?.docId ?? layout.primaryId
+    : layout.activePane === 'secondary' && layout.secondaryId
+      ? layout.secondaryId
+      : layout.primaryId;
+  const canSwitchAndroidReader = androidEdgeGestures
+    && docsById.get(activeWorkspaceDocumentId)?.kind === 'pdf';
   const workspaceFullscreenToggle = (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -2795,11 +2850,20 @@ export default function WorkspaceRoute() {
     <StealthClock active={isFullscreen} />
     <ExamClock />
     {!isFullscreen && <header className="theme-chrome z-50 flex h-10 shrink-0 items-center gap-1.5 border-b border-border/90 bg-[hsl(221_46%_7%)] px-2 sm:px-2.5">
-      <button type="button" data-testid="button-workspace-back-library" onClick={() => navigate('/')}
+      <button type="button" data-testid="button-workspace-back-library" onClick={() => { void returnToLibrary(); }}
         aria-label={t('العودة إلى المكتبة', 'Back to library')} title={t('العودة إلى المكتبة', 'Back to library')}
         className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
         <ArrowLeft className="size-4 rtl:rotate-180" />
       </button>
+      {canSwitchAndroidReader && <button type="button" data-testid="button-switch-android-pdf-reader"
+        onClick={() => { void switchAndroidReader(); }}
+        disabled={androidNativeReaderSwitchBusy}
+        aria-label={androidNativeReaderPreference === 'native' ? t('العارض القديم', 'Legacy PDF reader') : t('العارض الأصلي', 'Native PDF reader')}
+        title={androidNativeReaderPreference === 'native' ? t('العارض القديم', 'Legacy PDF reader') : t('العارض الأصلي', 'Native PDF reader')}
+        className="inline-flex h-8 min-w-8 shrink-0 touch-manipulation items-center gap-1 rounded-md border border-border/80 px-2 text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50">
+        {androidNativeReaderSwitchBusy ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <FileText aria-hidden="true" className="size-3.5" />}
+        <span>{androidNativeReaderPreference === 'native' ? t('العارض القديم', 'Old reader') : t('العارض الأصلي', 'Native reader')}</span>
+      </button>}
       {showCircuitLabShortcut && (
         <div data-testid="workspace-circuit-lab-shortcut" className="inline-flex h-10 shrink-0 items-center rounded-md border border-primary/30 bg-primary/10">
           <button type="button" data-testid="button-workspace-open-circuit-simulator"
@@ -3428,11 +3492,24 @@ function Workspace({
     };
   }, [shortcutOwner]);
   const backToLibrary = () => {
-    persistViewRef.current?.(true, false);
-    setSoftFullscreen(false);
-    syncNativeWindowFullscreen(false);
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    navigate('/');
+    const leaveWorkspace = () => {
+      persistViewRef.current?.(true, false);
+      setSoftFullscreen(false);
+      syncNativeWindowFullscreen(false);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      navigate('/');
+    };
+    if (!isAndroidTauriRuntime()) {
+      leaveWorkspace();
+      return;
+    }
+    void syncAndroidNativePdfAnnotationJournal().then(leaveWorkspace).catch((error: unknown) => {
+      toast({
+        title: t('تعذر حفظ التعليقات قبل العودة للمكتبة', 'Could not save annotations before returning to the library'),
+        description: (error as Error).message,
+        variant: 'destructive',
+      });
+    });
   };
   const {
     t, language, boardBackground, boardCustomColor, boardLineSpacing, boardLineColor, boardLineOpacity,
@@ -10913,7 +10990,11 @@ function Workspace({
     cancelWheelMotion();
   }, [activeScrollSettings.smooth, cancelWheelMotion]);
 
-  const back = async () => { await flush(); navigate('/'); };
+  const back = async () => {
+    await flush();
+    if (isAndroidTauriRuntime()) await syncAndroidNativePdfAnnotationJournal();
+    navigate('/');
+  };
 
   const isMiniWhiteboardDirectManipulationTarget = (target: EventTarget | null, pointerType?: string, isPrimary = true) => {
     if (!(target instanceof Element)) return false;
@@ -12158,14 +12239,26 @@ function Workspace({
   }, [docId, nativeViewportId]);
 
   useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
     installAndroidNativePdfReaderPreferenceSync();
     const applyNativeReaderPreference = (event: Event) => {
       const preference = (event as CustomEvent<{ preference?: unknown }>).detail?.preference;
-      if (preference === 'native' || preference === 'legacy') setAndroidNativePdfPreference(preference);
+      if (preference !== 'native' && preference !== 'legacy') return;
+      setAndroidNativePdfPreference(preference);
+      if (!nativeViewportId) return;
+      const viewportKey = `${nativeViewportId}:${docId}`;
+      if (preference === 'legacy') {
+        autoLaunchedAndroidNativePdfDocs.delete(viewportKey);
+        setAndroidNativePdfAttached(false);
+        pendingNativeViewportAnnotationsRef.current.clear();
+        closeAndroidNativePdfViewport(nativeViewportId);
+      } else {
+        autoLaunchedAndroidNativePdfDocs.delete(viewportKey);
+      }
     };
     window.addEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, applyNativeReaderPreference);
     return () => window.removeEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, applyNativeReaderPreference);
-  }, []);
+  }, [docId, nativeViewportId]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || layer !== 'page' || !pdf) return;
@@ -12176,37 +12269,6 @@ function Workspace({
     autoLaunchedAndroidNativePdfDocs.add(viewportKey);
     void launchAndroidNativePdf();
   }, [androidNativePdfPreference, docId, layer, launchAndroidNativePdf, meta?.kind, nativeViewportId, pdf]);
-
-  const toggleAndroidNativePdfPreference = useCallback(async () => {
-    const nextPreference = androidNativePdfPreference === 'native' ? 'legacy' : 'native';
-    try {
-      if (nextPreference === 'legacy' && nativeViewportId) {
-        await syncAndroidNativePdfAnnotationJournal();
-      }
-      setAndroidNativePdfReaderPreference(nextPreference);
-      if (nativeViewportId) {
-        if (nextPreference === 'native') autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}`);
-        else {
-          setAndroidNativePdfAttached(false);
-          pendingNativeViewportAnnotationsRef.current.clear();
-          closeAndroidNativePdfViewport(nativeViewportId);
-        }
-      }
-      setAndroidNativePdfPreference(nextPreference);
-      toast({
-        title: t('تم تحديث العارض الافتراضي', 'Default reader updated'),
-        description: nextPreference === 'native'
-          ? t('سيفتح العارض الأصلي تلقائيًا لملفات PDF على Android.', 'Native will open automatically for PDFs on Android.')
-          : t('سيبقى قارئ PDF المعتاد هو الافتراضي على Android.', 'The existing PDF reader will remain the default on Android.'),
-      });
-    } catch (error) {
-      toast({
-        title: t('تعذر حفظ اختيار العارض', 'Could not save reader preference'),
-        description: (error as Error)?.message ?? String(error),
-        variant: 'destructive',
-      });
-    }
-  }, [androidNativePdfPreference, docId, nativeViewportId, t, toast]);
 
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#e8eaed]', embedded ? 'h-full' : 'h-[100dvh]')}>
@@ -12569,27 +12631,6 @@ function Workspace({
                       </ReaderDrawerSlot>
                    ) : (
                       <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="document-tools" className="gap-0.5">
-                        {isAndroidTauriRuntime() && meta?.kind === 'pdf' && layer === 'page' && (
-                          <IconBtn testId="button-toggle-android-native-pdf-default"
-                            label={androidNativePdfPreference === 'native'
-                              ? t('العارض الافتراضي: الأصلي، اضغط لاستخدام المعتاد', 'Default reader: native; switch to existing reader')
-                              : t('العارض الافتراضي: المعتاد، اضغط لاستخدام الأصلي', 'Default reader: existing; switch to native')}
-                            active={androidNativePdfPreference === 'native'}
-                            disabled={androidNativePdfBusy}
-                            onClick={toggleAndroidNativePdfPreference}>
-                            <FileText className="size-4" />
-                          </IconBtn>
-                         )}
-                         {isAndroidTauriRuntime() && meta?.kind === 'pdf' && layer === 'page' && (
-                          <IconBtn testId="button-open-android-native-pdf-preview"
-                             label={androidNativePdfBusy
-                               ? t('يُجهّز عارض Android الأصلي', 'Preparing the native Android viewer')
-                               : t('فتح عارض Android الأصلي الآن', 'Open the native Android reader now')}
-                            disabled={androidNativePdfBusy || !pdf}
-                             onClick={() => { void launchAndroidNativePdf(); }}>
-                            {androidNativePdfBusy ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />}
-                          </IconBtn>
-                        )}
                        <IconBtn testId="button-reader-controls-pan-lock" label={horizontalPanLocked ? t('إلغاء قفل التحريك الأفقي', 'Unlock horizontal pan') : t('قفل التحريك الأفقي وتوسيط الصفحة', 'Lock horizontal pan and center the page')}
                          active={horizontalPanLocked} onClick={toggleHorizontalPanLock}>
                          {horizontalPanLocked ? <Lock className="size-4" /> : <ArrowLeftRight className="size-4" />}
