@@ -9,6 +9,11 @@ import kotlin.math.sqrt
 
 internal data class NativeEraserSample(val x: Float, val y: Float, val radius: Float)
 internal data class NativeLineSegment(val x1: Double, val y1: Double, val x2: Double, val y2: Double)
+internal data class NativeArrowSegment(
+  val line: NativeLineSegment,
+  val hasArrowHead: Boolean,
+  val reversedForStartHead: Boolean,
+)
 
 internal object NativePdfEraser {
   private data class Point(val x: Double, val y: Double)
@@ -196,6 +201,46 @@ internal object NativePdfEraser {
     }
   }
 
+  fun eraseArrowPartially(
+    arrow: JSONObject,
+    samples: List<NativeEraserSample>,
+    createId: () -> String = { UUID.randomUUID().toString() },
+  ): List<JSONObject> {
+    if (arrow.optString("type") != "arrow" || samples.isEmpty()) return listOf(arrow)
+    val original = NativeLineSegment(
+      arrow.optDouble("x1"), arrow.optDouble("y1"), arrow.optDouble("x2"), arrow.optDouble("y2"),
+    )
+    val visibleRuns = eraseLineSegments(original, arrow.optDouble("width", 1.5), samples)
+    if (visibleRuns.size == 1 && visibleRuns.first() == original) return listOf(arrow)
+    val doubleHead = arrow.optBoolean("doubleHead", false) && arrow.optBoolean("chevronHead", false)
+    val arrowRuns = eraseArrowSegments(original, arrow.optDouble("width", 1.5), samples, doubleHead)
+    val endHeadRun = arrowRuns.indexOfLast { it.hasArrowHead && !it.reversedForStartHead }
+    val startHeadRun = arrowRuns.indexOfFirst { it.reversedForStartHead }
+    val stableIdRun = endHeadRun.takeIf { it >= 0 } ?: 0
+    return arrowRuns.mapIndexed { index, arrowRun ->
+      val run = arrowRun.line
+      val hasEndHead = index == endHeadRun
+      val hasStartHead = index == startHeadRun
+      val keepsArrow = arrowRun.hasArrowHead
+      val reversedStartHead = arrowRun.reversedForStartHead
+      val segment = JSONObject(arrow.toString())
+        .put("id", if (index == stableIdRun) arrow.optString("id") else createId())
+        .put("type", if (keepsArrow) "arrow" else "line")
+      if (reversedStartHead) {
+        segment.put("x1", run.x2).put("y1", run.y2).put("x2", run.x1).put("y2", run.y1)
+          .put("doubleHead", false)
+      } else {
+        segment.put("x1", run.x1).put("y1", run.y1).put("x2", run.x2).put("y2", run.y2)
+      }
+      if (!keepsArrow) {
+        segment.remove("chevronHead")
+        segment.remove("doubleHead")
+      }
+      segment.remove("arrowHead")
+      segment
+    }
+  }
+
   fun eraseLineSegments(
     line: NativeLineSegment,
     width: Double,
@@ -211,6 +256,27 @@ internal object NativePdfEraser {
       NativeLineSegment(from.x, from.y, to.x, to.y)
     }
   }
+
+  fun eraseArrowSegments(
+    arrow: NativeLineSegment,
+    width: Double,
+    samples: List<NativeEraserSample>,
+    doubleHead: Boolean,
+  ): List<NativeArrowSegment> {
+    val visibleRuns = eraseLineSegments(arrow, width, samples)
+    val endHeadRun = visibleRuns.indexOfLast { nearPoint(it.x2, it.y2, arrow.x2, arrow.y2) }
+    val startHeadRun = if (doubleHead) {
+      visibleRuns.indexOfFirst { nearPoint(it.x1, it.y1, arrow.x1, arrow.y1) }
+    } else -1
+    return visibleRuns.mapIndexed { index, run ->
+      val endHead = index == endHeadRun
+      val startHead = index == startHeadRun
+      NativeArrowSegment(run, endHead || startHead, startHead && !endHead)
+    }
+  }
+
+  private fun nearPoint(x1: Double, y1: Double, x2: Double, y2: Double): Boolean =
+    hypot(x1 - x2, y1 - y2) <= 0.01
 
   private fun visibleIntervals(
     a: Point,

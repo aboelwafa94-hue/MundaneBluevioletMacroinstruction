@@ -1797,12 +1797,16 @@ internal class NativePdfReaderView(
       objects.forEach { annotation ->
         val type = annotation.optString("type")
         if (annotation.optBoolean("hidden", false) ||
-          (type !in setOf("pen", "highlight", "line")) ||
+          (type !in setOf("pen", "highlight", "line", "arrow")) ||
           (eraserOnlyHighlighter && type != "highlight")
         ) {
           next.add(annotation)
         } else if (type == "line") {
           val runs = NativePdfEraser.eraseLinePartially(annotation, samples)
+          if (runs.size != 1 || runs.firstOrNull() !== annotation) recordEraserOriginal(pageIndex, annotation)
+          next.addAll(runs)
+        } else if (type == "arrow") {
+          val runs = NativePdfEraser.eraseArrowPartially(annotation, samples)
           if (runs.size != 1 || runs.firstOrNull() !== annotation) recordEraserOriginal(pageIndex, annotation)
           next.addAll(runs)
         } else {
