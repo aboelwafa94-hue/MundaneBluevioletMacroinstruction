@@ -66,6 +66,14 @@ internal class NativePdfReaderView(
     val objectId: String,
     val before: JSONObject?,
     val after: JSONObject?,
+    val batchChanges: List<AnnotationValueChange>? = null,
+    val beforeOrder: List<String>? = null,
+    val afterOrder: List<String>? = null,
+  )
+  private data class AnnotationValueChange(
+    val objectId: String,
+    val before: JSONObject?,
+    val after: JSONObject?,
   )
   private data class EraserPageSnapshot(
     val originalOrder: List<String>,
@@ -627,7 +635,8 @@ internal class NativePdfReaderView(
   fun undoLastEdit(): Boolean {
     val edit = undoHistory.pollLast() ?: return false
     historyBytes -= editBytes(edit)
-    applyHistoryValue(edit.pageIndex, edit.objectId, edit.before)
+    if (edit.batchChanges != null) applyBatchHistory(edit, undo = true)
+    else applyHistoryValue(edit.pageIndex, edit.objectId, edit.before)
     redoHistory.addLast(edit)
     selectedAnnotationId = null
     selectedAnnotationIds.clear()
@@ -639,7 +648,8 @@ internal class NativePdfReaderView(
 
   fun redoLastEdit(): Boolean {
     val edit = redoHistory.pollLast() ?: return false
-    applyHistoryValue(edit.pageIndex, edit.objectId, edit.after)
+    if (edit.batchChanges != null) applyBatchHistory(edit, undo = false)
+    else applyHistoryValue(edit.pageIndex, edit.objectId, edit.after)
     addHistory(edit)
     selectedAnnotationId = null
     selectedAnnotationIds.clear()
@@ -1851,13 +1861,36 @@ internal class NativePdfReaderView(
     eraserOriginalsByPage.forEach { (pageIndex, snapshot) ->
       val currentObjects = annotationsByPage[pageIndex].orEmpty()
       val currentById = currentObjects.associateBy { it.optString("id") }
-      snapshot.changed.forEach { (id, original) ->
-        val current = currentById[id]
-        if (current == null) emitDelete(pageIndex, id)
-        else if (current.toString() != original.toString()) emitUpsert(pageIndex, current)
-      }
       val originalIds = snapshot.originalOrder.toSet()
-      currentObjects.filter { it.optString("id") !in originalIds }.forEach { emitUpsert(pageIndex, it) }
+      val affectedIds = linkedSetOf<String>().apply {
+        addAll(snapshot.changed.keys)
+        currentObjects.map { it.optString("id") }
+          .filterTo(this) { it !in originalIds }
+      }
+      val changes = affectedIds.mapNotNull { id ->
+        val before = snapshot.changed[id]?.let { JSONObject(it.toString()) }
+        val after = currentById[id]?.let { JSONObject(it.toString()) }
+        if (before?.toString() == after?.toString()) null
+        else AnnotationValueChange(id, before, after)
+      }
+      if (changes.isNotEmpty()) {
+        changes.forEach { change ->
+          if (change.after == null) emitDelete(pageIndex, change.objectId, false)
+          else emitUpsert(pageIndex, change.after, false)
+        }
+        addHistory(
+          AnnotationEdit(
+            pageIndex = pageIndex,
+            objectId = "",
+            before = null,
+            after = null,
+            batchChanges = changes,
+            beforeOrder = snapshot.originalOrder,
+            afterOrder = currentObjects.map { it.optString("id") },
+          ),
+        )
+        redoHistory.clear()
+      }
       if (selectedAnnotationPage == pageIndex) {
         val previousCount = selectedAnnotationIds.size
         selectedAnnotationIds.retainAll(currentById.keys)
@@ -2388,6 +2421,27 @@ internal class NativePdfReaderView(
     }
   }
 
+  private fun applyBatchHistory(edit: AnnotationEdit, undo: Boolean) {
+    val changes = edit.batchChanges ?: return
+    val order = if (undo) edit.beforeOrder.orEmpty() else edit.afterOrder.orEmpty()
+    val changesById = changes.associateBy { it.objectId }
+    val currentById = annotationsByPage[edit.pageIndex].orEmpty().associateBy { it.optString("id") }
+    val restored = order.mapNotNull { id ->
+      val change = changesById[id]
+      val target = if (change != null) {
+        if (undo) change.before else change.after
+      } else currentById[id]
+      target?.let { JSONObject(it.toString()) }
+    }
+    annotationsByPage[edit.pageIndex] = restored.toMutableList()
+    changes.forEach { change ->
+      val target = if (undo) change.before else change.after
+      if (target == null) emitDelete(edit.pageIndex, change.objectId, false)
+      else emitUpsert(edit.pageIndex, target, false)
+    }
+    pruneUnusedAnnotationAssets()
+  }
+
   private fun addHistory(edit: AnnotationEdit) {
     undoHistory.addLast(edit)
     historyBytes += editBytes(edit)
@@ -2397,9 +2451,17 @@ internal class NativePdfReaderView(
     }
   }
 
-  private fun editBytes(edit: AnnotationEdit): Long =
-    (edit.before?.toString()?.length?.toLong() ?: 0L) * 2L +
+  private fun editBytes(edit: AnnotationEdit): Long {
+    val singleBytes = (edit.before?.toString()?.length?.toLong() ?: 0L) * 2L +
       (edit.after?.toString()?.length?.toLong() ?: 0L) * 2L
+    val batchBytes = edit.batchChanges.orEmpty().sumOf { change ->
+      change.objectId.length * 2L +
+        (change.before?.toString()?.length?.toLong() ?: 0L) * 2L +
+        (change.after?.toString()?.length?.toLong() ?: 0L) * 2L
+    } + edit.beforeOrder.orEmpty().sumOf { it.length * 2L } +
+      edit.afterOrder.orEmpty().sumOf { it.length * 2L }
+    return 96L + singleBytes + batchBytes
+  }
 
   private fun annotationKey(pageIndex: Int, objectId: String) = "$pageIndex:$objectId"
 
