@@ -74,7 +74,7 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Pinch zoom and zoom buttons | React zoom state, fit controls, pinch anchoring | React zoom controls route to native; settled pinch zoom and zoom-lock state update React | `ناقصة` | Fit modes and anchor parity are not implemented; no device test |
 | Page label and previous/next | Workspace page state and controls | React page controls target the native viewport; native page changes update React page state | `ناقصة` | Source path added; no device test or saved-state comparison |
 | Page-number jump and scrubber | React page input and scrubber | React controls stay visible and route page jumps to the native view | `ناقصة` | Routing is source-verified; no device test |
-| Fit width/page and custom fit modes | Per-document page settings | Native base scale only; fit controls are not synchronized | `ناقصة` | Fit modes do not share React page settings |
+| Fit width/page and custom fit modes | Per-document page settings | React Fit width/page commands update native scale; custom mode preserves the current native zoom | `ناقصة` | Fill/stretch modes, rotation-aware fitting, and visual anchors need verification |
 | Per-page rotation and mixed page geometry | Page settings and page-flow geometry | Native page dimensions are read from the PDF; app rotation settings are not integrated | `ناقصة` | Must verify rotated and mixed-size documents |
 | Book/flip reading mode | PDF book mode and turn gestures | Not present in native activity | `ناقصة` | No native book layout/gesture path |
 | Text selection, copy, search, and OCR | PDF text layer, selection UI, OCR tools | Not present in native activity | `ناقصة` | Requires React tools to remain available or explicit native integration |
@@ -158,6 +158,7 @@ device.
 | Embedded overlay prototype | Implemented in source; device verification pending | Per-pane host, transfer API, bounds/z-order/tool/page/zoom commands |
 | In-workspace transfer test | Passed | `android-native-pdf.test.ts` asserts pane ID and viewport bounds are forwarded |
 | Page/zoom/lock state bridge | Implemented in source; device verification pending | Native page and settled pinch zoom update React; React zoom lock reaches native |
+| Fit-width/page bridge | Implemented in source; device verification pending | React fit requests set native reference-page fit mode |
 | React annotation update bridge | Implemented in source; device verification pending | React page edits, deletes, undo, and restore update the native viewport and journal |
 
 ## Batch history
@@ -169,3 +170,4 @@ device.
 | React pane integration | Per-pane integration commit | Per-pane PDF transfers, page/tool/zoom/undo routing, workspace bounds and z-order | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
 | Reader view-state bridge | Per-view-state commit | Persist current page and settled pinch zoom, route zoom lock and split zoom | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
 | React annotation bridge | Per-annotation-sync commit | Keep native canvas in sync with React page edits without per-frame messages | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
+| Native fit modes | Per-fit-mode commit | Apply React Fit width/page requests with anchored page geometry | Kotlin compile, React typecheck, and fit-style transfer test passed; device fit comparison pending |

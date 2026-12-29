@@ -211,6 +211,13 @@ internal class NativePdfWorkspaceOverlay(
     return true
   }
 
+  fun setFitMode(viewportId: String, mode: String, referencePage: Int): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    if (!viewport.view.setFitMode(mode, referencePage)) return false
+    dispatchZoomChanged(viewportId, viewport.docId, viewport.view.currentZoom(), preserveFit = true)
+    return true
+  }
+
   fun undo(viewportId: String): Boolean = viewports[viewportId]?.view?.undoLastEdit() ?: false
 
   fun redo(viewportId: String): Boolean = viewports[viewportId]?.view?.redoLastEdit() ?: false
@@ -338,11 +345,12 @@ internal class NativePdfWorkspaceOverlay(
     webView.post { webView.evaluateJavascript(script, null) }
   }
 
-  private fun dispatchZoomChanged(viewportId: String, docId: String, zoom: Float) {
+  private fun dispatchZoomChanged(viewportId: String, docId: String, zoom: Float, preserveFit: Boolean = false) {
     val detail = JSONObject()
       .put("viewportId", viewportId)
       .put("docId", docId)
       .put("zoom", zoom)
+      .put("preserveFit", preserveFit)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-zoom-change',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }

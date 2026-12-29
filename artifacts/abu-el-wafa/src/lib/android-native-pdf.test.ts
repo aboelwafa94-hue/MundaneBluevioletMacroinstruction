@@ -116,7 +116,14 @@ test('streams annotation snapshots separately in bounded UTF-8 chunks', async ()
     text: 'درس عربي',
     editorData: { preserve: true },
   };
-  const penStyle = { color: '#123456', width: 3.5, opacity: 1, brush: 'fountain' as const };
+  const penStyle = {
+    color: '#123456',
+    width: 3.5,
+    opacity: 1,
+    brush: 'fountain' as const,
+    fitMode: 'page' as const,
+    fitPageNumber: 4,
+  };
 
   await streamAndroidNativePdf({
     blob: new Blob([new Uint8Array([37, 80, 68, 70, 45, 49])], { type: 'application/pdf' }),

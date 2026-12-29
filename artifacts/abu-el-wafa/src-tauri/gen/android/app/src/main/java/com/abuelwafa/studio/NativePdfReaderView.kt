@@ -126,6 +126,8 @@ internal class NativePdfReaderView(
   private var scrollXpx = 0f
   private var scrollYpx = 0f
   private var zoom = 1f
+  private var fitMode = penStyle.optString("fitMode", "width").takeIf { it in setOf("width", "page", "custom") } ?: "width"
+  private var fitReferencePage = penStyle.optInt("fitPageNumber", initialPageRequested).coerceAtLeast(1)
   private var frameWidth = 0
   private var frameHeight = 0
   private var lastTouchX = 0f
@@ -254,6 +256,34 @@ internal class NativePdfReaderView(
     refreshVisiblePages()
     zoomSettledListener?.invoke(zoom)
   }
+
+  fun setFitMode(mode: String, referencePage: Int): Boolean {
+    if (mode !in setOf("width", "page", "custom") || referencePage < 1) return false
+    if (pageSizes.isEmpty() || frameWidth <= 0 || frameHeight <= 0) {
+      fitMode = mode
+      fitReferencePage = referencePage
+      if (mode != "custom") zoom = 1f
+      return true
+    }
+
+    val previousScale = baseScale() * zoom
+    val anchorIndex = pageAt(scrollYpx + frameHeight / 2f).coerceIn(0, pageSizes.lastIndex)
+    val anchorPage = pageSizes[anchorIndex]
+    val anchorRatio = if (anchorPage.height > 0 && previousScale > 0f) {
+      ((scrollYpx + frameHeight / 2f - pageTop(anchorIndex)) / (anchorPage.height * previousScale)).coerceIn(0f, 1f)
+    } else 0.5f
+    fitMode = mode
+    fitReferencePage = referencePage.coerceIn(1, pageSizes.size)
+    zoom = if (mode == "custom") (previousScale / baseScale()).coerceIn(MIN_ZOOM, MAX_ZOOM) else 1f
+    val nextScale = baseScale() * zoom
+    if (previousScale > 0f) scrollXpx *= nextScale / previousScale
+    scrollYpx = pageTop(anchorIndex) + anchorRatio * anchorPage.height * nextScale - frameHeight / 2f
+    clampScroll()
+    refreshVisiblePages()
+    return true
+  }
+
+  fun currentZoom(): Float = zoom
 
   fun setActiveTool(tool: String) {
     activeTool = tool
@@ -1360,8 +1390,14 @@ internal class NativePdfReaderView(
   }
 
   private fun baseScale(): Float {
-    return ((frameWidth - dp(PAGE_HORIZONTAL_INSET_DP)).coerceAtLeast(1) / widestPageWidth)
+    val reference = pageSizes.getOrNull(fitReferencePage - 1) ?: pageSizes.firstOrNull()
+    val referenceWidth = reference?.width?.toFloat() ?: widestPageWidth
+    val widthScale = ((frameWidth - dp(PAGE_HORIZONTAL_INSET_DP)).coerceAtLeast(1) / referenceWidth)
       .coerceAtLeast(0.01f)
+    if (fitMode != "page" || reference == null || frameHeight <= 0) return widthScale
+    val heightScale = ((frameHeight - dp(PAGE_VERTICAL_INSET_DP)).coerceAtLeast(1) / reference.height.toFloat())
+      .coerceAtLeast(0.01f)
+    return min(widthScale, heightScale)
   }
 
   private fun pageTop(index: Int): Float {
@@ -1447,6 +1483,7 @@ internal class NativePdfReaderView(
     private const val MIN_BITMAP_SCALE = 0.05f
     private const val PAGE_GAP_DP = 10
     private const val PAGE_HORIZONTAL_INSET_DP = 24
+    private const val PAGE_VERTICAL_INSET_DP = 24
     private const val MAX_CACHED_PAGES = 6
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L

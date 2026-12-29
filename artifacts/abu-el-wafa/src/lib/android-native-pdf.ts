@@ -21,6 +21,8 @@ export type NativePdfPenStyle = {
   opacity: number;
   brush: Brush;
   brushPresetId?: string | null;
+  fitMode?: 'width' | 'page' | 'custom';
+  fitPageNumber?: number;
 };
 
 export type AndroidNativePdfBridge = {
@@ -64,6 +66,7 @@ export type AndroidNativePdfBridge = {
   ): boolean;
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
   zoomWorkspace?(viewportId: string, factor: number): boolean;
+  setWorkspaceFitMode?(viewportId: string, mode: 'width' | 'page' | 'custom', referencePage: number): boolean;
   undoWorkspace?(viewportId: string): boolean;
   redoWorkspace?(viewportId: string): boolean;
   updateWorkspacePageAnnotations?(viewportId: string, pageNumber: number, annotationsJson: string): boolean;
@@ -180,6 +183,14 @@ export function goToAndroidNativePdfViewportPage(viewportId: string, pageNumber:
 
 export function zoomAndroidNativePdfViewport(viewportId: string, factor: number): boolean {
   return androidNativePdfBridge()?.zoomWorkspace?.(viewportId, factor) ?? false;
+}
+
+export function setAndroidNativePdfViewportFitMode(
+  viewportId: string,
+  mode: 'width' | 'page' | 'custom',
+  referencePage: number,
+): boolean {
+  return androidNativePdfBridge()?.setWorkspaceFitMode?.(viewportId, mode, referencePage) ?? false;
 }
 
 export function undoAndroidNativePdfViewport(viewportId: string): boolean {

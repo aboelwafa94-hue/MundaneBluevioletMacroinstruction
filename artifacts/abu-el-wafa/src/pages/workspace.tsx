@@ -86,6 +86,7 @@ import {
   installAndroidNativePdfAnnotationJournalSync,
   openAndroidNativePdfPreview,
   redoAndroidNativePdfViewport,
+  setAndroidNativePdfViewportFitMode,
   setAndroidNativePdfViewportTool,
   syncAndroidNativePdfAnnotationJournal,
   undoAndroidNativePdfViewport,
@@ -11837,6 +11838,10 @@ function Workspace({
           opacity: prefs.tool === 'highlight' ? drawingToolSettings.profiles.highlight.opacity : 1,
           brush: prefs.brush,
           brushPresetId: activeBrushPresetId,
+          fitMode: fit === 'width' ? 'width' : fit ? 'page' : 'custom',
+          fitPageNumber: fit === 'width'
+            ? fitWidthReferencePage.current
+            : fitPageReferencePage.current,
         },
       });
       setAndroidNativePdfAttached(true);
@@ -11859,7 +11864,7 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, docId, drawingToolSettings, meta, nativeViewportId, nativeViewportZIndex, page, pdf,
+    activeBrushPresetId, docId, drawingToolSettings, fit, meta, nativeViewportId, nativeViewportZIndex, page, pdf,
     prefs.brush, prefs.tool, t, toast,
   ]);
 
@@ -11903,6 +11908,13 @@ function Workspace({
           eraserMode: prefs.eraserMode,
           zoomEnabled: !zoomLocked,
         });
+        if (androidNativePdfAttached) {
+          setAndroidNativePdfViewportFitMode(
+            nativeViewportId,
+            fit === 'width' ? 'width' : fit ? 'page' : 'custom',
+            fit === 'width' ? fitWidthReferencePage.current : fitPageReferencePage.current,
+          );
+        }
       }
     };
     updateViewport();
@@ -11919,7 +11931,7 @@ function Workspace({
       document.removeEventListener('scroll', updateViewport, true);
     };
   }, [
-    activeNativePenStyle, androidNativePdfAttached, androidNativePdfPreference, layer, meta?.kind, nativeViewportId,
+    activeNativePenStyle, androidNativePdfAttached, androidNativePdfPreference, box.h, box.w, fit, fitRequest, layer, meta?.kind, nativeViewportId,
     nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.tool, zoomLocked,
   ]);
 
@@ -11942,14 +11954,18 @@ function Workspace({
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
     const onNativeZoomChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ viewportId?: string; docId?: string; zoom?: number }>).detail;
+      const detail = (event as CustomEvent<{ viewportId?: string; docId?: string; zoom?: number; preserveFit?: boolean }>).detail;
       if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
         || !Number.isFinite(detail.zoom) || (detail.zoom ?? 0) < 0.6 || (detail.zoom ?? 0) > 5) return;
       const nextZoom = detail.zoom!;
-      setFit(null);
+      if (!detail.preserveFit) setFit(null);
       setZoom(nextZoom);
-      viewDataRef.current = { ...viewDataRef.current, zoom: nextZoom, fit: null };
-      rememberLayerView({ zoom: nextZoom, fit: null });
+      viewDataRef.current = {
+        ...viewDataRef.current,
+        zoom: nextZoom,
+        ...(detail.preserveFit ? {} : { fit: null }),
+      };
+      rememberLayerView({ zoom: nextZoom, ...(detail.preserveFit ? {} : { fit: null }) });
     };
     window.addEventListener('aew:native-pdf-zoom-change', onNativeZoomChanged);
     return () => window.removeEventListener('aew:native-pdf-zoom-change', onNativeZoomChanged);

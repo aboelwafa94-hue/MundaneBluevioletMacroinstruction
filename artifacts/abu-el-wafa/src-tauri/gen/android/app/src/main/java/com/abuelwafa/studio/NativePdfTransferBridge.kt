@@ -327,6 +327,14 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun setWorkspaceFitMode(viewportId: String, mode: String, referencePage: Int): Boolean {
+    if (mode !in setOf("width", "page", "custom") || referencePage < 1) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread { mainActivity.setNativePdfWorkspaceFitMode(viewportId, mode, referencePage) }
+    return true
+  }
+
+  @JavascriptInterface
   fun undoWorkspace(viewportId: String): Boolean {
     val mainActivity = activity as? MainActivity ?: return false
     activity.runOnUiThread { mainActivity.undoNativePdfWorkspace(viewportId) }

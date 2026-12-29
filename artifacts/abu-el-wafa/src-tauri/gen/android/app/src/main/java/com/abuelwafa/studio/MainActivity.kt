@@ -169,6 +169,9 @@ open class MainActivity : TauriActivity() {
   internal fun zoomNativePdfWorkspace(viewportId: String, factor: Float): Boolean =
     nativePdfWorkspaceOverlay?.zoom(viewportId, factor) ?: false
 
+  internal fun setNativePdfWorkspaceFitMode(viewportId: String, mode: String, referencePage: Int): Boolean =
+    nativePdfWorkspaceOverlay?.setFitMode(viewportId, mode, referencePage) ?: false
+
   internal fun undoNativePdfWorkspace(viewportId: String): Boolean =
     nativePdfWorkspaceOverlay?.undo(viewportId) ?: false
 
