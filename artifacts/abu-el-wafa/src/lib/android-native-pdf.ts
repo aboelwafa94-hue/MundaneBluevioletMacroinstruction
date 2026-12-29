@@ -5,7 +5,6 @@ import {
   getAnnotations,
   getBlob,
   listAnnotationPageNumbers,
-  mergeAnnotationBatch,
   type NativeAnnotationOperation,
 } from '@/lib/db';
 import type { AnnObj, Brush } from '@/lib/annotations';

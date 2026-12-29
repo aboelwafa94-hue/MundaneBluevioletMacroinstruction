@@ -787,7 +787,16 @@ export async function applyNativeAnnotationOperations(
         }
         const index = objects.findIndex((object) => object.id === operation.objectId);
         if (operation.kind === 'delete') {
-          if (index >= 0) objects.splice(index, 1);
+          if (index >= 0) {
+            const [removed] = objects.splice(index, 1);
+            if (removed?.type === 'text' && Array.isArray(removed.handwritingSourceIds)) {
+              const restored = new Set(removed.handwritingSourceIds);
+              for (let objectIndex = 0; objectIndex < objects.length; objectIndex++) {
+                const object = objects[objectIndex];
+                if (restored.has(object.id) && object.hidden) objects[objectIndex] = { ...object, hidden: false } as AnnObj;
+              }
+            }
+          }
         } else {
           if (!operation.object || operation.object.id !== operation.objectId) {
             throw new Error('التعليق المعدّل لا يطابق معرّفه');

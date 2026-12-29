@@ -1,35 +1,56 @@
 package com.abuelwafa.studio
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.LinkedHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.UUID
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Isolated stage-one viewer. The existing WebView reader remains underneath and unchanged. */
 class NativePdfReaderActivity : Activity() {
+  private data class PendingAnnotationOperation(
+    val pageNumber: Int,
+    val kind: String,
+    val objectId: String,
+    val annotation: JSONObject?,
+  )
+
   private var reader: NativePdfReaderView? = null
   private lateinit var pageLabel: TextView
   private lateinit var titleLabel: TextView
+  private var currentPage = 1
+  private var activeColor = "#176d70"
+  private var activeWidth = 2f
+  private var activeBrush = "pen"
+  private var eraserMode = "stroke"
   private val journalWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "NativePdfAnnotations").apply { isDaemon = true }
   }
   private val pendingJournalLock = Any()
-  private val pendingJournalStrokes = LinkedHashMap<String, Pair<Int, JSONObject>>()
+  private val pendingJournalOperations = LinkedHashMap<String, PendingAnnotationOperation>()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -44,6 +65,11 @@ class NativePdfReaderActivity : Activity() {
       return
     }
     val initialPage = intent.getIntExtra(EXTRA_PAGE_NUMBER, 1).coerceAtLeast(1)
+    currentPage = initialPage
+    val initialPenStyle = runCatching { JSONObject(intent.getStringExtra(EXTRA_PEN_STYLE_JSON).orEmpty()) }.getOrDefault(JSONObject())
+    activeColor = initialPenStyle.optString("color", activeColor)
+    activeWidth = initialPenStyle.optDouble("width", activeWidth.toDouble()).toFloat()
+    activeBrush = initialPenStyle.optString("brush", activeBrush)
     val docId = intent.getStringExtra(EXTRA_DOC_ID).orEmpty()
     val initialAnnotations = try {
       readAnnotationSnapshot(intent.getStringExtra(EXTRA_ANNOTATIONS_PATH))
@@ -85,13 +111,130 @@ class NativePdfReaderActivity : Activity() {
       gravity = Gravity.CENTER
       setPadding(dp(8), 0, dp(8), 0)
     }
+    val previousPage = nativeButton("‹") { reader?.goToPage(currentPage - 1) }
+    val nextPage = nativeButton("›") { reader?.goToPage(currentPage + 1) }
     val zoomOut = nativeButton("−") { reader?.zoomBy(1f / 1.2f) }
     val zoomIn = nativeButton("+") { reader?.zoomBy(1.2f) }
     toolbar.addView(closeButton)
     toolbar.addView(titleLabel, LinearLayout.LayoutParams(0, dp(44), 1f))
+    toolbar.addView(previousPage)
     toolbar.addView(pageLabel)
+    toolbar.addView(nextPage)
     toolbar.addView(zoomOut)
     toolbar.addView(zoomIn)
+
+    val toolButtons = mutableMapOf<String, Button>()
+    var selectedTool = initialPenStyle.optString("tool", "pen")
+    val toolStrip = HorizontalScrollView(this).apply {
+      isHorizontalScrollBarEnabled = false
+      setBackgroundColor(Color.rgb(20, 33, 51))
+    }
+    val toolRow = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      layoutDirection = View.LAYOUT_DIRECTION_RTL
+      setPadding(dp(6), dp(2), dp(6), dp(2))
+    }
+    toolStrip.addView(toolRow)
+    fun selectTool(id: String) {
+      selectedTool = id
+      reader?.setActiveTool(id)
+      toolButtons.forEach { (toolId, button) ->
+        button.setBackgroundColor(if (toolId == id) Color.rgb(41, 74, 84) else Color.TRANSPARENT)
+      }
+    }
+    fun addTool(id: String, label: String) {
+      val button = nativeButton(label) {
+        when (id) {
+          "image" -> pickImage()
+          "delete" -> confirmDeleteSelected()
+          "eraser-mode" -> {
+            eraserMode = when (eraserMode) { "stroke" -> "area"; "area" -> "object"; else -> "stroke" }
+            reader?.setEraserMode(eraserMode)
+            toolButtons[id]?.text = eraserModeLabel()
+          }
+          else -> selectTool(id)
+        }
+      }.apply {
+        tag = id
+        textSize = 11f
+        minWidth = dp(48)
+      }
+      toolButtons[id] = button
+      toolRow.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+    }
+    listOf(
+      "pen" to "قلم", "pencil" to "رصاص", "highlight" to "تمييز",
+      "select" to "تحديد", "eraser" to "ممحاة", "eraser-mode" to eraserModeLabel(),
+      "text" to "نص", "exam-question" to "سؤال", "exam-answer" to "اختيار إجابة",
+      "exam-reveal" to "كشف الإجابة", "solution-cover" to "غطاء حل", "cover-reveal" to "كشف الحل", "image" to "صورة",
+      "line" to "خط", "arrow" to "سهم", "curved-arrow" to "سهم منحني", "curve" to "منحنى",
+      "rect" to "مستطيل", "ellipse" to "بيضاوي", "circle" to "دائرة", "angle" to "زاوية",
+      "triangle" to "مثلث", "polygon" to "مضلع", "square" to "مربع", "pentagon" to "خماسي",
+      "hexagon" to "سداسي", "octagon" to "ثماني", "diamond" to "معين", "star" to "نجمة",
+      "trapezoid" to "شبه منحرف", "parallelogram" to "متوازي", "cube" to "مكعب",
+      "cuboid" to "متوازي مستطيلات", "triangular-prism" to "منشور", "pyramid" to "هرم",
+      "tetrahedron" to "رباعي الوجوه", "sphere" to "كرة", "cylinder" to "أسطوانة", "cone" to "مخروط",
+      "cubic-cell" to "مكعب بلوري", "tetragonal-cell" to "رباعي", "orthorhombic-cell" to "معيني قائم",
+      "monoclinic-cell" to "أحادي الميل", "triclinic-cell" to "ثلاثي الميل",
+      "hexagonal-cell" to "سداسي البلورة", "trigonal-cell" to "ثلاثي البلورة", "delete" to "حذف المحدد",
+    ).forEach { (id, label) -> addTool(id, label) }
+
+    val styleStrip = HorizontalScrollView(this).apply {
+      isHorizontalScrollBarEnabled = false
+      setBackgroundColor(Color.rgb(17, 27, 43))
+    }
+    val styleRow = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      layoutDirection = View.LAYOUT_DIRECTION_RTL
+      setPadding(dp(6), dp(2), dp(6), dp(2))
+    }
+    styleStrip.addView(styleRow)
+    listOf("pen", "pencil", "pencil-2b", "marker", "fountain", "felt-tip", "brush").forEach { brush ->
+      styleRow.addView(nativeButton(when (brush) {
+        "pencil-2b" -> "2B"
+        "felt-tip" -> "لباد"
+        else -> brush
+      }) {
+        activeBrush = brush
+        reader?.setActiveBrush(brush)
+      }.apply { textSize = 10f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+    }
+    listOf("#13213a", "#0f6e73", "#b5462e", "#8a5b00", "#2a5aa8", "#3f7d3a", "#7a3f8f",
+      "#f87171", "#fb923c", "#facc15", "#4ade80", "#60a5fa", "#c084fc", "#ffffff",
+      "#f2d43b", "#7fd6c2", "#f5a3b8", "#9cc4ff", "#f7b267").forEach { color ->
+      styleRow.addView(nativeButton("●") {
+        activeColor = color
+        reader?.setAnnotationStyle(color = color)
+      }.apply {
+        setTextColor(Color.parseColor(color))
+        textSize = 18f
+        minWidth = dp(40)
+      }, LinearLayout.LayoutParams(dp(40), dp(40)))
+    }
+    styleRow.addView(nativeButton("−") {
+      activeWidth = max(0.5f, activeWidth - 0.5f)
+      reader?.setAnnotationStyle(width = activeWidth)
+    }, LinearLayout.LayoutParams(dp(44), dp(40)))
+    styleRow.addView(nativeButton("الحجم +") {
+      activeWidth = minOf(48f, activeWidth + 0.5f)
+      reader?.setAnnotationStyle(width = activeWidth)
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)))
+
+    val historyStrip = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER_VERTICAL
+      layoutDirection = View.LAYOUT_DIRECTION_RTL
+      setPadding(dp(6), dp(2), dp(6), dp(2))
+      setBackgroundColor(Color.rgb(17, 27, 43))
+    }
+    historyStrip.addView(nativeButton("تراجع") {
+      if (reader?.undoLastEdit() != true) Toast.makeText(this, "لا توجد خطوة للتراجع.", Toast.LENGTH_SHORT).show()
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+    historyStrip.addView(nativeButton("إعادة") {
+      if (reader?.redoLastEdit() != true) Toast.makeText(this, "لا توجد خطوة للإعادة.", Toast.LENGTH_SHORT).show()
+    }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
 
     val surface = NativePdfReaderView(
       this,
@@ -99,15 +242,29 @@ class NativePdfReaderActivity : Activity() {
       initialPage,
       initialAnnotations,
       penStyleJson,
-      { pageNumber, stroke -> journalStroke(docId, pageNumber, stroke) },
-    ) { page, count -> pageLabel.text = "$page / $count" }
+      { pageNumber, kind, objectId, annotation ->
+        journalAnnotationOperation(docId, pageNumber, kind, objectId, annotation)
+      },
+      { pageNumber, x, y -> showTextDialog(pageNumber, x, y) },
+      { pageNumber, x, y -> showQuestionDialog(pageNumber, x, y) },
+    ) { page, count ->
+      currentPage = page
+      pageLabel.text = "$page / $count"
+    }
     surface.setErrorListener { message ->
       runOnUiThread {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
       }
     }
     reader = surface
+    surface.setAnnotationStyle(activeColor, activeWidth)
+    surface.setActiveBrush(activeBrush)
+    surface.setEraserMode(eraserMode)
+    toolButtons[selectedTool]?.setBackgroundColor(Color.rgb(41, 74, 84))
     root.addView(toolbar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+    root.addView(toolStrip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+    root.addView(styleStrip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)))
+    root.addView(historyStrip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40)))
     root.addView(surface, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     val note = TextView(this).apply {
       text = "القلم يكتب، والإصبع يسحب، والتعليقات تُحفظ بالصيغة المعتادة."
@@ -130,6 +287,116 @@ class NativePdfReaderActivity : Activity() {
     setPadding(dp(8), 0, dp(8), 0)
     setTextColor(Color.WHITE)
     setOnClickListener { action() }
+  }
+
+  private fun eraserModeLabel(): String = when (eraserMode) {
+    "area" -> "ممحاة: مساحة"
+    "object" -> "ممحاة: عنصر"
+    else -> "ممحاة: خط"
+  }
+
+  private fun confirmDeleteSelected() {
+    AlertDialog.Builder(this)
+      .setTitle("حذف التعليق المحدد")
+      .setMessage("سيُحذف العنصر من سجل التعليقات المحلي.")
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("حذف") { _, _ -> reader?.deleteSelectedAnnotation() }
+      .show()
+  }
+
+  private fun showTextDialog(pageNumber: Int, x: Float, y: Float) {
+    val editor = EditText(this).apply {
+      hint = "اكتب النص"
+      minLines = 2
+      maxLines = 6
+      setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL)
+    }
+    AlertDialog.Builder(this)
+      .setTitle("إضافة نص")
+      .setView(editor)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("إضافة") { _, _ ->
+        runCatching { reader?.addTextAnnotation(pageNumber, x, y, editor.text.toString()) }
+          .onFailure { Toast.makeText(this, it.message ?: "تعذر حفظ النص.", Toast.LENGTH_LONG).show() }
+      }
+      .show()
+  }
+
+  private fun showQuestionDialog(pageNumber: Int, x: Float, y: Float) {
+    val layout = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(20), dp(4), dp(20), dp(4))
+    }
+    val question = EditText(this).apply {
+      hint = "السؤال"
+      minLines = 2
+      maxLines = 4
+      setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL)
+    }
+    val options = EditText(this).apply {
+      hint = "الاختيارات، اختيار واحد في كل سطر"
+      minLines = 3
+      maxLines = 6
+      setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL)
+    }
+    val correctAnswer = EditText(this).apply {
+      hint = "رقم الإجابة الصحيحة (اختياري)"
+      inputType = android.text.InputType.TYPE_CLASS_NUMBER
+    }
+    layout.addView(question)
+    layout.addView(options)
+    layout.addView(correctAnswer)
+    AlertDialog.Builder(this)
+      .setTitle("إضافة سؤال اختياري")
+      .setView(layout)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("إضافة") { _, _ ->
+        runCatching {
+          val correctIndex = correctAnswer.text.toString().toIntOrNull()?.minus(1) ?: -1
+          reader?.addQuestionAnnotation(pageNumber, x, y, question.text.toString(), options.text.toString().lines(), correctIndex)
+        }.onFailure { Toast.makeText(this, it.message ?: "تعذر حفظ السؤال.", Toast.LENGTH_LONG).show() }
+      }
+      .show()
+  }
+
+  private fun pickImage() {
+    runCatching {
+      startActivityForResult(
+        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+          addCategory(Intent.CATEGORY_OPENABLE)
+          type = "image/*"
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        },
+        REQUEST_IMAGE,
+      )
+    }.onFailure { Toast.makeText(this, "تعذر فتح اختيار الصور.", Toast.LENGTH_LONG).show() }
+  }
+
+  @Deprecated("Deprecated by Android in favor of Activity Result APIs")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != REQUEST_IMAGE || resultCode != RESULT_OK) return
+    val uri: Uri = data?.data ?: return
+    try {
+      val bytes = ByteArrayOutputStream()
+      val input = contentResolver.openInputStream(uri) ?: error("تعذر قراءة الصورة المختارة.")
+      input.use { stream ->
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+          val count = stream.read(buffer)
+          if (count <= 0) break
+          total += count
+          require(total <= MAX_NATIVE_IMAGE_BYTES) { "حجم الصورة أكبر من الحد المسموح (5 ميجابايت)." }
+          bytes.write(buffer, 0, count)
+        }
+      }
+      val mime = contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+      val dataUrl = "data:$mime;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+      reader?.addImageAnnotation(dataUrl)
+    } catch (error: Exception) {
+      Toast.makeText(this, error.message ?: "تعذر إدراج الصورة.", Toast.LENGTH_LONG).show()
+    }
   }
 
   private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
@@ -156,33 +423,48 @@ class NativePdfReaderActivity : Activity() {
     return pages
   }
 
-  private fun journalStroke(docId: String, pageNumber: Int, stroke: JSONObject) {
+  private fun journalAnnotationOperation(
+    docId: String,
+    pageNumber: Int,
+    kind: String,
+    objectId: String,
+    annotation: JSONObject?,
+  ) {
     if (docId.isBlank()) {
       runOnUiThread {
-        Toast.makeText(this, "تعذر ربط الكتابة بالمستند.", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "تعذر ربط التعديل بالمستند.", Toast.LENGTH_LONG).show()
       }
       return
     }
-    val strokeCopy = JSONObject(stroke.toString())
-    val strokeId = strokeCopy.optString("id")
+    val operationId = UUID.randomUUID().toString()
+    val annotationCopy = annotation?.let { JSONObject(it.toString()) }
     synchronized(pendingJournalLock) {
-      pendingJournalStrokes[strokeId] = pageNumber to strokeCopy
+      pendingJournalOperations[operationId] =
+        PendingAnnotationOperation(pageNumber, kind, objectId, annotationCopy)
     }
     journalWorker.execute {
-      persistPendingStroke(docId, strokeId)
+      persistPendingOperation(docId, operationId)
     }
   }
 
-  private fun persistPendingStroke(docId: String, strokeId: String) {
-    val entry = synchronized(pendingJournalLock) { pendingJournalStrokes[strokeId] } ?: return
+  private fun persistPendingOperation(docId: String, operationId: String) {
+    val entry = synchronized(pendingJournalLock) { pendingJournalOperations[operationId] } ?: return
     try {
-      NativePdfAnnotationJournal.append(this, docId, entry.first, JSONObject(entry.second.toString()))
-      synchronized(pendingJournalLock) { pendingJournalStrokes.remove(strokeId) }
+      NativePdfAnnotationJournal.appendOperation(
+        this,
+        docId,
+        entry.pageNumber,
+        operationId,
+        entry.kind,
+        entry.objectId,
+        entry.annotation?.let { JSONObject(it.toString()) },
+      )
+      synchronized(pendingJournalLock) { pendingJournalOperations.remove(operationId) }
     } catch (error: Exception) {
       runOnUiThread {
         Toast.makeText(
           this,
-          "تعذر حفظ القلم مؤقتًا: ${error.message ?: "خطأ في التخزين"}",
+          "تعذر حفظ تعديل التعليق مؤقتًا: ${error.message ?: "خطأ في التخزين"}",
           Toast.LENGTH_LONG,
         ).show()
       }
@@ -191,14 +473,14 @@ class NativePdfReaderActivity : Activity() {
 
   private fun finishAfterJournalWrites() {
     val docId = intent.getStringExtra(EXTRA_DOC_ID).orEmpty()
-    val pendingIds = synchronized(pendingJournalLock) { pendingJournalStrokes.keys.toList() }
+    val pendingIds = synchronized(pendingJournalLock) { pendingJournalOperations.keys.toList() }
     runCatching {
       journalWorker.submit {
-        pendingIds.forEach { strokeId -> persistPendingStroke(docId, strokeId) }
+        pendingIds.forEach { operationId -> persistPendingOperation(docId, operationId) }
       }.get()
     }
-    if (synchronized(pendingJournalLock) { pendingJournalStrokes.isNotEmpty() }) {
-      Toast.makeText(this, "لم يكتمل حفظ الكتابة؛ حرّر مساحة التخزين ثم جرّب الرجوع.", Toast.LENGTH_LONG).show()
+    if (synchronized(pendingJournalLock) { pendingJournalOperations.isNotEmpty() }) {
+      Toast.makeText(this, "لم يكتمل حفظ التعديلات؛ حرّر مساحة التخزين ثم جرّب الرجوع.", Toast.LENGTH_LONG).show()
       return
     }
     finish()
@@ -229,5 +511,7 @@ class NativePdfReaderActivity : Activity() {
     const val EXTRA_PEN_STYLE_JSON = "native_pdf_pen_style_json"
     const val EXTRA_ANNOTATIONS_PATH = "native_pdf_annotations_path"
     private const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
+    private const val MAX_NATIVE_IMAGE_BYTES = 5 * 1024 * 1024
+    private const val REQUEST_IMAGE = 9214
   }
 }

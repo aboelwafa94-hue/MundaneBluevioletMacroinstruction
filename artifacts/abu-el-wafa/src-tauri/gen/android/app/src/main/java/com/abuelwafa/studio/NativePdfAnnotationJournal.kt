@@ -37,9 +37,6 @@ internal object NativePdfAnnotationJournal {
     if (annotation != null) require(annotation.optString("type") in ALLOWED_ANNOTATION_TYPES) {
       "Annotation type is not supported by the native reader."
     }
-    require(annotation.optString("type") == "pen" || annotation.optString("type") == "highlight") {
-      "Only supported native annotation records can be returned."
-    }
     val row = JSONObject()
       .put("id", operationId)
       .put("docId", docId)

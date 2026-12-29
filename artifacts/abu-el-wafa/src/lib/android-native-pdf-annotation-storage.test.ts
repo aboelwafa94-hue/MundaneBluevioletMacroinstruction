@@ -73,3 +73,56 @@ test('native pen deltas merge into the existing page record without replacing ol
   assert.deepEqual(persisted[1], savedText, 'non-pen objects remain untouched');
   assert.equal(await (await db.getBlob(docId))?.text(), 'unchanged source PDF');
 });
+
+test('native edit and erase operations are idempotent and restore hidden handwriting sources', async () => {
+  const db = await import('./db');
+  const docId = 'native-annotation-edits';
+  await db.createDoc({
+    id: docId,
+    kind: 'pdf',
+    title: 'Native annotation edit test',
+    createdAt: 1,
+    updatedAt: 1,
+    openedAt: 1,
+    favorite: false,
+    folderId: null,
+    pageCount: 1,
+    size: 8,
+    thumbnail: null,
+    lastPage: 1,
+  }, new Blob(['same PDF source']));
+  const pageKey = db.annKey(docId, 'page', 1);
+  const sourceInk = { id: 'source-ink', type: 'pen', color: '#111111', width: 2, points: [1, 2, 3, 4], hidden: true };
+  const text = {
+    id: 'converted-text',
+    type: 'text',
+    color: '#222222',
+    size: 16,
+    x: 10,
+    y: 12,
+    width: 80,
+    text: 'قديم',
+    handwritingSourceIds: ['source-ink'],
+    customMetadata: { preserve: true },
+  };
+  await db.saveAnnotationBatch(docId, [[pageKey, [sourceInk as unknown as AnnObj, text as unknown as AnnObj]]]);
+
+  const revisedText = { ...text, text: 'بعد التعديل', x: 20 };
+  const edits = [
+    { key: pageKey, operations: [{ operationId: 'move-text', kind: 'upsert' as const, objectId: text.id, object: revisedText as unknown as AnnObj }] },
+  ];
+  await db.applyNativeAnnotationOperations(docId, edits);
+  await db.applyNativeAnnotationOperations(docId, edits);
+  let persisted = await db.getAnnotations(pageKey);
+  assert.equal(persisted.length, 2);
+  assert.deepEqual(persisted[1], revisedText, 'editing preserves annotation fields that the native reader does not interpret');
+
+  const eraseText = [
+    { key: pageKey, operations: [{ operationId: 'erase-text', kind: 'delete' as const, objectId: text.id }] },
+  ];
+  await db.applyNativeAnnotationOperations(docId, eraseText);
+  await db.applyNativeAnnotationOperations(docId, eraseText);
+  persisted = await db.getAnnotations(pageKey);
+  assert.deepEqual(persisted, [{ ...sourceInk, hidden: false }], 'deleting converted text restores its original saved handwriting');
+  assert.equal(await (await db.getBlob(docId))?.text(), 'same PDF source');
+});

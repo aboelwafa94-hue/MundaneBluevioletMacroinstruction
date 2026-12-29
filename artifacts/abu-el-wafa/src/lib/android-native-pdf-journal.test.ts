@@ -107,3 +107,77 @@ test('native journal stays pending until IndexedDB merge succeeds and retries wi
     else Reflect.deleteProperty(globalThis, 'navigator');
   }
 });
+
+test('native edit and delete journal records update the standard reader atomically', async () => {
+  const db = await import('./db');
+  const { syncAndroidNativePdfAnnotationJournal } = await import('./android-native-pdf');
+  const docId = 'native-edit-journal';
+  await db.createDoc({
+    id: docId,
+    kind: 'pdf',
+    title: 'Native edit journal test',
+    createdAt: 1,
+    updatedAt: 1,
+    openedAt: 1,
+    favorite: false,
+    folderId: null,
+    pageCount: 1,
+    size: 8,
+    thumbnail: null,
+    lastPage: 1,
+  }, new Blob(['unchanged']));
+  const sourceInk = { id: 'source', type: 'pen', color: '#111111', width: 2, points: [1, 1, 2, 2], hidden: true };
+  const oldText = {
+    id: 'text',
+    type: 'text',
+    color: '#111111',
+    size: 16,
+    x: 1,
+    y: 2,
+    width: 40,
+    text: 'old',
+    handwritingSourceIds: ['source'],
+    keep: 'metadata',
+  };
+  const key = db.annKey(docId, 'page', 1);
+  await db.saveAnnotationBatch(docId, [[key, [sourceInk as never, oldText as never]]]);
+  const movedText = { ...oldText, x: 24, text: 'new' };
+  const pending = [
+    { id: 'upsert-op-1', docId, page: 1, operation: 'upsert', objectId: 'text', object: movedText },
+    { id: 'delete-op-1', docId, page: 1, operation: 'delete', objectId: 'text' },
+  ];
+  let acknowledged: string[] = [];
+  const bridge = {
+    beginTransfer() { return ''; },
+    appendTransferChunk() { return false; },
+    beginAnnotationSnapshot() { return false; },
+    appendAnnotationSnapshotChunk() { return false; },
+    finishAnnotationSnapshot() { return false; },
+    finishTransfer() { return ''; },
+    cancelTransfer() {},
+    getPendingAnnotationJournal() { return JSON.stringify(pending); },
+    acknowledgeAnnotationJournal(idsJson: string) {
+      acknowledged = JSON.parse(idsJson) as string[];
+      return true;
+    },
+  } satisfies AndroidNativePdfBridge;
+  const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const target = new EventTarget() as EventTarget & { AewNativePdfReader?: AndroidNativePdfBridge };
+  target.AewNativePdfReader = bridge;
+  Object.defineProperty(target, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+  Object.defineProperty(target, 'dispatchEvent', { configurable: true, value: () => true });
+  Object.defineProperty(globalThis, 'window', { value: target, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Android' }, configurable: true, writable: true });
+  try {
+    assert.equal(await syncAndroidNativePdfAnnotationJournal(), 2);
+    assert.deepEqual(acknowledged, ['upsert-op-1', 'delete-op-1']);
+    assert.deepEqual(await db.getAnnotations(key), [{ ...sourceInk, hidden: false }]);
+    assert.equal(await (await db.getBlob(docId))?.text(), 'unchanged');
+  } finally {
+    if (originalWindowDescriptor) Object.defineProperty(globalThis, 'window', originalWindowDescriptor);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (originalNavigatorDescriptor) Object.defineProperty(globalThis, 'navigator', originalNavigatorDescriptor);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});

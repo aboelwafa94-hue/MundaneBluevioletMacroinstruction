@@ -9,6 +9,10 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.DashPathEffect
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.atan2
@@ -16,6 +20,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** Read-only renderer for persisted annotation objects, preserving the canonical JSON objects. */
@@ -28,7 +33,7 @@ internal class NativePdfAnnotationRenderer(
     strokeJoin = Paint.Join.ROUND
   }
   private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-  private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT }
+  private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT }
 
   fun draw(canvas: Canvas, objects: List<JSONObject>) {
     objects.forEach { annotation ->
@@ -168,6 +173,22 @@ internal class NativePdfAnnotationRenderer(
       canvas.drawPath(path, fillPaint)
     }
     canvas.drawPath(path, strokePaint)
+    if ((annotation.optBoolean("arrowHead", false) || annotation.optBoolean("chevronHead", false)) && points.length() >= 4) {
+      val lastBreak = intSet(annotation.optJSONArray("breaks")).maxOrNull() ?: 0
+      val lastIndex = points.length() / 2 - 1
+      if (lastIndex > lastBreak) {
+        drawArrowHead(
+          canvas,
+          points.optDouble((lastIndex - 1) * 2).toFloat(),
+          points.optDouble((lastIndex - 1) * 2 + 1).toFloat(),
+          points.optDouble(lastIndex * 2).toFloat(),
+          points.optDouble(lastIndex * 2 + 1).toFloat(),
+          width,
+          color,
+          alpha,
+        )
+      }
+    }
   }
 
   private fun drawAngle(canvas: Canvas, annotation: JSONObject) {
@@ -227,12 +248,9 @@ internal class NativePdfAnnotationRenderer(
     textPaint.textSize = annotation.optDouble("size", 16.0).toFloat().coerceAtLeast(1f)
     textPaint.typeface = if (annotation.optString("fontWeight").contains("bold", true)) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
     val x = annotation.optDouble("x", 0.0).toFloat()
-    var y = annotation.optDouble("y", 0.0).toFloat()
-    val lines = text.split('\n')
-    for (line in lines) {
-      y += textPaint.textSize
-      canvas.drawText(line, x, y, textPaint)
-    }
+    val y = annotation.optDouble("y", 0.0).toFloat()
+    val width = annotation.optDouble("width", 480.0).toFloat().coerceAtLeast(textPaint.textSize)
+    drawTextBlock(canvas, text, x, y, width)
   }
 
   private fun drawImage(canvas: Canvas, annotation: JSONObject) {
@@ -279,15 +297,28 @@ internal class NativePdfAnnotationRenderer(
     textPaint.color = Color.BLACK
     textPaint.textSize = 12f
     textPaint.typeface = Typeface.DEFAULT
-    canvas.drawText(annotation.optString("question"), x + 6f, y + 18f, textPaint)
+    drawTextBlock(canvas, annotation.optString("question"), x + 6f, y + 4f, width - 12f)
     val options = annotation.optJSONArray("options") ?: JSONArray()
     val selected = annotation.optInt("selectedIndex", -1)
     for (index in 0 until min(options.length(), 6)) {
-      val optionY = y + 36f + index * 15f
+      val optionY = y + 36f + index * 18f
       val prefix = if (annotation.optBoolean("revealed", false) && index == annotation.optInt("correctIndex", -2)) "✓ " else "${'A' + index}. "
       textPaint.color = if (index == selected) color else Color.DKGRAY
-      canvas.drawText(prefix + options.optString(index), x + 6f, optionY, textPaint)
+      drawTextBlock(canvas, prefix + options.optString(index), x + 6f, optionY - 12f, width - 12f)
     }
+  }
+
+  private fun drawTextBlock(canvas: Canvas, text: String, x: Float, y: Float, width: Float) {
+    if (text.isEmpty()) return
+    val layout = StaticLayout.Builder.obtain(text, 0, text.length, textPaint, max(1, width.roundToInt()))
+      .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+      .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL)
+      .setIncludePad(false)
+      .build()
+    canvas.save()
+    canvas.translate(x, y)
+    layout.draw(canvas)
+    canvas.restore()
   }
 
   private fun drawArrowHead(canvas: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, width: Float, color: Int, alpha: Int) {
