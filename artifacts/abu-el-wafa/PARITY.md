@@ -93,11 +93,11 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Split orientation, divider, and pane focus | Adjustable React split panes | React controls remain; viewport bounds are updated from the pane | `ناقصة` | Divider motion and focus/z-order require device tests |
 | Split scroll/zoom synchronization | React optional sync | Settled native page anchors route to the other native pane when Sync is enabled; zoom lock remains routed | `ناقصة` | Scroll matching is page-anchor based, not per-frame; split-device validation is missing |
 | Floating PDF windows, drag, resize, pin, opacity | React floating-window state | Viewport bounds and stack order update with floating-window layout changes | `ناقصة` | Pinning, opacity, drag tracking, and native z-order require device tests |
-| Workspace file drawer and drag-to-pane | React drawer and drop targets | Not present | `ناقصة` | No native workspace drawer |
-| Workspace snapshots and restore | Local snapshot flow | Not accessible while native activity is foreground | `ناقصة` | Restore path not exercised |
+| Workspace file drawer and drag-to-pane | React drawer and drop targets | React drawer remains in the mounted shell; native viewport bounds track the active PDF pane | `ناقصة` | Verify drawer z-order, drop targets, and native viewport reattachment on device |
+| Workspace snapshots and restore | Local snapshot flow | React snapshot actions remain in the mounted shell; native journal merge before restore is not device-verified | `ناقصة` | Test restore while native edits are pending |
 | Library search, folders, favorites, sorting, and recent files | React library and IndexedDB | Remains in the mounted WebView workspace | `ناقصة` | In-workspace switching has not been tested on device |
-| Import PDFs, PPTX, images, and notes | React library import paths | PDF snapshot transfer only | `ناقصة` | Native activity cannot navigate to import flows |
-| Trash, restore, backup, and local sync | React/Tauri local workflows | Not present in native activity | `ناقصة` | Must remain available through the reused React shell |
+| Import PDFs, PPTX, images, and notes | React library import paths | Existing React import actions remain available; selected PDFs can attach to native viewports | `ناقصة` | Verify all imports and switching away from an open native PDF on device |
+| Trash, restore, backup, and local sync | React/Tauri local workflows | Existing React/Tauri workflows remain in the mounted workspace shell | `ناقصة` | Verify native edits merge before document restore, backup, and local sync |
 | PPTX and note documents | React workspace renderers | Not supported by the native PDF renderer | `ناقصة` | These remain React-rendered; Android regression still needs a device check |
 
 ### Annotation model and tools
@@ -117,7 +117,7 @@ device.
 | Selection, lasso, and multi-select | Multi-object selection and lasso | Stylus lasso and taps honor persisted `groupId`, draw per-object outlines, move the selected set, and send all IDs to the matching React pane | `ناقصة` | Lasso/group hit testing, group-drag undo behavior, shared toolbar actions, and device interaction remain unverified |
 | Resize, rotate, and edit handles | Shape, image, curve, and geometry handles | Image rotation grip; corner resize for lines, arrows, rectangles, ellipses, triangles, polylines, angles, curves, solution covers, unrotated images, and exam questions; text width only | `ناقصة` | Native geometric scaling compiles; 3D crystal objects are excluded, and handle feel/visual results still need device testing |
 | Copy, cut, paste, duplicate, grouping, and layer order | Selection actions and annotation layer model | Native group-aware selection reaches React state and can feed shared clipboard, duplicate, and grouping controls | `ناقصة` | Shared actions need device validation; native group move uses separate per-object undo records; layer order remains |
-| Hide/restore objects and scientific diagram layers | React annotation/diagram editor | Hidden annotations are not drawn; layer controls absent | `ناقصة` | No hide/restore controls |
+| Hide/restore objects and scientific diagram layers | React annotation/diagram editor | The mounted React layer controls update canonical `hidden` and `diagramLayer` fields; native rendering omits hidden objects | `ناقصة` | Source paths exist, but native selection, layer controls, and visual sync need device testing |
 | Stroke/area/object eraser and partial erasure | Geometry-aware erase modes, highlighter-only filtering, pressure, sensitivity, and partial stroke edits | Stroke mode uses sampled path hits; area mode splits pen/highlighter strokes and preserves width, nib rotation, tilt, and breaks; object mode removes intersecting objects; highlighter-only, eraser pressure, and sweep sensitivity settings synchronize | `ناقصة` | Shape-to-stroke area erase and device gesture/pressure validation remain |
 | 2D shapes, lines, arrows, polygons, and curves | Complete shape catalog and style settings | Native shape factory applies the active shape color, width, fill, dash, stroke opacity, and overall opacity | `ناقصة` | Shape editing handles and all shape variants remain unverified |
 | Angles and measured labels | Geometry handles, measurement labels, right-angle display | Native rays, degree label, arc for non-right angles, and square marker for right angles | `ناقصة` | Kotlin compilation and React geometry reference tests pass; visual parity, opacity, and angle edge cases need device testing |
@@ -137,14 +137,14 @@ device.
 
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
-| Switch between PDF and board layers | Per-document page/board layer state | Native viewport hides while React board is active | `ناقصة` | Board visibility and input routing require device tests |
-| Multi-page whiteboard creation, reorder, and delete | Whiteboard page manager | Not present | `ناقصة` | No native board pages |
-| Paper size, orientation, templates, split guides, and backgrounds | Whiteboard settings and persisted page appearance | Not present | `ناقصة` | No native board display settings |
-| Draw and annotate on board pages | Shared React annotation layer | Not present | `ناقصة` | Must stay interactive in React when native PDF is visible |
-| Whiteboard images, source-page references, and photo/template libraries | React local asset and reference flows | Not present | `ناقصة` | Not available in native activity |
-| Mini whiteboard and resize/scroll gestures | React mini-board extension | Not present | `ناقصة` | No native mini-board equivalent |
-| Whiteboard PDF/image export | React export dialogs and rendering | Not present | `ناقصة` | No native export workflow |
-| Shared board across split/compare panes | React shared workspace state | No split panes | `ناقصة` | No multi-pane board behavior |
+| Switch between PDF and board layers | Per-document page/board layer state | React continues rendering the board; the native PDF viewport is hidden when the board is active | `ناقصة` | Board visibility, touch ownership, and returning to the same PDF anchor need device tests |
+| Multi-page whiteboard creation, reorder, and delete | Whiteboard page manager | Existing React manager remains in the mounted WebView | `ناقصة` | Native overlay bounds and page-state continuity need device tests |
+| Paper size, orientation, templates, split guides, and backgrounds | Whiteboard settings and persisted page appearance | Existing React settings remain; board content stays Web-rendered | `ناقصة` | Orientation, guide visibility, and overlay bounds need device tests |
+| Draw and annotate on board pages | Shared React annotation layer | Existing React drawing layer remains active instead of native PDF input | `ناقصة` | Verify native viewport is hidden and React pen/touch gestures remain interactive |
+| Whiteboard images, source-page references, and photo/template libraries | React local asset and reference flows | Existing React local flows remain available in the workspace shell | `ناقصة` | Asset insertion and reference links need device testing while native PDF panes are open |
+| Mini whiteboard and resize/scroll gestures | React mini-board extension | Existing React mini-board remains the renderer and gesture owner | `ناقصة` | Verify its hit targets and scrolling are not blocked by native overlay bounds |
+| Whiteboard PDF/image export | React export dialogs and rendering | Existing React export workflow remains in the mounted shell | `ناقصة` | Verify export keeps annotations and does not export native viewport artifacts |
+| Shared board across split/compare panes | React shared workspace state | React owns shared board state; native views attach only to PDF panes | `ناقصة` | Split transitions and shared-board synchronization need device testing |
 
 ## Verification ledger
 
