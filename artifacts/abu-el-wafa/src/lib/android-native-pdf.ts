@@ -32,6 +32,48 @@ export type AndroidNativePdfBridge = {
   cancelTransfer(transferId: string): void;
   getPendingAnnotationJournal(): string;
   acknowledgeAnnotationJournal(idsJson: string): boolean;
+  finishWorkspaceTransfer?(
+    transferId: string,
+    viewportId: string,
+    zIndex: number,
+    leftCssPx: number,
+    topCssPx: number,
+    widthCssPx: number,
+    heightCssPx: number,
+    devicePixelRatio: number,
+  ): string;
+  updateWorkspaceBounds?(
+    viewportId: string,
+    zIndex: number,
+    leftCssPx: number,
+    topCssPx: number,
+    widthCssPx: number,
+    heightCssPx: number,
+    devicePixelRatio: number,
+    visible: boolean,
+  ): boolean;
+  setWorkspaceTool?(
+    viewportId: string,
+    tool: string,
+    color: string,
+    width: number,
+    brush: string,
+    eraserMode: string,
+  ): boolean;
+  goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
+  zoomWorkspace?(viewportId: string, factor: number): boolean;
+  undoWorkspace?(viewportId: string): boolean;
+  redoWorkspace?(viewportId: string): boolean;
+  closeWorkspaceViewport?(viewportId: string): void;
+};
+
+export type AndroidNativePdfViewportBounds = {
+  zIndex: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  devicePixelRatio: number;
 };
 
 type WindowWithNativePdfBridge = Window & {
@@ -75,14 +117,76 @@ export async function openAndroidNativePdfPreview(input: {
   pageNumber: number;
   docId: string;
   penStyle: NativePdfPenStyle;
+  viewportId?: string;
+  viewportBounds?: AndroidNativePdfViewportBounds;
 }): Promise<void> {
   const bridge = androidNativePdfBridge();
   if (!bridge) throw new Error('العارض الأصلي التجريبي غير متاح في هذا الإصدار.');
   installAndroidNativePdfAnnotationJournalSync();
+  await syncAndroidNativePdfAnnotationJournal();
   return streamAndroidNativePdf({
     ...input,
     annotationPages: readPdfAnnotationPages(input.docId),
   }, bridge);
+}
+
+export function updateAndroidNativePdfViewport(
+  viewportId: string,
+  bounds: AndroidNativePdfViewportBounds,
+  visible: boolean,
+): boolean {
+  const bridge = androidNativePdfBridge();
+  if (!bridge?.updateWorkspaceBounds) return false;
+  return bridge.updateWorkspaceBounds(
+    viewportId,
+    bounds.zIndex,
+    bounds.left,
+    bounds.top,
+    bounds.width,
+    bounds.height,
+    bounds.devicePixelRatio,
+    visible,
+  );
+}
+
+export function setAndroidNativePdfViewportTool(input: {
+  viewportId: string;
+  tool: string;
+  color: string;
+  width: number;
+  brush: string;
+  eraserMode: string;
+}): boolean {
+  const bridge = androidNativePdfBridge();
+  if (!bridge?.setWorkspaceTool) return false;
+  return bridge.setWorkspaceTool(
+    input.viewportId,
+    input.tool,
+    input.color,
+    input.width,
+    input.brush,
+    input.eraserMode,
+  );
+}
+
+export function goToAndroidNativePdfViewportPage(viewportId: string, pageNumber: number): boolean {
+  return androidNativePdfBridge()?.goToWorkspacePage?.(viewportId, pageNumber) ?? false;
+}
+
+export function zoomAndroidNativePdfViewport(viewportId: string, factor: number): boolean {
+  return androidNativePdfBridge()?.zoomWorkspace?.(viewportId, factor) ?? false;
+}
+
+export function undoAndroidNativePdfViewport(viewportId: string): boolean {
+  return androidNativePdfBridge()?.undoWorkspace?.(viewportId) ?? false;
+}
+
+export function redoAndroidNativePdfViewport(viewportId: string): boolean {
+  return androidNativePdfBridge()?.redoWorkspace?.(viewportId) ?? false;
+}
+
+export function closeAndroidNativePdfViewport(viewportId: string): void {
+  androidNativePdfBridge()?.closeWorkspaceViewport?.(viewportId);
 }
 
 type AnnotationPageSnapshot = { pageNumber: number; objects: AnnObj[] };
@@ -92,6 +196,8 @@ type StreamInput = {
   pageNumber: number;
   docId?: string;
   penStyle?: NativePdfPenStyle;
+  viewportId?: string;
+  viewportBounds?: AndroidNativePdfViewportBounds;
   annotationPages?: AsyncIterable<AnnotationPageSnapshot>;
 };
 
@@ -157,7 +263,25 @@ export async function streamAndroidNativePdf(
       }
     }
 
-    const result = bridge.finishTransfer(transferId);
+    let result: string;
+    if (input.viewportId) {
+      const bounds = input.viewportBounds;
+      if (!bounds || !bridge.finishWorkspaceTransfer) {
+        throw new Error('العارض الأصلي داخل مساحة العمل غير متاح في هذا الإصدار.');
+      }
+      result = bridge.finishWorkspaceTransfer(
+        transferId,
+        input.viewportId,
+        bounds.zIndex,
+        bounds.left,
+        bounds.top,
+        bounds.width,
+        bounds.height,
+        bounds.devicePixelRatio,
+      );
+    } else {
+      result = bridge.finishTransfer(transferId);
+    }
     if (result !== 'OK') {
       throw new Error(result.startsWith('ERROR:') ? result.slice('ERROR:'.length) : 'تعذر فتح PDF في العارض الأصلي.');
     }

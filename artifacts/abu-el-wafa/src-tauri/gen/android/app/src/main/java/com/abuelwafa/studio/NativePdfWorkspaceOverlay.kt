@@ -30,6 +30,7 @@ internal class NativePdfWorkspaceOverlay(
     val docId: String,
     val pdfFile: File,
     val view: NativePdfReaderView,
+    var zIndex: Int,
   )
 
   private val viewports = linkedMapOf<String, Viewport>()
@@ -53,6 +54,7 @@ internal class NativePdfWorkspaceOverlay(
     annotationsPath: String?,
     pageNumber: Int,
     penStyleJson: String,
+    zIndex: Int,
     leftCssPx: Float,
     topCssPx: Float,
     widthCssPx: Float,
@@ -66,7 +68,8 @@ internal class NativePdfWorkspaceOverlay(
     val previous = viewports[viewportId]
     if (previous?.docId == docId && previous.pdfFile.absolutePath == pdfFile.absolutePath) {
       File(annotationsPath.orEmpty()).delete()
-      return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true)
+      previous.zIndex = zIndex
+      return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true, zIndex)
     }
     previous?.let(::removeViewport)
 
@@ -122,13 +125,13 @@ internal class NativePdfWorkspaceOverlay(
     reader.setActiveBrush(safeStyle.optString("brush", "pen"))
     reader.setActiveTool(safeStyle.optString("tool", "pen"))
 
-    val viewport = Viewport(viewportId, docId, pdfFile, reader)
+    val viewport = Viewport(viewportId, docId, pdfFile, reader, zIndex)
     viewports[viewportId] = viewport
     addView(
       reader,
       LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT),
     )
-    return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true)
+    return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true, zIndex)
   }
 
   fun updateBounds(
@@ -139,8 +142,10 @@ internal class NativePdfWorkspaceOverlay(
     heightCssPx: Float,
     devicePixelRatio: Float,
     visible: Boolean,
+    zIndex: Int,
   ): Boolean {
     val viewport = viewports[viewportId] ?: return false
+    viewport.zIndex = zIndex
     if (!visible || widthCssPx <= 0f || heightCssPx <= 0f) {
       viewport.view.visibility = View.GONE
       return true
@@ -167,7 +172,7 @@ internal class NativePdfWorkspaceOverlay(
     params.topMargin = top
     viewport.view.layoutParams = params
     viewport.view.visibility = View.VISIBLE
-    viewport.view.bringToFront()
+    reorderViewports()
     return true
   }
 
@@ -202,6 +207,10 @@ internal class NativePdfWorkspaceOverlay(
     return true
   }
 
+  fun undo(viewportId: String): Boolean = viewports[viewportId]?.view?.undoLastEdit() ?: false
+
+  fun redo(viewportId: String): Boolean = viewports[viewportId]?.view?.redoLastEdit() ?: false
+
   fun closeViewport(viewportId: String) {
     viewports.remove(viewportId)?.let(::removeViewport)
   }
@@ -218,6 +227,12 @@ internal class NativePdfWorkspaceOverlay(
     removeView(viewport.view)
     viewport.view.release()
     viewport.pdfFile.delete()
+  }
+
+  private fun reorderViewports() {
+    viewports.values.sortedBy { it.zIndex }.forEach { viewport ->
+      if (viewport.view.visibility == View.VISIBLE) viewport.view.bringToFront()
+    }
   }
 
   private fun readAnnotationSnapshot(path: String?): Map<Int, List<JSONObject>> {

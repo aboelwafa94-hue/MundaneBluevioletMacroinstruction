@@ -10,6 +10,16 @@ function fakeBridge(acceptChunks = true) {
   const chunks: string[] = [];
   const annotationChunks: string[] = [];
   const cancelled: string[] = [];
+  const workspaceFinishes: Array<{
+    transferId: string;
+    viewportId: string;
+    zIndex: number;
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+    devicePixelRatio: number;
+  }> = [];
   const calls: Array<{ fileName: string; pageNumber: number; byteCount: number; docId: string; penStyleJson: string }> = [];
   let annotationSnapshotStarted = false;
   const bridge: AndroidNativePdfBridge = {
@@ -34,13 +44,25 @@ function fakeBridge(acceptChunks = true) {
       assert.equal(id, 'transfer-1');
       return 'OK';
     },
+    finishWorkspaceTransfer(id, viewportId, zIndex, left, top, width, height, devicePixelRatio) {
+      workspaceFinishes.push({ transferId: id, viewportId, zIndex, left, top, width, height, devicePixelRatio });
+      return 'OK';
+    },
     cancelTransfer(id) {
       cancelled.push(id);
     },
     getPendingAnnotationJournal() { return '[]'; },
     acknowledgeAnnotationJournal() { return true; },
   };
-  return { bridge, chunks, annotationChunks, cancelled, calls, get annotationSnapshotStarted() { return annotationSnapshotStarted; } };
+  return {
+    bridge,
+    chunks,
+    annotationChunks,
+    cancelled,
+    calls,
+    workspaceFinishes,
+    get annotationSnapshotStarted() { return annotationSnapshotStarted; },
+  };
 }
 
 test('streams PDF in bounded chunks and preserves every source byte', async () => {
@@ -119,4 +141,28 @@ test('streams annotation snapshots separately in bounded UTF-8 chunks', async ()
   assert.equal(new TextDecoder().decode(jsonLines), `${JSON.stringify({ page: 2, objects: [legacyObject] })}\n`);
   assert.equal(state.calls[0]?.docId, 'doc-native');
   assert.equal(state.calls[0]?.penStyleJson, JSON.stringify(penStyle));
+});
+
+test('finishes an Android PDF transfer as an in-workspace viewport when bounds are supplied', async () => {
+  const state = fakeBridge();
+  await streamAndroidNativePdf({
+    blob: new Blob([new Uint8Array([37, 80, 68, 70, 45, 49])], { type: 'application/pdf' }),
+    fileName: 'split-pane.pdf',
+    pageNumber: 7,
+    docId: 'doc-split',
+    viewportId: 'secondary-doc-split',
+    viewportBounds: { zIndex: 3, left: 12, top: 48, width: 612, height: 740, devicePixelRatio: 2 },
+  }, state.bridge);
+
+  assert.deepEqual(state.workspaceFinishes, [{
+    transferId: 'transfer-1',
+    viewportId: 'secondary-doc-split',
+    zIndex: 3,
+    left: 12,
+    top: 48,
+    width: 612,
+    height: 740,
+    devicePixelRatio: 2,
+  }]);
+  assert.equal(state.cancelled.length, 0);
 });

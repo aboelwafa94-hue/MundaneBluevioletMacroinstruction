@@ -104,6 +104,7 @@ open class MainActivity : TauriActivity() {
     annotationsPath: String?,
     pageNumber: Int,
     penStyleJson: String,
+    zIndex: Int,
     leftCssPx: Float,
     topCssPx: Float,
     widthCssPx: Float,
@@ -116,6 +117,7 @@ open class MainActivity : TauriActivity() {
     annotationsPath,
     pageNumber,
     penStyleJson,
+    zIndex,
     leftCssPx,
     topCssPx,
     widthCssPx,
@@ -131,6 +133,7 @@ open class MainActivity : TauriActivity() {
     heightCssPx: Float,
     devicePixelRatio: Float,
     visible: Boolean,
+    zIndex: Int,
   ): Boolean = nativePdfWorkspaceOverlay?.updateBounds(
     viewportId,
     leftCssPx,
@@ -139,6 +142,7 @@ open class MainActivity : TauriActivity() {
     heightCssPx,
     devicePixelRatio,
     visible,
+    zIndex,
   ) ?: false
 
   internal fun setNativePdfWorkspaceTool(
@@ -155,6 +159,12 @@ open class MainActivity : TauriActivity() {
 
   internal fun zoomNativePdfWorkspace(viewportId: String, factor: Float): Boolean =
     nativePdfWorkspaceOverlay?.zoom(viewportId, factor) ?: false
+
+  internal fun undoNativePdfWorkspace(viewportId: String): Boolean =
+    nativePdfWorkspaceOverlay?.undo(viewportId) ?: false
+
+  internal fun redoNativePdfWorkspace(viewportId: String): Boolean =
+    nativePdfWorkspaceOverlay?.redo(viewportId) ?: false
 
   internal fun closeNativePdfWorkspaceViewport(viewportId: String) {
     nativePdfWorkspaceOverlay?.closeViewport(viewportId)

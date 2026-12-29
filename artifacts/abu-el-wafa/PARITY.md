@@ -3,7 +3,8 @@
 ## Audit scope and status rules
 
 This inventory compares the current React workspace/PDF reader with the isolated
-Android `NativePdfReaderActivity` and `NativePdfReaderView`.
+Android `NativePdfReaderActivity`, embedded `NativePdfWorkspaceOverlay`, and
+`NativePdfReaderView`.
 
 | Status | Meaning |
 | --- | --- |
@@ -28,12 +29,13 @@ document bytes and annotation snapshots when opening a pane; send discrete
 commands and completed annotation journal records; do not send every scroll
 frame or pen sample through JavaScript.
 
-The current implementation does **not** do this: `NativePdfTransferBridge`
-copies one PDF and starts a separate `NativePdfReaderActivity`, whose own
-toolbar and single `NativePdfReaderView` replace the visible workspace until
-the user returns. `MainActivity` already locates the WebView and installs a
-JavaScript bridge, but there is no native PDF viewport host or pane lifecycle
-API.
+The embedded-host batches add `NativePdfWorkspaceOverlay` above the existing
+WebView and give each React PDF pane a stable viewport key. The Web shell stays
+mounted; the native view receives the local PDF and initial annotation
+snapshot, then receives discrete bounds, z-order, tool, page, and zoom commands.
+The isolated `NativePdfReaderActivity` remains available as a fallback path.
+This is source- and compile-verified only; it has not been exercised on Android
+hardware.
 
 ### Prototype risks to measure
 
@@ -41,22 +43,22 @@ API.
   fullscreen controls, system insets, or screen orientation change.
 - Z-order and Android touch dispatch must keep React controls clickable while
   the native viewport owns page gestures; pen writing and finger scrolling must
-  not compete with WebView pointer handlers.
+  not compete with WebView pointer handlers. Floating-window order is passed to
+  the overlay but remains unverified on hardware.
 - A native viewport can scroll and render independently, but React page labels,
   saved view anchors, fit settings, rotation, and synchronized split-pane
   controls need a well-defined low-frequency state contract.
 - Multiple panes multiply PDF descriptors, render workers, page caches, and
   annotation image caches; memory limits must hold on the target tablet.
 - Annotation snapshots and journal updates must remain atomic and canonical in
-  IndexedDB. Switching reader paths must not lose edits or create duplicate
-  records.
+  IndexedDB. Pending native journal records must merge before a later viewport
+  snapshot; switching reader paths must not lose edits or create duplicates.
 - Whiteboard mode must remove or cover PDF overlays without obscuring React
   ink, menus, or floating tools.
 
-The first implementation batch should prototype a single native viewport in the
-Tauri WebView window, measure geometry and input behavior on a physical Android
-device, then decide whether to extend it to multiple panes. Until that device
-check exists, the architecture remains `ناقصة`.
+The next implementation batches must test the embedded viewport on a physical
+Android device, then address reader state, layer ordering, and missing React
+tools. Until those checks pass, the architecture remains `ناقصة`.
 
 ## Feature inventory
 
@@ -64,15 +66,15 @@ check exists, the architecture remains `ناقصة`.
 
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
-| Open a local library PDF | Opens document by library ID | Streams one PDF blob to a temporary file | `ناقصة` | `android-native-pdf.ts`, `NativePdfTransferBridge.kt`; no device test |
+| Open a local library PDF | Opens document by library ID | Streams the PDF and attaches a native view over its workspace pane | `ناقصة` | Embedded host compiles; no device test |
 | Open a PDF shared from Android | Imports incoming URI into the local library | No native-activity share flow of its own | `ناقصة` | `library.tsx`; Android intent import remains in React |
 | Display every PDF page | PDF.js page slots, lazy raster rendering | `PdfRenderer` worker and visible-page bitmap cache | `ناقصة` | `NativePdfReaderView.kt`; Android device rendering not checked |
 | Continuous page scrolling | React scroll container, cached preview/full-quality scheduling | One native view scrolls a vertical page stack | `ناقصة` | Native view uses `OverScroller`; page geometry parity not checked |
 | Finger drag and fling | Existing Android PDF touch route | Native touch handler scrolls and flings | `ناقصة` | No target-tablet touch/velocity test |
 | Pinch zoom and zoom buttons | React zoom state, fit controls, pinch anchoring | Native pinch detector and toolbar buttons | `ناقصة` | Native implementation exists; no zoom-anchor comparison |
-| Page label and previous/next | Workspace page state and controls | Native activity label and previous/next buttons | `ناقصة` | Native code only; not checked against saved React view state |
+| Page label and previous/next | Workspace page state and controls | React page controls target the native viewport; native page changes update React page state | `ناقصة` | Source path added; no device test or saved-state comparison |
 | Page-number jump and scrubber | Page input and scrubber | Not present in isolated native toolbar | `ناقصة` | No native equivalent |
-| Fit width/page and custom fit modes | Per-document page settings | Native base scale only | `ناقصة` | Fit modes do not share React page settings |
+| Fit width/page and custom fit modes | Per-document page settings | Native base scale only; fit controls are not synchronized | `ناقصة` | Fit modes do not share React page settings |
 | Per-page rotation and mixed page geometry | Page settings and page-flow geometry | Native page dimensions are read from the PDF; app rotation settings are not integrated | `ناقصة` | Must verify rotated and mixed-size documents |
 | Book/flip reading mode | PDF book mode and turn gestures | Not present in native activity | `ناقصة` | No native book layout/gesture path |
 | Text selection, copy, search, and OCR | PDF text layer, selection UI, OCR tools | Not present in native activity | `ناقصة` | Requires React tools to remain available or explicit native integration |
@@ -85,15 +87,15 @@ check exists, the architecture remains `ناقصة`.
 
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
-| Multiple open-document tabs | `openIds` and workspace tab bar | One document per native activity | `ناقصة` | Native activity does not share the React tab bar |
-| Switch/close tabs while preserving each view | Pane view state and tab actions | Activity must be closed to return to WebView | `ناقصة` | No native per-document session registry |
-| Single, split, and compare layouts | React workspace modes | One fullscreen PDF surface | `ناقصة` | No native multi-pane support |
-| Split orientation, divider, and pane focus | Adjustable React split panes | Not present | `ناقصة` | No native pane model |
+| Multiple open-document tabs | `openIds` and workspace tab bar | React tab bar remains visible above the native viewport | `ناقصة` | Viewport closes/reopens on pane document change; no device test |
+| Switch/close tabs while preserving each view | Pane view state and tab actions | Each active pane can attach a native viewport | `ناقصة` | Native scroll/zoom anchors are not saved per tab |
+| Single, split, and compare layouts | React workspace modes | Separate native viewports can be attached per React pane | `ناقصة` | Multi-pane geometry and touch routing are unverified |
+| Split orientation, divider, and pane focus | Adjustable React split panes | React controls remain; viewport bounds are updated from the pane | `ناقصة` | Divider motion and focus/z-order require device tests |
 | Split scroll/zoom synchronization | React optional sync | Not present | `ناقصة` | No native synchronization |
-| Floating PDF windows, drag, resize, pin, opacity | React floating-window state | Not present | `ناقصة` | No native overlay windows |
+| Floating PDF windows, drag, resize, pin, opacity | React floating-window state | Viewport bounds and stack order update with floating-window layout changes | `ناقصة` | Pinning, opacity, drag tracking, and native z-order require device tests |
 | Workspace file drawer and drag-to-pane | React drawer and drop targets | Not present | `ناقصة` | No native workspace drawer |
 | Workspace snapshots and restore | Local snapshot flow | Not accessible while native activity is foreground | `ناقصة` | Restore path not exercised |
-| Library search, folders, favorites, sorting, and recent files | React library and IndexedDB | Remains in the underlying WebView but is hidden by native activity | `ناقصة` | Existing feature is not reachable inside native activity |
+| Library search, folders, favorites, sorting, and recent files | React library and IndexedDB | Remains in the mounted WebView workspace | `ناقصة` | In-workspace switching has not been tested on device |
 | Import PDFs, PPTX, images, and notes | React library import paths | PDF snapshot transfer only | `ناقصة` | Native activity cannot navigate to import flows |
 | Trash, restore, backup, and local sync | React/Tauri local workflows | Not present in native activity | `ناقصة` | Must remain available through the reused React shell |
 | PPTX and note documents | React workspace renderers | Not supported by the native PDF renderer | `ناقصة` | These remain React-rendered; Android regression still needs a device check |
@@ -127,15 +129,15 @@ device.
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Tap reveals the whole cover | `ناقصة` | Drag handle and partial reveal behavior are missing |
 | Geometry tools and drawing guides | Ruler/protractor overlays and drawing action | Not present | `ناقصة` | No native geometry overlay |
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
-| Undo/redo and edit recovery | React history and recovery records | Native local undo/redo stack plus journal | `ناقصة` | Storage tests cover journal mechanics, not user-facing device recovery |
-| Clear/restore annotations and per-page state | React clear, restore, and recovery UI | Not present in native toolbar | `ناقصة` | Native path must preserve existing records and expose recovery actions |
+| Undo/redo and edit recovery | React history and recovery records | Workspace undo/redo actions route to the native view; edits persist through the journal | `ناقصة` | Tool routing and recovery still need device validation |
+| Clear/restore annotations and per-page state | React clear, restore, and recovery UI | React controls remain outside the viewport; journal sync runs before switching back | `ناقصة` | UI coverage and save/restore behavior need device tests |
 | Stickers, diagrams, and scientific library insertion | React floating/library tools | Not present in native activity | `ناقصة` | Requires the shared React shell or explicit integration |
 
 ### Whiteboard and shared workspace surfaces
 
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
-| Switch between PDF and board layers | Per-document page/board layer state | Not present in native activity | `ناقصة` | Native activity only displays the PDF |
+| Switch between PDF and board layers | Per-document page/board layer state | Native viewport hides while React board is active | `ناقصة` | Board visibility and input routing require device tests |
 | Multi-page whiteboard creation, reorder, and delete | Whiteboard page manager | Not present | `ناقصة` | No native board pages |
 | Paper size, orientation, templates, split guides, and backgrounds | Whiteboard settings and persisted page appearance | Not present | `ناقصة` | No native board display settings |
 | Draw and annotate on board pages | Shared React annotation layer | Not present | `ناقصة` | Must stay interactive in React when native PDF is visible |
@@ -151,12 +153,15 @@ device.
 | Code inventory | Done for the React workspace, library, annotation model, current native Activity/View, transfer bridge, and native journal | Source review on the current experiment branch |
 | Existing native transfer/journal unit tests | Passed: 8/8 | `android-native-pdf`, annotation storage, journal, and preference tests |
 | React typecheck | Passed | `pnpm run typecheck` |
-| Android Kotlin compile | Not run in this audit batch | Run during the implementation verification batch |
+| Android Kotlin compile | Passed: `:app:compileArm64DebugKotlin` | SDK/NDK local workspace toolchain |
 | Android physical-device testing | Blocked in this environment | `adb` is not installed and no device is connected |
-| Embedded overlay prototype | Not implemented | Architecture remains unverified |
+| Embedded overlay prototype | Implemented in source; device verification pending | Per-pane host, transfer API, bounds/z-order/tool/page/zoom commands |
+| In-workspace transfer test | Passed | `android-native-pdf.test.ts` asserts pane ID and viewport bounds are forwarded |
 
 ## Batch history
 
 | Batch | Commit | Change | Verification |
 | --- | --- | --- | --- |
-| Initial audit | Included in this document's Git commit | Feature inventory, overlay proposal, and risks | Source inspection; 8 focused tests and typecheck passed; no device validation |
+| Initial audit | `6d55880` | Feature inventory, overlay proposal, and risks | Source inspection; 8 focused tests and typecheck passed; no device validation |
+| Embedded viewport host | `c6f37c6` | Native view host mounted above the React workspace | Kotlin compile passed; no device validation |
+| React pane integration | Per-pane integration commit | Per-pane PDF transfers, page/tool/zoom/undo routing, workspace bounds and z-order | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |

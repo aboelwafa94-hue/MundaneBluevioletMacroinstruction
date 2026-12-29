@@ -81,8 +81,16 @@ import {
 import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import {
+  closeAndroidNativePdfViewport,
+  goToAndroidNativePdfViewportPage,
   installAndroidNativePdfAnnotationJournalSync,
   openAndroidNativePdfPreview,
+  redoAndroidNativePdfViewport,
+  setAndroidNativePdfViewportTool,
+  syncAndroidNativePdfAnnotationJournal,
+  undoAndroidNativePdfViewport,
+  updateAndroidNativePdfViewport,
+  zoomAndroidNativePdfViewport,
 } from '@/lib/android-native-pdf';
 import {
   ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT,
@@ -2540,6 +2548,20 @@ export default function WorkspaceRoute() {
       : pane === 'primary' ? layout.primaryViewSource ?? null : null;
     const reloadFromSecondary = pane === 'primary' && layout.primaryViewSource === 'secondary';
     const paneKey = `${instanceId}-${docId}${reloadFromSecondary ? '-from-secondary' : ''}`;
+    const nativeViewportZIndex = isFloatingWindow
+      ? Math.min(999, (floatingWindow.pinned ? 500 : 40) + floatingWindow.zIndex)
+      : pane === 'secondary' ? 1 : 0;
+    const nativeViewportLayoutRevision = [
+      layout.mode,
+      layout.ratio,
+      layout.orientation,
+      layout.maximizedPane ?? '',
+      isFullscreen ? 'fullscreen' : 'windowed',
+      splitResizeRevision,
+      floatingWindow ? `${floatingWindow.x},${floatingWindow.y},${floatingWindow.width},${floatingWindow.height},${floatingWindow.hidden}` : '',
+      layout.floatingWindows.map((item) => `${item.id}:${item.zIndex}:${item.hidden}`).join('|'),
+      isSharedWhiteboardPane ? 'shared-board' : '',
+    ].join(':');
     const hiddenFloatingWindows = layout.floatingWindows.some((item) => item.hidden);
     const floatingMainToolbarOwner = layout.mode === 'floating' && (
       isFloatingWindow
@@ -2551,6 +2573,9 @@ export default function WorkspaceRoute() {
       className={cn('h-full min-h-0 min-w-0 overflow-hidden', isSharedWhiteboardPane ? 'fixed inset-0 z-[50] bg-background' : 'relative')}
       onPointerDownCapture={() => isFloatingWindow ? focusFloatingWindow(floatingWindow.id) : paneFocus(pane)}>
       <Workspace key={paneKey} docId={docId} embedded
+        nativeViewportId={paneKey}
+        nativeViewportZIndex={nativeViewportZIndex}
+        nativeViewportLayoutRevision={nativeViewportLayoutRevision}
         shortcutOwner={isFloatingWindow
           ? layout.activeFloatingWindowId === floatingWindow.id
           : layout.activePane === pane}
@@ -3246,6 +3271,7 @@ export default function WorkspaceRoute() {
 
 function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', viewStateScope = null, isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
+  nativeViewportId, nativeViewportZIndex = 0, nativeViewportLayoutRevision = '',
   hidePinnedFullscreenExit = false, fullscreenBackOffset = false, fullscreenModeMenu,
   hideBottomQuickInputMode = false,
   fitOnResizeRevision = 0,
@@ -3261,6 +3287,7 @@ function Workspace({
   sharedPaneLayout, edgeHandleAvoidance, onWorkspaceWhiteboardChange, sharedWhiteboardId, sharedWhiteboardDocuments,
 }: {
   docId: string; embedded?: boolean; shortcutOwner?: boolean; pane?: WorkspacePane; viewStateScope?: WorkspacePaneViewScope | null; preserveZoomOnResize?: boolean;
+  nativeViewportId?: string; nativeViewportZIndex?: number; nativeViewportLayoutRevision?: string;
   isFullscreen: boolean;
   hidePinnedFullscreenExit?: boolean;
   fullscreenBackOffset?: boolean;
@@ -4502,6 +4529,7 @@ function Workspace({
   const [pdfAnnotationExportBusy, setPdfAnnotationExportBusy] = useState(false);
   const [pdfAnnotationExportProgress, setPdfAnnotationExportProgress] = useState({ done: 0, total: 0 });
   const [androidNativePdfBusy, setAndroidNativePdfBusy] = useState(false);
+  const [androidNativePdfAttached, setAndroidNativePdfAttached] = useState(false);
   const [androidNativePdfPreference, setAndroidNativePdfPreference] = useState<AndroidNativePdfReaderPreference>('native');
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
@@ -7083,10 +7111,15 @@ function Workspace({
   }, [isPdfFullscreen, page]);
   const zoomBy = useCallback((f: number, point?: { clientX: number; clientY: number }) => {
     if (zoomLockedRef.current) { pingZoomPill(); return; }
+    if (androidNativePdfAttached && androidNativePdfPreference === 'native' && nativeViewportId && meta?.kind === 'pdf' && layer === 'page'
+      && isAndroidTauriRuntime()) {
+      zoomAndroidNativePdfViewport(nativeViewportId, f);
+      return;
+    }
     queueZoomAnchor(point);
     setFit(null);
     setZoom((z) => scaleZoomByFactor(z, f, 0.25, isPdfFullscreen ? 12 : 4));
-  }, [isPdfFullscreen, queueZoomAnchor, pingZoomPill]);
+  }, [androidNativePdfAttached, androidNativePdfPreference, isPdfFullscreen, layer, meta?.kind, nativeViewportId, queueZoomAnchor, pingZoomPill]);
   useEffect(() => {
     onZoomChange(pane, zoom);
   }, [onZoomChange, pane, zoom]);
@@ -8305,6 +8338,16 @@ function Workspace({
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
     const next = Math.min(Math.max(1, Math.floor(n)), Lo?.tops.length ?? pageCount);
+    if (androidNativePdfAttached && androidNativePdfPreference === 'native' && nativeViewportId && meta?.kind === 'pdf' && layer === 'page'
+      && isAndroidTauriRuntime()) {
+      goToAndroidNativePdfViewportPage(nativeViewportId, next);
+      navigationPageRef.current = next;
+      pendingLayoutPage.current = null;
+      setPage(next);
+      setPageInput(String(next));
+      rememberLayerView({ page: next });
+      return;
+    }
     if (isPdfBookMode) {
       navigationPageRef.current = next;
       pendingLayoutPage.current = null;
@@ -8483,7 +8526,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [androidAutoInputRouting, applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfBookMode, isPdfFullscreen, measure, meta?.kind, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
+  }, [androidAutoInputRouting, androidNativePdfAttached, androidNativePdfPreference, applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfBookMode, isPdfFullscreen, layer, measure, meta?.kind, nativeViewportId, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     onWorkspaceWhiteboardChange?.(pane, nextLayer === 'board');
@@ -8955,21 +8998,25 @@ function Workspace({
     if (lyr === layer && (n - 1 < range.vf || n - 1 > range.vl)) goPage(n);
   }, [layer, range, goPage]);
   const undo = useCallback(() => {
+    if (androidNativePdfAttached && androidNativePdfPreference === 'native' && nativeViewportId
+      && isAndroidTauriRuntime() && undoAndroidNativePdfViewport(nativeViewportId)) return;
     const e = undoStack.current.pop();
     if (!e) return;
     redoStack.current.push(e);
     for (const change of historyChanges(e, 'undo')) apply(change.key, change.objects);
     setSel({ key: '', ids: [] });
     if (!e.grouped) revealKey(e.key);
-  }, [apply, revealKey]);
+  }, [androidNativePdfAttached, androidNativePdfPreference, apply, nativeViewportId, revealKey]);
   const redo = useCallback(() => {
+    if (androidNativePdfAttached && androidNativePdfPreference === 'native' && nativeViewportId
+      && isAndroidTauriRuntime() && redoAndroidNativePdfViewport(nativeViewportId)) return;
     const e = redoStack.current.pop();
     if (!e) return;
     undoStack.current.push(e);
     for (const change of historyChanges(e, 'redo')) apply(change.key, change.objects);
     setSel({ key: '', ids: [] });
     if (!e.grouped) revealKey(e.key);
-  }, [apply, revealKey]);
+  }, [androidNativePdfAttached, androidNativePdfPreference, apply, nativeViewportId, revealKey]);
 
   const loadAnnotationRecord = useCallback(async (key: string) => {
     if (cache.current.has(key)) return cache.current.get(key) ?? [];
@@ -11744,11 +11791,23 @@ function Workspace({
     try {
       const blob = await getBlob(docId);
       if (!blob) throw new Error('بيانات PDF غير موجودة في المكتبة المحلية.');
+      const readerElement = containerRef.current;
+      const rect = readerElement?.getBoundingClientRect();
+      const viewportBounds = rect ? {
+        zIndex: nativeViewportZIndex,
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        devicePixelRatio: window.devicePixelRatio || 1,
+      } : undefined;
       await openAndroidNativePdfPreview({
         blob,
         fileName: meta.title,
         pageNumber: page,
         docId,
+        viewportId: nativeViewportId,
+        viewportBounds,
         penStyle: {
           tool: prefs.tool === 'highlight' ? 'highlight' : prefs.tool === 'pencil' ? 'pencil' : 'pen',
           color: prefs.tool === 'highlight'
@@ -11762,14 +11821,17 @@ function Workspace({
           brushPresetId: activeBrushPresetId,
         },
       });
+      setAndroidNativePdfAttached(true);
       toast({
-        title: t('فتح عارض Android الأصلي', 'Opened the native Android viewer'),
+        title: t('فتح العارض الأصلي داخل مساحة العمل', 'Opened the native viewer in the workspace'),
         description: t(
-          'القلم يكتب والإصبع يسحب. تُحفظ التعليقات بصيغتها المعتادة وتظهر في العارضين.',
-          'The stylus writes and the finger scrolls. Annotations keep their existing format and remain available in both readers.',
+          'تظل أشرطة مساحة العمل ظاهرة فوق العرض الأصلي.',
+          'Workspace controls remain available above the native page view.',
         ),
       });
     } catch (error) {
+      setAndroidNativePdfAttached(false);
+      if (nativeViewportId) autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}`);
       toast({
         title: t('تعذر فتح العارض الأصلي', 'Could not open the native viewer'),
         description: (error as Error)?.message ?? String(error),
@@ -11779,9 +11841,89 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, docId, drawingToolSettings, meta, page, pdf,
+    activeBrushPresetId, docId, drawingToolSettings, meta, nativeViewportId, nativeViewportZIndex, page, pdf,
     prefs.brush, prefs.tool, t, toast,
   ]);
+
+  const activeNativePenStyle = useMemo(() => ({
+    color: prefs.tool === 'highlight'
+      ? drawingToolSettings.profiles.highlight.color
+      : drawingToolSettings.profiles[prefs.brush].color,
+    width: prefs.tool === 'highlight'
+      ? drawingToolSettings.profiles.highlight.width
+      : drawingToolSettings.profiles[prefs.brush].width,
+    brush: prefs.brush,
+  }), [drawingToolSettings, prefs.brush, prefs.tool]);
+
+  useLayoutEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
+    const active = androidNativePdfPreference === 'native' && meta?.kind === 'pdf' && layer === 'page';
+    const updateViewport = () => {
+      const element = containerRef.current;
+      if (!element) return;
+      const rect = element.getBoundingClientRect();
+      const bounds = {
+        zIndex: nativeViewportZIndex,
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height,
+        devicePixelRatio: window.devicePixelRatio || 1,
+      };
+      updateAndroidNativePdfViewport(
+        nativeViewportId,
+        bounds,
+        active && rect.width > 0 && rect.height > 0,
+      );
+      if (active) {
+        setAndroidNativePdfViewportTool({
+          viewportId: nativeViewportId,
+          tool: prefs.tool,
+          color: activeNativePenStyle.color,
+          width: activeNativePenStyle.width,
+          brush: activeNativePenStyle.brush,
+          eraserMode: prefs.eraserMode,
+        });
+      }
+    };
+    updateViewport();
+    const element = containerRef.current;
+    const observer = typeof ResizeObserver !== 'undefined' && element
+      ? new ResizeObserver(updateViewport)
+      : null;
+    if (element) observer?.observe(element);
+    window.addEventListener('resize', updateViewport);
+    document.addEventListener('scroll', updateViewport, true);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateViewport);
+      document.removeEventListener('scroll', updateViewport, true);
+    };
+  }, [
+    activeNativePenStyle, androidNativePdfPreference, layer, meta?.kind, nativeViewportId,
+    nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.tool,
+  ]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
+    const onNativePageChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ viewportId?: string; docId?: string; page?: number; pageCount?: number }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || !Number.isInteger(detail.page) || (detail.page ?? 0) < 1) return;
+      navigationPageRef.current = detail.page!;
+      setPage(detail.page!);
+      setPageInput(String(detail.page));
+    };
+    window.addEventListener('aew:native-pdf-page-change', onNativePageChanged);
+    return () => window.removeEventListener('aew:native-pdf-page-change', onNativePageChanged);
+  }, [docId, nativeViewportId]);
+
+  useEffect(() => () => {
+    if (nativeViewportId) {
+      autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}`);
+      closeAndroidNativePdfViewport(nativeViewportId);
+    }
+  }, [docId, nativeViewportId]);
 
   useEffect(() => {
     installAndroidNativePdfReaderPreferenceSync();
@@ -11794,19 +11936,29 @@ function Workspace({
   }, []);
 
   useEffect(() => {
-    if (!shortcutOwner || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || layer !== 'page' || !pdf) return;
+    if (!nativeViewportId || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || layer !== 'page' || !pdf) return;
     const preference = getAndroidNativePdfReaderPreference();
     setAndroidNativePdfPreference(preference);
-    if (preference !== 'native' || autoLaunchedAndroidNativePdfDocs.has(docId)) return;
-    autoLaunchedAndroidNativePdfDocs.add(docId);
+    const viewportKey = `${nativeViewportId}:${docId}`;
+    if (preference !== 'native' || autoLaunchedAndroidNativePdfDocs.has(viewportKey)) return;
+    autoLaunchedAndroidNativePdfDocs.add(viewportKey);
     void launchAndroidNativePdf();
-  }, [androidNativePdfPreference, docId, layer, launchAndroidNativePdf, meta?.kind, pdf, shortcutOwner]);
+  }, [androidNativePdfPreference, docId, layer, launchAndroidNativePdf, meta?.kind, nativeViewportId, pdf]);
 
-  const toggleAndroidNativePdfPreference = useCallback(() => {
+  const toggleAndroidNativePdfPreference = useCallback(async () => {
     const nextPreference = androidNativePdfPreference === 'native' ? 'legacy' : 'native';
     try {
+      if (nextPreference === 'legacy' && nativeViewportId) {
+        await syncAndroidNativePdfAnnotationJournal();
+      }
       setAndroidNativePdfReaderPreference(nextPreference);
-      if (nextPreference === 'native') autoLaunchedAndroidNativePdfDocs.delete(docId);
+      if (nativeViewportId) {
+        if (nextPreference === 'native') autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}`);
+        else {
+          setAndroidNativePdfAttached(false);
+          closeAndroidNativePdfViewport(nativeViewportId);
+        }
+      }
       setAndroidNativePdfPreference(nextPreference);
       toast({
         title: t('تم تحديث العارض الافتراضي', 'Default reader updated'),
@@ -11821,7 +11973,7 @@ function Workspace({
         variant: 'destructive',
       });
     }
-  }, [androidNativePdfPreference, docId, t, toast]);
+  }, [androidNativePdfPreference, docId, nativeViewportId, t, toast]);
 
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#e8eaed]', embedded ? 'h-full' : 'h-[100dvh]')}>

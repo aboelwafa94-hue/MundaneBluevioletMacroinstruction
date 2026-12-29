@@ -8,9 +8,21 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Streams one local IndexedDB PDF into private cache before opening the isolated native experiment. */
 class NativePdfTransferBridge(private val activity: Activity) {
+  private data class WorkspaceDestination(
+    val viewportId: String,
+    val zIndex: Int,
+    val leftCssPx: Float,
+    val topCssPx: Float,
+    val widthCssPx: Float,
+    val heightCssPx: Float,
+    val devicePixelRatio: Float,
+  )
+
   private data class Transfer(
     val file: File,
     val expectedBytes: Long,
@@ -128,7 +140,32 @@ class NativePdfTransferBridge(private val activity: Activity) {
 
   @JavascriptInterface
   @Synchronized
-  fun finishTransfer(transferId: String): String {
+  fun finishTransfer(transferId: String): String = finishTransferInternal(transferId, null)
+
+  @JavascriptInterface
+  @Synchronized
+  fun finishWorkspaceTransfer(
+    transferId: String,
+    viewportId: String,
+    zIndex: Int,
+    leftCssPx: Float,
+    topCssPx: Float,
+    widthCssPx: Float,
+    heightCssPx: Float,
+    devicePixelRatio: Float,
+  ): String {
+    if (viewportId.isBlank() || viewportId.length > 240 || zIndex !in -1_000..1_000
+      || !leftCssPx.isFinite() || !topCssPx.isFinite()
+      || !widthCssPx.isFinite() || !heightCssPx.isFinite()
+      || !devicePixelRatio.isFinite()
+    ) return "ERROR:موضع عارض PDF غير صالح."
+    return finishTransferInternal(
+      transferId,
+      WorkspaceDestination(viewportId, zIndex, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio),
+    )
+  }
+
+  private fun finishTransferInternal(transferId: String, destination: WorkspaceDestination?): String {
     val transfer = transfers.remove(transferId) ?: return "ERROR:انتهت جلسة نقل PDF."
     val fileName = transferNames.remove(transferId).orEmpty()
     val pageNumber = transferPages.remove(transferId) ?: 1
@@ -156,17 +193,46 @@ class NativePdfTransferBridge(private val activity: Activity) {
         transfer.annotationsFile?.delete()
         return "ERROR:الملف المختار ليس PDF صالحًا."
       }
-      activity.runOnUiThread {
-        val intent = Intent(activity, NativePdfReaderActivity::class.java)
-            .putExtra(NativePdfReaderActivity.EXTRA_PDF_PATH, transfer.file.absolutePath)
-            .putExtra(NativePdfReaderActivity.EXTRA_FILE_NAME, fileName)
-            .putExtra(NativePdfReaderActivity.EXTRA_PAGE_NUMBER, pageNumber)
-            .putExtra(NativePdfReaderActivity.EXTRA_DOC_ID, docId)
-            .putExtra(NativePdfReaderActivity.EXTRA_PEN_STYLE_JSON, penStyleJson)
-        transfer.annotationsFile?.let {
-          intent.putExtra(NativePdfReaderActivity.EXTRA_ANNOTATIONS_PATH, it.absolutePath)
+      if (destination == null) {
+        activity.runOnUiThread {
+          val intent = Intent(activity, NativePdfReaderActivity::class.java)
+              .putExtra(NativePdfReaderActivity.EXTRA_PDF_PATH, transfer.file.absolutePath)
+              .putExtra(NativePdfReaderActivity.EXTRA_FILE_NAME, fileName)
+              .putExtra(NativePdfReaderActivity.EXTRA_PAGE_NUMBER, pageNumber)
+              .putExtra(NativePdfReaderActivity.EXTRA_DOC_ID, docId)
+              .putExtra(NativePdfReaderActivity.EXTRA_PEN_STYLE_JSON, penStyleJson)
+          transfer.annotationsFile?.let {
+            intent.putExtra(NativePdfReaderActivity.EXTRA_ANNOTATIONS_PATH, it.absolutePath)
+          }
+          activity.startActivity(intent)
         }
-        activity.startActivity(intent)
+      } else {
+        val mainActivity = activity as? MainActivity
+          ?: throw IllegalStateException("Native workspace overlay is available only in the main activity.")
+        val latch = CountDownLatch(1)
+        var attached = false
+        activity.runOnUiThread {
+          attached = mainActivity.attachNativePdfWorkspaceViewport(
+            destination.viewportId,
+            docId,
+            transfer.file.absolutePath,
+            transfer.annotationsFile?.absolutePath,
+            pageNumber,
+            penStyleJson,
+            destination.zIndex,
+            destination.leftCssPx,
+            destination.topCssPx,
+            destination.widthCssPx,
+            destination.heightCssPx,
+            destination.devicePixelRatio,
+          )
+          latch.countDown()
+        }
+        if (!latch.await(WORKSPACE_ATTACH_TIMEOUT_SECONDS, TimeUnit.SECONDS) || !attached) {
+          transfer.file.delete()
+          transfer.annotationsFile?.delete()
+          return "ERROR:تعذر تجهيز مساحة PDF داخل القارئ."
+        }
       }
       "OK"
     } catch (_: Exception) {
@@ -193,6 +259,91 @@ class NativePdfTransferBridge(private val activity: Activity) {
   fun acknowledgeAnnotationJournal(idsJson: String): Boolean = runCatching {
     NativePdfAnnotationJournal.acknowledge(activity, idsJson)
   }.getOrDefault(false)
+
+  @JavascriptInterface
+  fun updateWorkspaceBounds(
+    viewportId: String,
+    leftCssPx: Float,
+    topCssPx: Float,
+    widthCssPx: Float,
+    heightCssPx: Float,
+    devicePixelRatio: Float,
+    visible: Boolean,
+    zIndex: Int,
+  ): Boolean {
+    if (zIndex !in -1_000..1_000) return false
+    if (!leftCssPx.isFinite() || !topCssPx.isFinite()
+      || !widthCssPx.isFinite() || !heightCssPx.isFinite()
+      || !devicePixelRatio.isFinite()
+    ) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread {
+      mainActivity.updateNativePdfWorkspaceBounds(
+        viewportId,
+        leftCssPx,
+        topCssPx,
+        widthCssPx,
+        heightCssPx,
+        devicePixelRatio,
+        visible,
+        zIndex,
+      )
+    }
+    return true
+  }
+
+  @JavascriptInterface
+  fun setWorkspaceTool(
+    viewportId: String,
+    tool: String,
+    color: String,
+    width: Float,
+    brush: String,
+    eraserMode: String,
+  ): Boolean {
+    if (!width.isFinite()) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread {
+      mainActivity.setNativePdfWorkspaceTool(viewportId, tool, color, width, brush, eraserMode)
+    }
+    return true
+  }
+
+  @JavascriptInterface
+  fun goToWorkspacePage(viewportId: String, pageNumber: Int): Boolean {
+    if (pageNumber < 1) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread { mainActivity.goToNativePdfWorkspacePage(viewportId, pageNumber) }
+    return true
+  }
+
+  @JavascriptInterface
+  fun zoomWorkspace(viewportId: String, factor: Float): Boolean {
+    if (!factor.isFinite()) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread { mainActivity.zoomNativePdfWorkspace(viewportId, factor) }
+    return true
+  }
+
+  @JavascriptInterface
+  fun undoWorkspace(viewportId: String): Boolean {
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread { mainActivity.undoNativePdfWorkspace(viewportId) }
+    return true
+  }
+
+  @JavascriptInterface
+  fun redoWorkspace(viewportId: String): Boolean {
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread { mainActivity.redoNativePdfWorkspace(viewportId) }
+    return true
+  }
+
+  @JavascriptInterface
+  fun closeWorkspaceViewport(viewportId: String) {
+    val mainActivity = activity as? MainActivity ?: return
+    activity.runOnUiThread { mainActivity.closeNativePdfWorkspaceViewport(viewportId) }
+  }
 
   @JavascriptInterface
   fun getNativeReaderPreference(): String = activity
@@ -228,6 +379,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
 
   private companion object {
     const val NATIVE_PDF_CACHE_DIR = "native-pdf-experiment"
+    const val WORKSPACE_ATTACH_TIMEOUT_SECONDS = 5L
     const val MAX_PDF_BYTES = 1024L * 1024L * 1024L
     const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
     const val MIN_FREE_BYTES = 32L * 1024L * 1024L
