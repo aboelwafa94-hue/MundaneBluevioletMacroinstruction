@@ -2055,11 +2055,22 @@ internal class NativePdfReaderView(
       val y2 = annotation.optDouble("y2", Double.NaN).toFloat()
       if (x1.isFinite() && y1.isFinite() && x2.isFinite() && y2.isFinite()) return RectF(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
     }
-    if (type == "text" || type == "image" || type == "exam-question") {
+    if (type == "text") {
       val x = annotation.optDouble("x", Double.NaN).toFloat()
       val y = annotation.optDouble("y", Double.NaN).toFloat()
       val width = annotation.optDouble("width", Double.NaN).toFloat()
-      val height = annotation.optDouble("height", annotation.optDouble("size", 16.0)).toFloat()
+      val size = annotation.optDouble("size", 16.0).toFloat()
+      val lines = annotation.optString("text").count { it == '\n' } + 1
+      val height = size * TEXT_LINE_HEIGHT * lines
+      if (x.isFinite() && y.isFinite() && width.isFinite() && size.isFinite() && height.isFinite()) {
+        return RectF(x, y, x + width, y + height)
+      }
+    }
+    if (type == "image" || type == "exam-question") {
+      val x = annotation.optDouble("x", Double.NaN).toFloat()
+      val y = annotation.optDouble("y", Double.NaN).toFloat()
+      val width = annotation.optDouble("width", Double.NaN).toFloat()
+      val height = annotation.optDouble("height", Double.NaN).toFloat()
       if (x.isFinite() && y.isFinite() && width.isFinite() && height.isFinite()) return RectF(x, y, x + width, y + height)
     }
     val xs = mutableListOf<Float>()
@@ -2774,6 +2785,7 @@ internal class NativePdfReaderView(
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
     private const val MAX_ANNOTATION_ASSET_BYTES = 30L * 1024L * 1024L
+    private const val TEXT_LINE_HEIGHT = 1.4f
     private const val MAX_UNDO_HISTORY_COUNT = 100
     private const val MAX_UNDO_HISTORY_BYTES = 16L * 1024L * 1024L
     private const val MAX_BITMAP_PIXELS = 12_000_000
