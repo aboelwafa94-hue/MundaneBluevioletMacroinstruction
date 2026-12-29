@@ -335,6 +335,14 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun scrollWorkspaceToAnchor(viewportId: String, pageNumber: Int, offset: Float): Boolean {
+    if (pageNumber < 1 || !offset.isFinite() || offset !in 0f..1f) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread { mainActivity.scrollNativePdfWorkspaceToAnchor(viewportId, pageNumber, offset) }
+    return true
+  }
+
+  @JavascriptInterface
   fun undoWorkspace(viewportId: String): Boolean {
     val mainActivity = activity as? MainActivity ?: return false
     activity.runOnUiThread { mainActivity.undoNativePdfWorkspace(viewportId) }

@@ -91,7 +91,7 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Switch/close tabs while preserving each view | Pane view state and tab actions | Page, zoom, and normalized scroll anchor flow into React per-pane state and back on attach | `ناقصة` | Tab switching and exact restore are not device-tested |
 | Single, split, and compare layouts | React workspace modes | Separate native viewports can be attached per React pane | `ناقصة` | Multi-pane geometry and touch routing are unverified |
 | Split orientation, divider, and pane focus | Adjustable React split panes | React controls remain; viewport bounds are updated from the pane | `ناقصة` | Divider motion and focus/z-order require device tests |
-| Split scroll/zoom synchronization | React optional sync | React zoom synchronization routes to the native target pane | `ناقصة` | Scroll synchronization and split-device validation are missing |
+| Split scroll/zoom synchronization | React optional sync | Settled native page anchors route to the other native pane when Sync is enabled; zoom lock remains routed | `ناقصة` | Scroll matching is page-anchor based, not per-frame; split-device validation is missing |
 | Floating PDF windows, drag, resize, pin, opacity | React floating-window state | Viewport bounds and stack order update with floating-window layout changes | `ناقصة` | Pinning, opacity, drag tracking, and native z-order require device tests |
 | Workspace file drawer and drag-to-pane | React drawer and drop targets | Not present | `ناقصة` | No native workspace drawer |
 | Workspace snapshots and restore | Local snapshot flow | Not accessible while native activity is foreground | `ناقصة` | Restore path not exercised |
@@ -161,6 +161,7 @@ device.
 | Fit-width/page bridge | Implemented in source; device verification pending | React fit requests set native reference-page fit mode |
 | React annotation update bridge | Implemented in source; device verification pending | React page edits, deletes, undo, and restore update the native viewport and journal |
 | Scroll-anchor bridge | Implemented in source; device verification pending | Native persists top-visible page and normalized offset after page changes/140 ms idle; next attach restores it |
+| Split native scroll bridge | Implemented in source; device verification pending | Sync-enabled active pane sends settled anchor to the paired native viewport |
 
 ## Batch history
 
@@ -173,3 +174,4 @@ device.
 | React annotation bridge | Per-annotation-sync commit | Keep native canvas in sync with React page edits without per-frame messages | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
 | Native fit modes | Per-fit-mode commit | Apply React Fit width/page requests with anchored page geometry | Kotlin compile, React typecheck, and fit-style transfer test passed; device fit comparison pending |
 | Native scroll anchors | Per-scroll-anchor commit | Persist normalized top-visible page offset into React per-pane state and restore on attach | Typecheck, Kotlin compile, and 9 focused tests passed; device restore comparison pending |
+| Split scroll sync | Not committed yet | Apply the active native pane's settled page anchor to its peer when Sync is enabled | Typecheck, Kotlin compile, and split-device test pending |

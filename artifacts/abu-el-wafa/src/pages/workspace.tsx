@@ -86,6 +86,7 @@ import {
   installAndroidNativePdfAnnotationJournalSync,
   openAndroidNativePdfPreview,
   redoAndroidNativePdfViewport,
+  scrollAndroidNativePdfViewportToAnchor,
   setAndroidNativePdfViewportFitMode,
   setAndroidNativePdfViewportTool,
   syncAndroidNativePdfAnnotationJournal,
@@ -522,6 +523,13 @@ type WorkspaceFileCardPointerDrag = {
   phase: 'pending' | 'scrolling' | 'dragging' | 'cancelled';
 };
 type PaneZoomSyncRequest = { targetPane: WorkspacePane; targetDocId: string; zoom: number; revision: number };
+type PaneScrollSyncRequest = {
+  targetPane: WorkspacePane;
+  targetDocId: string;
+  anchorPage: number;
+  anchorOffset: number;
+  revision: number;
+};
 type WorkspaceLayoutState = {
   openIds: string[];
   primaryId: string;
@@ -1075,6 +1083,9 @@ export default function WorkspaceRoute() {
   const pendingSyncedZooms = useRef<Partial<Record<WorkspacePane, number>>>({});
   const zoomSyncRevision = useRef(0);
   const [zoomSyncRequest, setZoomSyncRequest] = useState<PaneZoomSyncRequest | null>(null);
+  const nativeScrollSyncRevision = useRef(0);
+  const nativeScrollSyncGuard = useRef<{ pane: WorkspacePane; docId: string; until: number } | null>(null);
+  const [nativeScrollSyncRequest, setNativeScrollSyncRequest] = useState<PaneScrollSyncRequest | null>(null);
   const sessionSaveTimer = useRef<number | null>(null);
   const lastSessionSaveError = useRef<string | null>(null);
   const edgeGesture = useRef<{ edge: WorkspaceFileDrawerEdge; pointerId: number; x: number; y: number; moved: boolean; handle: boolean; pointerType: string } | null>(null);
@@ -1825,6 +1836,28 @@ export default function WorkspaceRoute() {
     target.scrollTop = progress * targetMax;
     requestAnimationFrame(() => { syncGuard.current = false; });
   };
+  const reportNativeScrollAnchor = useCallback((
+    sourcePane: WorkspacePane,
+    sourceDocId: string,
+    anchorPage: number,
+    anchorOffset: number,
+  ) => {
+    const guard = nativeScrollSyncGuard.current;
+    if (guard && guard.pane === sourcePane && guard.docId === sourceDocId && performance.now() < guard.until) return;
+    if (!layout.syncScroll || (layout.mode !== 'split' && layout.mode !== 'compare')
+      || !layout.secondaryId || sourcePane !== layout.activePane) return;
+    const targetPane: WorkspacePane = sourcePane === 'primary' ? 'secondary' : 'primary';
+    const targetDocId = targetPane === 'primary' ? layout.primaryId : layout.secondaryId;
+    if (!targetDocId) return;
+    nativeScrollSyncGuard.current = { pane: targetPane, docId: targetDocId, until: performance.now() + 700 };
+    setNativeScrollSyncRequest({
+      targetPane,
+      targetDocId,
+      anchorPage: Math.max(1, Math.floor(anchorPage)),
+      anchorOffset: Math.max(0, Math.min(1, anchorOffset)),
+      revision: ++nativeScrollSyncRevision.current,
+    });
+  }, [layout.activePane, layout.mode, layout.primaryId, layout.secondaryId, layout.syncScroll]);
   const requestPaneZoomSync = useCallback((targetPane: WorkspacePane, zoom: number) => {
     const targetDocId = targetPane === 'primary' ? layout.primaryId : layout.secondaryId;
     if (!targetDocId) return;
@@ -2616,7 +2649,9 @@ export default function WorkspaceRoute() {
             : 0}
         zoomSyncEnabled={layout.syncZoom}
         zoomSyncRequest={zoomSyncRequest}
+        nativeScrollSyncRequest={nativeScrollSyncRequest}
         onZoomChange={reportPaneZoom}
+        onNativeScrollAnchor={isFloatingWindow ? undefined : reportNativeScrollAnchor}
         onPrimaryPdfSurfaceInteract={pane === 'primary' ? collapseFloatingWindowsFromPrimaryPdf : undefined}
         onLibraryFileDrag={handleLibraryFileDrag} isLibraryFileDragActive={!!libraryFileDrag}
         mainToolbarItems={mainToolbarItems} onMainToolbarItemsChange={setMainToolbarItems}
@@ -3281,7 +3316,7 @@ function Workspace({
   splitPaneShare = 1,
   splitFitMode = 'width',
   splitDividerDragging = false,
-  zoomSyncEnabled, zoomSyncRequest, onZoomChange, onPrimaryPdfSurfaceInteract,
+  zoomSyncEnabled, zoomSyncRequest, nativeScrollSyncRequest, onZoomChange, onNativeScrollAnchor, onPrimaryPdfSurfaceInteract,
   onLibraryFileDrag, isLibraryFileDragActive, mainToolbarItems, onMainToolbarItemsChange,
   readerDrawerSettings, onReaderDrawerSettingsChange,
   onOpenScientificLibrary, onRegisterFlush,
@@ -3300,7 +3335,10 @@ function Workspace({
   splitPaneShare?: number;
   splitFitMode?: 'width' | 'page';
   splitDividerDragging?: boolean;
-  zoomSyncEnabled: boolean; zoomSyncRequest: PaneZoomSyncRequest | null; onZoomChange: (pane: WorkspacePane, zoom: number) => void;
+  zoomSyncEnabled: boolean; zoomSyncRequest: PaneZoomSyncRequest | null;
+  nativeScrollSyncRequest: PaneScrollSyncRequest | null;
+  onZoomChange: (pane: WorkspacePane, zoom: number) => void;
+  onNativeScrollAnchor?: (pane: WorkspacePane, docId: string, anchorPage: number, anchorOffset: number) => void;
   onPrimaryPdfSurfaceInteract?: () => void;
   onLibraryFileDrag?: (docId: string, x: number, y: number, phase: 'move' | 'drop' | 'cancel') => void;
   isLibraryFileDragActive?: boolean;
@@ -5106,6 +5144,7 @@ function Workspace({
     if (zoomLocked) setZoomPickMode(null);
   }, [zoomLocked]);
   const lastAppliedZoomSyncRevision = useRef(0);
+  const lastAppliedNativeScrollSyncRevision = useRef(0);
   const [fit, setFit] = useState<LayerFitMode>(initialLayer === 'board'
     ? whiteboardFitForDisplayMode(whiteboardDisplay.displayMode)
     : hasInitialLayerView ? initialLayerView.fit : pageSettings.fitMode);
@@ -7155,6 +7194,22 @@ function Workspace({
     androidNativePdfAttached, androidNativePdfPreference, docId, isPdfFullscreen,
     layer, meta?.kind, nativeViewportId, onZoomChange, pane, queueZoomAnchor, zoom,
     zoomSyncEnabled, zoomSyncRequest,
+  ]);
+  useEffect(() => {
+    if (!sharedPaneLayout || !nativeScrollSyncRequest || nativeScrollSyncRequest.targetPane !== pane
+      || nativeScrollSyncRequest.targetDocId !== docId
+      || nativeScrollSyncRequest.revision === lastAppliedNativeScrollSyncRevision.current
+      || !androidNativePdfAttached || androidNativePdfPreference !== 'native'
+      || !nativeViewportId || meta?.kind !== 'pdf' || layer !== 'page' || !isAndroidTauriRuntime()) return;
+    lastAppliedNativeScrollSyncRevision.current = nativeScrollSyncRequest.revision;
+    scrollAndroidNativePdfViewportToAnchor(
+      nativeViewportId,
+      nativeScrollSyncRequest.anchorPage,
+      nativeScrollSyncRequest.anchorOffset,
+    );
+  }, [
+    androidNativePdfAttached, androidNativePdfPreference, docId, layer, meta?.kind,
+    nativeScrollSyncRequest, nativeViewportId, pane, sharedPaneLayout,
   ]);
   const recenterPdfPage = useCallback(() => {
     if (!isPdfFullscreen) return;
@@ -11967,10 +12022,11 @@ function Workspace({
       if (zoomUpdate.zoom !== undefined) setZoom(zoomUpdate.zoom);
       viewDataRef.current = { ...viewDataRef.current, page: detail.page!, anchorPage, anchorOffset, ...zoomUpdate };
       rememberLayerView({ page: detail.page!, anchorPage, anchorOffset, ...zoomUpdate });
+      onNativeScrollAnchor?.(pane, docId, anchorPage, anchorOffset);
     };
     window.addEventListener('aew:native-pdf-page-change', onNativePageChanged);
     return () => window.removeEventListener('aew:native-pdf-page-change', onNativePageChanged);
-  }, [docId, nativeViewportId, rememberLayerView]);
+  }, [docId, nativeViewportId, onNativeScrollAnchor, pane, rememberLayerView]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;

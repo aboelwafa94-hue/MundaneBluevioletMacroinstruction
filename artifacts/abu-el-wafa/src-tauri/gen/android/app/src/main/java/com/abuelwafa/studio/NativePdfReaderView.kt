@@ -375,6 +375,18 @@ internal class NativePdfReaderView(
     refreshVisiblePages()
   }
 
+  fun scrollToAnchor(pageNumber: Int, offset: Float): Boolean {
+    if (!offset.isFinite() || offset !in 0f..1f || !documentReady || pageSizes.isEmpty()) return false
+    val pageIndex = (pageNumber - 1).coerceIn(0, pageSizes.lastIndex)
+    fling.forceFinished(true)
+    val oldScrollY = scrollYpx
+    scrollYpx = pageTop(pageIndex) + offset * pageSizes[pageIndex].height * baseScale() * zoom
+    clampScroll()
+    updateScrollDirection(oldScrollY)
+    refreshVisiblePages()
+    return true
+  }
+
   fun addTextAnnotation(pageNumber: Int, x: Float, y: Float, text: String) {
     val objectIndex = pageNumber - 1
     if (objectIndex !in pageSizes.indices) return

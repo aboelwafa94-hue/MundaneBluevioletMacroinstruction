@@ -70,6 +70,7 @@ export type AndroidNativePdfBridge = {
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
   zoomWorkspace?(viewportId: string, factor: number): boolean;
   setWorkspaceFitMode?(viewportId: string, mode: 'width' | 'page' | 'custom', referencePage: number): boolean;
+  scrollWorkspaceToAnchor?(viewportId: string, pageNumber: number, offset: number): boolean;
   undoWorkspace?(viewportId: string): boolean;
   redoWorkspace?(viewportId: string): boolean;
   updateWorkspacePageAnnotations?(viewportId: string, pageNumber: number, annotationsJson: string): boolean;
@@ -194,6 +195,14 @@ export function setAndroidNativePdfViewportFitMode(
   referencePage: number,
 ): boolean {
   return androidNativePdfBridge()?.setWorkspaceFitMode?.(viewportId, mode, referencePage) ?? false;
+}
+
+export function scrollAndroidNativePdfViewportToAnchor(
+  viewportId: string,
+  pageNumber: number,
+  offset: number,
+): boolean {
+  return androidNativePdfBridge()?.scrollWorkspaceToAnchor?.(viewportId, pageNumber, offset) ?? false;
 }
 
 export function undoAndroidNativePdfViewport(viewportId: string): boolean {

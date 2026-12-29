@@ -216,6 +216,11 @@ internal class NativePdfWorkspaceOverlay(
     return true
   }
 
+  fun scrollToAnchor(viewportId: String, pageNumber: Int, offset: Float): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    return viewport.view.scrollToAnchor(pageNumber, offset)
+  }
+
   fun zoom(viewportId: String, factor: Float): Boolean {
     if (!factor.isFinite() || factor !in 0.2f..5f) return false
     val reader = viewports[viewportId]?.view ?: return false
