@@ -93,6 +93,7 @@ internal class NativePdfReaderView(
   private var eraserMode = "stroke"
   private var activeColor = runCatching { JSONObject(penStyleJson).optString("color", "#176d70") }.getOrDefault("#176d70")
   private var activeWidth = runCatching { JSONObject(penStyleJson).optDouble("width", 2.0).toFloat() }.getOrDefault(2f)
+  private var activeOpacity = penStyle.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
   private var activeShapeStart: PagePoint? = null
   private var activeShapeCurrent: PagePoint? = null
   private var activeShapePageIndex = -1
@@ -324,12 +325,14 @@ internal class NativePdfReaderView(
     invalidate()
   }
 
-  fun setAnnotationStyle(color: String = activeColor, width: Float = activeWidth) {
+  fun setAnnotationStyle(color: String = activeColor, width: Float = activeWidth, opacity: Float = activeOpacity) {
     val colorChanged = color != activeColor
     val widthChanged = width != activeWidth
+    val opacityChanged = abs(opacity - activeOpacity) > 0.001f
     activeColor = color
     activeWidth = width.coerceIn(0.5f, 48f)
-    if (!colorChanged && !widthChanged) return
+    activeOpacity = opacity.coerceIn(0f, 1f)
+    if (!colorChanged && !widthChanged && !opacityChanged) return
     val id = selectedAnnotationId ?: return
     val pageIndex = selectedAnnotationPage
     val objects = annotationsByPage[pageIndex] ?: return
@@ -343,6 +346,7 @@ internal class NativePdfReaderView(
       "text" -> updated.put("size", width.coerceIn(8f, 96f))
       else -> return
     }
+    if (opacityChanged && updated.has("opacity")) updated.put("opacity", activeOpacity)
     objects[index] = updated
     emitUpsert(pageIndex, updated)
     invalidate()
@@ -1032,7 +1036,7 @@ internal class NativePdfReaderView(
     val points = JSONArray()
     val color = activeColor
     val width = activeWidth.coerceIn(0.1f, 64f)
-    val opacity = if (activeGestureTool == "highlight") penStyle.optDouble("opacity", 0.4).toFloat().coerceIn(0f, 1f) else 1f
+    val opacity = activeOpacity
     val requestedBrush = activeBrush
     val brush = (if (activeGestureTool == "pencil" && requestedBrush !in setOf("pencil", "pencil-2b")) "pencil" else requestedBrush)
       .takeIf { it in setOf("pen", "pencil", "pencil-2b", "marker", "fountain", "felt-tip", "brush") }

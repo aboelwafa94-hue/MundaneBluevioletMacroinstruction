@@ -11890,7 +11890,9 @@ function Workspace({
           width: prefs.tool === 'highlight'
             ? drawingToolSettings.profiles.highlight.width
             : drawingToolSettings.profiles[prefs.brush].width,
-          opacity: prefs.tool === 'highlight' ? drawingToolSettings.profiles.highlight.opacity : 1,
+          opacity: prefs.tool === 'highlight'
+            ? drawingToolSettings.profiles.highlight.opacity
+            : drawingToolSettings.profiles[prefs.brush].opacity,
           brush: prefs.brush,
           brushPresetId: activeBrushPresetId,
           fitMode: fit === 'width' ? 'width' : fit ? 'page' : 'custom',
@@ -11933,6 +11935,9 @@ function Workspace({
     width: prefs.tool === 'highlight'
       ? drawingToolSettings.profiles.highlight.width
       : drawingToolSettings.profiles[prefs.brush].width,
+    opacity: prefs.tool === 'highlight'
+      ? drawingToolSettings.profiles.highlight.opacity
+      : drawingToolSettings.profiles[prefs.brush].opacity,
     brush: prefs.brush,
   }), [drawingToolSettings, prefs.brush, prefs.tool]);
 
@@ -11964,6 +11969,7 @@ function Workspace({
           width: activeNativePenStyle.width,
           brush: activeNativePenStyle.brush,
           eraserMode: prefs.eraserMode,
+          opacity: activeNativePenStyle.opacity,
           zoomEnabled: !zoomLocked,
         });
         if (androidNativePdfAttached) {

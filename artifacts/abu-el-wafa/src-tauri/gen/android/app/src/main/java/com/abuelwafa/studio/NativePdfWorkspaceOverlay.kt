@@ -197,12 +197,13 @@ internal class NativePdfWorkspaceOverlay(
     width: Float,
     brush: String,
     eraserMode: String,
+    opacity: Float,
     zoomEnabled: Boolean,
   ): Boolean {
     val reader = viewports[viewportId]?.view ?: return false
-    if (!width.isFinite() || width !in 0.5f..96f) return false
+    if (!width.isFinite() || width !in 0.5f..96f || !opacity.isFinite() || opacity !in 0f..1f) return false
     reader.setActiveTool(tool.take(48))
-    reader.setAnnotationStyle(color.take(32), width)
+    reader.setAnnotationStyle(color.take(32), width, opacity)
     reader.setActiveBrush(brush.take(32))
     reader.setEraserMode(eraserMode.take(16))
     reader.setZoomEnabled(zoomEnabled)

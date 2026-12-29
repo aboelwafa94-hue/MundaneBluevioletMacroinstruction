@@ -65,6 +65,7 @@ export type AndroidNativePdfBridge = {
     width: number,
     brush: string,
     eraserMode: string,
+    opacity: number,
     zoomEnabled: boolean,
   ): boolean;
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
@@ -166,6 +167,7 @@ export function setAndroidNativePdfViewportTool(input: {
   width: number;
   brush: string;
   eraserMode: string;
+  opacity: number;
   zoomEnabled: boolean;
 }): boolean {
   const bridge = androidNativePdfBridge();
@@ -177,6 +179,7 @@ export function setAndroidNativePdfViewportTool(input: {
     input.width,
     input.brush,
     input.eraserMode,
+    input.opacity,
     input.zoomEnabled,
   );
 }

@@ -113,7 +113,7 @@ device.
 | Display saved strokes and annotation objects | SVG renderer supports the full `AnnObj` set | Loads the IndexedDB snapshot and applies later React page updates | `ناقصة` | Update path is source-verified; no visual comparison for all object variants |
 | Pen, pencil, and highlighter input | Brush presets, pressure/tilt, predicted samples, smart-shape options | Native stylus input and basic stroke storage | `ناقصة` | Native pressure, tilt, eraser tip, and TACT parity unverified |
 | Finger scroll while pen writes | Platform input adapters separate finger and stylus | Native finger scroll and stylus drawing | `ناقصة` | Requires target stylus and finger test |
-| Brush studio and per-surface presets | Per-tool styles, presets, color, size, opacity | Basic brush name, color, and width controls | `ناقصة` | Preset IDs and complete tool settings are not synchronized |
+| Brush studio and per-surface presets | Per-tool styles, presets, color, size, opacity | Active brush, color, width, and opacity synchronize; preset IDs and per-surface profiles do not | `ناقصة` | Native pressure/tilt and preset behavior remain unverified |
 | Selection, lasso, and multi-select | Multi-object selection and lasso | Selects/moves one hit object | `ناقصة` | No lasso or multi-selection |
 | Resize, rotate, and edit handles | Shape, image, curve, and geometry handles | No general edit handles | `ناقصة` | Native shape creation is not equivalent to the React editor |
 | Copy, cut, paste, duplicate, grouping, and layer order | Selection actions and annotation layer model | Not present | `ناقصة` | No native clipboard/group/layer UI |
@@ -162,6 +162,7 @@ device.
 | React annotation update bridge | Implemented in source; device verification pending | React page edits, deletes, undo, and restore update the native viewport and journal |
 | Scroll-anchor bridge | Implemented in source; device verification pending | Native persists top-visible page and normalized offset after page changes/140 ms idle; next attach restores it |
 | Split native scroll bridge | Implemented in source; device verification pending | Sync-enabled active pane sends settled anchor to the paired native viewport |
+| Brush opacity bridge | Implemented in source; device verification pending | Active pen/highlighter opacity reaches native stroke creation and selected annotation style |
 
 ## Batch history
 
@@ -175,3 +176,4 @@ device.
 | Native fit modes | Per-fit-mode commit | Apply React Fit width/page requests with anchored page geometry | Kotlin compile, React typecheck, and fit-style transfer test passed; device fit comparison pending |
 | Native scroll anchors | Per-scroll-anchor commit | Persist normalized top-visible page offset into React per-pane state and restore on attach | Typecheck, Kotlin compile, and 9 focused tests passed; device restore comparison pending |
 | Split scroll sync | Per-split-scroll commit | Apply the active native pane's settled page anchor to its peer when Sync is enabled | Typecheck, Kotlin compile, and 9 focused tests passed; split-device test pending |
+| Native brush opacity | Per-opacity-sync commit | Pass current brush opacity into native strokes and annotation edits | Typecheck, Kotlin compile, and 9 focused tests passed; device opacity comparison pending |

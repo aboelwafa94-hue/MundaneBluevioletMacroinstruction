@@ -300,12 +300,13 @@ class NativePdfTransferBridge(private val activity: Activity) {
     width: Float,
     brush: String,
     eraserMode: String,
+    opacity: Float,
     zoomEnabled: Boolean,
   ): Boolean {
-    if (!width.isFinite()) return false
+    if (!width.isFinite() || !opacity.isFinite() || opacity !in 0f..1f) return false
     val mainActivity = activity as? MainActivity ?: return false
     activity.runOnUiThread {
-      mainActivity.setNativePdfWorkspaceTool(viewportId, tool, color, width, brush, eraserMode, zoomEnabled)
+      mainActivity.setNativePdfWorkspaceTool(viewportId, tool, color, width, brush, eraserMode, opacity, zoomEnabled)
     }
     return true
   }
