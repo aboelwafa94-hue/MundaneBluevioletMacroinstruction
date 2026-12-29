@@ -118,6 +118,8 @@ internal class NativePdfReaderView(
   private var movingAnnotationStart: PagePoint? = null
   private var movingAnnotationLast: PagePoint? = null
   private var movingAnnotationOriginal: JSONObject? = null
+  private var movingAnnotationStartBounds: RectF? = null
+  private var resizingAnnotationHandle: String? = null
   private var eraserLastPoint: PagePoint? = null
   private val cache = LinkedHashMap<Int, CachedPage>(6, 0.75f, true)
   private val visiblePages = mutableSetOf<Int>()
@@ -180,6 +182,10 @@ internal class NativePdfReaderView(
     color = Color.rgb(215, 221, 232)
     strokeWidth = 1.6f
     strokeCap = Paint.Cap.ROUND
+  }
+  private val selectionHandleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(11, 18, 31)
+    style = Paint.Style.FILL
   }
   private val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(100, 112, 130)
@@ -586,7 +592,9 @@ internal class NativePdfReaderView(
         .forEach { drawSolutionCoverHandle(canvas, pageIndex, it, scale) }
     }
     if (selectedAnnotationPage == pageIndex) {
-      selectedAnnotationId?.let { id -> objects.firstOrNull { it.optString("id") == id }?.let { drawSelectionOutline(canvas, it) } }
+      selectedAnnotationId?.let { id ->
+        objects.firstOrNull { it.optString("id") == id }?.let { drawSelectionOutline(canvas, it, scale) }
+      }
     }
     canvas.restore()
   }
@@ -628,10 +636,49 @@ internal class NativePdfReaderView(
     )
   }
 
-  private fun drawSelectionOutline(canvas: Canvas, annotation: JSONObject) {
+  private fun drawSelectionOutline(canvas: Canvas, annotation: JSONObject, scale: Float) {
     val bounds = annotationBounds(annotation) ?: return
     val padding = max(2f, activeWidth)
     canvas.drawRect(bounds.left - padding, bounds.top - padding, bounds.right + padding, bounds.bottom + padding, selectionPaint)
+    if (activeTool != "select" || !isResizableAnnotation(annotation) || scale <= 0f) return
+    val half = dp(SELECTION_HANDLE_SIZE_DP) / scale / 2f
+    val corners = selectionHandlePositions(bounds, annotation)
+    corners.values.forEach { (x, y) ->
+      canvas.drawCircle(x, y, half, selectionHandleFillPaint)
+      canvas.drawCircle(x, y, half, coverHandleBorderPaint)
+    }
+  }
+
+  private fun isResizableAnnotation(annotation: JSONObject): Boolean = when (annotation.optString("type")) {
+    "rect", "ellipse", "text", "exam-question" -> true
+    "image" -> annotation.optDouble("rotation", 0.0) == 0.0
+    else -> false
+  }
+
+  private fun selectionHandlePositions(annotationBounds: RectF, annotation: JSONObject): Map<String, Pair<Float, Float>> {
+    val left = annotationBounds.left
+    val top = annotationBounds.top
+    val right = annotationBounds.right
+    val bottom = annotationBounds.bottom
+    return if (annotation.optString("type") == "text") {
+      mapOf("sw" to (left to bottom), "se" to (right to bottom))
+    } else {
+      mapOf(
+        "nw" to (left to top),
+        "ne" to (right to top),
+        "sw" to (left to bottom),
+        "se" to (right to bottom),
+      )
+    }
+  }
+
+  private fun hitSelectionHandle(annotation: JSONObject, point: PagePoint, scale: Float): String? {
+    if (!isResizableAnnotation(annotation) || scale <= 0f) return null
+    val bounds = annotationBounds(annotation) ?: return null
+    val tolerance = dp(SELECTION_HANDLE_HIT_DP) / scale / 2f
+    return selectionHandlePositions(bounds, annotation).entries.firstOrNull { (_, center) ->
+      abs(point.x - center.first) <= tolerance && abs(point.y - center.second) <= tolerance
+    }?.key
   }
 
   private fun annotationBitmapFor(src: String): Bitmap? {
@@ -708,7 +755,13 @@ internal class NativePdfReaderView(
           if (pointerIndex >= 0) updateAnnotationGesture(event.getX(pointerIndex), event.getY(pointerIndex))
         } else if (movingAnnotationId != null) {
           val pointerIndex = event.findPointerIndex(activeStrokePointerId)
-          if (pointerIndex >= 0) moveSelectedAnnotation(event.getX(pointerIndex), event.getY(pointerIndex))
+          if (pointerIndex >= 0) {
+            if (resizingAnnotationHandle != null) {
+              resizeSelectedAnnotation(event.getX(pointerIndex), event.getY(pointerIndex))
+            } else {
+              moveSelectedAnnotation(event.getX(pointerIndex), event.getY(pointerIndex))
+            }
+          }
         } else if (activeGestureTool == "eraser" && stylusEvent) {
           val pointerIndex = (0 until event.pointerCount).firstOrNull { isStylusPointer(event, it) } ?: -1
           if (pointerIndex >= 0) eraseAt(event.getX(pointerIndex), event.getY(pointerIndex))
@@ -811,6 +864,8 @@ internal class NativePdfReaderView(
         movingAnnotationStart = null
         movingAnnotationLast = null
         movingAnnotationOriginal = null
+        movingAnnotationStartBounds = null
+        resizingAnnotationHandle = null
         eraserLastPoint = null
         velocityTracker?.recycle()
         velocityTracker = null
@@ -841,6 +896,22 @@ internal class NativePdfReaderView(
     when (tool) {
       "pen", "pencil", "highlight" -> beginStroke(event, pointerIndex)
       "select" -> {
+        val scale = (baseScale() * zoom).coerceAtLeast(0.01f)
+        val previouslySelected = if (selectedAnnotationPage == pageIndex) {
+          annotationsByPage[pageIndex]?.firstOrNull { it.optString("id") == selectedAnnotationId }
+        } else null
+        val resizeHandle = previouslySelected?.let { hitSelectionHandle(it, point, scale) }
+        if (previouslySelected != null && resizeHandle != null) {
+          selectedAnnotationId = previouslySelected.optString("id")
+          movingAnnotationId = selectedAnnotationId
+          movingAnnotationOriginal = JSONObject(previouslySelected.toString())
+          movingAnnotationStartBounds = annotationBounds(previouslySelected)
+          resizingAnnotationHandle = resizeHandle
+          movingAnnotationStart = point
+          movingAnnotationLast = point
+          invalidate()
+          return
+        }
         val hit = hitAnnotation(pageIndex, point)
         selectedAnnotationId = hit?.optString("id")
         selectedAnnotationPage = if (hit == null) -1 else pageIndex
@@ -852,6 +923,8 @@ internal class NativePdfReaderView(
         }
         movingAnnotationId = hit?.optString("id")
         movingAnnotationOriginal = hit?.let { JSONObject(it.toString()) }
+        movingAnnotationStartBounds = hit?.let(::annotationBounds)
+        resizingAnnotationHandle = null
         movingAnnotationStart = point
         movingAnnotationLast = point
         invalidate()
@@ -942,6 +1015,8 @@ internal class NativePdfReaderView(
     movingAnnotationStart = null
     movingAnnotationLast = null
     movingAnnotationOriginal = null
+    movingAnnotationStartBounds = null
+    resizingAnnotationHandle = null
     eraserLastPoint = null
     activeGestureTool = activeTool
     activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
@@ -961,6 +1036,72 @@ internal class NativePdfReaderView(
     val index = objects.indexOfFirst { it.optString("id") == id }
     if (index < 0) return
     objects[index] = translateAnnotation(objects[index], dx, dy)
+    movingAnnotationLast = current
+    invalidate()
+  }
+
+  private fun resizeSelectedAnnotation(viewX: Float, viewY: Float) {
+    val handle = resizingAnnotationHandle ?: return
+    val pageIndex = selectedAnnotationPage
+    if (pageIndex !in pageSizes.indices) return
+    val original = movingAnnotationOriginal ?: return
+    val start = movingAnnotationStartBounds ?: return
+    val current = pagePoint(pageIndex, viewX, viewY)
+    val minimum = 8f
+    var left = start.left
+    var top = start.top
+    var right = start.right
+    var bottom = start.bottom
+
+    if (original.optString("type") == "text") {
+      if (handle == "sw") left = min(current.x, right - minimum)
+      else right = max(current.x, left + minimum)
+    } else {
+      when (handle) {
+        "nw" -> {
+          left = min(current.x, right - minimum)
+          top = min(current.y, bottom - minimum)
+        }
+        "ne" -> {
+          right = max(current.x, left + minimum)
+          top = min(current.y, bottom - minimum)
+        }
+        "sw" -> {
+          left = min(current.x, right - minimum)
+          bottom = max(current.y, top + minimum)
+        }
+        "se" -> {
+          right = max(current.x, left + minimum)
+          bottom = max(current.y, top + minimum)
+        }
+      }
+    }
+
+    val resized = JSONObject(original.toString())
+    when (resized.optString("type")) {
+      "rect", "ellipse" -> {
+        resized.put("x1", left.toDouble())
+          .put("y1", top.toDouble())
+          .put("x2", right.toDouble())
+          .put("y2", bottom.toDouble())
+      }
+      "image", "exam-question" -> {
+        resized.put("x", left.toDouble())
+          .put("y", top.toDouble())
+          .put("width", (right - left).toDouble())
+          .put("height", (bottom - top).toDouble())
+      }
+      "text" -> {
+        resized.put("x", left.toDouble())
+          .put("width", (right - left).toDouble())
+      }
+      else -> return
+    }
+
+    val objects = annotationsByPage[pageIndex] ?: return
+    val index = objects.indexOfFirst { it.optString("id") == movingAnnotationId }
+    if (index < 0) return
+    objects[index] = resized
     movingAnnotationLast = current
     invalidate()
   }
@@ -1784,6 +1925,8 @@ internal class NativePdfReaderView(
     private const val PAGE_VERTICAL_INSET_DP = 24
     private const val COVER_HANDLE_WIDTH_DP = 68
     private const val COVER_HANDLE_HEIGHT_DP = 36
+    private const val SELECTION_HANDLE_SIZE_DP = 12
+    private const val SELECTION_HANDLE_HIT_DP = 32
     private const val MAX_CACHED_PAGES = 6
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L

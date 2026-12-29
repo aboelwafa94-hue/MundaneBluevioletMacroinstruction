@@ -115,7 +115,7 @@ device.
 | Finger scroll while pen writes | Platform input adapters separate finger and stylus | Native finger scroll and stylus drawing | `ناقصة` | Requires target stylus and finger test |
 | Brush studio and per-surface presets | Per-tool styles, presets, color, size, opacity | Active brush, color, width, and opacity synchronize; preset IDs and per-surface profiles do not | `ناقصة` | Native pressure/tilt and preset behavior remain unverified |
 | Selection, lasso, and multi-select | Multi-object selection and lasso | Selects/moves one hit object | `ناقصة` | No lasso or multi-selection |
-| Resize, rotate, and edit handles | Shape, image, curve, and geometry handles | No general edit handles | `ناقصة` | Native shape creation is not equivalent to the React editor |
+| Resize, rotate, and edit handles | Shape, image, curve, and geometry handles | Corner resize handles for rectangles, ellipses, unrotated images, and exam questions; text width only | `ناقصة` | Rotated images, other geometry, rotation handles, and device interaction remain missing |
 | Copy, cut, paste, duplicate, grouping, and layer order | Selection actions and annotation layer model | Not present | `ناقصة` | No native clipboard/group/layer UI |
 | Hide/restore objects and scientific diagram layers | React annotation/diagram editor | Hidden annotations are not drawn; layer controls absent | `ناقصة` | No hide/restore controls |
 | Stroke/area/object eraser and partial erasure | Geometry-aware erase modes and partial stroke edits | Basic stroke/object/area deletion | `ناقصة` | No parity test for partial erasure or all object types |
@@ -123,8 +123,8 @@ device.
 | Angles and measured labels | Geometry handles, measurement labels, right-angle display | Native rays/arc drawing | `ناقصة` | Native renderer lacks the full editable measurement presentation |
 | 3D solids and seven crystal systems | Parametric controls, rotation, labels, stored vertices | Native paths can create some solids/crystal geometry | `ناقصة` | Parameter editing, rotations, and lattice labels not integrated |
 | Shape opacity, fills, dashed/dotted lines, and arrow variants | React controls and complete render model | Native renderer combines saved stroke/fill opacity and line style; creation receives configured styles | `ناقصة` | Arrow variants and live style editing remain unverified |
-| Editable text and handwriting conversion | Text editor and review-only offline conversion | Dialog adds text; no editing/conversion flow | `ناقصة` | No text edit handles or conversion UI |
-| Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Inserts a data URL and renders stored images | `ناقصة` | Crop, transforms, asset lifecycle, and layer placement unverified |
+| Editable text and handwriting conversion | Text editor and review-only offline conversion | Dialog adds text; selection can resize text width; no text edit/conversion flow | `ناقصة` | Text editing handles and conversion UI remain missing |
+| Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Inserts a data URL, renders stored images, and resizes unrotated images | `ناقصة` | Crop, rotation, asset lifecycle, and layer placement remain missing |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Basic create/select/reveal paths | `ناقصة` | Native interaction and export parity not tested |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
 | Geometry tools and drawing guides | Ruler/protractor overlays and drawing action | Not present | `ناقصة` | No native geometry overlay |
@@ -165,6 +165,7 @@ device.
 | Brush opacity bridge | Implemented in source; device verification pending | Active pen/highlighter opacity reaches native stroke creation and selected annotation style |
 | Shape style bridge | Implemented in source; device verification pending | Supported native shape creation uses the selected React shape style |
 | Native solution-cover handle | Implemented in source; device verification pending | Native handle uses the canonical `revealProgress`/`revealed` fields; partial reveal and eye toggle are wired to the annotation journal |
+| Native selection resize handles | Implemented in source; device verification pending | Supported rectangles, ellipses, unrotated images, exam questions, and text width can be resized and saved through the existing annotation journal |
 
 ## Batch history
 
