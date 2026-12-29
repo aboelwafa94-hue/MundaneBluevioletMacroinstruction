@@ -1,0 +1,264 @@
+package com.abuelwafa.studio
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+internal data class NativeEraserSample(val x: Float, val y: Float, val radius: Float)
+
+internal object NativePdfEraser {
+  private data class Point(val x: Double, val y: Double)
+
+  fun sweep(previous: NativeEraserSample?, next: NativeEraserSample, sensitivity: Int = 100): List<NativeEraserSample> {
+    if (previous == null) return listOf(next)
+    val dx = next.x - previous.x
+    val dy = next.y - previous.y
+    val distance = sqrt(dx * dx + dy * dy)
+    val radius = max(0.5f, min(previous.radius, next.radius))
+    val normalizedSensitivity = sensitivity.coerceIn(50, 200)
+    val spacing = max(0.5f, radius * (1.5f - normalizedSensitivity / 200f))
+    val steps = max(1, min(4096, kotlin.math.ceil(distance / spacing).toInt()))
+    return (0 until steps).map { index ->
+      val ratio = (index + 1f) / steps
+      NativeEraserSample(
+        previous.x + dx * ratio,
+        previous.y + dy * ratio,
+        previous.radius + (next.radius - previous.radius) * ratio,
+      )
+    }
+  }
+
+  fun hitsStroke(stroke: JSONObject, samples: List<NativeEraserSample>): Boolean {
+    if (samples.isEmpty()) return false
+    val points = stroke.optJSONArray("points") ?: return false
+    val count = points.length() / 2
+    if (count == 0) return false
+    val width = stroke.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
+    val breaks = breakIndices(stroke.optJSONArray("breaks"), count)
+    if (count == 1) {
+      val x = points.optDouble(0, Double.NaN).toFloat()
+      val y = points.optDouble(1, Double.NaN).toFloat()
+      return samples.any { distanceSquared(x, y, it.x, it.y) <= square(it.radius + width / 2f) }
+    }
+    for (index in 1 until count) {
+      if (index in breaks) continue
+      val ax = points.optDouble((index - 1) * 2, Double.NaN).toFloat()
+      val ay = points.optDouble((index - 1) * 2 + 1, Double.NaN).toFloat()
+      val bx = points.optDouble(index * 2, Double.NaN).toFloat()
+      val by = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+      if (!ax.isFinite() || !ay.isFinite() || !bx.isFinite() || !by.isFinite()) continue
+      val pressureWidths = stroke.optJSONArray("widths")
+      val pressureA = pressureWidths?.optDouble(index - 1, 1.0)?.toFloat()?.takeIf(Float::isFinite) ?: 1f
+      val pressureB = pressureWidths?.optDouble(index, pressureA.toDouble())?.toFloat()?.takeIf(Float::isFinite) ?: pressureA
+      val strokeRadius = width * max(pressureA, pressureB) / 2f
+      if (samples.any { sample ->
+          distanceToSegmentSquared(sample.x, sample.y, ax, ay, bx, by) <= square(sample.radius + strokeRadius)
+        }
+      ) return true
+    }
+    return false
+  }
+
+  fun eraseStrokePartially(
+    stroke: JSONObject,
+    samples: List<NativeEraserSample>,
+    createId: () -> String = { UUID.randomUUID().toString() },
+  ): List<JSONObject> {
+    val sourcePoints = stroke.optJSONArray("points") ?: return listOf(stroke)
+    val count = sourcePoints.length() / 2
+    if (samples.isEmpty() || count == 0) return listOf(stroke)
+    val sourceWidths = stroke.optJSONArray("widths")
+    val sourceRotations = stroke.optJSONArray("nibRotations")
+    val sourceTilts = stroke.optJSONArray("tilts")
+    val strokeWidth = stroke.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
+    if (count == 1) {
+      val x = sourcePoints.optDouble(0, Double.NaN).toFloat()
+      val y = sourcePoints.optDouble(1, Double.NaN).toFloat()
+      return if (samples.any { distanceSquared(x, y, it.x, it.y) <= square(it.radius + strokeWidth / 2f) }) {
+        emptyList()
+      } else listOf(stroke)
+    }
+
+    val breaks = breakIndices(stroke.optJSONArray("breaks"), count)
+    val output = mutableListOf<JSONObject>()
+    var points = mutableListOf<Double>()
+    var widths = if (sourceWidths != null) mutableListOf<Double>() else null
+    var rotations = if (sourceRotations != null) mutableListOf<Double>() else null
+    var tilts = if (sourceTilts != null) mutableListOf<Double>() else null
+    var changed = false
+    var nextRunId = stroke.optString("id")
+
+    fun flush() {
+      if (points.size >= 4) {
+        val run = JSONObject(stroke.toString())
+          .put("id", nextRunId)
+          .put("points", jsonArray(points))
+        widths?.let { run.put("widths", jsonArray(it)) }
+        rotations?.let { run.put("nibRotations", jsonArray(it)) }
+        tilts?.let { run.put("tilts", jsonArray(it)) }
+        run.remove("breaks")
+        output.add(run)
+        nextRunId = createId()
+      }
+      points = mutableListOf()
+      widths = if (sourceWidths != null) mutableListOf() else null
+      rotations = if (sourceRotations != null) mutableListOf() else null
+      tilts = if (sourceTilts != null) mutableListOf() else null
+    }
+
+    fun append(point: Point, width: Double?, rotation: Double?, tilt: Double?) {
+      val last = points.size / 2 - 1
+      if (last < 0 || distanceSquared(points[last * 2].toFloat(), points[last * 2 + 1].toFloat(), point.x.toFloat(), point.y.toFloat()) > 1e-16) {
+        points.add(point.x)
+        points.add(point.y)
+        widths?.add(width ?: 1.0)
+        rotations?.add(rotation ?: 0.0)
+        tilts?.add(tilt ?: 0.0)
+      }
+    }
+
+    for (index in 1 until count) {
+      if (index in breaks) {
+        flush()
+        continue
+      }
+      val a = Point(
+        sourcePoints.optDouble((index - 1) * 2, Double.NaN),
+        sourcePoints.optDouble((index - 1) * 2 + 1, Double.NaN),
+      )
+      val b = Point(
+        sourcePoints.optDouble(index * 2, Double.NaN),
+        sourcePoints.optDouble(index * 2 + 1, Double.NaN),
+      )
+      if (!a.x.isFinite() || !a.y.isFinite() || !b.x.isFinite() || !b.y.isFinite()) {
+        flush()
+        changed = true
+        continue
+      }
+      val pressureA = sourceWidths?.optDouble(index - 1, 1.0)?.takeIf(Double::isFinite) ?: 1.0
+      val pressureB = sourceWidths?.optDouble(index, pressureA)?.takeIf(Double::isFinite) ?: pressureA
+      val strokeRadius = max(0.25, strokeWidth * (pressureA + pressureB) / 4.0)
+      val visible = visibleIntervals(a, b, samples, strokeRadius)
+      if (visible.size != 1 || visible[0].first > EPSILON || visible[0].second < 1.0 - EPSILON) changed = true
+      if (visible.isEmpty()) {
+        flush()
+        changed = true
+        continue
+      }
+      visible.forEach { (start, end) ->
+        val from = interpolate(a, b, start)
+        val to = interpolate(a, b, end)
+        if (start > EPSILON && points.isNotEmpty()) flush()
+        append(
+          from,
+          interpolateValue(sourceWidths, index - 1, index, start),
+          interpolateRotation(sourceRotations, index - 1, index, start),
+          interpolateValue(sourceTilts, index - 1, index, start),
+        )
+        append(
+          to,
+          interpolateValue(sourceWidths, index - 1, index, end),
+          interpolateRotation(sourceRotations, index - 1, index, end),
+          interpolateValue(sourceTilts, index - 1, index, end),
+        )
+        if (end < 1.0 - EPSILON) flush()
+      }
+    }
+    flush()
+    return if (changed) output else listOf(stroke)
+  }
+
+  private fun visibleIntervals(
+    a: Point,
+    b: Point,
+    samples: List<NativeEraserSample>,
+    strokeRadius: Double,
+  ): List<Pair<Double, Double>> {
+    val erased = samples.mapNotNull { sample ->
+      erasedInterval(a, b, Point(sample.x.toDouble(), sample.y.toDouble()), max(0.0, sample.radius.toDouble()) + strokeRadius)
+    }.sortedBy { it.first }
+    if (erased.isEmpty()) return listOf(0.0 to 1.0)
+    val merged = mutableListOf<Pair<Double, Double>>()
+    erased.forEach { interval ->
+      val last = merged.lastOrNull()
+      if (last != null && interval.first <= last.second + EPSILON) {
+        merged[merged.lastIndex] = last.first to max(last.second, interval.second)
+      } else merged.add(interval)
+    }
+    val visible = mutableListOf<Pair<Double, Double>>()
+    var cursor = 0.0
+    merged.forEach { (start, end) ->
+      if (start > cursor + EPSILON) visible.add(cursor to start)
+      cursor = max(cursor, end)
+    }
+    if (cursor < 1.0 - EPSILON) visible.add(cursor to 1.0)
+    return visible
+  }
+
+  private fun erasedInterval(a: Point, b: Point, center: Point, radius: Double): Pair<Double, Double>? {
+    val dx = b.x - a.x
+    val dy = b.y - a.y
+    val fx = a.x - center.x
+    val fy = a.y - center.y
+    val aa = dx * dx + dy * dy
+    val cc = fx * fx + fy * fy - radius * radius
+    if (aa < 1e-12) return if (cc <= 0.0) 0.0 to 1.0 else null
+    val bb = 2.0 * (fx * dx + fy * dy)
+    val discriminant = bb * bb - 4.0 * aa * cc
+    if (discriminant < 0.0) return if (cc <= 0.0) 0.0 to 1.0 else null
+    val root = sqrt(max(0.0, discriminant))
+    val start = max(0.0, (-bb - root) / (2.0 * aa))
+    val end = min(1.0, (-bb + root) / (2.0 * aa))
+    return if (end > start) start to end else null
+  }
+
+  private fun interpolate(a: Point, b: Point, t: Double) = Point(
+    a.x + (b.x - a.x) * t,
+    a.y + (b.y - a.y) * t,
+  )
+
+  private fun interpolateValue(values: JSONArray?, start: Int, end: Int, t: Double): Double? {
+    if (values == null) return null
+    val a = values.optDouble(start, 0.0).takeIf(Double::isFinite) ?: 0.0
+    val b = values.optDouble(end, a).takeIf(Double::isFinite) ?: a
+    return a + (b - a) * t
+  }
+
+  private fun interpolateRotation(values: JSONArray?, start: Int, end: Int, t: Double): Double? {
+    if (values == null) return null
+    val a = values.optDouble(start, 0.0).takeIf(Double::isFinite) ?: 0.0
+    val b = values.optDouble(end, a).takeIf(Double::isFinite) ?: a
+    val delta = ((b - a + 540.0) % 360.0) - 180.0
+    return a + delta * t
+  }
+
+  private fun breakIndices(values: JSONArray?, count: Int): Set<Int> =
+    if (values == null) emptySet() else (0 until values.length()).mapNotNull { index ->
+      values.optInt(index, -1).takeIf { it > 0 && it < count }
+    }.toSet()
+
+  private fun jsonArray(values: List<Double>): JSONArray = JSONArray().apply { values.forEach(::put) }
+  private fun square(value: Float): Double = value.toDouble() * value
+  private fun distanceSquared(ax: Float, ay: Float, bx: Float, by: Float): Double {
+    val dx = (ax - bx).toDouble()
+    val dy = (ay - by).toDouble()
+    return dx * dx + dy * dy
+  }
+
+  private fun distanceToSegmentSquared(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Double {
+    val dx = (bx - ax).toDouble()
+    val dy = (by - ay).toDouble()
+    val lengthSquared = dx * dx + dy * dy
+    val t = if (lengthSquared <= 1e-12) 0.0 else (
+      ((px - ax) * dx + (py - ay) * dy) / lengthSquared
+    ).coerceIn(0.0, 1.0)
+    val nearestX = ax + dx * t
+    val nearestY = ay + dy * t
+    return distanceSquared(px, py, nearestX.toFloat(), nearestY.toFloat())
+  }
+
+  private const val EPSILON = 1e-8
+}

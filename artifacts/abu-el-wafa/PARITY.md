@@ -118,7 +118,7 @@ device.
 | Resize, rotate, and edit handles | Shape, image, curve, and geometry handles | Corner resize handles for rectangles, ellipses, unrotated images, and exam questions; text width only | `ناقصة` | Rotated images, other geometry, rotation handles, and device interaction remain missing |
 | Copy, cut, paste, duplicate, grouping, and layer order | Selection actions and annotation layer model | Native-selected object ID reaches React selection state; the React shell retains its shared action paths | `ناقصة` | Clipboard, duplicate, grouping, and layer-order flows are not yet device-tested |
 | Hide/restore objects and scientific diagram layers | React annotation/diagram editor | Hidden annotations are not drawn; layer controls absent | `ناقصة` | No hide/restore controls |
-| Stroke/area/object eraser and partial erasure | Geometry-aware erase modes and partial stroke edits | Basic stroke/object/area deletion | `ناقصة` | No parity test for partial erasure or all object types |
+| Stroke/area/object eraser and partial erasure | Geometry-aware erase modes and partial stroke edits | Stroke mode uses sampled path hits; area mode splits pen/highlighter strokes and preserves width, nib rotation, tilt, and breaks; object mode removes intersecting objects | `ناقصة` | Shape-to-stroke area erase, eraser-only-highlighter, pressure/sensitivity controls, and device testing remain |
 | 2D shapes, lines, arrows, polygons, and curves | Complete shape catalog and style settings | Native shape factory applies the active shape color, width, fill, dash, stroke opacity, and overall opacity | `ناقصة` | Shape editing handles and all shape variants remain unverified |
 | Angles and measured labels | Geometry handles, measurement labels, right-angle display | Native rays/arc drawing | `ناقصة` | Native renderer lacks the full editable measurement presentation |
 | 3D solids and seven crystal systems | Parametric controls, rotation, labels, stored vertices | Native paths can create some solids/crystal geometry | `ناقصة` | Parameter editing, rotations, and lattice labels not integrated |
@@ -167,6 +167,7 @@ device.
 | Native solution-cover handle | Implemented in source; device verification pending | Native handle uses the canonical `revealProgress`/`revealed` fields; partial reveal and eye toggle are wired to the annotation journal |
 | Native selection resize handles | Implemented in source; device verification pending | Supported rectangles, ellipses, unrotated images, exam questions, and text width can be resized and saved through the existing annotation journal |
 | Native-to-React selection bridge | Implemented in source; device verification pending | Sends selected object IDs only on discrete selection changes so React pane controls can target the object without per-frame messages |
+| Native partial stroke eraser | Implemented in source; device verification pending | Android area eraser clips pen/highlighter paths into saved runs and diffs one gesture into journal operations |
 
 ## Batch history
 

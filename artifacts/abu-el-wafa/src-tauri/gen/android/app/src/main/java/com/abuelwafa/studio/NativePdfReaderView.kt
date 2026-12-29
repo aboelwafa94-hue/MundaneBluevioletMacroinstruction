@@ -51,6 +51,10 @@ internal class NativePdfReaderView(
     val before: JSONObject?,
     val after: JSONObject?,
   )
+  private data class EraserPageSnapshot(
+    val originalOrder: List<String>,
+    val changed: MutableMap<String, JSONObject> = mutableMapOf(),
+  )
   private data class PageSize(val width: Int, val height: Int)
   private data class CachedPage(val bitmap: Bitmap, val scale: Float)
   private data class CoverRevealDrag(
@@ -90,6 +94,7 @@ internal class NativePdfReaderView(
   private val persistedAnnotations = mutableMapOf<String, JSONObject>()
   private val undoHistory = ArrayDeque<AnnotationEdit>()
   private val redoHistory = ArrayDeque<AnnotationEdit>()
+  private val eraserOriginalsByPage = mutableMapOf<Int, EraserPageSnapshot>()
   private var historyBytes = 0L
   private val penStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
   private var activeShapeStyle = penStyle.optJSONObject("shapeStyle")?.let { JSONObject(it.toString()) } ?: JSONObject()
@@ -122,6 +127,7 @@ internal class NativePdfReaderView(
   private var movingAnnotationStartBounds: RectF? = null
   private var resizingAnnotationHandle: String? = null
   private var eraserLastPoint: PagePoint? = null
+  private var eraserLastPageIndex = -1
   private val cache = LinkedHashMap<Int, CachedPage>(6, 0.75f, true)
   private val visiblePages = mutableSetOf<Int>()
   private val failedRenderScales = mutableMapOf<Int, Float>()
@@ -346,6 +352,7 @@ internal class NativePdfReaderView(
   fun currentZoom(): Float = zoom
 
   fun setActiveTool(tool: String) {
+    cancelEraserGesture()
     activeTool = tool
     activeGestureTool = tool
     cancelStroke()
@@ -861,6 +868,7 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_CANCEL -> {
         cancelCoverRevealGesture()
+        cancelEraserGesture()
         cancelStroke()
         activeShapeDraft = null
         activeShapeStart = null
@@ -990,6 +998,7 @@ internal class NativePdfReaderView(
   }
 
   private fun finishAnnotationGesture(viewX: Float? = null, viewY: Float? = null) {
+    if (activeGestureTool == "eraser") commitEraserGesture()
     val pageIndex = activeShapePageIndex
     val start = activeShapeStart
     val end = if (pageIndex in pageSizes.indices && viewX != null && viewY != null) {
@@ -1124,29 +1133,105 @@ internal class NativePdfReaderView(
   private fun eraseAt(viewX: Float, viewY: Float) {
     val pageIndex = pageAt(scrollYpx + viewY).coerceIn(0, pageSizes.lastIndex)
     val point = pagePoint(pageIndex, viewX, viewY)
-    val scale = (baseScale() * zoom).coerceAtLeast(0.01f)
-    val tolerance = max(10f, activeWidth * 3f) / scale
-    val eraserRect = RectF(point.x - tolerance, point.y - tolerance, point.x + tolerance, point.y + tolerance)
-    val candidates = annotationsByPage[pageIndex].orEmpty().filter { annotation ->
-      if (eraserMode == "stroke" && annotation.optString("type") != "pen" && annotation.optString("type") != "highlight") return@filter false
-      val bounds = annotationBounds(annotation) ?: return@filter false
-      if (eraserMode == "area") RectF.intersects(bounds, eraserRect)
-      else eraserRect.contains(point.x.coerceIn(bounds.left, bounds.right), point.y.coerceIn(bounds.top, bounds.bottom))
-    }.let { if (eraserMode == "area") it else it.takeLast(1) }
-    if (candidates.isEmpty()) return
-    val objects = annotationsByPage[pageIndex] ?: return
-    candidates.forEach { candidate ->
-      val id = candidate.optString("id")
-      if (objects.removeAll { it.optString("id") == id }) {
-        emitDelete(pageIndex, id)
-        if (selectedAnnotationId == id) {
-          selectedAnnotationId = null
-          selectedAnnotationPage = -1
-          onSelectionChanged(pageIndex + 1, null)
+    if (pageIndex !in eraserOriginalsByPage) {
+      eraserOriginalsByPage[pageIndex] = EraserPageSnapshot(
+        annotationsByPage[pageIndex].orEmpty().map { it.optString("id") },
+      )
+    }
+    val radius = max(1f, activeWidth / 2f)
+    val sample = NativeEraserSample(point.x, point.y, radius)
+    val previous = if (eraserLastPageIndex == pageIndex) {
+      eraserLastPoint?.let { NativeEraserSample(it.x, it.y, radius) }
+    } else null
+    val samples = NativePdfEraser.sweep(previous, sample)
+    val objects = annotationsByPage[pageIndex] ?: mutableListOf<JSONObject>().also { annotationsByPage[pageIndex] = it }
+    if (eraserMode == "area") {
+      val next = mutableListOf<JSONObject>()
+      objects.forEach { annotation ->
+        if (annotation.optBoolean("hidden", false) ||
+          annotation.optString("type") !in setOf("pen", "highlight")
+        ) {
+          next.add(annotation)
+        } else {
+          val runs = NativePdfEraser.eraseStrokePartially(annotation, samples)
+          if (runs.size != 1 || runs.firstOrNull() !== annotation) {
+            recordEraserOriginal(pageIndex, annotation)
+          }
+          next.addAll(runs)
         }
       }
+      annotationsByPage[pageIndex] = next
+    } else {
+      val hitRect = RectF(point.x - radius, point.y - radius, point.x + radius, point.y + radius)
+      val candidates = objects.filter { annotation ->
+        if (annotation.optBoolean("hidden", false)) return@filter false
+        val hit = when (eraserMode) {
+          "stroke" -> annotation.optString("type") in setOf("pen", "highlight") &&
+            NativePdfEraser.hitsStroke(annotation, samples)
+          else -> {
+            val bounds = annotationBounds(annotation) ?: return@filter false
+            val tolerance = max(radius, activeWidth * 1.5f)
+            RectF(bounds.left - tolerance, bounds.top - tolerance, bounds.right + tolerance, bounds.bottom + tolerance)
+              .contains(point.x, point.y) || RectF.intersects(bounds, hitRect)
+          }
+        }
+        hit
+      }
+      if (candidates.isNotEmpty()) {
+        candidates.forEach { annotation -> recordEraserOriginal(pageIndex, annotation) }
+        val hitIds = candidates.map { it.optString("id") }.toSet()
+        objects.removeAll { it.optString("id") in hitIds }
+      }
     }
+    eraserLastPoint = point
+    eraserLastPageIndex = pageIndex
     invalidate()
+  }
+
+  private fun commitEraserGesture() {
+    eraserOriginalsByPage.forEach { (pageIndex, snapshot) ->
+      val currentObjects = annotationsByPage[pageIndex].orEmpty()
+      val currentById = currentObjects.associateBy { it.optString("id") }
+      snapshot.changed.forEach { (id, original) ->
+        val current = currentById[id]
+        if (current == null) emitDelete(pageIndex, id)
+        else if (current.toString() != original.toString()) emitUpsert(pageIndex, current)
+      }
+      val originalIds = snapshot.originalOrder.toSet()
+      currentObjects.filter { it.optString("id") !in originalIds }.forEach { emitUpsert(pageIndex, it) }
+      val removedSelected = selectedAnnotationPage == pageIndex && selectedAnnotationId !in currentById
+      if (removedSelected) {
+        selectedAnnotationId = null
+        selectedAnnotationPage = -1
+        onSelectionChanged(pageIndex + 1, null)
+      }
+    }
+    eraserOriginalsByPage.clear()
+    eraserLastPoint = null
+    eraserLastPageIndex = -1
+  }
+
+  private fun cancelEraserGesture() {
+    eraserOriginalsByPage.forEach { (pageIndex, snapshot) ->
+      val currentById = annotationsByPage[pageIndex].orEmpty().associateBy { it.optString("id") }
+      val restored = snapshot.originalOrder.mapNotNull { id ->
+        snapshot.changed[id]?.let { JSONObject(it.toString()) } ?: currentById[id]
+      }
+      annotationsByPage[pageIndex] = restored.toMutableList()
+    }
+    val hadChanges = eraserOriginalsByPage.isNotEmpty()
+    eraserOriginalsByPage.clear()
+    eraserLastPoint = null
+    eraserLastPageIndex = -1
+    if (hadChanges) invalidate()
+  }
+
+  private fun recordEraserOriginal(pageIndex: Int, annotation: JSONObject) {
+    val snapshot = eraserOriginalsByPage[pageIndex] ?: return
+    val id = annotation.optString("id")
+    if (id in snapshot.originalOrder && id !in snapshot.changed) {
+      snapshot.changed[id] = JSONObject(annotation.toString())
+    }
   }
 
   private fun revealCoverAt(
@@ -1901,6 +1986,7 @@ internal class NativePdfReaderView(
 
   fun release() {
     if (released) return
+    cancelEraserGesture()
     released = true
     cancelStroke()
     fling.forceFinished(true)
