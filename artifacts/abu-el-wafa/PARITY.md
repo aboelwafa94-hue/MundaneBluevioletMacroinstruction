@@ -182,3 +182,4 @@ device.
 | Native brush opacity | `bd1263f` | Pass current brush opacity into native strokes and annotation edits | Typecheck, Kotlin compile, and 9 focused tests passed; device opacity comparison pending |
 | Native shape styles | `baf5d92` | Apply shape color, width, fill, line style, and opacity to supported native creation | Typecheck, Kotlin compile, and transfer style test passed; device drawing comparison pending |
 | Native solution-cover reveal | `f59bd77` | Add the draggable quarter-step handle and full reveal/cover eye action using canonical annotation fields | Kotlin compile and 4 canonical behavior tests passed; Android device interaction pending |
+| Native annotation resize handles | `df57b30` | Add resize handles for basic bounded annotations while preserving unsupported tools as missing | Typecheck, Kotlin compile, and 9 native bridge/journal tests passed; Android device resize test pending |
