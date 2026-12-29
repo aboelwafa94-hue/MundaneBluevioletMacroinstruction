@@ -175,6 +175,12 @@ open class MainActivity : TauriActivity() {
   internal fun redoNativePdfWorkspace(viewportId: String): Boolean =
     nativePdfWorkspaceOverlay?.redo(viewportId) ?: false
 
+  internal fun replaceNativePdfWorkspacePageAnnotations(
+    viewportId: String,
+    pageNumber: Int,
+    annotationsJson: String,
+  ): Boolean = nativePdfWorkspaceOverlay?.replacePageAnnotations(viewportId, pageNumber, annotationsJson) ?: false
+
   internal fun closeNativePdfWorkspaceViewport(viewportId: String) {
     nativePdfWorkspaceOverlay?.closeViewport(viewportId)
   }

@@ -341,6 +341,24 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun updateWorkspacePageAnnotations(viewportId: String, pageNumber: Int, annotationsJson: String): Boolean {
+    if (pageNumber < 1 || annotationsJson.length > MAX_PAGE_ANNOTATIONS_CHARS) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    val latch = CountDownLatch(1)
+    var updated = false
+    activity.runOnUiThread {
+      updated = mainActivity.replaceNativePdfWorkspacePageAnnotations(viewportId, pageNumber, annotationsJson)
+      latch.countDown()
+    }
+    return try {
+      latch.await(WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS) && updated
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
+  }
+
+  @JavascriptInterface
   fun closeWorkspaceViewport(viewportId: String) {
     val mainActivity = activity as? MainActivity ?: return
     activity.runOnUiThread { mainActivity.closeNativePdfWorkspaceViewport(viewportId) }
@@ -381,11 +399,13 @@ class NativePdfTransferBridge(private val activity: Activity) {
   private companion object {
     const val NATIVE_PDF_CACHE_DIR = "native-pdf-experiment"
     const val WORKSPACE_ATTACH_TIMEOUT_SECONDS = 5L
+    const val WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS = 3L
     const val MAX_PDF_BYTES = 1024L * 1024L * 1024L
     const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
     const val MIN_FREE_BYTES = 32L * 1024L * 1024L
     const val MAX_FILE_NAME_LENGTH = 160
     const val MAX_DOC_ID_LENGTH = 512
     const val MAX_PEN_STYLE_LENGTH = 8 * 1024
+    const val MAX_PAGE_ANNOTATIONS_CHARS = 8 * 1024 * 1024
   }
 }

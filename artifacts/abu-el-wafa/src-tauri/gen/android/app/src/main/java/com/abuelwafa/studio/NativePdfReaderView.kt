@@ -336,6 +336,39 @@ internal class NativePdfReaderView(
     invalidate()
   }
 
+  fun replacePageAnnotationsFromWorkspace(pageNumber: Int, annotations: List<JSONObject>): Boolean {
+    if (pageNumber !in 1..MAX_DOCUMENT_PAGES) return false
+    if (annotations.any { it.optString("id").isBlank() || it.optString("type") !in ALLOWED_ANNOTATION_TYPES }) return false
+    val pageIndex = pageNumber - 1
+    val current = annotationsByPage[pageIndex].orEmpty()
+    val currentById = current.associateBy { it.optString("id") }
+    val next = annotations.map { JSONObject(it.toString()) }
+    val nextById = next.associateBy { it.optString("id") }
+    if (nextById.size != next.size) return false
+
+    currentById.keys.filter { it !in nextById }.forEach { emitDelete(pageIndex, it, false) }
+    next.forEach { annotation ->
+      val id = annotation.optString("id")
+      val previous = currentById[id]
+      if (previous == null || previous.toString() != annotation.toString()) {
+        emitUpsert(pageIndex, annotation, false)
+      }
+    }
+    annotationsByPage[pageIndex] = next.toMutableList()
+    if (selectedAnnotationPage == pageIndex && selectedAnnotationId !in nextById) {
+      selectedAnnotationId = null
+      selectedAnnotationPage = -1
+    }
+    if (movingAnnotationId !in nextById) {
+      movingAnnotationId = null
+      movingAnnotationStart = null
+      movingAnnotationLast = null
+      movingAnnotationOriginal = null
+    }
+    invalidate()
+    return true
+  }
+
   fun addImageAnnotation(dataUrl: String) {
     if (!documentReady || pageSizes.isEmpty()) return
     val pageIndex = pageAt(scrollYpx + frameHeight / 2f).coerceIn(0, pageSizes.lastIndex)
@@ -1428,5 +1461,10 @@ internal class NativePdfReaderView(
     private const val MAX_FLING_VELOCITY = 16_000f
     private const val SCALE_END_SETTLE_MS = 80L
     private const val MIN_STROKE_POINT_DISTANCE = 0.15f
+    private const val MAX_DOCUMENT_PAGES = 100_000
+    private val ALLOWED_ANNOTATION_TYPES = setOf(
+      "pen", "highlight", "line", "arrow", "rect", "ellipse", "triangle", "polyline",
+      "angle", "curve", "text", "image", "solution-cover", "exam-question",
+    )
   }
 }

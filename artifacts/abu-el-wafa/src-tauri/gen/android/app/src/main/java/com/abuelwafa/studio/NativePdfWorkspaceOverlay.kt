@@ -8,6 +8,7 @@ import android.webkit.WebView
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutorService
@@ -214,6 +215,18 @@ internal class NativePdfWorkspaceOverlay(
 
   fun redo(viewportId: String): Boolean = viewports[viewportId]?.view?.redoLastEdit() ?: false
 
+  fun replacePageAnnotations(viewportId: String, pageNumber: Int, annotationsJson: String): Boolean {
+    if (pageNumber < 1 || annotationsJson.toByteArray(Charsets.UTF_8).size > MAX_PAGE_ANNOTATIONS_BYTES) return false
+    val objects = runCatching {
+      val array = JSONArray(annotationsJson)
+      List(array.length()) { index ->
+        array.optJSONObject(index)?.let { JSONObject(it.toString()) }
+          ?: throw IllegalArgumentException("تعليق الصفحة غير صالح.")
+      }
+    }.getOrElse { return false }
+    return viewports[viewportId]?.view?.replacePageAnnotationsFromWorkspace(pageNumber, objects) ?: false
+  }
+
   fun closeViewport(viewportId: String) {
     viewports.remove(viewportId)?.let(::removeViewport)
   }
@@ -348,5 +361,6 @@ internal class NativePdfWorkspaceOverlay(
     const val MIN_DEVICE_PIXEL_RATIO = 0.5f
     const val MAX_DEVICE_PIXEL_RATIO = 6f
     const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
+    const val MAX_PAGE_ANNOTATIONS_BYTES = 8L * 1024L * 1024L
   }
 }

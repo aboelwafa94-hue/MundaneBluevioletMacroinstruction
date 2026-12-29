@@ -12,6 +12,7 @@ import { localImageBlobAsDataUrl } from '@/lib/local-image-assets';
 
 const TRANSFER_CHUNK_BYTES = 256 * 1024;
 const MAX_ANNOTATION_OBJECT_JSON_BYTES = 8 * 1024 * 1024;
+const MAX_ANNOTATION_SNAPSHOT_BYTES_PER_PAGE = 8 * 1024 * 1024;
 
 export type NativePdfPenStyle = {
   tool?: 'pen' | 'pencil' | 'highlight';
@@ -65,6 +66,7 @@ export type AndroidNativePdfBridge = {
   zoomWorkspace?(viewportId: string, factor: number): boolean;
   undoWorkspace?(viewportId: string): boolean;
   redoWorkspace?(viewportId: string): boolean;
+  updateWorkspacePageAnnotations?(viewportId: string, pageNumber: number, annotationsJson: string): boolean;
   closeWorkspaceViewport?(viewportId: string): void;
 };
 
@@ -186,6 +188,18 @@ export function undoAndroidNativePdfViewport(viewportId: string): boolean {
 
 export function redoAndroidNativePdfViewport(viewportId: string): boolean {
   return androidNativePdfBridge()?.redoWorkspace?.(viewportId) ?? false;
+}
+
+export function updateAndroidNativePdfViewportPageAnnotations(
+  viewportId: string,
+  pageNumber: number,
+  annotations: AnnObj[],
+): boolean {
+  const bridge = androidNativePdfBridge();
+  if (!bridge?.updateWorkspacePageAnnotations || !Number.isInteger(pageNumber) || pageNumber < 1) return false;
+  const serialized = JSON.stringify(annotations);
+  if (new TextEncoder().encode(serialized).byteLength > MAX_ANNOTATION_SNAPSHOT_BYTES_PER_PAGE) return false;
+  return bridge.updateWorkspacePageAnnotations(viewportId, pageNumber, serialized);
 }
 
 export function closeAndroidNativePdfViewport(viewportId: string): void {
@@ -376,7 +390,7 @@ export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
       const saved = await applyNativeAnnotationOperations(docId, batch);
       for (const [key, objects] of saved) {
         window.dispatchEvent(new CustomEvent('aew:workspace-annotations-updated', {
-          detail: { docId, key, objects },
+          detail: { docId, key, objects, origin: 'native' },
         }));
       }
       for (const entry of entries) if (entry.docId === docId) acknowledgedIds.push(entry.id);

@@ -110,7 +110,7 @@ device.
 
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
-| Display saved strokes and annotation objects | SVG renderer supports the full `AnnObj` set | Canvas renderer covers common saved types | `ناقصة` | No screenshot-based comparison for all object variants |
+| Display saved strokes and annotation objects | SVG renderer supports the full `AnnObj` set | Loads the IndexedDB snapshot and applies later React page updates | `ناقصة` | Update path is source-verified; no visual comparison for all object variants |
 | Pen, pencil, and highlighter input | Brush presets, pressure/tilt, predicted samples, smart-shape options | Native stylus input and basic stroke storage | `ناقصة` | Native pressure, tilt, eraser tip, and TACT parity unverified |
 | Finger scroll while pen writes | Platform input adapters separate finger and stylus | Native finger scroll and stylus drawing | `ناقصة` | Requires target stylus and finger test |
 | Brush studio and per-surface presets | Per-tool styles, presets, color, size, opacity | Basic brush name, color, and width controls | `ناقصة` | Preset IDs and complete tool settings are not synchronized |
@@ -130,7 +130,7 @@ device.
 | Geometry tools and drawing guides | Ruler/protractor overlays and drawing action | Not present | `ناقصة` | No native geometry overlay |
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
 | Undo/redo and edit recovery | React history and recovery records | Workspace undo/redo actions route to the native view; edits persist through the journal | `ناقصة` | Tool routing and recovery still need device validation |
-| Clear/restore annotations and per-page state | React clear, restore, and recovery UI | React controls remain outside the viewport; journal sync runs before switching back | `ناقصة` | UI coverage and save/restore behavior need device tests |
+| Clear/restore annotations and per-page state | React clear, restore, and recovery UI | React page snapshots are diffed into the native view and journal; sync runs before switching back | `ناقصة` | Large pages can exceed the 8 MiB bridge update cap; device testing required |
 | Stickers, diagrams, and scientific library insertion | React floating/library tools | Not present in native activity | `ناقصة` | Requires the shared React shell or explicit integration |
 
 ### Whiteboard and shared workspace surfaces
@@ -158,6 +158,7 @@ device.
 | Embedded overlay prototype | Implemented in source; device verification pending | Per-pane host, transfer API, bounds/z-order/tool/page/zoom commands |
 | In-workspace transfer test | Passed | `android-native-pdf.test.ts` asserts pane ID and viewport bounds are forwarded |
 | Page/zoom/lock state bridge | Implemented in source; device verification pending | Native page and settled pinch zoom update React; React zoom lock reaches native |
+| React annotation update bridge | Implemented in source; device verification pending | React page edits, deletes, undo, and restore update the native viewport and journal |
 
 ## Batch history
 
@@ -167,3 +168,4 @@ device.
 | Embedded viewport host | `c6f37c6` | Native view host mounted above the React workspace | Kotlin compile passed; no device validation |
 | React pane integration | Per-pane integration commit | Per-pane PDF transfers, page/tool/zoom/undo routing, workspace bounds and z-order | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
 | Reader view-state bridge | Per-view-state commit | Persist current page and settled pinch zoom, route zoom lock and split zoom | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
+| React annotation bridge | Per-annotation-sync commit | Keep native canvas in sync with React page edits without per-frame messages | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |

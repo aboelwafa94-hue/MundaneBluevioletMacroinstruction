@@ -90,6 +90,7 @@ import {
   syncAndroidNativePdfAnnotationJournal,
   undoAndroidNativePdfViewport,
   updateAndroidNativePdfViewport,
+  updateAndroidNativePdfViewportPageAnnotations,
   zoomAndroidNativePdfViewport,
 } from '@/lib/android-native-pdf';
 import {
@@ -4530,6 +4531,8 @@ function Workspace({
   const [pdfAnnotationExportProgress, setPdfAnnotationExportProgress] = useState({ done: 0, total: 0 });
   const [androidNativePdfBusy, setAndroidNativePdfBusy] = useState(false);
   const [androidNativePdfAttached, setAndroidNativePdfAttached] = useState(false);
+  const pendingNativeViewportAnnotationsRef = useRef(new Map<number, AnnObj[]>());
+  const nativeViewportAnnotationWarningRef = useRef(false);
   const [androidNativePdfPreference, setAndroidNativePdfPreference] = useState<AndroidNativePdfReaderPreference>('native');
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
@@ -8845,7 +8848,7 @@ function Workspace({
     }
     scheduleSave(k, next);
     window.dispatchEvent(new CustomEvent('aew:workspace-annotations-updated', {
-      detail: { docId, key: k, objects: next },
+      detail: { docId, key: k, objects: next, origin: 'react' },
     }));
     setAnnTick((n) => n + 1);
     setHistTick((n) => n + 1);
@@ -11952,9 +11955,47 @@ function Workspace({
     return () => window.removeEventListener('aew:native-pdf-zoom-change', onNativeZoomChanged);
   }, [docId, nativeViewportId, rememberLayerView]);
 
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()
+      || androidNativePdfPreference !== 'native' || layer !== 'page') return;
+    const sendPage = (pageNumber: number, objects: AnnObj[]) => {
+      if (updateAndroidNativePdfViewportPageAnnotations(nativeViewportId, pageNumber, objects)) return;
+      if (nativeViewportAnnotationWarningRef.current) return;
+      nativeViewportAnnotationWarningRef.current = true;
+      toast({
+        title: t('تعذر مزامنة التعليقات مع العرض الأصلي', 'Could not sync annotations to native view'),
+        description: t(
+          'ما زال الحفظ المحلي يعمل، لكن الصفحة الأصلية قد لا تعرض هذا التعديل حتى إعادة فتحها.',
+          'Local saving continues, but the native page may not show this edit until reopened.',
+        ),
+        variant: 'destructive',
+      });
+    };
+    if (androidNativePdfAttached) {
+      for (const [pageNumber, objects] of pendingNativeViewportAnnotationsRef.current) sendPage(pageNumber, objects);
+      pendingNativeViewportAnnotationsRef.current.clear();
+    }
+    const onAnnotationsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ docId?: string; key?: string; objects?: AnnObj[]; origin?: string }>).detail;
+      const prefix = `${docId}::page::`;
+      if (detail?.docId !== docId || detail.origin !== 'react' || !detail.key?.startsWith(prefix)
+        || !Array.isArray(detail.objects)) return;
+      const pageNumber = Number(detail.key.slice(prefix.length));
+      if (!Number.isInteger(pageNumber) || pageNumber < 1) return;
+      if (androidNativePdfAttached) sendPage(pageNumber, detail.objects);
+      else pendingNativeViewportAnnotationsRef.current.set(pageNumber, detail.objects);
+    };
+    window.addEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
+    return () => window.removeEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
+  }, [
+    androidNativePdfAttached, androidNativePdfPreference, docId, layer, nativeViewportId,
+    t, toast,
+  ]);
+
   useEffect(() => () => {
     if (nativeViewportId) {
       autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}`);
+      pendingNativeViewportAnnotationsRef.current.clear();
       closeAndroidNativePdfViewport(nativeViewportId);
     }
   }, [docId, nativeViewportId]);
@@ -11990,6 +12031,7 @@ function Workspace({
         if (nextPreference === 'native') autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}`);
         else {
           setAndroidNativePdfAttached(false);
+          pendingNativeViewportAnnotationsRef.current.clear();
           closeAndroidNativePdfViewport(nativeViewportId);
         }
       }
