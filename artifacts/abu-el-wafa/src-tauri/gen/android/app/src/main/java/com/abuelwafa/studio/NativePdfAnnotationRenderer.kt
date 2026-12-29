@@ -15,6 +15,7 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -219,12 +220,67 @@ internal class NativePdfAnnotationRenderer(
     configureStroke(color, alpha, width, annotation.optString("lineStyle", "solid"))
     canvas.drawLine(vx, vy, x1, y1, strokePaint)
     canvas.drawLine(vx, vy, x2, y2, strokePaint)
-    val radius = min(hypot((x1 - vx).toDouble(), (y1 - vy).toDouble()), hypot((x2 - vx).toDouble(), (y2 - vy).toDouble())).toFloat() * 0.28f
-    val start = Math.toDegrees(atan2((y1 - vy).toDouble(), (x1 - vx).toDouble())).toFloat()
-    var sweep = Math.toDegrees(atan2((y2 - vy).toDouble(), (x2 - vx).toDouble())).toFloat() - start
-    if (sweep > 180f) sweep -= 360f
-    if (sweep < -180f) sweep += 360f
-    canvas.drawArc(RectF(vx - radius, vy - radius, vx + radius, vy + radius), start, sweep, false, strokePaint)
+    val firstLength = hypot((x1 - vx).toDouble(), (y1 - vy).toDouble()).toFloat()
+    val secondLength = hypot((x2 - vx).toDouble(), (y2 - vy).toDouble()).toFloat()
+    if (firstLength < 0.001f || secondLength < 0.001f) return
+    val firstAngle = atan2((y1 - vy).toDouble(), (x1 - vx).toDouble())
+    val secondAngle = atan2((y2 - vy).toDouble(), (x2 - vx).toDouble())
+    val sweep = atan2(sin(secondAngle - firstAngle), cos(secondAngle - firstAngle))
+    val radius = max(4f, min(36f, min(firstLength, secondLength) * 0.25f))
+    val savedEffect = strokePaint.pathEffect
+    strokePaint.pathEffect = null
+    if (annotation.optBoolean("showMeasurement", true)) {
+      val isRightAngle = abs(kotlin.math.abs(sweep) - Math.PI / 2) <= Math.PI / 180 &&
+        min(firstLength, secondLength) >= 1f
+      if (isRightAngle) {
+        val firstUx = (x1 - vx) / firstLength
+        val firstUy = (y1 - vy) / firstLength
+        val secondUx = (x2 - vx) / secondLength
+        val secondUy = (y2 - vy) / secondLength
+        val markerSize = min(12f, min(firstLength, secondLength) * 0.18f)
+        val marker = Path().apply {
+          moveTo(vx + firstUx * markerSize, vy + firstUy * markerSize)
+          lineTo(vx + (firstUx + secondUx) * markerSize, vy + (firstUy + secondUy) * markerSize)
+          lineTo(vx + secondUx * markerSize, vy + secondUy * markerSize)
+        }
+        strokePaint.strokeWidth = max(0.7f, width * 0.55f)
+        canvas.drawPath(marker, strokePaint)
+      } else {
+        val segments = max(6, kotlin.math.ceil(kotlin.math.abs(sweep) * 10).toInt())
+        val arc = Path()
+        for (index in 0..segments) {
+          val angle = firstAngle + sweep * index / segments
+          val x = vx + cos(angle).toFloat() * radius
+          val y = vy + sin(angle).toFloat() * radius
+          if (index == 0) arc.moveTo(x, y) else arc.lineTo(x, y)
+        }
+        strokePaint.strokeWidth = max(0.7f, width * 0.55f)
+        canvas.drawPath(arc, strokePaint)
+      }
+    }
+    strokePaint.pathEffect = savedEffect
+    strokePaint.strokeWidth = width
+
+    val shortestRay = min(firstLength, secondLength)
+    val degrees = kotlin.math.round(kotlin.math.abs(sweep) * 180 / Math.PI).toInt()
+    val label = "$degrees°"
+    val preferredWidth = max(29f, label.length * 7f + 8f)
+    val tangent = max(0.04, kotlin.math.tan(min(Math.PI / 2 - 0.001, kotlin.math.abs(sweep) / 2)))
+    val maxLabelRadius = max(8f, shortestRay * 0.82f)
+    val labelRadius = min(maxLabelRadius, max(radius + 7f, ((preferredWidth / 2 + 3) / tangent).toFloat()))
+    val labelWidth = max(20f, min(preferredWidth, (2 * labelRadius * tangent - 3).toFloat()))
+    val fontSize = max(8f, min(12f, (labelWidth - 8f) / (label.length * 0.65f)))
+    val labelAngle = firstAngle + sweep / 2
+    val labelX = vx + cos(labelAngle).toFloat() * labelRadius
+    val labelY = vy + sin(labelAngle).toFloat() * labelRadius
+    textPaint.color = color
+    textPaint.alpha = alpha
+    textPaint.textSize = fontSize * 0.78f
+    textPaint.typeface = Typeface.DEFAULT
+    textPaint.textAlign = Paint.Align.CENTER
+    val baseline = labelY - (textPaint.ascent() + textPaint.descent()) / 2f
+    canvas.drawText(label, labelX, baseline, textPaint)
+    textPaint.textAlign = Paint.Align.LEFT
   }
 
   private fun drawCurve(canvas: Canvas, annotation: JSONObject) {
