@@ -42,6 +42,7 @@ class NativePdfReaderActivity : Activity() {
   private lateinit var pageLabel: TextView
   private lateinit var titleLabel: TextView
   private var currentPage = 1
+  private var chooseLegacyOnClose = false
   private var activeColor = "#176d70"
   private var activeWidth = 2f
   private var activeBrush = "pen"
@@ -235,6 +236,9 @@ class NativePdfReaderActivity : Activity() {
     historyStrip.addView(nativeButton("إعادة") {
       if (reader?.redoLastEdit() != true) Toast.makeText(this, "لا توجد خطوة للإعادة.", Toast.LENGTH_SHORT).show()
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+    historyStrip.addView(nativeButton("القارئ المعتاد") {
+      chooseLegacyReader()
+    }.apply { textSize = 11f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
 
     val surface = NativePdfReaderView(
       this,
@@ -483,7 +487,17 @@ class NativePdfReaderActivity : Activity() {
       Toast.makeText(this, "لم يكتمل حفظ التعديلات؛ حرّر مساحة التخزين ثم جرّب الرجوع.", Toast.LENGTH_LONG).show()
       return
     }
+    if (chooseLegacyOnClose) {
+      getSharedPreferences(READER_PREFERENCES, MODE_PRIVATE).edit()
+        .putString(READER_PREFERENCE_KEY, "legacy")
+        .apply()
+    }
     finish()
+  }
+
+  private fun chooseLegacyReader() {
+    chooseLegacyOnClose = true
+    finishAfterJournalWrites()
   }
 
   @Deprecated("Deprecated in Android API 33, still used by the platform back dispatcher.")
@@ -510,6 +524,8 @@ class NativePdfReaderActivity : Activity() {
     const val EXTRA_DOC_ID = "native_pdf_doc_id"
     const val EXTRA_PEN_STYLE_JSON = "native_pdf_pen_style_json"
     const val EXTRA_ANNOTATIONS_PATH = "native_pdf_annotations_path"
+    const val READER_PREFERENCES = "aew_native_pdf_reader"
+    const val READER_PREFERENCE_KEY = "default_reader"
     private const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
     private const val MAX_NATIVE_IMAGE_BYTES = 5 * 1024 * 1024
     private const val REQUEST_IMAGE = 9214

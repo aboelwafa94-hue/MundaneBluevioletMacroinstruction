@@ -84,6 +84,13 @@ import {
   installAndroidNativePdfAnnotationJournalSync,
   openAndroidNativePdfPreview,
 } from '@/lib/android-native-pdf';
+import {
+  ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT,
+  getAndroidNativePdfReaderPreference,
+  installAndroidNativePdfReaderPreferenceSync,
+  setAndroidNativePdfReaderPreference,
+  type AndroidNativePdfReaderPreference,
+} from '@/lib/android-native-pdf-preference';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
 import {
   canStartPptxSwipe,
@@ -463,6 +470,7 @@ const TB_PRESENTATION_KEY = 'aew:toolbar-presentation';
 const PEN_PRESETS_KEY = 'aew:pen-presets';
 const ACTIVE_PEN_PRESET_KEY = 'aew:active-pen-preset';
 const READER_CONTROLS_KEY = 'aew:reader-controls';
+const autoLaunchedAndroidNativePdfDocs = new Set<string>();
 const FULLSCREEN_PAGE_CONTROLS_KEY = 'aew:fullscreen-page-controls';
 const FULLSCREEN_HORIZONTAL_PAN_LOCK_KEY = 'aew:fullscreen-horizontal-pan-lock';
 const ZOOM_LOCK_KEY = 'aew:zoom-lock';
@@ -4494,6 +4502,7 @@ function Workspace({
   const [pdfAnnotationExportBusy, setPdfAnnotationExportBusy] = useState(false);
   const [pdfAnnotationExportProgress, setPdfAnnotationExportProgress] = useState({ done: 0, total: 0 });
   const [androidNativePdfBusy, setAndroidNativePdfBusy] = useState(false);
+  const [androidNativePdfPreference, setAndroidNativePdfPreference] = useState<AndroidNativePdfReaderPreference>('native');
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
@@ -11729,6 +11738,91 @@ function Workspace({
     calc.open, calc.toggle, presenterOn, togglePresenter, goSettings,
   ]);
 
+  const launchAndroidNativePdf = useCallback(async () => {
+    if (!pdf || !meta || meta.kind !== 'pdf') return;
+    setAndroidNativePdfBusy(true);
+    try {
+      const blob = await getBlob(docId);
+      if (!blob) throw new Error('بيانات PDF غير موجودة في المكتبة المحلية.');
+      await openAndroidNativePdfPreview({
+        blob,
+        fileName: meta.title,
+        pageNumber: page,
+        docId,
+        penStyle: {
+          tool: prefs.tool === 'highlight' ? 'highlight' : prefs.tool === 'pencil' ? 'pencil' : 'pen',
+          color: prefs.tool === 'highlight'
+            ? drawingToolSettings.profiles.highlight.color
+            : drawingToolSettings.profiles[prefs.brush].color,
+          width: prefs.tool === 'highlight'
+            ? drawingToolSettings.profiles.highlight.width
+            : drawingToolSettings.profiles[prefs.brush].width,
+          opacity: prefs.tool === 'highlight' ? drawingToolSettings.profiles.highlight.opacity : 1,
+          brush: prefs.brush,
+          brushPresetId: activeBrushPresetId,
+        },
+      });
+      toast({
+        title: t('فتح عارض Android الأصلي', 'Opened the native Android viewer'),
+        description: t(
+          'القلم يكتب والإصبع يسحب. تُحفظ التعليقات بصيغتها المعتادة وتظهر في العارضين.',
+          'The stylus writes and the finger scrolls. Annotations keep their existing format and remain available in both readers.',
+        ),
+      });
+    } catch (error) {
+      toast({
+        title: t('تعذر فتح العارض الأصلي', 'Could not open the native viewer'),
+        description: (error as Error)?.message ?? String(error),
+        variant: 'destructive',
+      });
+    } finally {
+      setAndroidNativePdfBusy(false);
+    }
+  }, [
+    activeBrushPresetId, docId, drawingToolSettings, meta, page, pdf,
+    prefs.brush, prefs.tool, t, toast,
+  ]);
+
+  useEffect(() => {
+    installAndroidNativePdfReaderPreferenceSync();
+    const applyNativeReaderPreference = (event: Event) => {
+      const preference = (event as CustomEvent<{ preference?: unknown }>).detail?.preference;
+      if (preference === 'native' || preference === 'legacy') setAndroidNativePdfPreference(preference);
+    };
+    window.addEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, applyNativeReaderPreference);
+    return () => window.removeEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, applyNativeReaderPreference);
+  }, []);
+
+  useEffect(() => {
+    if (!shortcutOwner || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || layer !== 'page' || !pdf) return;
+    const preference = getAndroidNativePdfReaderPreference();
+    setAndroidNativePdfPreference(preference);
+    if (preference !== 'native' || autoLaunchedAndroidNativePdfDocs.has(docId)) return;
+    autoLaunchedAndroidNativePdfDocs.add(docId);
+    void launchAndroidNativePdf();
+  }, [androidNativePdfPreference, docId, layer, launchAndroidNativePdf, meta?.kind, pdf, shortcutOwner]);
+
+  const toggleAndroidNativePdfPreference = useCallback(() => {
+    const nextPreference = androidNativePdfPreference === 'native' ? 'legacy' : 'native';
+    try {
+      setAndroidNativePdfReaderPreference(nextPreference);
+      if (nextPreference === 'native') autoLaunchedAndroidNativePdfDocs.delete(docId);
+      setAndroidNativePdfPreference(nextPreference);
+      toast({
+        title: t('تم تحديث العارض الافتراضي', 'Default reader updated'),
+        description: nextPreference === 'native'
+          ? t('سيفتح العارض الأصلي تلقائيًا لملفات PDF على Android.', 'Native will open automatically for PDFs on Android.')
+          : t('سيبقى قارئ PDF المعتاد هو الافتراضي على Android.', 'The existing PDF reader will remain the default on Android.'),
+      });
+    } catch (error) {
+      toast({
+        title: t('تعذر حفظ اختيار العارض', 'Could not save reader preference'),
+        description: (error as Error)?.message ?? String(error),
+        variant: 'destructive',
+      });
+    }
+  }, [androidNativePdfPreference, docId, t, toast]);
+
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#e8eaed]', embedded ? 'h-full' : 'h-[100dvh]')}>
       <input
@@ -12091,49 +12185,23 @@ function Workspace({
                    ) : (
                       <ReaderDrawerSlot settings={readerDrawerSettings} section="leftFull" item="document-tools" className="gap-0.5">
                         {isAndroidTauriRuntime() && meta?.kind === 'pdf' && layer === 'page' && (
+                          <IconBtn testId="button-toggle-android-native-pdf-default"
+                            label={androidNativePdfPreference === 'native'
+                              ? t('العارض الافتراضي: الأصلي، اضغط لاستخدام المعتاد', 'Default reader: native; switch to existing reader')
+                              : t('العارض الافتراضي: المعتاد، اضغط لاستخدام الأصلي', 'Default reader: existing; switch to native')}
+                            active={androidNativePdfPreference === 'native'}
+                            disabled={androidNativePdfBusy}
+                            onClick={toggleAndroidNativePdfPreference}>
+                            <FileText className="size-4" />
+                          </IconBtn>
+                         )}
+                         {isAndroidTauriRuntime() && meta?.kind === 'pdf' && layer === 'page' && (
                           <IconBtn testId="button-open-android-native-pdf-preview"
-                            label={androidNativePdfBusy
-                              ? t('يُجهّز عارض Android الأصلي', 'Preparing the native Android viewer')
-                              : t('تجربة عارض Android الأصلي: القلم والإصبع والتكبير', 'Try native Android viewer: pen, finger, and zoom')}
+                             label={androidNativePdfBusy
+                               ? t('يُجهّز عارض Android الأصلي', 'Preparing the native Android viewer')
+                               : t('فتح عارض Android الأصلي الآن', 'Open the native Android reader now')}
                             disabled={androidNativePdfBusy || !pdf}
-                            onClick={() => {
-                              if (!pdf || !meta) return;
-                              setAndroidNativePdfBusy(true);
-                              void getBlob(docId).then((blob) => {
-                                if (!blob) throw new Error('بيانات PDF غير موجودة في المكتبة المحلية.');
-                                return openAndroidNativePdfPreview({
-                                  blob,
-                                  fileName: meta.title,
-                                  pageNumber: page,
-                                  docId,
-                                  penStyle: {
-                                    tool: prefs.tool === 'highlight' ? 'highlight' : prefs.tool === 'pencil' ? 'pencil' : 'pen',
-                                    color: prefs.tool === 'highlight'
-                                      ? drawingToolSettings.profiles.highlight.color
-                                      : drawingToolSettings.profiles[prefs.brush].color,
-                                    width: prefs.tool === 'highlight'
-                                      ? drawingToolSettings.profiles.highlight.width
-                                      : drawingToolSettings.profiles[prefs.brush].width,
-                                    opacity: prefs.tool === 'highlight'
-                                      ? drawingToolSettings.profiles.highlight.opacity
-                                      : 1,
-                                    brush: prefs.brush,
-                                    brushPresetId: activeBrushPresetId,
-                                  },
-                                });
-                              }).then(() => {
-                                toast({
-                                  title: t('فتح عارض Android الأصلي', 'Opened the native Android viewer'),
-                                  description: t('القلم يكتب والإصبع يسحب. تُحفظ التعليقات بصيغتها المعتادة وتظهر في العارض الأصلي والعارض المعتاد.', 'The stylus writes and the finger scrolls. Annotations use the existing format and remain available in both readers.'),
-                                });
-                              }).catch((error: unknown) => {
-                                toast({
-                                  title: t('تعذر فتح العارض الأصلي', 'Could not open the native viewer'),
-                                  description: (error as Error)?.message ?? String(error),
-                                  variant: 'destructive',
-                                });
-                              }).finally(() => setAndroidNativePdfBusy(false));
-                            }}>
+                             onClick={() => { void launchAndroidNativePdf(); }}>
                             {androidNativePdfBusy ? <Loader2 className="size-4 animate-spin" /> : <FileText className="size-4" />}
                           </IconBtn>
                         )}

@@ -194,6 +194,21 @@ class NativePdfTransferBridge(private val activity: Activity) {
     NativePdfAnnotationJournal.acknowledge(activity, idsJson)
   }.getOrDefault(false)
 
+  @JavascriptInterface
+  fun getNativeReaderPreference(): String = activity
+    .getSharedPreferences(NativePdfReaderActivity.READER_PREFERENCES, Activity.MODE_PRIVATE)
+    .getString(NativePdfReaderActivity.READER_PREFERENCE_KEY, "native")
+    ?.takeIf { it == "native" || it == "legacy" } ?: "native"
+
+  @JavascriptInterface
+  fun setNativeReaderPreference(preference: String): Boolean {
+    if (preference != "native" && preference != "legacy") return false
+    return activity.getSharedPreferences(NativePdfReaderActivity.READER_PREFERENCES, Activity.MODE_PRIVATE)
+      .edit()
+      .putString(NativePdfReaderActivity.READER_PREFERENCE_KEY, preference)
+      .commit()
+  }
+
   private fun cancelInternal(transferId: String) {
     val transfer = transfers.remove(transferId) ?: return
     transferNames.remove(transferId)
