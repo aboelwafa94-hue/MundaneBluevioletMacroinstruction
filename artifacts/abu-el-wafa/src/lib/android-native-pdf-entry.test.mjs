@@ -28,9 +28,12 @@ test('Android back-to-library control flushes pane state and the native annotati
   assert.match(workspaceSource, /const back = async \(\) => \{[\s\S]*?await flush\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\)/);
 });
 
-test('Android geometry guides reveal the existing React page renderer for accurate guide input', () => {
-  assert.match(workspaceSource, /if \(!nativeViewportId \|\| !isAndroidTauriRuntime\(\)\) return;[\s\S]*?const geometryToolNeedsWebRenderer = Boolean\(geometryTools\?\.tool && geometryTools\.visible\);/);
-  assert.match(workspaceSource, /&& !geometryToolNeedsWebRenderer;/);
-  assert.match(workspaceSource, /geometryTools\?\.tool, geometryTools\?\.visible/);
+test('Android routes page tools with React pointer overlays through the existing PDF.js page', () => {
+  assert.match(workspaceSource, /if \(!nativeViewportId \|\| !isAndroidTauriRuntime\(\)\) return;[\s\S]*?const reactPageGestureNeedsPdfJs = meta\?\.kind === 'pdf' && layer === 'page' && \(/);
+  assert.match(workspaceSource, /geometryTools\?\.tool && geometryTools\.visible[\s\S]*?translatorSelectionActive[\s\S]*?teacherSelectionMode !== null[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
+  assert.match(workspaceSource, /&& !reactPageGestureNeedsPdfJs;/);
+  assert.match(workspaceSource, /miniWhiteboardPlacementActive, miniWhiteboardResizeActive[\s\S]*?remote\.presenter\.visible, teacherSelectionMode, translatorSelectionActive/);
   assert.match(workspaceSource, /<GeometryToolOverlay[\s\S]*?onCommit=\{p\.onGeometryCommit\}/);
+  assert.match(workspaceSource, /<TeacherSelectionOverlay[\s\S]*?onComplete=\{\(points\) => p\.onTeacherSelectionComplete/);
+  assert.match(workspaceSource, /translatorSelectionActive && p\.pdf/);
 });

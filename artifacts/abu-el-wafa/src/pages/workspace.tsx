@@ -12060,11 +12060,19 @@ function Workspace({
 
   useLayoutEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
-    const geometryToolNeedsWebRenderer = Boolean(geometryTools?.tool && geometryTools.visible);
+    const reactPageGestureNeedsPdfJs = meta?.kind === 'pdf' && layer === 'page' && (
+      Boolean(geometryTools?.tool && geometryTools.visible)
+      || translatorSelectionActive
+      || teacherSelectionMode !== null
+      || miniWhiteboardPlacementActive
+      || miniWhiteboardResizeActive
+      || (presenterOn && !androidSourceScopedPresenter)
+      || remote.presenter.visible
+    );
     const active = androidNativePdfPreference === 'native'
       && meta?.kind === 'pdf'
       && layer === 'page'
-      && !geometryToolNeedsWebRenderer;
+      && !reactPageGestureNeedsPdfJs;
     const updateViewport = () => {
       const element = containerRef.current;
       if (!element) return;
@@ -12123,12 +12131,14 @@ function Workspace({
       document.removeEventListener('scroll', updateViewport, true);
     };
   }, [
-    activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfPreference, box.h, box.w,
+    activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfPreference, androidSourceScopedPresenter, box.h, box.w,
     geometryTools?.tool, geometryTools?.visible,
     highlightBehindInk,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
-    nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.eraserSensitivity,
+    miniWhiteboardPlacementActive, miniWhiteboardResizeActive, nativeViewportLayoutRevision, nativeViewportZIndex,
+    presenterOn, prefs.eraserMode, prefs.eraserSensitivity,
     prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked,
+    remote.presenter.visible, teacherSelectionMode, translatorSelectionActive,
   ]);
 
   useEffect(() => {
