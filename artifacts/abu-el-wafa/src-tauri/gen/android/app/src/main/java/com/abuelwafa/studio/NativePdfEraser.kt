@@ -241,6 +241,97 @@ internal object NativePdfEraser {
     }
   }
 
+  fun erasePolylinePartially(
+    polyline: JSONObject,
+    samples: List<NativeEraserSample>,
+    createId: () -> String = { UUID.randomUUID().toString() },
+  ): List<JSONObject> {
+    if (polyline.optString("type") != "polyline" ||
+      polyline.optBoolean("closed", false) ||
+      polyline.optBoolean("arrowHead", false) ||
+      polyline.optBoolean("chevronHead", false) ||
+      polyline.optString("fillColor").isNotBlank() && polyline.optString("fillColor") != "null" ||
+      samples.isEmpty()
+    ) return listOf(polyline)
+    val source = polyline.optJSONArray("points") ?: return listOf(polyline)
+    val count = source.length() / 2
+    if (count < 2) return listOf(polyline)
+    val sourcePoints = (0 until source.length()).map { source.optDouble(it, Double.NaN) }
+    val visibleRuns = erasePolylinePoints(
+      sourcePoints,
+      polyline.optDouble("width", 1.5),
+      samples,
+      breakIndices(polyline.optJSONArray("breaks"), count),
+    ) ?: return listOf(polyline)
+    val originalId = polyline.optString("id")
+    return visibleRuns.mapIndexed { index, run ->
+      JSONObject(polyline.toString())
+        .put("id", if (index == 0) originalId else createId())
+        .put("points", jsonArray(run))
+        .put("closed", false)
+        .also { it.remove("breaks") }
+    }
+  }
+
+  internal fun erasePolylinePoints(
+    sourcePoints: List<Double>,
+    width: Double,
+    samples: List<NativeEraserSample>,
+    breaks: Set<Int> = emptySet(),
+  ): List<List<Double>>? {
+    val count = sourcePoints.size / 2
+    if (count < 2 || samples.isEmpty()) return null
+    val strokeRadius = max(0.25, width.coerceAtLeast(0.1) / 2.0)
+    val output = mutableListOf<List<Double>>()
+    var points = mutableListOf<Double>()
+    var changed = false
+
+    fun append(point: Point) {
+      val last = points.size / 2 - 1
+      if (last < 0 || sqrt(
+          (points[last * 2] - point.x) * (points[last * 2] - point.x) +
+            (points[last * 2 + 1] - point.y) * (points[last * 2 + 1] - point.y),
+        ) > 1e-8
+      ) {
+        points.add(point.x)
+        points.add(point.y)
+      }
+    }
+
+    fun flush() {
+      if (points.size >= 4) output.add(points.toList())
+      points = mutableListOf()
+    }
+
+    for (index in 1 until count) {
+      if (index in breaks) flush()
+      val start = Point(sourcePoints[(index - 1) * 2], sourcePoints[(index - 1) * 2 + 1])
+      val end = Point(sourcePoints[index * 2], sourcePoints[index * 2 + 1])
+      if (!start.x.isFinite() || !start.y.isFinite() || !end.x.isFinite() || !end.y.isFinite()) {
+        flush()
+        changed = true
+        continue
+      }
+      val visible = visibleIntervals(start, end, samples, strokeRadius)
+      if (visible.size != 1 || visible.firstOrNull()?.let {
+          it.first > EPSILON || it.second < 1.0 - EPSILON
+        } != false
+      ) changed = true
+      if (visible.isEmpty()) {
+        flush()
+        continue
+      }
+      visible.forEach { (from, to) ->
+        if (from > EPSILON) flush()
+        append(interpolate(start, end, from))
+        append(interpolate(start, end, to))
+        if (to < 1.0 - EPSILON) flush()
+      }
+    }
+    flush()
+    return if (changed) output else null
+  }
+
   fun eraseLineSegments(
     line: NativeLineSegment,
     width: Double,

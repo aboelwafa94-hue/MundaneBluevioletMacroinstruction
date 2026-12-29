@@ -88,4 +88,30 @@ class NativePdfEraserTest {
     assertTrue(runs.isNotEmpty())
     assertTrue(runs.none { it.hasArrowHead })
   }
+
+  @Test
+  fun areaEraseSplitsOpenPolylineIntoVisibleRuns() {
+    val runs = NativePdfEraser.erasePolylinePoints(
+      listOf(0.0, 0.0, 50.0, 0.0, 100.0, 0.0),
+      4.0,
+      listOf(NativeEraserSample(50f, 0f, 8f)),
+    )!!
+
+    assertEquals(2, runs.size)
+    assertEquals(0.0, runs[0].first(), 0.0001)
+    assertEquals(100.0, runs[1][runs[1].size - 2], 0.0001)
+    assertTrue(runs[0][runs[0].size - 2] < 50.0)
+    assertTrue(runs[1].first() > 50.0)
+  }
+
+  @Test
+  fun areaEraseLeavesUntouchedPolylineGeometryUnchanged() {
+    val runs = NativePdfEraser.erasePolylinePoints(
+      listOf(0.0, 0.0, 100.0, 0.0),
+      2.0,
+      listOf(NativeEraserSample(50f, 50f, 2f)),
+    )
+
+    assertEquals(null, runs)
+  }
 }
