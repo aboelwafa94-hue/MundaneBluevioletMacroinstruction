@@ -52,6 +52,15 @@ internal class NativePdfReaderView(
   )
   private data class PageSize(val width: Int, val height: Int)
   private data class CachedPage(val bitmap: Bitmap, val scale: Float)
+  private data class CoverRevealDrag(
+    val pageIndex: Int,
+    val objectId: String,
+    val pointerId: Int,
+    val startY: Float,
+    val startProgress: Float,
+    val coverHeight: Float,
+    val original: JSONObject,
+  )
   private data class RenderRequest(
     val pageIndex: Int,
     val scale: Float,
@@ -101,6 +110,7 @@ internal class NativePdfReaderView(
   private var activeShapeDraft: JSONObject? = null
   private var selectedAnnotationId: String? = null
   private var selectedAnnotationPage = -1
+  private var coverRevealDrag: CoverRevealDrag? = null
   private var movingAnnotationId: String? = null
   private var movingAnnotationStart: PagePoint? = null
   private var movingAnnotationLast: PagePoint? = null
@@ -156,6 +166,17 @@ internal class NativePdfReaderView(
     style = Paint.Style.STROKE
     strokeWidth = 1.5f
     pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 4f), 0f)
+  }
+  private val coverHandleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(244, 15, 24, 38) }
+  private val coverHandleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(232, 195, 91)
+    style = Paint.Style.STROKE
+    strokeWidth = 1.8f
+  }
+  private val coverHandleGripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(215, 221, 232)
+    strokeWidth = 1.6f
+    strokeCap = Paint.Cap.ROUND
   }
   private val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(100, 112, 130)
@@ -554,10 +575,41 @@ internal class NativePdfReaderView(
     if (activeStrokePageIndex == pageIndex) activeStroke?.let(visibleObjects::add)
     if (activeShapePageIndex == pageIndex) activeShapeDraft?.let(visibleObjects::add)
     annotationRenderer.draw(canvas, visibleObjects)
+    if (activeTool == "cover-reveal") {
+      objects.filter { it.optString("type") == "solution-cover" && !it.optBoolean("revealed", false) }
+        .forEach { drawSolutionCoverHandle(canvas, pageIndex, it, scale) }
+    }
     if (selectedAnnotationPage == pageIndex) {
       selectedAnnotationId?.let { id -> objects.firstOrNull { it.optString("id") == id }?.let { drawSelectionOutline(canvas, it) } }
     }
     canvas.restore()
+  }
+
+  private fun drawSolutionCoverHandle(canvas: Canvas, pageIndex: Int, cover: JSONObject, scale: Float) {
+    val bounds = annotationBounds(cover) ?: return
+    val pageSize = pageSizes.getOrNull(pageIndex) ?: return
+    val handleWidth = dp(COVER_HANDLE_WIDTH_DP) / scale
+    val handleHeight = dp(COVER_HANDLE_HEIGHT_DP) / scale
+    val progress = cover.optDouble("revealProgress", 0.0).toFloat().coerceIn(0f, 1f)
+    val centerX = bounds.right.coerceIn(handleWidth / 2f, pageSize.width - handleWidth / 2f)
+    val centerY = (bounds.top + bounds.height() * progress)
+      .coerceIn(handleHeight / 2f, pageSize.height - handleHeight / 2f)
+    val handle = RectF(
+      centerX - handleWidth / 2f,
+      centerY - handleHeight / 2f,
+      centerX + handleWidth / 2f,
+      centerY + handleHeight / 2f,
+    )
+    val radius = dp(6) / scale
+    coverHandleBorderPaint.strokeWidth = dp(2) / scale
+    coverHandleGripPaint.strokeWidth = dp(1) / scale
+    canvas.drawRoundRect(handle, radius, radius, coverHandleFillPaint)
+    canvas.drawRoundRect(handle, radius, radius, coverHandleBorderPaint)
+    val gripCenterX = handle.centerX()
+    for (offset in -1..1) {
+      val gripY = handle.centerY() + offset * dp(5) / scale
+      canvas.drawLine(gripCenterX - dp(5) / scale, gripY, gripCenterX + dp(5) / scale, gripY, coverHandleGripPaint)
+    }
   }
 
   private fun drawSelectionOutline(canvas: Canvas, annotation: JSONObject) {
@@ -604,7 +656,9 @@ internal class NativePdfReaderView(
         lastTouchX = event.x
         lastTouchY = event.y
         scaling = false
-        if (stylusEvent && !scaleDetector.isInProgress) beginAnnotationGesture(event, event.actionIndex)
+        if ((stylusEvent || activeTool == "cover-reveal") && !scaleDetector.isInProgress) {
+          beginAnnotationGesture(event, event.actionIndex)
+        }
         return true
       }
       MotionEvent.ACTION_POINTER_DOWN -> {
@@ -618,7 +672,10 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_MOVE -> {
         velocityTracker?.addMovement(event)
-        if (activeStroke != null) {
+        if (coverRevealDrag != null) {
+          val pointerIndex = event.findPointerIndex(coverRevealDrag!!.pointerId)
+          if (pointerIndex >= 0) updateCoverRevealGesture(event.getX(pointerIndex), event.getY(pointerIndex))
+        } else if (activeStroke != null) {
           val pointerIndex = event.findPointerIndex(activeStrokePointerId)
           if (pointerIndex >= 0) {
             for (historyIndex in 0 until event.historySize) {
@@ -653,6 +710,10 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_POINTER_UP -> {
         velocityTracker?.addMovement(event)
+        if (coverRevealDrag?.pointerId == event.getPointerId(event.actionIndex)) {
+          finishCoverRevealGesture(event.getX(event.actionIndex), event.getY(event.actionIndex), true)
+          return true
+        }
         if (activeStroke != null && event.getPointerId(event.actionIndex) == activeStrokePointerId) {
           appendStrokePoint(event.getX(event.actionIndex), event.getY(event.actionIndex))
           commitStroke()
@@ -670,6 +731,15 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_UP -> {
+        if (coverRevealDrag != null) {
+          val pointerIndex = event.findPointerIndex(coverRevealDrag!!.pointerId).takeIf { it >= 0 } ?: event.actionIndex
+          finishCoverRevealGesture(event.getX(pointerIndex), event.getY(pointerIndex), true)
+          velocityTracker?.recycle()
+          velocityTracker = null
+          refreshVisiblePages()
+          flushViewportState()
+          return true
+        }
         var flingStarted = false
         velocityTracker?.addMovement(event)
         if (activeStroke != null) {
@@ -705,6 +775,7 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_CANCEL -> {
+        cancelCoverRevealGesture()
         cancelStroke()
         activeShapeDraft = null
         activeShapeStart = null
@@ -769,7 +840,14 @@ internal class NativePdfReaderView(
         eraserLastPoint = point
         eraseAt(event.getX(pointerIndex), event.getY(pointerIndex))
       }
-      "cover-reveal" -> revealCoverAt(pageIndex, point)
+      "cover-reveal" -> revealCoverAt(
+        pageIndex,
+        point,
+        event.getX(pointerIndex),
+        event.getY(pointerIndex),
+        event.getPointerId(pointerIndex),
+        isStylusPointer(event, pointerIndex),
+      )
       "exam-answer" -> selectExamAnswerAt(pageIndex, point, false)
       "exam-reveal" -> selectExamAnswerAt(pageIndex, point, true)
       else -> {
@@ -1578,6 +1656,8 @@ internal class NativePdfReaderView(
     private const val PAGE_GAP_DP = 10
     private const val PAGE_HORIZONTAL_INSET_DP = 24
     private const val PAGE_VERTICAL_INSET_DP = 24
+    private const val COVER_HANDLE_WIDTH_DP = 68
+    private const val COVER_HANDLE_HEIGHT_DP = 36
     private const val MAX_CACHED_PAGES = 6
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
