@@ -24,9 +24,13 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
 
 /**
  * Stage-one PDF view. Gestures and drawing from ready bitmaps stay on the UI thread;
@@ -671,14 +675,57 @@ internal class NativePdfReaderView(
   private fun drawSelectionOutline(canvas: Canvas, annotation: JSONObject, scale: Float) {
     val bounds = annotationBounds(annotation) ?: return
     val padding = max(2f, activeWidth)
-    canvas.drawRect(bounds.left - padding, bounds.top - padding, bounds.right + padding, bounds.bottom + padding, selectionPaint)
-    if (activeTool != "select" || !isResizableAnnotation(annotation) || scale <= 0f) return
+    val isImage = annotation.optString("type") == "image"
+    val rotation = if (isImage) annotation.optDouble("rotation", 0.0).toFloat() else 0f
+    if (isImage && abs(rotation) > 0.01f) {
+      canvas.save()
+      canvas.rotate(rotation, bounds.centerX(), bounds.centerY())
+      canvas.drawRect(bounds.left - padding, bounds.top - padding, bounds.right + padding, bounds.bottom + padding, selectionPaint)
+      canvas.restore()
+    } else {
+      canvas.drawRect(bounds.left - padding, bounds.top - padding, bounds.right + padding, bounds.bottom + padding, selectionPaint)
+    }
+    if (activeTool != "select" || scale <= 0f) return
+    if (isImage) drawImageRotationHandle(canvas, bounds, rotation, scale)
+    if (!isResizableAnnotation(annotation)) return
     val half = dp(SELECTION_HANDLE_SIZE_DP) / scale / 2f
     val corners = selectionHandlePositions(bounds, annotation)
     corners.values.forEach { (x, y) ->
       canvas.drawCircle(x, y, half, selectionHandleFillPaint)
       canvas.drawCircle(x, y, half, coverHandleBorderPaint)
     }
+  }
+
+  private fun drawImageRotationHandle(canvas: Canvas, bounds: RectF, rotation: Float, scale: Float) {
+    val topCenter = rotateAround(bounds.centerX(), bounds.top, bounds.centerX(), bounds.centerY(), rotation)
+    val handle = imageRotationHandlePosition(bounds, rotation, scale)
+    selectionPaint.strokeWidth = dp(2) / scale
+    canvas.drawLine(topCenter.first, topCenter.second, handle.first, handle.second, selectionPaint)
+    val radius = dp(ROTATION_HANDLE_SIZE_DP) / scale / 2f
+    canvas.drawCircle(handle.first, handle.second, radius, selectionHandleFillPaint)
+    canvas.drawCircle(handle.first, handle.second, radius, coverHandleBorderPaint)
+  }
+
+  private fun imageRotationHandlePosition(bounds: RectF, rotation: Float, scale: Float): Pair<Float, Float> {
+    val x = bounds.centerX()
+    val y = bounds.top - dp(ROTATION_HANDLE_GAP_DP) / scale
+    return rotateAround(x, y, bounds.centerX(), bounds.centerY(), rotation)
+  }
+
+  private fun rotateAround(x: Float, y: Float, centerX: Float, centerY: Float, degrees: Float): Pair<Float, Float> {
+    val radians = Math.toRadians(degrees.toDouble())
+    val dx = x - centerX
+    val dy = y - centerY
+    val rotatedX = centerX + (dx * cos(radians) - dy * sin(radians)).toFloat()
+    val rotatedY = centerY + (dx * sin(radians) + dy * cos(radians)).toFloat()
+    return rotatedX to rotatedY
+  }
+
+  private fun hitImageRotationHandle(annotation: JSONObject, point: PagePoint, scale: Float): Boolean {
+    if (annotation.optString("type") != "image" || scale <= 0f) return false
+    val bounds = annotationBounds(annotation) ?: return false
+    val handle = imageRotationHandlePosition(bounds, annotation.optDouble("rotation", 0.0).toFloat(), scale)
+    return hypot(point.x - handle.first, point.y - handle.second) <= dp(ROTATION_HANDLE_HIT_DP) / scale
   }
 
   private fun isResizableAnnotation(annotation: JSONObject): Boolean = when (annotation.optString("type")) {
@@ -950,13 +997,14 @@ internal class NativePdfReaderView(
         val previouslySelected = if (selectedAnnotationPage == pageIndex) {
           annotationsByPage[pageIndex]?.firstOrNull { it.optString("id") == selectedAnnotationId }
         } else null
-        val resizeHandle = previouslySelected?.let { hitSelectionHandle(it, point, scale) }
-        if (previouslySelected != null && resizeHandle != null) {
+        val rotateImage = previouslySelected?.let { hitImageRotationHandle(it, point, scale) } == true
+        val resizeHandle = previouslySelected?.takeUnless { rotateImage }?.let { hitSelectionHandle(it, point, scale) }
+        if (previouslySelected != null && (rotateImage || resizeHandle != null)) {
           selectedAnnotationId = previouslySelected.optString("id")
           movingAnnotationId = selectedAnnotationId
           movingAnnotationOriginal = JSONObject(previouslySelected.toString())
           movingAnnotationStartBounds = annotationBounds(previouslySelected)
-          resizingAnnotationHandle = resizeHandle
+          resizingAnnotationHandle = if (rotateImage) "rotate" else resizeHandle
           movingAnnotationStart = point
           movingAnnotationLast = point
           onSelectionChanged(pageIndex + 1, selectedAnnotationId)
@@ -1101,6 +1149,23 @@ internal class NativePdfReaderView(
     val original = movingAnnotationOriginal ?: return
     val start = movingAnnotationStartBounds ?: return
     val current = pagePoint(pageIndex, viewX, viewY)
+    if (handle == "rotate" && original.optString("type") == "image") {
+      val centerX = start.centerX()
+      val centerY = start.centerY()
+      val startPoint = movingAnnotationStart ?: return
+      val startAngle = atan2(startPoint.y - centerY, startPoint.x - centerX)
+      val currentAngle = atan2(current.y - centerY, current.x - centerX)
+      val delta = atan2(sin(currentAngle - startAngle), cos(currentAngle - startAngle))
+      val rotation = original.optDouble("rotation", 0.0) + Math.toDegrees(delta.toDouble())
+      val rotated = JSONObject(original.toString()).put("rotation", rotation)
+      val objects = annotationsByPage[pageIndex] ?: return
+      val index = objects.indexOfFirst { it.optString("id") == movingAnnotationId }
+      if (index < 0) return
+      objects[index] = rotated
+      movingAnnotationLast = current
+      invalidate()
+      return
+    }
     val minimum = 8f
     var left = start.left
     var top = start.top
@@ -1402,8 +1467,13 @@ internal class NativePdfReaderView(
     val tolerance = max(10f, activeWidth * 3f) / scale
     return annotationsByPage[pageIndex].orEmpty().asReversed().firstOrNull { annotation ->
       val bounds = annotationBounds(annotation) ?: return@firstOrNull false
+      val hitPoint = if (annotation.optString("type") == "image") {
+        val rotation = -annotation.optDouble("rotation", 0.0).toFloat()
+        val unrotated = rotateAround(point.x, point.y, bounds.centerX(), bounds.centerY(), rotation)
+        PagePoint(unrotated.first, unrotated.second)
+      } else point
       RectF(bounds.left - tolerance, bounds.top - tolerance, bounds.right + tolerance, bounds.bottom + tolerance)
-        .contains(point.x, point.y)
+        .contains(hitPoint.x, hitPoint.y)
     }
   }
 
@@ -2106,6 +2176,9 @@ internal class NativePdfReaderView(
     private const val COVER_HANDLE_HEIGHT_DP = 36
     private const val SELECTION_HANDLE_SIZE_DP = 12
     private const val SELECTION_HANDLE_HIT_DP = 32
+    private const val ROTATION_HANDLE_SIZE_DP = 13
+    private const val ROTATION_HANDLE_GAP_DP = 28
+    private const val ROTATION_HANDLE_HIT_DP = 24
     private const val MAX_CACHED_PAGES = 6
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
