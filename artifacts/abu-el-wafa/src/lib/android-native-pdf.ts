@@ -17,6 +17,8 @@ const MAX_NATIVE_ANNOTATION_IMAGE_BYTES = 30 * 1024 * 1024;
 const nativeImageTransfers = new Map<string, Promise<void>>();
 const nativeImageTransferKeys = new Set<string>();
 const nativeViewportGenerations = new Map<string, number>();
+const nativeViewportPageAssets = new Map<string, Map<number, Set<string>>>();
+const nativeAssetTransferGenerations = new Map<string, number>();
 const nativeImageActiveTransfers = new Map<string, { bridge: AndroidNativePdfBridge; transferId: string }>();
 
 export type NativePdfPenStyle = {
@@ -274,6 +276,23 @@ export function updateAndroidNativePdfViewportPageAnnotations(
   if (new TextEncoder().encode(serialized).byteLength > MAX_ANNOTATION_SNAPSHOT_BYTES_PER_PAGE) return false;
   const accepted = bridge.updateWorkspacePageAnnotations(viewportId, pageNumber, serialized);
   if (accepted) {
+    const pages = nativeViewportPageAssets.get(viewportId) ?? new Map<number, Set<string>>();
+    pages.set(pageNumber, new Set(annotations.flatMap((annotation) =>
+      annotation.type === 'image' && annotation.assetId && !annotation.src.startsWith('data:image/')
+        ? [annotation.assetId]
+        : [],
+    )));
+    nativeViewportPageAssets.set(viewportId, pages);
+    const activeAssets = new Set([...pages.values()].flatMap((assets) => [...assets]));
+    const prefix = `${viewportId}\u0000`;
+    for (const key of nativeImageTransferKeys) {
+      if (!key.startsWith(prefix) || activeAssets.has(key.slice(prefix.length))) continue;
+      nativeAssetTransferGenerations.set(key, (nativeAssetTransferGenerations.get(key) ?? 0) + 1);
+      const active = nativeImageActiveTransfers.get(key);
+      active?.bridge.cancelWorkspaceImageTransfer?.(active.transferId);
+      nativeImageActiveTransfers.delete(key);
+      nativeImageTransferKeys.delete(key);
+    }
     annotations.forEach((annotation) => {
       if (annotation.type === 'image' && annotation.assetId && !annotation.src.startsWith('data:image/')) {
         queueNativeAnnotationImage(viewportId, annotation.assetId, bridge);
@@ -287,8 +306,10 @@ export function closeAndroidNativePdfViewport(viewportId: string): void {
   androidNativePdfBridge()?.closeWorkspaceViewport?.(viewportId);
   const prefix = `${viewportId}\u0000`;
   nativeViewportGenerations.set(viewportId, (nativeViewportGenerations.get(viewportId) ?? 0) + 1);
+  nativeViewportPageAssets.delete(viewportId);
   for (const key of nativeImageTransferKeys) {
     if (!key.startsWith(prefix)) continue;
+    nativeAssetTransferGenerations.set(key, (nativeAssetTransferGenerations.get(key) ?? 0) + 1);
     const active = nativeImageActiveTransfers.get(key);
     active?.bridge.cancelWorkspaceImageTransfer?.(active.transferId);
     nativeImageActiveTransfers.delete(key);
@@ -303,15 +324,20 @@ function queueNativeAnnotationImage(viewportId: string, assetId: string, bridge:
   ) return;
   const previous = nativeImageTransfers.get(viewportId) ?? Promise.resolve();
   const generation = nativeViewportGenerations.get(viewportId) ?? 0;
+  const assetGeneration = nativeAssetTransferGenerations.get(transferKey) ?? 0;
   nativeImageTransferKeys.add(transferKey);
   const transfer = previous.catch(() => undefined).then(async () => {
-    if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation) return;
+    if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation ||
+      (nativeAssetTransferGenerations.get(transferKey) ?? 0) !== assetGeneration
+    ) return;
     const imageBlob = await getBlob(assetId);
     if (!imageBlob) throw new Error('الصورة المحلية المرتبطة بالتعليق غير موجودة.');
     if (imageBlob.size < 1 || imageBlob.size > MAX_NATIVE_ANNOTATION_IMAGE_BYTES) {
       throw new Error('حجم صورة التعليق يتجاوز حد نقل Android البالغ 30 ميجابايت.');
     }
-    if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation) return;
+    if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation ||
+      (nativeAssetTransferGenerations.get(transferKey) ?? 0) !== assetGeneration
+    ) return;
     const transferId = bridge.beginWorkspaceImageTransfer!(viewportId, assetId, imageBlob.size);
     if (!transferId || transferId.startsWith('ERROR:')) {
       throw new Error(transferId?.slice('ERROR:'.length) || 'تعذر بدء نقل صورة التعليق إلى Android.');
@@ -319,12 +345,16 @@ function queueNativeAnnotationImage(viewportId: string, assetId: string, bridge:
     nativeImageActiveTransfers.set(transferKey, { bridge, transferId });
     try {
       for (let offset = 0; offset < imageBlob.size; offset += TRANSFER_CHUNK_BYTES) {
-        if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation) {
+        if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation ||
+          (nativeAssetTransferGenerations.get(transferKey) ?? 0) !== assetGeneration
+        ) {
           bridge.cancelWorkspaceImageTransfer?.(transferId);
           return;
         }
         const buffer = await imageBlob.slice(offset, offset + TRANSFER_CHUNK_BYTES).arrayBuffer();
-        if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation) {
+        if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation ||
+          (nativeAssetTransferGenerations.get(transferKey) ?? 0) !== assetGeneration
+        ) {
           bridge.cancelWorkspaceImageTransfer?.(transferId);
           return;
         }
@@ -333,7 +363,9 @@ function queueNativeAnnotationImage(viewportId: string, assetId: string, bridge:
         }
         if ((offset / TRANSFER_CHUNK_BYTES) % 8 === 7) await yieldToWebView();
       }
-      if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation) {
+      if ((nativeViewportGenerations.get(viewportId) ?? 0) !== generation ||
+        (nativeAssetTransferGenerations.get(transferKey) ?? 0) !== assetGeneration
+      ) {
         bridge.cancelWorkspaceImageTransfer?.(transferId);
         return;
       }
