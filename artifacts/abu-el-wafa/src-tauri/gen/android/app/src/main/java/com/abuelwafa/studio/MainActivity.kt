@@ -19,6 +19,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.webkit.JavascriptInterface
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowInsetsCompat
@@ -39,6 +40,7 @@ open class MainActivity : TauriActivity() {
   private val pendingSitePanelScripts = mutableListOf<String>()
   private var mainActivityResumed = false
   private var mainActivityStarted = false
+  private var nativePdfWorkspaceOverlay: NativePdfWorkspaceOverlay? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -77,6 +79,85 @@ open class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(SciBrowserBridge(this, webView), "AewSciBrowser")
     webView.addJavascriptInterface(KeepScreenOnBridge(), "AewKeepScreenOn")
     webView.addJavascriptInterface(NativePdfTransferBridge(this), "AewNativePdfReader")
+    window.decorView.post {
+      val content = findViewById<ViewGroup>(android.R.id.content) ?: return@post
+      nativePdfWorkspaceOverlay?.dispose()
+      nativePdfWorkspaceOverlay?.let(content::removeView)
+      val overlay = NativePdfWorkspaceOverlay(this, webView)
+      content.addView(
+        overlay,
+        FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          android.view.Gravity.TOP or android.view.Gravity.LEFT,
+        ),
+      )
+      nativePdfWorkspaceOverlay = overlay
+      overlay.bringToFront()
+    }
+  }
+
+  internal fun attachNativePdfWorkspaceViewport(
+    viewportId: String,
+    docId: String,
+    pdfPath: String,
+    annotationsPath: String?,
+    pageNumber: Int,
+    penStyleJson: String,
+    leftCssPx: Float,
+    topCssPx: Float,
+    widthCssPx: Float,
+    heightCssPx: Float,
+    devicePixelRatio: Float,
+  ): Boolean = nativePdfWorkspaceOverlay?.attachViewport(
+    viewportId,
+    docId,
+    pdfPath,
+    annotationsPath,
+    pageNumber,
+    penStyleJson,
+    leftCssPx,
+    topCssPx,
+    widthCssPx,
+    heightCssPx,
+    devicePixelRatio,
+  ) ?: false
+
+  internal fun updateNativePdfWorkspaceBounds(
+    viewportId: String,
+    leftCssPx: Float,
+    topCssPx: Float,
+    widthCssPx: Float,
+    heightCssPx: Float,
+    devicePixelRatio: Float,
+    visible: Boolean,
+  ): Boolean = nativePdfWorkspaceOverlay?.updateBounds(
+    viewportId,
+    leftCssPx,
+    topCssPx,
+    widthCssPx,
+    heightCssPx,
+    devicePixelRatio,
+    visible,
+  ) ?: false
+
+  internal fun setNativePdfWorkspaceTool(
+    viewportId: String,
+    tool: String,
+    color: String,
+    width: Float,
+    brush: String,
+    eraserMode: String,
+  ): Boolean = nativePdfWorkspaceOverlay?.setTool(viewportId, tool, color, width, brush, eraserMode) ?: false
+
+  internal fun goToNativePdfWorkspacePage(viewportId: String, pageNumber: Int): Boolean =
+    nativePdfWorkspaceOverlay?.goToPage(viewportId, pageNumber) ?: false
+
+  internal fun zoomNativePdfWorkspace(viewportId: String, factor: Float): Boolean =
+    nativePdfWorkspaceOverlay?.zoom(viewportId, factor) ?: false
+
+  internal fun closeNativePdfWorkspaceViewport(viewportId: String) {
+    nativePdfWorkspaceOverlay?.closeViewport(viewportId)
   }
 
   override fun onStart() {
@@ -167,6 +248,8 @@ open class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    nativePdfWorkspaceOverlay?.dispose()
+    nativePdfWorkspaceOverlay = null
     unregisterPenReceiver()
     sitePanelReceiver?.let { runCatching { unregisterReceiver(it) } }
     sitePanelReceiver = null

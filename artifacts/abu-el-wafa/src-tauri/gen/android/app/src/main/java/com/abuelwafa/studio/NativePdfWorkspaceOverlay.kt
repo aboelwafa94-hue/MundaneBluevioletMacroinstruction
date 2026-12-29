@@ -1,0 +1,325 @@
+package com.abuelwafa.studio
+
+import android.app.AlertDialog
+import android.graphics.Color
+import android.view.Gravity
+import android.view.View
+import android.webkit.WebView
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+
+/**
+ * Hosts native PDF viewports above the existing Tauri WebView.
+ *
+ * React continues to own workspace chrome and layout. Each PDF view owns its
+ * raster and gestures, so neither scroll frames nor pen samples cross the JS
+ * bridge. Bounds and toolbar commands are sent only when workspace state changes.
+ */
+internal class NativePdfWorkspaceOverlay(
+  private val activity: MainActivity,
+  private val webView: WebView,
+) : FrameLayout(activity) {
+  private data class Viewport(
+    val id: String,
+    val docId: String,
+    val pdfFile: File,
+    val view: NativePdfReaderView,
+  )
+
+  private val viewports = linkedMapOf<String, Viewport>()
+  private val journalWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "NativePdfWorkspaceJournal").apply { isDaemon = true }
+  }
+  private var disposed = false
+
+  init {
+    setBackgroundColor(Color.TRANSPARENT)
+    clipChildren = true
+    clipToPadding = true
+    isClickable = false
+    isFocusable = false
+  }
+
+  fun attachViewport(
+    viewportId: String,
+    docId: String,
+    pdfPath: String,
+    annotationsPath: String?,
+    pageNumber: Int,
+    penStyleJson: String,
+    leftCssPx: Float,
+    topCssPx: Float,
+    widthCssPx: Float,
+    heightCssPx: Float,
+    devicePixelRatio: Float,
+  ): Boolean {
+    if (disposed || viewportId.isBlank() || viewportId.length > MAX_VIEWPORT_ID_LENGTH || docId.isBlank()) return false
+    val pdfFile = File(pdfPath)
+    if (!pdfFile.isFile || !pdfFile.canRead()) return false
+
+    val previous = viewports[viewportId]
+    if (previous?.docId == docId && previous.pdfFile.absolutePath == pdfFile.absolutePath) {
+      File(annotationsPath.orEmpty()).delete()
+      return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true)
+    }
+    previous?.let(::removeViewport)
+
+    val annotations = try {
+      readAnnotationSnapshot(annotationsPath)
+    } catch (error: Exception) {
+      File(annotationsPath.orEmpty()).delete()
+      showError("تعذر تحميل التعليقات المحفوظة: ${error.message ?: "بيانات غير صالحة"}")
+      return false
+    }
+    File(annotationsPath.orEmpty()).delete()
+
+    val safeStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
+    lateinit var reader: NativePdfReaderView
+    reader = NativePdfReaderView(
+      activity,
+      pdfFile,
+      pageNumber.coerceAtLeast(1),
+      annotations,
+      penStyleJson,
+      { page, kind, objectId, annotation ->
+        journalWorker.execute {
+          runCatching {
+            NativePdfAnnotationJournal.appendOperation(
+              activity,
+              docId,
+              page,
+              java.util.UUID.randomUUID().toString(),
+              kind,
+              objectId,
+              annotation?.let { JSONObject(it.toString()) },
+            )
+          }.onFailure { error ->
+            activity.runOnUiThread {
+              Toast.makeText(
+                activity,
+                "تعذر حفظ تعديل التعليق: ${error.message ?: "خطأ في التخزين"}",
+                Toast.LENGTH_LONG,
+              ).show()
+            }
+          }
+        }
+      },
+      { page, x, y -> showTextDialog(reader, page, x, y) },
+      { page, x, y -> showQuestionDialog(reader, page, x, y) },
+    ) { page, count ->
+      dispatchPageChanged(viewportId, docId, page, count)
+    }
+    reader.setAnnotationStyle(
+      safeStyle.optString("color", "#176d70"),
+      safeStyle.optDouble("width", 2.0).toFloat(),
+    )
+    reader.setActiveBrush(safeStyle.optString("brush", "pen"))
+    reader.setActiveTool(safeStyle.optString("tool", "pen"))
+
+    val viewport = Viewport(viewportId, docId, pdfFile, reader)
+    viewports[viewportId] = viewport
+    addView(
+      reader,
+      LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT),
+    )
+    return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true)
+  }
+
+  fun updateBounds(
+    viewportId: String,
+    leftCssPx: Float,
+    topCssPx: Float,
+    widthCssPx: Float,
+    heightCssPx: Float,
+    devicePixelRatio: Float,
+    visible: Boolean,
+  ): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    if (!visible || widthCssPx <= 0f || heightCssPx <= 0f) {
+      viewport.view.visibility = View.GONE
+      return true
+    }
+    if (!leftCssPx.isFinite() || !topCssPx.isFinite()
+      || !widthCssPx.isFinite() || !heightCssPx.isFinite()
+      || !devicePixelRatio.isFinite() || devicePixelRatio !in MIN_DEVICE_PIXEL_RATIO..MAX_DEVICE_PIXEL_RATIO
+      || widthCssPx > MAX_VIEWPORT_CSS_SIZE || heightCssPx > MAX_VIEWPORT_CSS_SIZE
+    ) return false
+
+    val webLocation = IntArray(2)
+    val overlayLocation = IntArray(2)
+    webView.getLocationOnScreen(webLocation)
+    getLocationOnScreen(overlayLocation)
+    val left = (webLocation[0] - overlayLocation[0] + leftCssPx * devicePixelRatio).roundToInt()
+    val top = (webLocation[1] - overlayLocation[1] + topCssPx * devicePixelRatio).roundToInt()
+    val width = (widthCssPx * devicePixelRatio).roundToInt().coerceAtLeast(1)
+    val height = (heightCssPx * devicePixelRatio).roundToInt().coerceAtLeast(1)
+
+    val params = viewport.view.layoutParams as? LayoutParams ?: return false
+    params.width = width
+    params.height = height
+    params.leftMargin = left
+    params.topMargin = top
+    viewport.view.layoutParams = params
+    viewport.view.visibility = View.VISIBLE
+    viewport.view.bringToFront()
+    return true
+  }
+
+  fun setTool(
+    viewportId: String,
+    tool: String,
+    color: String,
+    width: Float,
+    brush: String,
+    eraserMode: String,
+  ): Boolean {
+    val reader = viewports[viewportId]?.view ?: return false
+    if (!width.isFinite() || width !in 0.5f..96f) return false
+    reader.setActiveTool(tool.take(48))
+    reader.setAnnotationStyle(color.take(32), width)
+    reader.setActiveBrush(brush.take(32))
+    reader.setEraserMode(eraserMode.take(16))
+    return true
+  }
+
+  fun goToPage(viewportId: String, pageNumber: Int): Boolean {
+    if (pageNumber < 1) return false
+    val reader = viewports[viewportId]?.view ?: return false
+    reader.goToPage(pageNumber)
+    return true
+  }
+
+  fun zoom(viewportId: String, factor: Float): Boolean {
+    if (!factor.isFinite() || factor !in 0.2f..5f) return false
+    val reader = viewports[viewportId]?.view ?: return false
+    reader.zoomBy(factor)
+    return true
+  }
+
+  fun closeViewport(viewportId: String) {
+    viewports.remove(viewportId)?.let(::removeViewport)
+  }
+
+  fun dispose() {
+    if (disposed) return
+    disposed = true
+    viewports.values.toList().forEach(::removeViewport)
+    viewports.clear()
+    journalWorker.shutdown()
+  }
+
+  private fun removeViewport(viewport: Viewport) {
+    removeView(viewport.view)
+    viewport.view.release()
+    viewport.pdfFile.delete()
+  }
+
+  private fun readAnnotationSnapshot(path: String?): Map<Int, List<JSONObject>> {
+    if (path.isNullOrBlank()) return emptyMap()
+    val file = File(path)
+    require(file.isFile) { "ملف نقل التعليقات مفقود." }
+    require(file.length() <= MAX_ANNOTATION_SNAPSHOT_BYTES) { "ملف التعليقات أكبر من الحد المسموح." }
+    val pages = mutableMapOf<Int, MutableList<JSONObject>>()
+    file.forEachLine(Charsets.UTF_8) { line ->
+      if (line.isBlank()) return@forEachLine
+      val row = JSONObject(line)
+      val pageNumber = row.optInt("page", 0)
+      val objects = row.optJSONArray("objects")
+      require(pageNumber > 0 && objects != null) { "بيانات صفحة التعليقات غير صالحة." }
+      val page = pages.getOrPut(pageNumber - 1) { mutableListOf() }
+      for (index in 0 until objects.length()) {
+        val item = objects.optJSONObject(index)
+        require(item != null) { "يوجد تعليق محفوظ بصيغة غير صالحة." }
+        page.add(JSONObject(item.toString()))
+      }
+    }
+    return pages
+  }
+
+  private fun showTextDialog(reader: NativePdfReaderView, page: Int, x: Float, y: Float) {
+    val editor = EditText(activity).apply {
+      hint = "اكتب النص"
+      minLines = 2
+      maxLines = 6
+      setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL)
+    }
+    AlertDialog.Builder(activity)
+      .setTitle("إضافة نص")
+      .setView(editor)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("إضافة") { _, _ ->
+        runCatching { reader.addTextAnnotation(page, x, y, editor.text.toString()) }
+          .onFailure { showError(it.message ?: "تعذر حفظ النص.") }
+      }
+      .show()
+  }
+
+  private fun showQuestionDialog(reader: NativePdfReaderView, page: Int, x: Float, y: Float) {
+    val layout = android.widget.LinearLayout(activity).apply {
+      orientation = android.widget.LinearLayout.VERTICAL
+      setPadding(dp(20), dp(4), dp(20), dp(4))
+    }
+    val question = EditText(activity).apply {
+      hint = "السؤال"
+      minLines = 2
+      maxLines = 4
+      setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL)
+    }
+    val options = EditText(activity).apply {
+      hint = "الاختيارات، اختيار واحد في كل سطر"
+      minLines = 3
+      maxLines = 6
+      setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG_RTL)
+    }
+    val correctAnswer = EditText(activity).apply {
+      hint = "رقم الإجابة الصحيحة (اختياري)"
+      inputType = android.text.InputType.TYPE_CLASS_NUMBER
+    }
+    layout.addView(question)
+    layout.addView(options)
+    layout.addView(correctAnswer)
+    AlertDialog.Builder(activity)
+      .setTitle("إضافة سؤال اختياري")
+      .setView(layout)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("إضافة") { _, _ ->
+        runCatching {
+          val correctIndex = correctAnswer.text.toString().toIntOrNull()?.minus(1) ?: -1
+          reader.addQuestionAnnotation(page, x, y, question.text.toString(), options.text.toString().lines(), correctIndex)
+        }.onFailure { showError(it.message ?: "تعذر حفظ السؤال.") }
+      }
+      .show()
+  }
+
+  private fun dispatchPageChanged(viewportId: String, docId: String, page: Int, count: Int) {
+    val detail = JSONObject()
+      .put("viewportId", viewportId)
+      .put("docId", docId)
+      .put("page", page)
+      .put("pageCount", count)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-page-change',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
+  private fun showError(message: String) {
+    activity.runOnUiThread {
+      Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+    }
+  }
+
+  private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+  private companion object {
+    const val MAX_VIEWPORT_ID_LENGTH = 240
+    const val MAX_VIEWPORT_CSS_SIZE = 12_000f
+    const val MIN_DEVICE_PIXEL_RATIO = 0.5f
+    const val MAX_DEVICE_PIXEL_RATIO = 6f
+    const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
+  }
+}
