@@ -125,7 +125,7 @@ device.
 | Shape opacity, fills, dashed/dotted lines, and arrow variants | React controls and complete render model | Native renderer combines saved stroke/fill opacity and line style; creation receives configured styles | `ناقصة` | Arrow variants and live style editing remain unverified |
 | Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap selected text opens a native multiline editor; save updates canonical text/width and journals it; handwriting conversion is absent | `ناقصة` | Double-tap, keyboard, undo, and cross-viewer text rendering need device verification; handwriting conversion remains missing |
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Double-tap image crop sliders store canonical crop fractions; rotation grip and unrotated resize are available; stored image rendering remains | `ناقصة` | Crop dialog/rotation behavior and cross-viewer rendering need device validation; asset lifecycle and front/behind placement remain incomplete |
-| Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Basic create/select/reveal paths | `ناقصة` | Native interaction and export parity not tested |
+| Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Double-tap editing for question/options/correct index/reveal state; answer selection and reveal paths are available | `ناقصة` | Dialog keyboard, answer hit areas, creation flow, and export parity need device validation |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
 | Geometry tools and drawing guides | Ruler/protractor overlays and drawing action | Not present | `ناقصة` | No native geometry overlay |
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
@@ -173,6 +173,7 @@ device.
 | Native text editing dialog | Implemented in source; device verification pending | Double-tapping selected text opens a multiline Android editor; save or blank-delete uses canonical journal operations |
 | Native geometry resize | Implemented in source; device verification pending | Corner handles scale endpoints, polygon points, angle vertices, and curve anchors/handles without replacing unrelated annotation metadata |
 | Native image crop | Implemented in source; device verification pending | Double-tap image sliders update normalized crop fractions and journal the existing image annotation |
+| Native exam-question editing | Implemented in source; device verification pending | Double-tap editor updates question, all existing choices, correct index, and revealed state without truncating extra choices |
 
 ## Batch history
 
@@ -198,3 +199,4 @@ device.
 | Native geometry resize | `062c153` | Expand corner resize from basic boxes to the native line, polygon, angle, curve, and solution-cover coordinate models | Kotlin compile passed; per-tool resize and annotation round-trip tests pending on Android |
 | Native image crop | `30096ba` | Add a crop dialog for selected images and store changes in the current fractional crop schema | Kotlin compile passed; crop edges and cross-viewer compatibility require Android device testing |
 | Native eraser settings | `a5adf24` | Sync highlighter-only mode, pressure radius, and sweep sensitivity to the native eraser | Typecheck, Kotlin compile, 25 bridge/settings/shape tests, and 8 eraser geometry tests passed; native device gestures remain pending |
+| Native exam-question editing | `c33dcc7` | Add double-tap editing for question text, choices, correct answer, and reveal state | Kotlin compile passed; dialog input, answer selection, and data round-trip require Android device testing |
