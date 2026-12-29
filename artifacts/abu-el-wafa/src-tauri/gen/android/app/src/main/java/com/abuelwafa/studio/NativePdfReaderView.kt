@@ -114,6 +114,7 @@ internal class NativePdfReaderView(
   private var historyBytes = 0L
   private val penStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
   private var activeShapeStyle = penStyle.optJSONObject("shapeStyle")?.let { JSONObject(it.toString()) } ?: JSONObject()
+  private var highlightBehindInk = penStyle.optBoolean("highlightBehindInk", false)
   private val annotationBitmapCache = LinkedHashMap<String, Bitmap>(4, 0.75f, true)
   private val annotationBitmapRequests = mutableSetOf<String>()
   private var annotationBitmapBytes = 0L
@@ -486,6 +487,12 @@ internal class NativePdfReaderView(
     invalidate()
   }
 
+  fun setHighlightBehindInk(enabled: Boolean) {
+    if (highlightBehindInk == enabled) return
+    highlightBehindInk = enabled
+    invalidate()
+  }
+
   private fun applyActiveShapeStyle(annotation: JSONObject): JSONObject {
     annotation.put("opacity", activeShapeStyle.optDouble("opacity", 1.0))
       .put("strokeOpacity", activeShapeStyle.optDouble("strokeOpacity", 1.0))
@@ -670,7 +677,7 @@ internal class NativePdfReaderView(
     val visibleObjects = objects.toMutableList()
     if (activeStrokePageIndex == pageIndex) activeStroke?.let(visibleObjects::add)
     if (activeShapePageIndex == pageIndex) activeShapeDraft?.let(visibleObjects::add)
-    annotationRenderer.draw(canvas, visibleObjects)
+    annotationRenderer.draw(canvas, visibleObjects, highlightBehindInk)
     if (activeTool == "cover-reveal") {
       objects.filter {
         it.optString("type") == "solution-cover" &&

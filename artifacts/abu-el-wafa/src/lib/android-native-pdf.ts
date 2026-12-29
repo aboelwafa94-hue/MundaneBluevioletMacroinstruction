@@ -29,6 +29,7 @@ export type NativePdfPenStyle = {
   brushPresetId?: string | null;
   fitMode?: 'width' | 'page' | 'custom';
   fitPageNumber?: number;
+  highlightBehindInk?: boolean;
   anchorPage?: number;
   anchorOffset?: number;
   zoom?: number;
@@ -88,6 +89,7 @@ export type AndroidNativePdfBridge = {
     pressureModeEnabled: boolean,
     pressureSensitivity: number,
     shapeStyleJson: string,
+    highlightBehindInk: boolean,
     zoomEnabled: boolean,
   ): boolean;
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
@@ -196,6 +198,7 @@ export function setAndroidNativePdfViewportTool(input: {
   pressureModeEnabled: boolean;
   pressureSensitivity: number;
   shapeStyle?: NativePdfPenStyle['shapeStyle'];
+  highlightBehindInk: boolean;
   zoomEnabled: boolean;
 }): boolean {
   const bridge = androidNativePdfBridge();
@@ -214,6 +217,7 @@ export function setAndroidNativePdfViewportTool(input: {
     input.pressureModeEnabled,
     input.pressureSensitivity,
     JSON.stringify(input.shapeStyle ?? {}),
+    input.highlightBehindInk,
     input.zoomEnabled,
   );
 }

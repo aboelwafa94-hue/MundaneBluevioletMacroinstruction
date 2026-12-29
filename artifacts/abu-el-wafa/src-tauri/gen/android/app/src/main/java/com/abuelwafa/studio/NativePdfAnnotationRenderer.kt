@@ -36,9 +36,18 @@ internal class NativePdfAnnotationRenderer(
   private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
   private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT }
 
-  fun draw(canvas: Canvas, objects: List<JSONObject>) {
-    objects.forEach { annotation ->
-      if (annotation.optBoolean("hidden", false)) return@forEach
+  fun draw(canvas: Canvas, objects: List<JSONObject>, highlightBehindInk: Boolean = false) {
+    val visible = objects.filterNot { it.optBoolean("hidden", false) }
+    val behindImages = visible.filter { it.optString("type") == "image" && it.optString("placement") == "behind" }
+    val frontImages = visible.filter { it.optString("type") == "image" && it.optString("placement") == "front" }
+    val regular = visible.filterNot {
+      it.optString("type") == "image" && it.optString("placement") in setOf("behind", "front")
+    }
+    val orderedRegular = if (highlightBehindInk) {
+      regular.filter { it.optString("type") == "highlight" || it.optBoolean("highlightInk", false) } +
+        regular.filterNot { it.optString("type") == "highlight" || it.optBoolean("highlightInk", false) }
+    } else regular
+    (behindImages + orderedRegular + frontImages).forEach { annotation ->
       when (annotation.optString("type")) {
         "pen", "highlight" -> drawStroke(canvas, annotation)
         "line", "arrow", "rect", "ellipse" -> drawShape(canvas, annotation)

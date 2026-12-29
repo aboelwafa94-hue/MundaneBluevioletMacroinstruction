@@ -11926,6 +11926,7 @@ function Workspace({
           pressureModeEnabled: activeNativePenStyle.pressureModeEnabled,
           pressureSensitivity: activeNativePenStyle.pressureSensitivity,
           brushPresetId: activeBrushPresetId,
+          highlightBehindInk,
           shapeStyle: activeNativeShapeStyle,
           fitMode: fit === 'width' ? 'width' : fit ? 'page' : 'custom',
           fitPageNumber: fit === 'width'
@@ -11996,6 +11997,7 @@ function Workspace({
           pressureModeEnabled: activeNativePenStyle.pressureModeEnabled,
           pressureSensitivity: activeNativePenStyle.pressureSensitivity,
           shapeStyle: activeNativeShapeStyle,
+           highlightBehindInk,
           zoomEnabled: !zoomLocked,
         });
         if (androidNativePdfAttached) {
@@ -12022,6 +12024,7 @@ function Workspace({
     };
   }, [
     activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfPreference, box.h, box.w,
+    highlightBehindInk,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
     nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.eraserSensitivity,
     prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked,

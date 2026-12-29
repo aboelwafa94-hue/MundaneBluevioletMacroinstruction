@@ -159,6 +159,7 @@ open class MainActivity : TauriActivity() {
     pressureModeEnabled: Boolean,
     pressureSensitivity: Int,
     shapeStyleJson: String,
+    highlightBehindInk: Boolean,
     zoomEnabled: Boolean,
   ): Boolean = nativePdfWorkspaceOverlay?.setTool(
     viewportId,
@@ -174,6 +175,7 @@ open class MainActivity : TauriActivity() {
     pressureModeEnabled,
     pressureSensitivity,
     shapeStyleJson,
+    highlightBehindInk,
     zoomEnabled,
   ) ?: false
 
