@@ -276,7 +276,7 @@ internal object NativePdfEraser {
   }
 
   private fun nearPoint(x1: Double, y1: Double, x2: Double, y2: Double): Boolean =
-    hypot(x1 - x2, y1 - y2) <= 0.01
+    sqrt((x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)) <= 0.01
 
   private fun visibleIntervals(
     a: Point,
