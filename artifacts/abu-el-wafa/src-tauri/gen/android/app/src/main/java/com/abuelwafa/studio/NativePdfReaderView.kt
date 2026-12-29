@@ -112,6 +112,7 @@ internal class NativePdfReaderView(
   private var initialPositionApplied = false
   private var zoomEnabled = true
   private var zoomSettledListener: ((Float) -> Unit)? = null
+  private var viewportStateListener: ((Int, Int, Int, Float, Float) -> Unit)? = null
   private var widestPageWidth = 1f
   private var errorListener: ((String) -> Unit)? = null
 
@@ -122,10 +123,12 @@ internal class NativePdfReaderView(
 
   @Volatile private var released = false
   private val initialPageRequested = initialPage.coerceAtLeast(1)
+  private val initialAnchorPageRequested = penStyle.optInt("anchorPage", initialPageRequested).coerceAtLeast(1)
+  private val initialAnchorOffset = penStyle.optDouble("anchorOffset", 0.0).toFloat().coerceIn(0f, 1f)
   private var activePage = initialPageRequested
   private var scrollXpx = 0f
   private var scrollYpx = 0f
-  private var zoom = 1f
+  private var zoom = penStyle.optDouble("zoom", 1.0).toFloat().coerceIn(MIN_ZOOM, MAX_ZOOM)
   private var fitMode = penStyle.optString("fitMode", "width").takeIf { it in setOf("width", "page", "custom") } ?: "width"
   private var fitReferencePage = penStyle.optInt("fitPageNumber", initialPageRequested).coerceAtLeast(1)
   private var frameWidth = 0
@@ -135,6 +138,13 @@ internal class NativePdfReaderView(
   private var scrollDirection = 0
   private var scaling = false
   private var velocityTracker: VelocityTracker? = null
+  private val viewportStateSettler = Runnable {
+    if (!released && documentReady && pageSizes.isNotEmpty()) {
+      currentViewportAnchor()?.let { (anchorPage, anchorOffset) ->
+        viewportStateListener?.invoke(activePage, pageSizes.size, anchorPage, anchorOffset, zoom)
+      }
+    }
+  }
 
   private val fling = OverScroller(context)
   private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -213,6 +223,23 @@ internal class NativePdfReaderView(
 
   fun setZoomSettledListener(listener: (Float) -> Unit) {
     zoomSettledListener = listener
+  }
+
+  fun setViewportStateListener(listener: (Int, Int, Int, Float, Float) -> Unit) {
+    viewportStateListener = listener
+  }
+
+  fun flushViewportState() {
+    removeCallbacks(viewportStateSettler)
+    viewportStateSettler.run()
+  }
+
+  fun currentViewportAnchor(): Pair<Int, Float>? {
+    if (!documentReady || pageSizes.isEmpty()) return null
+    val pageIndex = pageAt(scrollYpx).coerceIn(0, pageSizes.lastIndex)
+    val pageHeight = pageSizes[pageIndex].height * baseScale() * zoom
+    val offset = if (pageHeight <= 0f) 0f else ((scrollYpx - pageTop(pageIndex)) / pageHeight).coerceIn(0f, 1f)
+    return (pageIndex + 1) to offset
   }
 
   override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -591,6 +618,7 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_UP -> {
+        var flingStarted = false
         velocityTracker?.addMovement(event)
         if (activeStroke != null) {
           val pointerIndex = event.findPointerIndex(activeStrokePointerId).takeIf { it >= 0 } ?: event.actionIndex
@@ -604,6 +632,7 @@ internal class NativePdfReaderView(
           velocityTracker?.computeCurrentVelocity(1000, MAX_FLING_VELOCITY)
           val velocityY = -(velocityTracker?.yVelocity ?: 0f).roundToInt()
           if (abs(velocityY) > MIN_FLING_VELOCITY) {
+            flingStarted = true
             fling.fling(
               0,
               scrollYpx.roundToInt(),
@@ -620,6 +649,7 @@ internal class NativePdfReaderView(
         velocityTracker?.recycle()
         velocityTracker = null
         refreshVisiblePages()
+        if (!flingStarted) flushViewportState()
         return true
       }
       MotionEvent.ACTION_CANCEL -> {
@@ -642,6 +672,7 @@ internal class NativePdfReaderView(
         velocityTracker?.recycle()
         velocityTracker = null
         refreshVisiblePages()
+        flushViewportState()
         return true
       }
     }
@@ -1120,6 +1151,8 @@ internal class NativePdfReaderView(
         }
       }
     }
+    removeCallbacks(viewportStateSettler)
+    postDelayed(viewportStateSettler, VIEWPORT_STATE_SETTLE_MS)
   }
 
   private fun buildRenderPlan(): List<RenderRequest> {
@@ -1370,7 +1403,9 @@ internal class NativePdfReaderView(
 
   private fun applyInitialPagePosition() {
     if (initialPositionApplied || !documentReady || frameWidth <= 0 || frameHeight <= 0) return
-    scrollYpx = pageTop(initialPageRequested.coerceIn(1, pageSizes.size) - 1).coerceAtLeast(0f)
+    val anchorIndex = initialAnchorPageRequested.coerceIn(1, pageSizes.size) - 1
+    scrollYpx = pageTop(anchorIndex) +
+      initialAnchorOffset * pageSizes[anchorIndex].height * baseScale() * zoom
     initialPositionApplied = true
     clampScroll()
   }
@@ -1451,6 +1486,7 @@ internal class NativePdfReaderView(
     cancelStroke()
     fling.forceFinished(true)
     removeCallbacks(flingFrame)
+    removeCallbacks(viewportStateSettler)
     velocityTracker?.recycle()
     velocityTracker = null
     synchronized(renderLock) {
@@ -1497,6 +1533,7 @@ internal class NativePdfReaderView(
     private const val MIN_FLING_VELOCITY = 90
     private const val MAX_FLING_VELOCITY = 16_000f
     private const val SCALE_END_SETTLE_MS = 80L
+    private const val VIEWPORT_STATE_SETTLE_MS = 140L
     private const val MIN_STROKE_POINT_DISTANCE = 0.15f
     private const val MAX_DOCUMENT_PAGES = 100_000
     private val ALLOWED_ANNOTATION_TYPES = setOf(

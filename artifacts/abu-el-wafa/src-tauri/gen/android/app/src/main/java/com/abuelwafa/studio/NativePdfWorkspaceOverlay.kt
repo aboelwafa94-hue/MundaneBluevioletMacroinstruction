@@ -117,7 +117,16 @@ internal class NativePdfWorkspaceOverlay(
       { page, x, y -> showTextDialog(reader, page, x, y) },
       { page, x, y -> showQuestionDialog(reader, page, x, y) },
     ) { page, count ->
-      dispatchPageChanged(viewportId, docId, page, count)
+      val anchor = reader.currentViewportAnchor()
+      dispatchPageChanged(
+        viewportId,
+        docId,
+        page,
+        count,
+        anchor?.first ?: page,
+        anchor?.second ?: 0f,
+        reader.currentZoom(),
+      )
     }
     reader.setAnnotationStyle(
       safeStyle.optString("color", "#176d70"),
@@ -126,6 +135,9 @@ internal class NativePdfWorkspaceOverlay(
     reader.setActiveBrush(safeStyle.optString("brush", "pen"))
     reader.setActiveTool(safeStyle.optString("tool", "pen"))
     reader.setZoomSettledListener { zoom -> dispatchZoomChanged(viewportId, docId, zoom) }
+    reader.setViewportStateListener { page, count, anchorPage, anchorOffset, zoom ->
+      dispatchPageChanged(viewportId, docId, page, count, anchorPage, anchorOffset, zoom)
+    }
 
     val viewport = Viewport(viewportId, docId, pdfFile, reader, zIndex)
     viewports[viewportId] = viewport
@@ -235,7 +247,10 @@ internal class NativePdfWorkspaceOverlay(
   }
 
   fun closeViewport(viewportId: String) {
-    viewports.remove(viewportId)?.let(::removeViewport)
+    viewports.remove(viewportId)?.let { viewport ->
+      viewport.view.flushViewportState()
+      removeViewport(viewport)
+    }
   }
 
   fun dispose() {
@@ -335,12 +350,23 @@ internal class NativePdfWorkspaceOverlay(
       .show()
   }
 
-  private fun dispatchPageChanged(viewportId: String, docId: String, page: Int, count: Int) {
+  private fun dispatchPageChanged(
+    viewportId: String,
+    docId: String,
+    page: Int,
+    count: Int,
+    anchorPage: Int,
+    anchorOffset: Float,
+    zoom: Float,
+  ) {
     val detail = JSONObject()
       .put("viewportId", viewportId)
       .put("docId", docId)
       .put("page", page)
       .put("pageCount", count)
+      .put("anchorPage", anchorPage)
+      .put("anchorOffset", anchorOffset)
+      .put("zoom", zoom)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-page-change',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }

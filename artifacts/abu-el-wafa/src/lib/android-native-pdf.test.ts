@@ -123,6 +123,9 @@ test('streams annotation snapshots separately in bounded UTF-8 chunks', async ()
     brush: 'fountain' as const,
     fitMode: 'page' as const,
     fitPageNumber: 4,
+    anchorPage: 3,
+    anchorOffset: 0.37,
+    zoom: 1,
   };
 
   await streamAndroidNativePdf({

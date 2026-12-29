@@ -23,6 +23,9 @@ export type NativePdfPenStyle = {
   brushPresetId?: string | null;
   fitMode?: 'width' | 'page' | 'custom';
   fitPageNumber?: number;
+  anchorPage?: number;
+  anchorOffset?: number;
+  zoom?: number;
 };
 
 export type AndroidNativePdfBridge = {

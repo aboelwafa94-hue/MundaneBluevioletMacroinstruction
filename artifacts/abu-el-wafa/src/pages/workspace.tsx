@@ -11842,6 +11842,9 @@ function Workspace({
           fitPageNumber: fit === 'width'
             ? fitWidthReferencePage.current
             : fitPageReferencePage.current,
+          anchorPage: initialLayerView.anchorPage ?? page,
+          anchorOffset: initialLayerView.anchorOffset ?? 0,
+          zoom: fit ? 1 : zoom,
         },
       });
       setAndroidNativePdfAttached(true);
@@ -11864,8 +11867,8 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, docId, drawingToolSettings, fit, meta, nativeViewportId, nativeViewportZIndex, page, pdf,
-    prefs.brush, prefs.tool, t, toast,
+    activeBrushPresetId, docId, drawingToolSettings, fit, initialLayerView.anchorOffset, initialLayerView.anchorPage,
+    meta, nativeViewportId, nativeViewportZIndex, page, pdf, prefs.brush, prefs.tool, t, toast, zoom,
   ]);
 
   const activeNativePenStyle = useMemo(() => ({
@@ -11938,14 +11941,32 @@ function Workspace({
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
     const onNativePageChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ viewportId?: string; docId?: string; page?: number; pageCount?: number }>).detail;
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        page?: number;
+        pageCount?: number;
+        anchorPage?: number;
+        anchorOffset?: number;
+        zoom?: number;
+      }>).detail;
       if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
         || !Number.isInteger(detail.page) || (detail.page ?? 0) < 1) return;
+      const anchorPage = Number.isInteger(detail.anchorPage) && (detail.anchorPage ?? 0) > 0
+        ? detail.anchorPage!
+        : detail.page!;
+      const anchorOffset = Number.isFinite(detail.anchorOffset)
+        ? Math.max(0, Math.min(1, detail.anchorOffset!))
+        : 0;
+      const zoomUpdate = Number.isFinite(detail.zoom) && (detail.zoom ?? 0) >= 0.6 && (detail.zoom ?? 0) <= 5
+        ? { zoom: detail.zoom! }
+        : {};
       navigationPageRef.current = detail.page!;
       setPage(detail.page!);
       setPageInput(String(detail.page));
-      viewDataRef.current = { ...viewDataRef.current, page: detail.page! };
-      rememberLayerView({ page: detail.page! });
+      if (zoomUpdate.zoom !== undefined) setZoom(zoomUpdate.zoom);
+      viewDataRef.current = { ...viewDataRef.current, page: detail.page!, anchorPage, anchorOffset, ...zoomUpdate };
+      rememberLayerView({ page: detail.page!, anchorPage, anchorOffset, ...zoomUpdate });
     };
     window.addEventListener('aew:native-pdf-page-change', onNativePageChanged);
     return () => window.removeEventListener('aew:native-pdf-page-change', onNativePageChanged);

@@ -79,7 +79,7 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Book/flip reading mode | PDF book mode and turn gestures | Not present in native activity | `ناقصة` | No native book layout/gesture path |
 | Text selection, copy, search, and OCR | PDF text layer, selection UI, OCR tools | Not present in native activity | `ناقصة` | Requires React tools to remain available or explicit native integration |
 | Translation and dictionary lookup | Reader selection and local dictionary panels | Not present in native activity | `ناقصة` | No native activity equivalent |
-| Persist and restore page, zoom, scroll anchor | Per-document and per-layer React state | Native current page and settled zoom update React state; initial page uses saved React page | `ناقصة` | Exact scroll anchor and close/reopen restoration need device testing |
+| Persist and restore page, zoom, scroll anchor | Per-document and per-layer React state | Native sends a normalized top-visible page anchor after scroll settles; next native viewport starts from the saved anchor | `ناقصة` | Close/reopen, orientation, and exact page alignment need device testing |
 | Fullscreen reader controls and auto-hide | React reader and workspace fullscreen controls | React controls remain in the WebView shell | `ناقصة` | Native viewport fullscreen and auto-hide behavior are not integrated |
 | PDF page export and annotated PDF export | Existing PDF export flow | Not available from native activity | `ناقصة` | Cross-reader annotation export has not been tested |
 
@@ -88,7 +88,7 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
 | Multiple open-document tabs | `openIds` and workspace tab bar | React tab bar remains visible above the native viewport | `ناقصة` | Viewport closes/reopens on pane document change; no device test |
-| Switch/close tabs while preserving each view | Pane view state and tab actions | Each active pane can attach a native viewport | `ناقصة` | Native scroll/zoom anchors are not saved per tab |
+| Switch/close tabs while preserving each view | Pane view state and tab actions | Page, zoom, and normalized scroll anchor flow into React per-pane state and back on attach | `ناقصة` | Tab switching and exact restore are not device-tested |
 | Single, split, and compare layouts | React workspace modes | Separate native viewports can be attached per React pane | `ناقصة` | Multi-pane geometry and touch routing are unverified |
 | Split orientation, divider, and pane focus | Adjustable React split panes | React controls remain; viewport bounds are updated from the pane | `ناقصة` | Divider motion and focus/z-order require device tests |
 | Split scroll/zoom synchronization | React optional sync | React zoom synchronization routes to the native target pane | `ناقصة` | Scroll synchronization and split-device validation are missing |
@@ -151,7 +151,7 @@ device.
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Code inventory | Done for the React workspace, library, annotation model, current native Activity/View, transfer bridge, and native journal | Source review on the current experiment branch |
-| Existing native transfer/journal unit tests | Passed: 8/8 | `android-native-pdf`, annotation storage, journal, and preference tests |
+| Existing native transfer/journal unit tests | Passed: 9/9 | `android-native-pdf`, annotation storage, journal, and preference tests |
 | React typecheck | Passed | `pnpm run typecheck` |
 | Android Kotlin compile | Passed: `:app:compileArm64DebugKotlin` | SDK/NDK local workspace toolchain |
 | Android physical-device testing | Blocked in this environment | `adb` is not installed and no device is connected |
@@ -160,6 +160,7 @@ device.
 | Page/zoom/lock state bridge | Implemented in source; device verification pending | Native page and settled pinch zoom update React; React zoom lock reaches native |
 | Fit-width/page bridge | Implemented in source; device verification pending | React fit requests set native reference-page fit mode |
 | React annotation update bridge | Implemented in source; device verification pending | React page edits, deletes, undo, and restore update the native viewport and journal |
+| Scroll-anchor bridge | Implemented in source; device verification pending | Native persists top-visible page and normalized offset after page changes/140 ms idle; next attach restores it |
 
 ## Batch history
 
@@ -171,3 +172,4 @@ device.
 | Reader view-state bridge | Per-view-state commit | Persist current page and settled pinch zoom, route zoom lock and split zoom | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
 | React annotation bridge | Per-annotation-sync commit | Keep native canvas in sync with React page edits without per-frame messages | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
 | Native fit modes | Per-fit-mode commit | Apply React Fit width/page requests with anchored page geometry | Kotlin compile, React typecheck, and fit-style transfer test passed; device fit comparison pending |
+| Native scroll anchors | Per-scroll-anchor commit | Persist normalized top-visible page offset into React per-pane state and restore on attach | Typecheck, Kotlin compile, and 9 focused tests passed; device restore comparison pending |
