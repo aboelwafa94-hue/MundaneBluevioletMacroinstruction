@@ -116,6 +116,9 @@ internal class NativePdfWorkspaceOverlay(
       },
       { page, x, y -> showTextDialog(reader, page, x, y) },
       { page, x, y -> showQuestionDialog(reader, page, x, y) },
+      onSelectionChanged = { page, objectId ->
+        dispatchAnnotationSelection(viewportId, docId, page, objectId)
+      },
     ) { page, count ->
       val anchor = reader.currentViewportAnchor()
       dispatchPageChanged(
@@ -387,6 +390,17 @@ internal class NativePdfWorkspaceOverlay(
       .put("zoom", zoom)
       .put("preserveFit", preserveFit)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-zoom-change',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
+  private fun dispatchAnnotationSelection(viewportId: String, docId: String, page: Int, objectId: String?) {
+    if (page < 1 || objectId != null && (objectId.isBlank() || objectId.length > 240)) return
+    val detail = JSONObject()
+      .put("viewportId", viewportId)
+      .put("docId", docId)
+      .put("page", page)
+      .put("objectId", objectId ?: JSONObject.NULL)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-selection-change',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }
 

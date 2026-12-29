@@ -12067,6 +12067,28 @@ function Workspace({
   }, [docId, nativeViewportId, rememberLayerView]);
 
   useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
+    const onNativeSelectionChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        page?: number;
+        objectId?: unknown;
+      }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || !Number.isInteger(detail.page) || (detail.page ?? 0) < 1
+        || (meta && (detail.page ?? 0) > meta.pageCount)) return;
+      if (typeof detail.objectId === 'string' && detail.objectId.length > 0 && detail.objectId.length <= 240) {
+        setSel({ key: annotationKeyFor('page', detail.page!), ids: [detail.objectId] });
+      } else if (detail.objectId === null) {
+        setSel({ key: '', ids: [] });
+      }
+    };
+    window.addEventListener('aew:native-pdf-selection-change', onNativeSelectionChanged);
+    return () => window.removeEventListener('aew:native-pdf-selection-change', onNativeSelectionChanged);
+  }, [annotationKeyFor, docId, meta, nativeViewportId]);
+
+  useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()
       || androidNativePdfPreference !== 'native' || layer !== 'page') return;
     const sendPage = (pageNumber: number, objects: AnnObj[]) => {

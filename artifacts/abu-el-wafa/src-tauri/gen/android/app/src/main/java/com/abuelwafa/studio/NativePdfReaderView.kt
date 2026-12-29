@@ -41,6 +41,7 @@ internal class NativePdfReaderView(
   private val onAnnotationOperationCommitted: (pageNumber: Int, kind: String, objectId: String, annotation: JSONObject?) -> Unit,
   private val onTextRequested: (pageNumber: Int, x: Float, y: Float) -> Unit,
   private val onQuestionRequested: (pageNumber: Int, x: Float, y: Float) -> Unit,
+  private val onSelectionChanged: (pageNumber: Int, objectId: String?) -> Unit = { _, _ -> },
   private val onPageChanged: (page: Int, count: Int) -> Unit,
 ) : View(context) {
   private data class PagePoint(val x: Float, val y: Float)
@@ -462,7 +463,10 @@ internal class NativePdfReaderView(
     if (objectIndex !in pageSizes.indices) return
     val annotation = NativePdfShapes.createText(x, y, text, activeColor, activeWidth.coerceIn(8f, 96f))
     annotationsByPage.getOrPut(objectIndex) { mutableListOf() }.add(annotation)
+    selectedAnnotationId = annotation.optString("id")
+    selectedAnnotationPage = objectIndex
     emitUpsert(objectIndex, annotation)
+    onSelectionChanged(pageNumber, selectedAnnotationId)
     invalidate()
   }
 
@@ -471,7 +475,10 @@ internal class NativePdfReaderView(
     if (objectIndex !in pageSizes.indices) return
     val annotation = NativePdfShapes.createExamQuestion(x, y, question, options, activeColor, correctIndex)
     annotationsByPage.getOrPut(objectIndex) { mutableListOf() }.add(annotation)
+    selectedAnnotationId = annotation.optString("id")
+    selectedAnnotationPage = objectIndex
     emitUpsert(objectIndex, annotation)
+    onSelectionChanged(pageNumber, selectedAnnotationId)
     invalidate()
   }
 
@@ -497,6 +504,7 @@ internal class NativePdfReaderView(
     if (selectedAnnotationPage == pageIndex && selectedAnnotationId !in nextById) {
       selectedAnnotationId = null
       selectedAnnotationPage = -1
+      onSelectionChanged(pageNumber, null)
     }
     if (movingAnnotationId !in nextById) {
       movingAnnotationId = null
@@ -517,6 +525,7 @@ internal class NativePdfReaderView(
     selectedAnnotationId = annotation.optString("id")
     selectedAnnotationPage = pageIndex
     emitUpsert(pageIndex, annotation)
+    onSelectionChanged(pageIndex + 1, selectedAnnotationId)
     invalidate()
   }
 
@@ -529,6 +538,7 @@ internal class NativePdfReaderView(
     }
     selectedAnnotationId = null
     selectedAnnotationPage = -1
+    onSelectionChanged(pageIndex + 1, null)
     invalidate()
   }
 
@@ -539,6 +549,7 @@ internal class NativePdfReaderView(
     redoHistory.addLast(edit)
     selectedAnnotationId = null
     selectedAnnotationPage = -1
+    onSelectionChanged(edit.pageIndex + 1, null)
     invalidate()
     return true
   }
@@ -549,6 +560,7 @@ internal class NativePdfReaderView(
     addHistory(edit)
     selectedAnnotationId = null
     selectedAnnotationPage = -1
+    onSelectionChanged(edit.pageIndex + 1, null)
     invalidate()
     return true
   }
@@ -909,6 +921,7 @@ internal class NativePdfReaderView(
           resizingAnnotationHandle = resizeHandle
           movingAnnotationStart = point
           movingAnnotationLast = point
+          onSelectionChanged(pageIndex + 1, selectedAnnotationId)
           invalidate()
           return
         }
@@ -927,6 +940,7 @@ internal class NativePdfReaderView(
         resizingAnnotationHandle = null
         movingAnnotationStart = point
         movingAnnotationLast = point
+        onSelectionChanged(pageIndex + 1, selectedAnnotationId)
         invalidate()
       }
       "eraser" -> {
@@ -996,6 +1010,7 @@ internal class NativePdfReaderView(
             selectedAnnotationId = annotation.optString("id")
             selectedAnnotationPage = pageIndex
             emitUpsert(pageIndex, annotation)
+            onSelectionChanged(pageIndex + 1, selectedAnnotationId)
           }
         }
       }
@@ -1127,6 +1142,7 @@ internal class NativePdfReaderView(
         if (selectedAnnotationId == id) {
           selectedAnnotationId = null
           selectedAnnotationPage = -1
+          onSelectionChanged(pageIndex + 1, null)
         }
       }
     }

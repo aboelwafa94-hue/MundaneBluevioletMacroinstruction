@@ -114,9 +114,9 @@ device.
 | Pen, pencil, and highlighter input | Brush presets, pressure/tilt, predicted samples, smart-shape options | Native stylus input and basic stroke storage | `ناقصة` | Native pressure, tilt, eraser tip, and TACT parity unverified |
 | Finger scroll while pen writes | Platform input adapters separate finger and stylus | Native finger scroll and stylus drawing | `ناقصة` | Requires target stylus and finger test |
 | Brush studio and per-surface presets | Per-tool styles, presets, color, size, opacity | Active brush, color, width, and opacity synchronize; preset IDs and per-surface profiles do not | `ناقصة` | Native pressure/tilt and preset behavior remain unverified |
-| Selection, lasso, and multi-select | Multi-object selection and lasso | Selects/moves one hit object | `ناقصة` | No lasso or multi-selection |
+| Selection, lasso, and multi-select | Multi-object selection and lasso | Selects/moves one native object and sends its ID to the matching React pane for shared toolbar actions | `ناقصة` | Native selection routing is source-verified; lasso, multi-selection, and device action flows remain unverified |
 | Resize, rotate, and edit handles | Shape, image, curve, and geometry handles | Corner resize handles for rectangles, ellipses, unrotated images, and exam questions; text width only | `ناقصة` | Rotated images, other geometry, rotation handles, and device interaction remain missing |
-| Copy, cut, paste, duplicate, grouping, and layer order | Selection actions and annotation layer model | Not present | `ناقصة` | No native clipboard/group/layer UI |
+| Copy, cut, paste, duplicate, grouping, and layer order | Selection actions and annotation layer model | Native-selected object ID reaches React selection state; the React shell retains its shared action paths | `ناقصة` | Clipboard, duplicate, grouping, and layer-order flows are not yet device-tested |
 | Hide/restore objects and scientific diagram layers | React annotation/diagram editor | Hidden annotations are not drawn; layer controls absent | `ناقصة` | No hide/restore controls |
 | Stroke/area/object eraser and partial erasure | Geometry-aware erase modes and partial stroke edits | Basic stroke/object/area deletion | `ناقصة` | No parity test for partial erasure or all object types |
 | 2D shapes, lines, arrows, polygons, and curves | Complete shape catalog and style settings | Native shape factory applies the active shape color, width, fill, dash, stroke opacity, and overall opacity | `ناقصة` | Shape editing handles and all shape variants remain unverified |
@@ -166,6 +166,7 @@ device.
 | Shape style bridge | Implemented in source; device verification pending | Supported native shape creation uses the selected React shape style |
 | Native solution-cover handle | Implemented in source; device verification pending | Native handle uses the canonical `revealProgress`/`revealed` fields; partial reveal and eye toggle are wired to the annotation journal |
 | Native selection resize handles | Implemented in source; device verification pending | Supported rectangles, ellipses, unrotated images, exam questions, and text width can be resized and saved through the existing annotation journal |
+| Native-to-React selection bridge | Implemented in source; device verification pending | Sends selected object IDs only on discrete selection changes so React pane controls can target the object without per-frame messages |
 
 ## Batch history
 
