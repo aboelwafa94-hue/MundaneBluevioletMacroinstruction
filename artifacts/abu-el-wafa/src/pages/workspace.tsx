@@ -88,6 +88,7 @@ import {
   redoAndroidNativePdfViewport,
   scrollAndroidNativePdfViewportToAnchor,
   setAndroidNativePdfViewportFitMode,
+  setAndroidNativePdfGeometryGuide,
   setAndroidNativePdfViewportTool,
   syncAndroidNativePdfAnnotationJournal,
   undoAndroidNativePdfViewport,
@@ -11250,6 +11251,14 @@ function Workspace({
     const selectedSlotKey = sel.key === k || miniExtensionsForPage.some(
       (extension) => miniWhiteboardInkStorageKey(docId, extension.id) === sel.key,
     ) ? sel.ids : EMPTY;
+    const nativeRulerGuideActive = n === page
+      && layer === 'page'
+      && meta.kind === 'pdf'
+      && isAndroidTauriRuntime()
+      && androidNativePdfPreference === 'native'
+      && androidNativePdfAttached
+      && geometryTools?.tool === 'ruler'
+      && geometryTools.visible;
     const bookSlotTop = inBookMode ? Math.max(0, Math.round((bookStageHeight - layout.hs[i]) / 2)) : layout.tops[i];
     const bookSlotLeft = inBookMode ? Math.max(0, Math.round((bookStageWidth - layout.ws[i]) / 2)) : null;
     return (
@@ -11375,7 +11384,7 @@ function Workspace({
             ? t(`سبورة الصفحة ${n} · غير مرتبطة بصفحة PDF`, `Board page ${n} · unlinked from PDF`)
             : t(`سبورة الصفحة ${n} · صفحة PDF ${sourcePdfPage}`, `Board page ${n} · PDF page ${sourcePdfPage}`)
           : t(`سبورة الصفحة ${n}`, `Board for page ${n}`)}
-        geometryTools={n === page && layer === 'page' && meta.kind === 'pdf' ? geometryTools : null}
+        geometryTools={n === page && layer === 'page' && meta.kind === 'pdf' && !nativeRulerGuideActive ? geometryTools : null}
         onGeometryChange={updateGeometryTools}
         onGeometryCommit={commitGeometryObject}
         canPasteSelection={(layer === 'board' || (meta.kind === 'pdf' && layer === 'page'))
@@ -12061,7 +12070,7 @@ function Workspace({
   useLayoutEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
     const reactPageGestureNeedsPdfJs = meta?.kind === 'pdf' && layer === 'page' && (
-      Boolean(geometryTools?.tool && geometryTools.visible)
+      Boolean(geometryTools?.tool && geometryTools.visible && geometryTools.tool !== 'ruler')
       || translatorSelectionActive
       || teacherSelectionMode !== null
       || miniWhiteboardPlacementActive
@@ -12108,6 +12117,12 @@ function Workspace({
            highlightBehindInk,
           zoomEnabled: !zoomLocked,
         });
+        setAndroidNativePdfGeometryGuide({
+          viewportId: nativeViewportId,
+          guide: geometryTools?.tool === 'ruler' ? geometryTools : null,
+          inputMode,
+          allowTouch: inputMode === 'write' && (!androidAutoInputRouting || androidFingerWritingEnabled),
+        });
         if (androidNativePdfAttached) {
           setAndroidNativePdfViewportFitMode(
             nativeViewportId,
@@ -12132,7 +12147,7 @@ function Workspace({
     };
   }, [
     activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfPreference, androidSourceScopedPresenter, box.h, box.w,
-    geometryTools?.tool, geometryTools?.visible,
+    androidAutoInputRouting, androidFingerWritingEnabled, geometryTools, inputMode,
     highlightBehindInk,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
     miniWhiteboardPlacementActive, miniWhiteboardResizeActive, nativeViewportLayoutRevision, nativeViewportZIndex,
@@ -12140,6 +12155,23 @@ function Workspace({
     prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked,
     remote.presenter.visible, teacherSelectionMode, translatorSelectionActive,
   ]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
+    const onNativeGeometryGuideChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        guide?: GeometryToolState;
+      }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || detail.guide?.tool !== 'ruler'
+      ) return;
+      setGeometryTools(detail.guide);
+    };
+    window.addEventListener('aew:native-pdf-geometry-guide-change', onNativeGeometryGuideChanged);
+    return () => window.removeEventListener('aew:native-pdf-geometry-guide-change', onNativeGeometryGuideChanged);
+  }, [docId, nativeViewportId]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;

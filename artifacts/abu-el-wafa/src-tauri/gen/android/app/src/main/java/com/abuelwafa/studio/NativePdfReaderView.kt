@@ -102,6 +102,7 @@ internal class NativePdfReaderView(
   private data class GeometryGuideGesture(
     val kind: String,
     val pointerId: Int,
+    val pageIndex: Int,
     val start: PagePoint,
     val startX: Float,
     val startY: Float,
@@ -177,6 +178,7 @@ internal class NativePdfReaderView(
   private var geometryAllowTouch = false
   private var geometryGuideGesture: GeometryGuideGesture? = null
   private var geometryGuideListener: ((String) -> Unit)? = null
+  private var geometryGuideGestureConsumed = false
   private var movingAnnotationId: String? = null
   private var movingAnnotationStart: PagePoint? = null
   private var movingAnnotationLast: PagePoint? = null
@@ -741,7 +743,12 @@ internal class NativePdfReaderView(
 
   private fun drawPageAnnotations(canvas: Canvas, pageIndex: Int, destination: RectF, scale: Float) {
     val objects = annotationsByPage[pageIndex].orEmpty()
-    if (objects.isEmpty() && activeStrokePageIndex != pageIndex && activeShapePageIndex != pageIndex) return
+    val showGeometryGuide = pageIndex == activePage - 1
+      && geometryGuide?.optBoolean("visible", false) == true
+      && geometryGuide?.optString("tool") == "ruler"
+    if (objects.isEmpty() && activeStrokePageIndex != pageIndex
+      && activeShapePageIndex != pageIndex && !showGeometryGuide
+    ) return
     canvas.save()
     canvas.translate(destination.left, destination.top)
     canvas.scale(scale, scale)
@@ -772,7 +779,7 @@ internal class NativePdfReaderView(
       selectionLassoPaint.strokeWidth = dp(2) / scale
       canvas.drawPath(lassoPath, selectionLassoPaint)
     }
-    if (activePage == pageIndex + 1) drawGeometryGuide(canvas, scale)
+    if (showGeometryGuide) drawGeometryGuide(canvas, scale)
     canvas.restore()
   }
 
@@ -1074,7 +1081,7 @@ internal class NativePdfReaderView(
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
     val stylusEvent = containsStylusPointer(event)
-    if (!stylusEvent && activeStroke == null) scaleDetector.onTouchEvent(event)
+    if (!stylusEvent && activeStroke == null && geometryGuideGesture == null) scaleDetector.onTouchEvent(event)
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
         fling.forceFinished(true)
@@ -1123,7 +1130,7 @@ internal class NativePdfReaderView(
           val pointerIndex = event.findPointerIndex(geometryGuideGesture!!.pointerId)
           if (pointerIndex >= 0) updateGeometryGuideAdjustment(
             pagePoint(
-              pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex),
+              geometryGuideGesture!!.pageIndex,
               event.getX(pointerIndex),
               event.getY(pointerIndex),
             ),
@@ -1228,6 +1235,9 @@ internal class NativePdfReaderView(
       MotionEvent.ACTION_UP -> {
         if (geometryGuideGesture != null) {
           finishGeometryGuideAdjustment(cancelled = false)
+        }
+        if (geometryGuideGestureConsumed) {
+          geometryGuideGestureConsumed = false
           velocityTracker?.recycle()
           velocityTracker = null
           return true
@@ -1290,6 +1300,7 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_CANCEL -> {
         finishGeometryGuideAdjustment(cancelled = true)
+        geometryGuideGestureConsumed = false
         cancelCoverRevealGesture()
         cancelEraserGesture()
         cancelStroke()
@@ -1387,12 +1398,14 @@ internal class NativePdfReaderView(
     geometryGuideGesture = GeometryGuideGesture(
       kind,
       event.getPointerId(pointerIndex),
+      pageIndex,
       point,
       x,
       y,
       angle,
       length,
     )
+    geometryGuideGestureConsumed = true
     fling.forceFinished(true)
     return true
   }
