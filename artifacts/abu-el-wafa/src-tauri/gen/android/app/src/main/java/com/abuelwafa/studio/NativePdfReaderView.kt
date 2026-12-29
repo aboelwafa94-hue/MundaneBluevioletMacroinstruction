@@ -751,7 +751,8 @@ internal class NativePdfReaderView(
     if (isImage) drawImageRotationHandle(canvas, bounds, rotation, scale)
     if (!isResizableAnnotation(annotation)) return
     val half = dp(SELECTION_HANDLE_SIZE_DP) / scale / 2f
-    val corners = selectionHandlePositions(bounds, annotation)
+    val handlesBounds = selectionBounds(annotation) ?: bounds
+    val corners = selectionHandlePositions(handlesBounds, annotation)
     corners.values.forEach { (x, y) ->
       canvas.drawCircle(x, y, half, selectionHandleFillPaint)
       canvas.drawCircle(x, y, half, coverHandleBorderPaint)
@@ -793,7 +794,7 @@ internal class NativePdfReaderView(
   private fun isResizableAnnotation(annotation: JSONObject): Boolean = when (annotation.optString("type")) {
     "line", "arrow", "rect", "ellipse", "triangle", "polyline", "angle", "curve", "solution-cover",
     "text", "exam-question" -> annotation.optJSONObject("crystal") == null
-    "image" -> annotation.optDouble("rotation", 0.0) == 0.0
+    "image" -> true
     else -> false
   }
 
@@ -816,7 +817,7 @@ internal class NativePdfReaderView(
 
   private fun hitSelectionHandle(annotation: JSONObject, point: PagePoint, scale: Float): String? {
     if (!isResizableAnnotation(annotation) || scale <= 0f) return null
-    val bounds = annotationBounds(annotation) ?: return null
+    val bounds = selectionBounds(annotation) ?: return null
     val tolerance = dp(SELECTION_HANDLE_HIT_DP) / scale / 2f
     return selectionHandlePositions(bounds, annotation).entries.firstOrNull { (_, center) ->
       abs(point.x - center.first) <= tolerance && abs(point.y - center.second) <= tolerance
@@ -1117,7 +1118,7 @@ internal class NativePdfReaderView(
           movingAnnotationIds = setOf(selectedAnnotationId!!)
           movingAnnotationOriginal = JSONObject(previouslySelected.toString())
           movingAnnotationOriginals = mapOf(selectedAnnotationId!! to JSONObject(previouslySelected.toString()))
-          movingAnnotationStartBounds = annotationBounds(previouslySelected)
+          movingAnnotationStartBounds = if (rotateImage) annotationBounds(previouslySelected) else selectionBounds(previouslySelected)
           resizingAnnotationHandle = if (rotateImage) "rotate" else resizeHandle
           movingAnnotationStart = point
           movingAnnotationLast = point
@@ -1245,7 +1246,7 @@ internal class NativePdfReaderView(
       val objects = annotationsByPage[pageIndex].orEmpty()
       val ids = objects.asSequence()
         .filterNot { it.optBoolean("hidden", false) }
-        .filter { annotationBounds(it)?.let { bounds -> annotationIntersectsLasso(bounds, polygon) } == true }
+        .filter { selectionBounds(it)?.let { bounds -> annotationIntersectsLasso(bounds, polygon) } == true }
         .map { it.optString("id") }
         .filter(String::isNotBlank)
         .toCollection(linkedSetOf())
@@ -1449,9 +1450,28 @@ internal class NativePdfReaderView(
       }
     }
 
+    if (original.optString("type") == "image" && original.optBoolean("lockAspectRatio", false) && handle.length == 2) {
+      val ratio = (start.width() / start.height()).takeIf { it.isFinite() && it > 0f } ?: 1f
+      val anchorX = if ('w' in handle) right else left
+      val anchorY = if ('n' in handle) bottom else top
+      val width = max(minimum, max(abs(current.x - anchorX), abs(current.y - anchorY) * ratio))
+      val height = width / ratio
+      if ('w' in handle) left = anchorX - width else right = anchorX + width
+      if ('n' in handle) top = anchorY - height else bottom = anchorY + height
+    }
+
     val resized = resizeAnnotationGeometry(original, start, RectF(left, top, right, bottom)) ?: return
     when (resized.optString("type")) {
-      "image", "exam-question" -> {
+      "image" -> {
+        val quarterTurned = abs(kotlin.math.round(original.optDouble("rotation", 0.0) / 90.0).toInt()) % 2 == 1
+        val width = if (quarterTurned) bottom - top else right - left
+        val height = if (quarterTurned) right - left else bottom - top
+        resized.put("x", (left + right) / 2f - width / 2f)
+          .put("y", (top + bottom) / 2f - height / 2f)
+          .put("width", width.toDouble())
+          .put("height", height.toDouble())
+      }
+      "exam-question" -> {
         resized.put("x", left.toDouble())
           .put("y", top.toDouble())
           .put("width", (right - left).toDouble())
@@ -2032,6 +2052,22 @@ internal class NativePdfReaderView(
     }
     if (xs.isEmpty()) return null
     return RectF(xs.min(), ys.min(), xs.max(), ys.max())
+  }
+
+  private fun selectionBounds(annotation: JSONObject): RectF? {
+    val bounds = annotationBounds(annotation) ?: return null
+    if (annotation.optString("type") != "image") return bounds
+    val radians = Math.toRadians(annotation.optDouble("rotation", 0.0))
+    val cosine = abs(cos(radians)).toFloat()
+    val sine = abs(sin(radians)).toFloat()
+    val width = bounds.width() * cosine + bounds.height() * sine
+    val height = bounds.width() * sine + bounds.height() * cosine
+    return RectF(
+      bounds.centerX() - width / 2f,
+      bounds.centerY() - height / 2f,
+      bounds.centerX() + width / 2f,
+      bounds.centerY() + height / 2f,
+    )
   }
 
   private fun translateAnnotation(annotation: JSONObject, dx: Float, dy: Float): JSONObject {
