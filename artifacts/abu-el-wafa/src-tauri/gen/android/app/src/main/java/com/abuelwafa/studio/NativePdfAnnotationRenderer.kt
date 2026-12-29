@@ -226,7 +226,143 @@ internal class NativePdfAnnotationRenderer(
         }
       }
     }
+    if (type == "polyline") drawCrystalLatticeGuide(canvas, annotation, points)
   }
+
+  private fun drawCrystalLatticeGuide(canvas: Canvas, annotation: JSONObject, points: JSONArray) {
+    val crystal = annotation.optJSONObject("crystal") ?: return
+    if (!crystal.optBoolean("showLatticeLabels", false)) return
+    val edges = crystal.optJSONArray("edges") ?: return
+    val frame = crystal.optJSONObject("frame") ?: return
+    if (edges.length() < 8 || points.length() < edges.length() * 4) return
+    val vertices = arrayOfNulls<GuidePoint>(8)
+    for (index in 0 until edges.length()) {
+      val edge = edges.optJSONArray(index) ?: continue
+      if (edge.length() < 2) continue
+      val from = edge.optInt(0, -1)
+      val to = edge.optInt(1, -1)
+      val offset = index * 4
+      if (from !in vertices.indices || to !in vertices.indices) continue
+      vertices[from] = GuidePoint(points.optDouble(offset).toFloat(), points.optDouble(offset + 1).toFloat())
+      vertices[to] = GuidePoint(points.optDouble(offset + 2).toFloat(), points.optDouble(offset + 3).toFloat())
+    }
+    if (vertices.any { it == null }) return
+    val cellPoints = vertices.filterNotNull()
+    val center = GuidePoint(
+      cellPoints.sumOf { it.x.toDouble() }.toFloat() / cellPoints.size,
+      cellPoints.sumOf { it.y.toDouble() }.toFloat() / cellPoints.size,
+    )
+    val frameX = frame.optDouble("x", Double.NaN).toFloat()
+    val frameY = frame.optDouble("y", Double.NaN).toFloat()
+    val frameWidth = frame.optDouble("width", Double.NaN).toFloat()
+    val frameHeight = frame.optDouble("height", Double.NaN).toFloat()
+    if (!frameX.isFinite() || !frameY.isFinite() || frameWidth <= 0f || frameHeight <= 0f) return
+    val opacity = annotation.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
+
+    fun normalized(vector: GuidePoint): GuidePoint {
+      val length = hypot(vector.x.toDouble(), vector.y.toDouble()).toFloat()
+      return if (length > 1e-5f) GuidePoint(vector.x / length, vector.y / length) else GuidePoint(0f, -1f)
+    }
+
+    fun place(text: String, point: GuidePoint, preferredWidth: Float) {
+      val labelWidth = min(preferredWidth, max(2f, frameWidth - 4f))
+      val labelHeight = min(16f, max(2f, frameHeight - 4f))
+      val textSize = min(9f, min(labelHeight * 0.65f, labelWidth / max(1f, text.length * 0.62f)))
+      if (textSize < 4f) return
+      val x = clampedGuideCenter(point.x, frameX, frameWidth, labelWidth / 2f)
+      val y = clampedGuideCenter(point.y, frameY, frameHeight, labelHeight / 2f)
+      val halfRect = RectF(x - labelWidth / 2f, y - labelHeight / 2f, x + labelWidth / 2f, y + labelHeight / 2f)
+      fillPaint.style = Paint.Style.FILL
+      fillPaint.color = Color.WHITE
+      fillPaint.alpha = (0.94f * opacity * 255f).roundToInt().coerceIn(0, 255)
+      canvas.drawRoundRect(halfRect, 4f, 4f, fillPaint)
+      strokePaint.style = Paint.Style.STROKE
+      strokePaint.color = Color.rgb(15, 110, 115)
+      strokePaint.alpha = (0.7f * opacity * 255f).roundToInt().coerceIn(0, 255)
+      strokePaint.strokeWidth = 0.75f
+      canvas.drawRoundRect(halfRect, 4f, 4f, strokePaint)
+      fillPaint.color = Color.rgb(18, 60, 64)
+      fillPaint.alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
+      fillPaint.textAlign = Paint.Align.CENTER
+      fillPaint.textSize = textSize
+      fillPaint.typeface = Typeface.DEFAULT_BOLD
+      val baseline = y - (fillPaint.ascent() + fillPaint.descent()) / 2f
+      canvas.drawText(text, x, baseline, fillPaint)
+    }
+
+    listOf(
+      Triple("a", 0, 1),
+      Triple("b", 0, 3),
+      Triple("c", 0, 4),
+    ).forEach { (label, from, to) ->
+      val first = cellPoints[from]
+      val second = cellPoints[to]
+      val midpoint = GuidePoint((first.x + second.x) / 2f, (first.y + second.y) / 2f)
+      val outward = normalized(GuidePoint(midpoint.x - center.x, midpoint.y - center.y))
+      place(label, GuidePoint(midpoint.x + outward.x * 10f, midpoint.y + outward.y * 10f), 20f)
+    }
+
+    val angles = crystalLatticeAngles(crystal)
+    listOf(
+      Triple("α", 3, 4) to angles.first,
+      Triple("β", 1, 4) to angles.second,
+      Triple("γ", 1, 3) to angles.third,
+    ).forEach { (label, degrees) ->
+      val (symbol, firstIndex, secondIndex) = label
+      val origin = cellPoints[0]
+      val first = normalized(GuidePoint(cellPoints[firstIndex].x - origin.x, cellPoints[firstIndex].y - origin.y))
+      val second = normalized(GuidePoint(cellPoints[secondIndex].x - origin.x, cellPoints[secondIndex].y - origin.y))
+      val outward = normalized(GuidePoint(first.x + second.x, first.y + second.y))
+      place("$symbol ${degrees.roundToInt()}°", GuidePoint(origin.x + outward.x * 24f, origin.y + outward.y * 24f), 40f)
+    }
+  }
+
+  private fun crystalLatticeAngles(crystal: JSONObject): Triple<Double, Double, Double> {
+    val parameters = crystal.optJSONObject("parameters")
+    if (parameters != null) {
+      val alpha = parameters.optDouble("alpha", Double.NaN)
+      val beta = parameters.optDouble("beta", Double.NaN)
+      val gamma = parameters.optDouble("gamma", Double.NaN)
+      if (alpha.isFinite() && beta.isFinite() && gamma.isFinite()) return Triple(alpha, beta, gamma)
+    }
+    val vertices = crystal.optJSONArray("vertices")
+    if (vertices != null && vertices.length() > 4) {
+      val origin = vertices.optJSONArray(0)
+      val aPoint = vertices.optJSONArray(1)
+      val bPoint = vertices.optJSONArray(3)
+      val cPoint = vertices.optJSONArray(4)
+      if (origin != null && aPoint != null && bPoint != null && cPoint != null) {
+        fun vector(point: JSONArray): DoubleArray = DoubleArray(3) { axis ->
+          point.optDouble(axis, Double.NaN) - origin.optDouble(axis, Double.NaN)
+        }
+        fun angle(a: DoubleArray, b: DoubleArray): Double {
+          val dot = a.indices.sumOf { a[it] * b[it] }
+          val denominator = hypot(hypot(a[0], a[1]), a[2]) * hypot(hypot(b[0], b[1]), b[2])
+          return if (denominator > 1e-9) Math.toDegrees(kotlin.math.acos((dot / denominator).coerceIn(-1.0, 1.0))) else Double.NaN
+        }
+        val a = vector(aPoint)
+        val b = vector(bPoint)
+        val c = vector(cPoint)
+        val result = Triple(angle(b, c), angle(a, c), angle(a, b))
+        if (result.first.isFinite() && result.second.isFinite() && result.third.isFinite()) return result
+      }
+    }
+    return when (crystal.optString("model")) {
+      "monoclinic-cell" -> Triple(90.0, 108.0, 90.0)
+      "triclinic-cell" -> Triple(78.0, 109.0, 96.0)
+      "hexagonal-cell" -> Triple(90.0, 90.0, 120.0)
+      "trigonal-cell" -> Triple(75.0, 75.0, 75.0)
+      else -> Triple(90.0, 90.0, 90.0)
+    }
+  }
+
+  private fun clampedGuideCenter(value: Float, start: Float, extent: Float, halfSize: Float): Float {
+    val low = start + halfSize + 2f
+    val high = start + extent - halfSize - 2f
+    return if (low > high) start + extent / 2f else value.coerceIn(low, high)
+  }
+
+  private data class GuidePoint(val x: Float, val y: Float)
 
   private fun drawAngle(canvas: Canvas, annotation: JSONObject) {
     val vertex = annotation.optJSONObject("vertex") ?: return
