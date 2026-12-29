@@ -8,6 +8,7 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 internal data class NativeEraserSample(val x: Float, val y: Float, val radius: Float)
+internal data class NativeLineSegment(val x1: Double, val y1: Double, val x2: Double, val y2: Double)
 
 internal object NativePdfEraser {
   private data class Point(val x: Double, val y: Double)
@@ -169,6 +170,46 @@ internal object NativePdfEraser {
     }
     flush()
     return if (changed) output else listOf(stroke)
+  }
+
+  fun eraseLinePartially(
+    line: JSONObject,
+    samples: List<NativeEraserSample>,
+    createId: () -> String = { UUID.randomUUID().toString() },
+  ): List<JSONObject> {
+    if (line.optString("type") != "line" || samples.isEmpty()) return listOf(line)
+    val original = NativeLineSegment(
+      line.optDouble("x1"), line.optDouble("y1"), line.optDouble("x2"), line.optDouble("y2"),
+    )
+    val visibleRuns = eraseLineSegments(original, line.optDouble("width", 1.5), samples)
+    if (visibleRuns.size == 1 && visibleRuns.first() == original) return listOf(line)
+    return visibleRuns.mapIndexed { index, run ->
+      val segment = JSONObject(line.toString())
+        .put("id", if (index == 0) line.optString("id") else createId())
+        .put("x1", run.x1)
+        .put("y1", run.y1)
+        .put("x2", run.x2)
+        .put("y2", run.y2)
+      segment.remove("points")
+      segment.remove("breaks")
+      segment
+    }
+  }
+
+  fun eraseLineSegments(
+    line: NativeLineSegment,
+    width: Double,
+    samples: List<NativeEraserSample>,
+  ): List<NativeLineSegment> {
+    if (samples.isEmpty()) return listOf(line)
+    val a = Point(line.x1, line.y1)
+    val b = Point(line.x2, line.y2)
+    val radius = max(0.25, width.coerceAtLeast(0.1) / 2.0)
+    return visibleIntervals(a, b, samples, radius).map { (start, end) ->
+      val from = interpolate(a, b, start)
+      val to = interpolate(a, b, end)
+      NativeLineSegment(from.x, from.y, to.x, to.y)
+    }
   }
 
   private fun visibleIntervals(

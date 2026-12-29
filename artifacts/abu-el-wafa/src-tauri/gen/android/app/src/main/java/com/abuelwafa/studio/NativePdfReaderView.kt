@@ -1605,11 +1605,16 @@ internal class NativePdfReaderView(
     if (eraserMode == "area") {
       val next = mutableListOf<JSONObject>()
       objects.forEach { annotation ->
+        val type = annotation.optString("type")
         if (annotation.optBoolean("hidden", false) ||
-          annotation.optString("type") !in setOf("pen", "highlight") ||
-          (eraserOnlyHighlighter && annotation.optString("type") != "highlight")
+          (type !in setOf("pen", "highlight", "line")) ||
+          (eraserOnlyHighlighter && type != "highlight")
         ) {
           next.add(annotation)
+        } else if (type == "line") {
+          val runs = NativePdfEraser.eraseLinePartially(annotation, samples)
+          if (runs.size != 1 || runs.firstOrNull() !== annotation) recordEraserOriginal(pageIndex, annotation)
+          next.addAll(runs)
         } else {
           val runs = NativePdfEraser.eraseStrokePartially(annotation, samples)
           if (runs.size != 1 || runs.firstOrNull() !== annotation) {
