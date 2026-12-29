@@ -51,6 +51,14 @@ internal class NativePdfAnnotationRenderer(
     }
   }
 
+  fun measureTextWidth(text: String, size: Float, bold: Boolean): Float {
+    val measurePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      textSize = size.coerceAtLeast(1f)
+      typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    }
+    return max(size, text.lineSequence().maxOfOrNull(measurePaint::measureText) ?: 0f) + 2f
+  }
+
   private fun drawStroke(canvas: Canvas, annotation: JSONObject) {
     val points = annotation.optJSONArray("points") ?: return
     if (points.length() < 2) return

@@ -1,5 +1,6 @@
 package com.abuelwafa.studio
 
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -11,9 +12,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import android.text.InputType
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
+import android.view.WindowManager
+import android.widget.EditText
 import android.widget.OverScroller
 import org.json.JSONArray
 import org.json.JSONObject
@@ -130,6 +134,8 @@ internal class NativePdfReaderView(
   private var activeShapeDraft: JSONObject? = null
   private var selectedAnnotationId: String? = null
   private var selectedAnnotationPage = -1
+  private var lastTextTapId: String? = null
+  private var lastTextTapTime = 0L
   private var coverRevealDrag: CoverRevealDrag? = null
   private var movingAnnotationId: String? = null
   private var movingAnnotationStart: PagePoint? = null
@@ -997,6 +1003,17 @@ internal class NativePdfReaderView(
         val previouslySelected = if (selectedAnnotationPage == pageIndex) {
           annotationsByPage[pageIndex]?.firstOrNull { it.optString("id") == selectedAnnotationId }
         } else null
+        val hit = hitAnnotation(pageIndex, point)
+        if (previouslySelected?.optString("type") == "text" &&
+          hit?.optString("id") == previouslySelected.optString("id") &&
+          lastTextTapId == previouslySelected.optString("id") &&
+          event.eventTime - lastTextTapTime in 1..TEXT_EDIT_DOUBLE_TAP_MS
+        ) {
+          lastTextTapId = null
+          lastTextTapTime = 0L
+          showTextEditor(pageIndex, previouslySelected)
+          return
+        }
         val rotateImage = previouslySelected?.let { hitImageRotationHandle(it, point, scale) } == true
         val resizeHandle = previouslySelected?.takeUnless { rotateImage }?.let { hitSelectionHandle(it, point, scale) }
         if (previouslySelected != null && (rotateImage || resizeHandle != null)) {
@@ -1011,7 +1028,6 @@ internal class NativePdfReaderView(
           invalidate()
           return
         }
-        val hit = hitAnnotation(pageIndex, point)
         selectedAnnotationId = hit?.optString("id")
         selectedAnnotationPage = if (hit == null) -1 else pageIndex
         hit?.let { selected ->
@@ -1027,6 +1043,13 @@ internal class NativePdfReaderView(
         movingAnnotationStart = point
         movingAnnotationLast = point
         onSelectionChanged(pageIndex + 1, selectedAnnotationId)
+        if (hit?.optString("type") == "text") {
+          lastTextTapId = hit.optString("id")
+          lastTextTapTime = event.eventTime
+        } else {
+          lastTextTapId = null
+          lastTextTapTime = 0L
+        }
         invalidate()
       }
       "eraser" -> {
@@ -1131,6 +1154,13 @@ internal class NativePdfReaderView(
     if (pageIndex !in pageSizes.indices) return
     val previous = movingAnnotationLast ?: movingAnnotationStart ?: return
     val current = pagePoint(pageIndex, viewX, viewY)
+    val gestureStart = movingAnnotationStart
+    if (gestureStart != null &&
+      hypot(current.x - gestureStart.x, current.y - gestureStart.y) > dp(6) / (baseScale() * zoom).coerceAtLeast(0.01f)
+    ) {
+      lastTextTapId = null
+      lastTextTapTime = 0L
+    }
     val dx = current.x - previous.x
     val dy = current.y - previous.y
     if (dx == 0f && dy == 0f) return
@@ -1460,6 +1490,60 @@ internal class NativePdfReaderView(
     objects[index] = updated
     emitUpsert(pageIndex, updated)
     invalidate()
+  }
+
+  private fun showTextEditor(pageIndex: Int, annotation: JSONObject) {
+    val objectId = annotation.optString("id")
+    val editor = EditText(context).apply {
+      setText(annotation.optString("text"))
+      setSelection(text.length)
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+      minLines = 3
+      maxLines = 8
+      setSingleLine(false)
+      textDirection = TEXT_DIRECTION_FIRST_STRONG
+    }
+    val dialog = AlertDialog.Builder(context)
+      .setTitle("تعديل النص")
+      .setView(editor)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("حفظ") { _, _ ->
+        val objects = annotationsByPage[pageIndex] ?: return@setPositiveButton
+        val index = objects.indexOfFirst { it.optString("id") == objectId }
+        if (index < 0) return@setPositiveButton
+        val previous = objects[index]
+        val text = editor.text.toString().trimEnd()
+        if (text.isBlank()) {
+          objects.removeAt(index)
+          if (selectedAnnotationId == objectId) {
+            selectedAnnotationId = null
+            selectedAnnotationPage = -1
+            onSelectionChanged(pageIndex + 1, null)
+          }
+          emitDelete(pageIndex, objectId)
+        } else if (text != previous.optString("text")) {
+          val updated = JSONObject(previous.toString())
+            .put("text", text)
+            .put(
+              "width",
+              annotationRenderer.measureTextWidth(
+                text,
+                previous.optDouble("size", 16.0).toFloat(),
+                previous.optString("fontWeight").contains("bold", true),
+              ).toDouble(),
+            )
+          objects[index] = updated
+          emitUpsert(pageIndex, updated)
+        }
+        invalidate()
+      }
+      .create()
+    dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    dialog.setOnShowListener {
+      editor.requestFocus()
+      editor.post { dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE) }
+    }
+    dialog.show()
   }
 
   private fun hitAnnotation(pageIndex: Int, point: PagePoint): JSONObject? {
@@ -2179,6 +2263,7 @@ internal class NativePdfReaderView(
     private const val ROTATION_HANDLE_SIZE_DP = 13
     private const val ROTATION_HANDLE_GAP_DP = 28
     private const val ROTATION_HANDLE_HIT_DP = 24
+    private const val TEXT_EDIT_DOUBLE_TAP_MS = 350L
     private const val MAX_CACHED_PAGES = 6
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
