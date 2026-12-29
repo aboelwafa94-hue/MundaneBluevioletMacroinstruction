@@ -79,6 +79,7 @@ internal class NativePdfReaderView(
   private val redoHistory = ArrayDeque<AnnotationEdit>()
   private var historyBytes = 0L
   private val penStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
+  private var activeShapeStyle = penStyle.optJSONObject("shapeStyle")?.let { JSONObject(it.toString()) } ?: JSONObject()
   private val annotationBitmapCache = LinkedHashMap<String, Bitmap>(4, 0.75f, true)
   private val annotationBitmapRequests = mutableSetOf<String>()
   private var annotationBitmapBytes = 0L
@@ -369,6 +370,41 @@ internal class NativePdfReaderView(
 
   fun setEraserMode(mode: String) {
     eraserMode = mode.takeIf { it in setOf("stroke", "area", "object") } ?: "stroke"
+  }
+
+  fun setActiveShapeStyle(styleJson: String) {
+    if (styleJson.length > 4_096) return
+    val style = runCatching { JSONObject(styleJson) }.getOrNull() ?: return
+    val opacity = style.optDouble("opacity", 1.0).toFloat()
+    val strokeOpacity = style.optDouble("strokeOpacity", 1.0).toFloat()
+    val fillOpacity = style.optDouble("fillOpacity", 1.0).toFloat()
+    val lineStyle = style.optString("lineStyle", "solid")
+    val color = style.optString("color", activeColor).take(32)
+    val width = style.optDouble("width", activeWidth.toDouble()).toFloat()
+    if (!opacity.isFinite() || opacity !in 0f..1f
+      || !strokeOpacity.isFinite() || strokeOpacity !in 0f..1f
+      || !fillOpacity.isFinite() || fillOpacity !in 0f..1f
+      || lineStyle !in setOf("solid", "dashed", "dotted")
+      || !width.isFinite() || width !in 0.5f..48f
+      || runCatching { Color.parseColor(color) }.isFailure
+    ) return
+    activeShapeStyle = JSONObject(style.toString())
+    activeColor = color
+    activeWidth = width
+    invalidate()
+  }
+
+  private fun applyActiveShapeStyle(annotation: JSONObject): JSONObject {
+    annotation.put("opacity", activeShapeStyle.optDouble("opacity", 1.0))
+      .put("strokeOpacity", activeShapeStyle.optDouble("strokeOpacity", 1.0))
+      .put("lineStyle", activeShapeStyle.optString("lineStyle", "solid"))
+      .put("fillOpacity", activeShapeStyle.optDouble("fillOpacity", 1.0))
+    if (activeShapeStyle.optBoolean("filled", false)) {
+      annotation.put("fillColor", activeShapeStyle.optString("fillColor", "#ffffff"))
+    } else {
+      annotation.put("fillColor", JSONObject.NULL)
+    }
+    return annotation
   }
 
   fun goToPage(pageNumber: Int) {
@@ -745,7 +781,9 @@ internal class NativePdfReaderView(
           return
         }
         activeShapeDraft = runCatching {
-          NativePdfShapes.create(tool, point.x, point.y, point.x, point.y, activeColor, activeWidth)
+          applyActiveShapeStyle(
+            NativePdfShapes.create(tool, point.x, point.y, point.x, point.y, activeColor, activeWidth),
+          )
         }.getOrNull()
         invalidate()
       }
@@ -759,7 +797,9 @@ internal class NativePdfReaderView(
     val current = pagePoint(pageIndex, viewX, viewY)
     activeShapeCurrent = current
     activeShapeDraft = runCatching {
-      NativePdfShapes.create(activeGestureTool, start.x, start.y, current.x, current.y, activeColor, activeWidth)
+      applyActiveShapeStyle(
+        NativePdfShapes.create(activeGestureTool, start.x, start.y, current.x, current.y, activeColor, activeWidth),
+      )
     }.getOrNull()
     invalidate()
   }
@@ -776,7 +816,9 @@ internal class NativePdfReaderView(
         "exam-question" -> onQuestionRequested(pageIndex + 1, end.x, end.y)
         else -> {
           val annotation = runCatching {
-            NativePdfShapes.create(activeGestureTool, start.x, start.y, end.x, end.y, activeColor, activeWidth)
+            applyActiveShapeStyle(
+              NativePdfShapes.create(activeGestureTool, start.x, start.y, end.x, end.y, activeColor, activeWidth),
+            )
           }.getOrNull()
           if (annotation != null) {
             annotationsByPage.getOrPut(pageIndex) { mutableListOf() }.add(annotation)

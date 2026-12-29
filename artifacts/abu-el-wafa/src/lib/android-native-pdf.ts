@@ -26,6 +26,16 @@ export type NativePdfPenStyle = {
   anchorPage?: number;
   anchorOffset?: number;
   zoom?: number;
+  shapeStyle?: {
+    opacity: number;
+    color: string;
+    width: number;
+    lineStyle: 'solid' | 'dashed' | 'dotted';
+    strokeOpacity: number;
+    filled: boolean;
+    fillColor: string;
+    fillOpacity: number;
+  } | null;
 };
 
 export type AndroidNativePdfBridge = {
@@ -66,6 +76,7 @@ export type AndroidNativePdfBridge = {
     brush: string,
     eraserMode: string,
     opacity: number,
+    shapeStyleJson: string,
     zoomEnabled: boolean,
   ): boolean;
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
@@ -168,6 +179,7 @@ export function setAndroidNativePdfViewportTool(input: {
   brush: string;
   eraserMode: string;
   opacity: number;
+  shapeStyle?: NativePdfPenStyle['shapeStyle'];
   zoomEnabled: boolean;
 }): boolean {
   const bridge = androidNativePdfBridge();
@@ -180,6 +192,7 @@ export function setAndroidNativePdfViewportTool(input: {
     input.brush,
     input.eraserMode,
     input.opacity,
+    JSON.stringify(input.shapeStyle ?? {}),
     input.zoomEnabled,
   );
 }

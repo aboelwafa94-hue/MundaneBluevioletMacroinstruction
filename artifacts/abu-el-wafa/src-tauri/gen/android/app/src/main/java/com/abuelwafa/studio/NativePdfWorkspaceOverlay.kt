@@ -134,6 +134,7 @@ internal class NativePdfWorkspaceOverlay(
     )
     reader.setActiveBrush(safeStyle.optString("brush", "pen"))
     reader.setActiveTool(safeStyle.optString("tool", "pen"))
+    reader.setActiveShapeStyle(safeStyle.optJSONObject("shapeStyle")?.toString() ?: "{}")
     reader.setZoomSettledListener { zoom -> dispatchZoomChanged(viewportId, docId, zoom) }
     reader.setViewportStateListener { page, count, anchorPage, anchorOffset, zoom ->
       dispatchPageChanged(viewportId, docId, page, count, anchorPage, anchorOffset, zoom)
@@ -198,6 +199,7 @@ internal class NativePdfWorkspaceOverlay(
     brush: String,
     eraserMode: String,
     opacity: Float,
+    shapeStyleJson: String,
     zoomEnabled: Boolean,
   ): Boolean {
     val reader = viewports[viewportId]?.view ?: return false
@@ -206,6 +208,7 @@ internal class NativePdfWorkspaceOverlay(
     reader.setAnnotationStyle(color.take(32), width, opacity)
     reader.setActiveBrush(brush.take(32))
     reader.setEraserMode(eraserMode.take(16))
+    reader.setActiveShapeStyle(shapeStyleJson)
     reader.setZoomEnabled(zoomEnabled)
     return true
   }

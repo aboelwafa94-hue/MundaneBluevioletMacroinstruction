@@ -301,12 +301,15 @@ class NativePdfTransferBridge(private val activity: Activity) {
     brush: String,
     eraserMode: String,
     opacity: Float,
+    shapeStyleJson: String,
     zoomEnabled: Boolean,
   ): Boolean {
-    if (!width.isFinite() || !opacity.isFinite() || opacity !in 0f..1f) return false
+    if (!width.isFinite() || !opacity.isFinite() || opacity !in 0f..1f || shapeStyleJson.length > 4_096) return false
     val mainActivity = activity as? MainActivity ?: return false
     activity.runOnUiThread {
-      mainActivity.setNativePdfWorkspaceTool(viewportId, tool, color, width, brush, eraserMode, opacity, zoomEnabled)
+      mainActivity.setNativePdfWorkspaceTool(
+        viewportId, tool, color, width, brush, eraserMode, opacity, shapeStyleJson, zoomEnabled,
+      )
     }
     return true
   }

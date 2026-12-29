@@ -126,6 +126,16 @@ test('streams annotation snapshots separately in bounded UTF-8 chunks', async ()
     anchorPage: 3,
     anchorOffset: 0.37,
     zoom: 1,
+    shapeStyle: {
+      opacity: 0.8,
+      color: '#245b70',
+      width: 2.4,
+      lineStyle: 'dotted' as const,
+      strokeOpacity: 0.7,
+      filled: true,
+      fillColor: '#ffffff',
+      fillOpacity: 0.22,
+    },
   };
 
   await streamAndroidNativePdf({

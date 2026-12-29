@@ -107,14 +107,15 @@ internal class NativePdfAnnotationRenderer(
     if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return
     val bounds = RectF(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
     val color = colorOf(annotation.optString("color"), Color.BLACK)
-    val alpha = alphaOf(annotation.optDouble("opacity", 1.0).toFloat())
+    val opacity = annotation.optDouble("opacity", 1.0).toFloat()
+    val alpha = combinedAlpha(opacity, annotation.optDouble("strokeOpacity", 1.0).toFloat())
     val width = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
     val rotation = annotation.optDouble("rotation", 0.0).toFloat()
     canvas.save()
     if (rotation != 0f) canvas.rotate(rotation, bounds.centerX(), bounds.centerY())
     configureStroke(color, alpha, width, annotation.optString("lineStyle", "solid"))
     val fillColor = annotation.optString("fillColor").takeIf { it.isNotBlank() && it != "null" }
-    val fillOpacity = alphaOf(annotation.optDouble("fillOpacity", 1.0).toFloat())
+    val fillOpacity = combinedAlpha(opacity, annotation.optDouble("fillOpacity", 1.0).toFloat())
     when (type) {
       "line" -> canvas.drawLine(x1, y1, x2, y2, strokePaint)
       "arrow" -> {
@@ -148,7 +149,9 @@ internal class NativePdfAnnotationRenderer(
     val closed = type != "polyline" || annotation.optBoolean("closed", false)
     val path = pointsPath(points, intSet(annotation.optJSONArray("breaks")), closed)
     val color = colorOf(annotation.optString("color"), Color.BLACK)
-    val alpha = alphaOf(annotation.optDouble("opacity", 1.0).toFloat())
+    val opacity = annotation.optDouble("opacity", 1.0).toFloat()
+    val alpha = combinedAlpha(opacity, annotation.optDouble("strokeOpacity", 1.0).toFloat())
+    val fillOpacity = combinedAlpha(opacity, annotation.optDouble("fillOpacity", 1.0).toFloat())
     val width = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
     val bounds = pathBounds(points)
     if (type == "solution-cover") {
@@ -160,7 +163,7 @@ internal class NativePdfAnnotationRenderer(
         canvas.clipRect(bounds.left, bounds.top, clipRight, bounds.bottom)
       }
       fillPaint.color = color
-      fillPaint.alpha = alpha
+      fillPaint.alpha = alphaOf(opacity)
       canvas.drawPath(path, fillPaint)
       canvas.restore()
       return
@@ -169,7 +172,7 @@ internal class NativePdfAnnotationRenderer(
     val fillColor = annotation.optString("fillColor").takeIf { it.isNotBlank() && it != "null" }
     if (closed && fillColor != null) {
       fillPaint.color = colorOf(fillColor, color)
-      fillPaint.alpha = alphaOf(annotation.optDouble("fillOpacity", 1.0).toFloat())
+      fillPaint.alpha = fillOpacity
       canvas.drawPath(path, fillPaint)
     }
     canvas.drawPath(path, strokePaint)
@@ -204,7 +207,8 @@ internal class NativePdfAnnotationRenderer(
     if (!vx.isFinite() || !vy.isFinite() || !x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return
     val color = colorOf(annotation.optString("color"), Color.BLACK)
     val width = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
-    configureStroke(color, 255, width, "solid")
+    val alpha = combinedAlpha(annotation.optDouble("opacity", 1.0).toFloat(), annotation.optDouble("strokeOpacity", 1.0).toFloat())
+    configureStroke(color, alpha, width, annotation.optString("lineStyle", "solid"))
     canvas.drawLine(vx, vy, x1, y1, strokePaint)
     canvas.drawLine(vx, vy, x2, y2, strokePaint)
     val radius = min(hypot((x1 - vx).toDouble(), (y1 - vy).toDouble()), hypot((x2 - vx).toDouble(), (y2 - vy).toDouble())).toFloat() * 0.28f
@@ -233,7 +237,7 @@ internal class NativePdfAnnotationRenderer(
     }
     configureStroke(
       colorOf(annotation.optString("color"), Color.BLACK),
-      alphaOf(annotation.optDouble("opacity", 1.0).toFloat()),
+      combinedAlpha(annotation.optDouble("opacity", 1.0).toFloat(), annotation.optDouble("strokeOpacity", 1.0).toFloat()),
       annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f),
       annotation.optString("lineStyle", "solid"),
     )
@@ -380,6 +384,8 @@ internal class NativePdfAnnotationRenderer(
     runCatching { Color.parseColor(value) }.getOrDefault(fallback)
 
   private fun alphaOf(value: Float): Int = (value.coerceIn(0f, 1f) * 255f).toInt()
+  private fun combinedAlpha(overall: Float, component: Float): Int =
+    alphaOf(overall.coerceIn(0f, 1f) * component.coerceIn(0f, 1f))
 
   private fun intSet(array: JSONArray?): Set<Int> = buildSet {
     if (array == null) return@buildSet

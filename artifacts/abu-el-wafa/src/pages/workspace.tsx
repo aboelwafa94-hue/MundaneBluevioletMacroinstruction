@@ -11859,6 +11859,33 @@ function Workspace({
     calc.open, calc.toggle, presenterOn, togglePresenter, goSettings,
   ]);
 
+  const activeNativePenStyle = useMemo(() => ({
+    color: prefs.tool === 'highlight'
+      ? drawingToolSettings.profiles.highlight.color
+      : drawingToolSettings.profiles[prefs.brush].color,
+    width: prefs.tool === 'highlight'
+      ? drawingToolSettings.profiles.highlight.width
+      : drawingToolSettings.profiles[prefs.brush].width,
+    opacity: prefs.tool === 'highlight'
+      ? drawingToolSettings.profiles.highlight.opacity
+      : drawingToolSettings.profiles[prefs.brush].opacity,
+    brush: prefs.brush,
+  }), [drawingToolSettings, prefs.brush, prefs.tool]);
+  const activeNativeShapeStyle = useMemo(() => {
+    if (!SHAPE_TOOLS.includes(prefs.tool)) return null;
+    const style = shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool);
+    return {
+      opacity: Math.max(0, Math.min(1, prefs.shapeOpacity / 100)),
+      color: style.color,
+      width: style.width,
+      lineStyle: style.lineStyle,
+      strokeOpacity: style.strokeOpacity,
+      filled: style.filled,
+      fillColor: style.fillColor,
+      fillOpacity: style.fillOpacity,
+    };
+  }, [prefs.shapeOpacity, prefs.tool, shapeToolSettings]);
+
   const launchAndroidNativePdf = useCallback(async () => {
     if (!pdf || !meta || meta.kind !== 'pdf') return;
     setAndroidNativePdfBusy(true);
@@ -11884,17 +11911,12 @@ function Workspace({
         viewportBounds,
         penStyle: {
           tool: prefs.tool === 'highlight' ? 'highlight' : prefs.tool === 'pencil' ? 'pencil' : 'pen',
-          color: prefs.tool === 'highlight'
-            ? drawingToolSettings.profiles.highlight.color
-            : drawingToolSettings.profiles[prefs.brush].color,
-          width: prefs.tool === 'highlight'
-            ? drawingToolSettings.profiles.highlight.width
-            : drawingToolSettings.profiles[prefs.brush].width,
-          opacity: prefs.tool === 'highlight'
-            ? drawingToolSettings.profiles.highlight.opacity
-            : drawingToolSettings.profiles[prefs.brush].opacity,
-          brush: prefs.brush,
+          color: activeNativePenStyle.color,
+          width: activeNativePenStyle.width,
+          opacity: activeNativePenStyle.opacity,
+          brush: activeNativePenStyle.brush,
           brushPresetId: activeBrushPresetId,
+          shapeStyle: activeNativeShapeStyle,
           fitMode: fit === 'width' ? 'width' : fit ? 'page' : 'custom',
           fitPageNumber: fit === 'width'
             ? fitWidthReferencePage.current
@@ -11924,22 +11946,10 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, docId, drawingToolSettings, fit, initialLayerView.anchorOffset, initialLayerView.anchorPage,
-    meta, nativeViewportId, nativeViewportZIndex, page, pdf, prefs.brush, prefs.tool, t, toast, zoom,
+    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, docId, fit,
+    initialLayerView.anchorOffset, initialLayerView.anchorPage, meta, nativeViewportId,
+    nativeViewportZIndex, page, pdf, t, toast, zoom,
   ]);
-
-  const activeNativePenStyle = useMemo(() => ({
-    color: prefs.tool === 'highlight'
-      ? drawingToolSettings.profiles.highlight.color
-      : drawingToolSettings.profiles[prefs.brush].color,
-    width: prefs.tool === 'highlight'
-      ? drawingToolSettings.profiles.highlight.width
-      : drawingToolSettings.profiles[prefs.brush].width,
-    opacity: prefs.tool === 'highlight'
-      ? drawingToolSettings.profiles.highlight.opacity
-      : drawingToolSettings.profiles[prefs.brush].opacity,
-    brush: prefs.brush,
-  }), [drawingToolSettings, prefs.brush, prefs.tool]);
 
   useLayoutEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
@@ -11970,6 +11980,7 @@ function Workspace({
           brush: activeNativePenStyle.brush,
           eraserMode: prefs.eraserMode,
           opacity: activeNativePenStyle.opacity,
+          shapeStyle: activeNativeShapeStyle,
           zoomEnabled: !zoomLocked,
         });
         if (androidNativePdfAttached) {
@@ -11995,7 +12006,8 @@ function Workspace({
       document.removeEventListener('scroll', updateViewport, true);
     };
   }, [
-    activeNativePenStyle, androidNativePdfAttached, androidNativePdfPreference, box.h, box.w, fit, fitRequest, layer, meta?.kind, nativeViewportId,
+    activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfPreference, box.h, box.w,
+    fit, fitRequest, layer, meta?.kind, nativeViewportId,
     nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.tool, zoomLocked,
   ]);
 

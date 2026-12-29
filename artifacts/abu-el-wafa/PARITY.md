@@ -119,10 +119,10 @@ device.
 | Copy, cut, paste, duplicate, grouping, and layer order | Selection actions and annotation layer model | Not present | `ناقصة` | No native clipboard/group/layer UI |
 | Hide/restore objects and scientific diagram layers | React annotation/diagram editor | Hidden annotations are not drawn; layer controls absent | `ناقصة` | No hide/restore controls |
 | Stroke/area/object eraser and partial erasure | Geometry-aware erase modes and partial stroke edits | Basic stroke/object/area deletion | `ناقصة` | No parity test for partial erasure or all object types |
-| 2D shapes, lines, arrows, polygons, and curves | Complete shape catalog and style settings | Native shape factory creates common paths | `ناقصة` | Shape editing, style options, and all shape variants unverified |
+| 2D shapes, lines, arrows, polygons, and curves | Complete shape catalog and style settings | Native shape factory applies the active shape color, width, fill, dash, stroke opacity, and overall opacity | `ناقصة` | Shape editing handles and all shape variants remain unverified |
 | Angles and measured labels | Geometry handles, measurement labels, right-angle display | Native rays/arc drawing | `ناقصة` | Native renderer lacks the full editable measurement presentation |
 | 3D solids and seven crystal systems | Parametric controls, rotation, labels, stored vertices | Native paths can create some solids/crystal geometry | `ناقصة` | Parameter editing, rotations, and lattice labels not integrated |
-| Shape opacity, fills, dashed/dotted lines, and arrow variants | React controls and complete render model | Renderer reads some saved style fields | `ناقصة` | Creation/edit controls do not cover full style model |
+| Shape opacity, fills, dashed/dotted lines, and arrow variants | React controls and complete render model | Native renderer combines saved stroke/fill opacity and line style; creation receives configured styles | `ناقصة` | Arrow variants and live style editing remain unverified |
 | Editable text and handwriting conversion | Text editor and review-only offline conversion | Dialog adds text; no editing/conversion flow | `ناقصة` | No text edit handles or conversion UI |
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Inserts a data URL and renders stored images | `ناقصة` | Crop, transforms, asset lifecycle, and layer placement unverified |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Basic create/select/reveal paths | `ناقصة` | Native interaction and export parity not tested |
@@ -163,6 +163,7 @@ device.
 | Scroll-anchor bridge | Implemented in source; device verification pending | Native persists top-visible page and normalized offset after page changes/140 ms idle; next attach restores it |
 | Split native scroll bridge | Implemented in source; device verification pending | Sync-enabled active pane sends settled anchor to the paired native viewport |
 | Brush opacity bridge | Implemented in source; device verification pending | Active pen/highlighter opacity reaches native stroke creation and selected annotation style |
+| Shape style bridge | Implemented in source; device verification pending | Supported native shape creation uses the selected React shape style |
 
 ## Batch history
 
@@ -176,4 +177,5 @@ device.
 | Native fit modes | Per-fit-mode commit | Apply React Fit width/page requests with anchored page geometry | Kotlin compile, React typecheck, and fit-style transfer test passed; device fit comparison pending |
 | Native scroll anchors | Per-scroll-anchor commit | Persist normalized top-visible page offset into React per-pane state and restore on attach | Typecheck, Kotlin compile, and 9 focused tests passed; device restore comparison pending |
 | Split scroll sync | Per-split-scroll commit | Apply the active native pane's settled page anchor to its peer when Sync is enabled | Typecheck, Kotlin compile, and 9 focused tests passed; split-device test pending |
-| Native brush opacity | Per-opacity-sync commit | Pass current brush opacity into native strokes and annotation edits | Typecheck, Kotlin compile, and 9 focused tests passed; device opacity comparison pending |
+| Native brush opacity | `bd1263f` | Pass current brush opacity into native strokes and annotation edits | Typecheck, Kotlin compile, and 9 focused tests passed; device opacity comparison pending |
+| Native shape styles | Not committed yet | Apply shape color, width, fill, line style, and opacity to supported native creation | Typecheck, Kotlin compile, and transfer style test passed; device drawing comparison pending |

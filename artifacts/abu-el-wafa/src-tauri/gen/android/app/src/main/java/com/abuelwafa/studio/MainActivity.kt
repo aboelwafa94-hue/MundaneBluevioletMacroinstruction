@@ -153,6 +153,7 @@ open class MainActivity : TauriActivity() {
     brush: String,
     eraserMode: String,
     opacity: Float,
+    shapeStyleJson: String,
     zoomEnabled: Boolean,
   ): Boolean = nativePdfWorkspaceOverlay?.setTool(
     viewportId,
@@ -162,6 +163,7 @@ open class MainActivity : TauriActivity() {
     brush,
     eraserMode,
     opacity,
+    shapeStyleJson,
     zoomEnabled,
   ) ?: false
 
