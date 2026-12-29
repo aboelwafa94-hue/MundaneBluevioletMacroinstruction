@@ -55,11 +55,11 @@ verification.
   not compete with WebView pointer handlers. Floating-window order is passed to
   the overlay but remains unverified on hardware.
 - The native view covers the page rectangle above the WebView. Shared workspace
-  chrome remains mounted. The ruler now renders and handles gestures in the
-  native view; other React overlays inside the page rectangle (including the
-  protractor, compass, and PDF text-selection layers) still need native
-  implementations. A temporary PDF.js routing path does not count as parity;
-  the Android release target is the native reader.
+  chrome remains mounted. Ruler, protractor, and compass now render and handle
+  gestures in the native view. Other React overlays inside the page rectangle,
+  including PDF text-selection layers, still need native implementations. A
+  temporary PDF.js routing path does not count as parity; the Android release
+  target is the native reader.
 - A native viewport can scroll and render independently, but React page labels,
   saved view anchors, fit settings, rotation, and synchronized split-pane
   controls need a well-defined low-frequency state contract.
@@ -143,7 +143,7 @@ device.
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Double-tap crop stores canonical fractions; images rotate/resize and honor front/behind; local asset-ID images transfer in bounded chunks to temporary files without changing annotation records; closing the viewport or removing the last page reference invalidates transfer state so undo/re-add can transfer again | `ناقصة` | Image data is capped at 30 MiB per asset and downsampled for the bounded bitmap cache; crop, layering, transfer, and cleanup require Android device validation |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Double-tap editing for question/options/correct index/reveal state; answer selection and reveal paths are available | `ناقصة` | Dialog keyboard, answer hit areas, creation flow, and export parity need device validation |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
-| Geometry tools and drawing guides | Ruler/protractor/compass overlays, adjustment handles, and guided drawing | Ruler is rendered and adjusted in the native viewport; locked ruler strokes are constrained to its axis and saved as canonical pen/highlighter annotations. Protractor and compass are not native yet | `ناقصة` | Native ruler wiring has source regression coverage; no target-device verification, and protractor/compass remain to be ported |
+| Geometry tools and drawing guides | Ruler/protractor/compass overlays, adjustment handles, and guided drawing | All three guides are rendered and adjusted natively. Locked ruler strokes follow the ruler; protractor creates snapped rays; compass creates circles or pen-traced arcs. Resulting marks use the current canonical annotation journal | `ناقصة` | Source regression coverage is present; Android interaction, snap behavior, guide alignment, and annotation cross-viewer compatibility still need device verification |
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
 | Undo/redo and edit recovery | React history and recovery records | Workspace undo/redo actions route to the native view; edits persist through the journal | `ناقصة` | Tool routing and recovery still need device validation |
 | Clear/restore annotations and per-page state | React clear, restore, and recovery UI | React page snapshots are diffed into the native view and journal; sync runs before switching back | `ناقصة` | Large pages can exceed the 8 MiB bridge update cap; device testing required |
@@ -201,7 +201,8 @@ device.
 | Native image transfer cancellation | Implemented in source; device verification pending | Invalidates and cancels in-flight image chunk transfers when a viewport closes |
 | Native image asset re-transfer after undo | Implemented in source; automated regression test passed, device verification pending | Removing the last tracked page reference invalidates its cached transfer key; restoring the same asset queues a fresh transfer |
 | Native multiline text bounds | Implemented in source; device verification pending | Uses the shared annotation line-height rule for text hit testing, lasso selection, and resize handles |
-| Native ruler guide | Implemented in source; automated source regression test passed, device verification pending | Ruler drawing, move/rotate/resize gestures, and constrained strokes use the native viewport and canonical annotation journal; protractor and compass remain outstanding |
+| Native ruler guide | Implemented in source; automated source regression test passed, device verification pending | Ruler drawing, move/rotate/resize gestures, and constrained strokes use the native viewport and canonical annotation journal |
+| Native protractor and compass guides | Implemented in source; automated source regression test passed, device verification pending | Protractor placement/rotation and snapped angle rays plus compass center/radius placement, circles, and arcs use native gestures and canonical annotations |
 | Native area eraser for lines and arrows | Implemented in source; device verification pending | Splits intersected lines and arrows into visible records and keeps arrowheads on surviving endpoints |
 | Native area eraser for open polylines | Implemented in source; geometry regression tests passed, device verification pending | Splits unfilled, non-arrow open polylines into visible runs; closed shapes and arrowed paths are deliberately excluded |
 | Native crystal lattice labels | Implemented in source; device verification pending | Renders axis and lattice-angle labels from saved cell geometry and keeps them clamped inside the cell frame |

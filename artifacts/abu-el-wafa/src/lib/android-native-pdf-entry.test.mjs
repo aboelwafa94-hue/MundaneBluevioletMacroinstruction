@@ -29,9 +29,10 @@ test('Android back-to-library control flushes pane state and the native annotati
   assert.match(workspaceSource, /const back = async \(\) => \{[\s\S]*?await flush\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\)/);
 });
 
-test('Android routes only unported page overlays through the migration compatibility path', () => {
+test('Android routes only non-geometry page overlays through the migration compatibility path', () => {
   assert.match(workspaceSource, /if \(!nativeViewportId \|\| !isAndroidTauriRuntime\(\)\) return;[\s\S]*?const reactPageGestureNeedsPdfJs = meta\?\.kind === 'pdf' && layer === 'page' && \(/);
-  assert.match(workspaceSource, /geometryTools\?\.tool && geometryTools\.visible && geometryTools\.tool !== 'ruler'[\s\S]*?translatorSelectionActive[\s\S]*?teacherSelectionMode !== null[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
+  assert.doesNotMatch(workspaceSource.slice(workspaceSource.indexOf('const reactPageGestureNeedsPdfJs'), workspaceSource.indexOf('const active = androidNativePdfPreference')), /geometryTools/);
+  assert.match(workspaceSource, /translatorSelectionActive[\s\S]*?teacherSelectionMode !== null[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
   assert.match(workspaceSource, /&& !reactPageGestureNeedsPdfJs;/);
   assert.match(workspaceSource, /miniWhiteboardPlacementActive, miniWhiteboardResizeActive[\s\S]*?remote\.presenter\.visible, teacherSelectionMode, translatorSelectionActive/);
   assert.match(workspaceSource, /<GeometryToolOverlay[\s\S]*?onCommit=\{p\.onGeometryCommit\}/);
@@ -39,14 +40,17 @@ test('Android routes only unported page overlays through the migration compatibi
   assert.match(workspaceSource, /translatorSelectionActive && p\.pdf/);
 });
 
-test('Android ruler guide and constrained pen strokes run in the native viewport', () => {
-  assert.match(workspaceSource, /geometryTools\.tool !== 'ruler'/);
-  assert.match(workspaceSource, /nativeRulerGuideActive[\s\S]*?geometryTools\?\.tool === 'ruler'[\s\S]*?geometryTools\.visible/);
-  assert.match(workspaceSource, /setAndroidNativePdfGeometryGuide\(\{[\s\S]*?guide: geometryTools\?\.tool === 'ruler' \? geometryTools : null/);
+test('Android ruler, protractor, and compass run in the native viewport', () => {
+  assert.match(workspaceSource, /nativeGeometryGuideActive[\s\S]*?Boolean\(geometryTools\?\.tool\)/);
+  assert.match(workspaceSource, /setAndroidNativePdfGeometryGuide\(\{[\s\S]*?guide: geometryTools\?\.tool \? geometryTools : null/);
   assert.match(workspaceSource, /aew:native-pdf-geometry-guide-change/);
   assert.match(nativeReaderSource, /fun setGeometryGuide\(/);
   assert.match(nativeReaderSource, /private fun drawGeometryGuide\(/);
-  assert.match(nativeReaderSource, /private fun nativeRulerDrawingEnabled\(\)/);
+  assert.match(nativeReaderSource, /private fun drawProtractorGuide\(/);
+  assert.match(nativeReaderSource, /private fun drawCompassGuide\(/);
+  assert.match(nativeReaderSource, /private fun nativeGeometryDrawingEnabled\(\)/);
   assert.match(nativeReaderSource, /val distance = deltaX \* cos\(angle\)\.toFloat\(\) \+ deltaY \* sin\(angle\)\.toFloat\(\)/);
+  assert.match(nativeReaderSource, /"draw-protractor" ->/);
+  assert.match(nativeReaderSource, /"draw-compass" ->/);
   assert.match(nativeReaderSource, /geometryGuideListener\?\.invoke\(guide\.toString\(\)\)/);
 });

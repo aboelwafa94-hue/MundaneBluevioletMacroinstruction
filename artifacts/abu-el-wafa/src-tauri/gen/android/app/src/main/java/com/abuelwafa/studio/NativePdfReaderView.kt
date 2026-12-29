@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -101,6 +102,7 @@ internal class NativePdfReaderView(
   )
   private data class GeometryGuideGesture(
     val kind: String,
+    val tool: String,
     val pointerId: Int,
     val pageIndex: Int,
     val start: PagePoint,
@@ -108,6 +110,12 @@ internal class NativePdfReaderView(
     val startY: Float,
     val startAngle: Float,
     val startLength: Float,
+    val originalGuideJson: String,
+    var current: PagePoint,
+    var lastAngle: Double = 0.0,
+    var sweep: Double = 0.0,
+    var points: List<Float> = emptyList(),
+    var compassStartAngle: Double = 0.0,
   )
 
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -449,18 +457,28 @@ internal class NativePdfReaderView(
     if (guideJson.length > 8_192 || inputMode !in setOf("write", "scroll")) return false
     val next = runCatching {
       val parsed = JSONObject(guideJson)
-      if (parsed.isNull("tool") || parsed.optString("tool") != "ruler") null
+      val tool = parsed.optString("tool")
+      if (tool !in setOf("ruler", "protractor", "compass")) null
       else {
-        val ruler = parsed.optJSONObject("ruler") ?: return false
-        val x = ruler.optDouble("x", Double.NaN)
-        val y = ruler.optDouble("y", Double.NaN)
-        val length = ruler.optDouble("length", Double.NaN)
-        val angle = ruler.optDouble("angle", Double.NaN)
+        val instrument = parsed.optJSONObject(tool) ?: return false
+        val x = instrument.optDouble("x", Double.NaN)
+        val y = instrument.optDouble("y", Double.NaN)
         val opacity = parsed.optInt("opacity", 68)
-        if (!x.isFinite() || !y.isFinite() || !length.isFinite() || length !in 20.0..100_000.0
-          || !angle.isFinite() || opacity !in 0..100
+        if (!x.isFinite() || !y.isFinite() || opacity !in 0..100
           || parsed.optString("mode") !in setOf("adjust", "draw")
         ) return false
+        when (tool) {
+          "ruler" -> {
+            val length = instrument.optDouble("length", Double.NaN)
+            val angle = instrument.optDouble("angle", Double.NaN)
+            if (!length.isFinite() || length !in 20.0..100_000.0 || !angle.isFinite()) return false
+          }
+          "protractor" -> if (!instrument.optDouble("angle", Double.NaN).isFinite()) return false
+          "compass" -> {
+            val radius = instrument.optDouble("radius", Double.NaN)
+            if (!radius.isFinite() || radius <= 0.0 || instrument.optString("drawType") !in setOf("circle", "arc")) return false
+          }
+        }
         parsed
       }
     }.getOrNull()
@@ -471,7 +489,10 @@ internal class NativePdfReaderView(
     geometryGuide = next
     geometryInputMode = inputMode
     geometryAllowTouch = allowTouch
-    if (geometryGuideGesture != null && next?.optString("tool") != "ruler") geometryGuideGesture = null
+    if (geometryGuideGesture != null && next?.optString("tool") != geometryGuideGesture?.tool) {
+      geometryGuideGesture = null
+      geometryGuideGestureConsumed = false
+    }
     invalidate()
     return true
   }
@@ -745,7 +766,7 @@ internal class NativePdfReaderView(
     val objects = annotationsByPage[pageIndex].orEmpty()
     val showGeometryGuide = pageIndex == activePage - 1
       && geometryGuide?.optBoolean("visible", false) == true
-      && geometryGuide?.optString("tool") == "ruler"
+      && geometryGuide?.optString("tool") in setOf("ruler", "protractor", "compass")
     if (objects.isEmpty() && activeStrokePageIndex != pageIndex
       && activeShapePageIndex != pageIndex && !showGeometryGuide
     ) return
@@ -785,7 +806,15 @@ internal class NativePdfReaderView(
 
   private fun drawGeometryGuide(canvas: Canvas, scale: Float) {
     val guide = geometryGuide ?: return
-    if (!guide.optBoolean("visible", false) || guide.optString("tool") != "ruler" || scale <= 0f) return
+    if (!guide.optBoolean("visible", false) || scale <= 0f) return
+    when (guide.optString("tool")) {
+      "ruler" -> drawRulerGuide(canvas, scale, guide)
+      "protractor" -> drawProtractorGuide(canvas, scale, guide)
+      "compass" -> drawCompassGuide(canvas, scale, guide)
+    }
+  }
+
+  private fun drawRulerGuide(canvas: Canvas, scale: Float, guide: JSONObject) {
     val ruler = guide.optJSONObject("ruler") ?: return
     val x = ruler.optDouble("x", Double.NaN).toFloat()
     val y = ruler.optDouble("y", Double.NaN).toFloat()
@@ -833,6 +862,162 @@ internal class NativePdfReaderView(
     }
     canvas.restore()
   }
+
+  private fun drawProtractorGuide(canvas: Canvas, scale: Float, guide: JSONObject) {
+    val protractor = guide.optJSONObject("protractor") ?: return
+    val x = protractor.optDouble("x", Double.NaN).toFloat()
+    val y = protractor.optDouble("y", Double.NaN).toFloat()
+    val angle = protractor.optDouble("angle", Double.NaN).toFloat()
+    val pageIndex = (activePage - 1).coerceIn(0, pageSizes.lastIndex)
+    val radius = min(pageSizes[pageIndex].width, pageSizes[pageIndex].height) * 0.23f
+    if (!x.isFinite() || !y.isFinite() || !angle.isFinite() || radius <= 0f) return
+    val alpha = (guide.optInt("opacity", 68).coerceIn(0, 100) * 255f / 100f).roundToInt()
+    val instrumentScale = scale.coerceAtLeast(0.01f)
+    val boundary = RectF(-radius, -radius, radius, radius)
+    val semicircle = Path().apply {
+      moveTo(-radius, 0f)
+      arcTo(boundary, 180f, 180f, false)
+      close()
+    }
+
+    canvas.save()
+    canvas.translate(x, y)
+    canvas.rotate(angle)
+    geometryFillPaint.color = Color.argb((alpha * 0.76f).roundToInt(), 225, 239, 238)
+    canvas.drawPath(semicircle, geometryFillPaint)
+    geometryStrokePaint.color = Color.argb(alpha, 15, 110, 115)
+    geometryStrokePaint.strokeWidth = 1.5f / instrumentScale
+    canvas.drawPath(semicircle, geometryStrokePaint)
+    canvas.drawLine(-radius, 0f, radius, 0f, geometryStrokePaint)
+
+    geometryTextPaint.color = Color.argb(alpha, 36, 72, 76)
+    geometryTextPaint.textSize = 10f / instrumentScale
+    for (degrees in 0..180 step 5) {
+      val radians = Math.toRadians(degrees.toDouble())
+      val outerX = radius * cos(radians).toFloat()
+      val outerY = -radius * sin(radians).toFloat()
+      val tickLength = when {
+        degrees % 30 == 0 -> 15f / instrumentScale
+        degrees % 10 == 0 -> 10f / instrumentScale
+        else -> 6f / instrumentScale
+      }
+      val innerRadius = radius - tickLength
+      canvas.drawLine(
+        innerRadius * cos(radians).toFloat(),
+        -innerRadius * sin(radians).toFloat(),
+        outerX,
+        outerY,
+        geometryStrokePaint,
+      )
+      if (degrees % 30 == 0) {
+        val labelRadius = radius - 29f / instrumentScale
+        canvas.drawText(
+          degrees.toString(),
+          labelRadius * cos(radians).toFloat(),
+          -labelRadius * sin(radians).toFloat() + 3f / instrumentScale,
+          geometryTextPaint,
+        )
+      }
+    }
+
+    if (!guide.optBoolean("locked", false) && guide.optString("mode") == "adjust") {
+      val handleRadius = 16f / instrumentScale
+      geometryFillPaint.color = Color.rgb(201, 160, 63)
+      canvas.drawCircle(0f, 0f, handleRadius, geometryFillPaint)
+      geometryStrokePaint.color = Color.WHITE
+      canvas.drawCircle(0f, 0f, handleRadius, geometryStrokePaint)
+      geometryFillPaint.color = Color.argb(0, 255, 255, 255)
+      canvas.drawCircle(0f, -radius * 0.52f, handleRadius, geometryFillPaint)
+      geometryFillPaint.color = Color.rgb(15, 110, 115)
+      canvas.drawCircle(0f, -radius - 24f / instrumentScale, handleRadius, geometryFillPaint)
+      geometryStrokePaint.color = Color.WHITE
+      canvas.drawCircle(0f, -radius - 24f / instrumentScale, handleRadius, geometryStrokePaint)
+    }
+
+    val rays = protractor.optJSONArray("rays")
+    if (guide.optBoolean("showAngle", true) && rays != null && rays.length() >= 2) {
+      val first = rays.optDouble(rays.length() - 2, Double.NaN)
+      val second = rays.optDouble(rays.length() - 1, Double.NaN)
+      if (first.isFinite() && second.isFinite()) {
+        val difference = abs(((second - first + 540.0) % 360.0) - 180.0).roundToInt()
+        geometryTextPaint.color = Color.rgb(154, 106, 0)
+        geometryTextPaint.textSize = 16f / instrumentScale
+        geometryTextPaint.isFakeBoldText = true
+        canvas.drawText("$difference°", 0f, -radius * 0.45f, geometryTextPaint)
+        geometryTextPaint.isFakeBoldText = false
+      }
+    }
+
+    geometryGuideGesture?.takeIf { it.kind == "draw-protractor" }?.current?.let { current ->
+      geometryStrokePaint.color = activeColorInt()
+      geometryStrokePaint.strokeWidth = activeWidth.coerceAtLeast(0.5f)
+      geometryStrokePaint.pathEffect = DashPathEffect(floatArrayOf(5f / instrumentScale, 4f / instrumentScale), 0f)
+      canvas.drawLine(x, y, current.x, current.y, geometryStrokePaint)
+      geometryStrokePaint.pathEffect = null
+    }
+    canvas.restore()
+  }
+
+  private fun drawCompassGuide(canvas: Canvas, scale: Float, guide: JSONObject) {
+    val compass = guide.optJSONObject("compass") ?: return
+    val x = compass.optDouble("x", Double.NaN).toFloat()
+    val y = compass.optDouble("y", Double.NaN).toFloat()
+    val radius = compass.optDouble("radius", Double.NaN).toFloat()
+    if (!x.isFinite() || !y.isFinite() || !radius.isFinite() || radius <= 0f) return
+    val instrumentScale = scale.coerceAtLeast(0.01f)
+    val alpha = (guide.optInt("opacity", 68).coerceIn(0, 100) * 255f / 100f).roundToInt()
+    val boundary = RectF(x - radius, y - radius, x + radius, y + radius)
+    geometryFillPaint.color = Color.argb((alpha * 0.12f).roundToInt(), 225, 239, 238)
+    canvas.drawCircle(x, y, radius, geometryFillPaint)
+    geometryStrokePaint.color = Color.argb(alpha, 15, 110, 115)
+    geometryStrokePaint.strokeWidth = 1.5f / instrumentScale
+    geometryStrokePaint.pathEffect = DashPathEffect(floatArrayOf(5f / instrumentScale, 4f / instrumentScale), 0f)
+    canvas.drawArc(boundary, 0f, 360f, false, geometryStrokePaint)
+    geometryStrokePaint.pathEffect = null
+    val cross = 14f / instrumentScale
+    canvas.drawLine(x - cross, y, x + cross, y, geometryStrokePaint)
+    canvas.drawLine(x, y - cross, x, y + cross, geometryStrokePaint)
+
+    if (!guide.optBoolean("locked", false) && guide.optString("mode") == "adjust") {
+      val handleRadius = 16f / instrumentScale
+      geometryFillPaint.color = Color.rgb(201, 160, 63)
+      canvas.drawCircle(x, y, handleRadius, geometryFillPaint)
+      geometryFillPaint.color = Color.rgb(15, 110, 115)
+      canvas.drawCircle(x + radius, y, handleRadius, geometryFillPaint)
+      geometryStrokePaint.color = Color.WHITE
+      canvas.drawCircle(x, y, handleRadius, geometryStrokePaint)
+      canvas.drawCircle(x + radius, y, handleRadius, geometryStrokePaint)
+    }
+    if (compass.optBoolean("centerReady", false)) {
+      geometryFillPaint.color = Color.rgb(15, 110, 115)
+      canvas.drawCircle(x, y, 3f / instrumentScale, geometryFillPaint)
+    }
+    if (compass.optBoolean("radiusReady", false)) {
+      geometryStrokePaint.color = Color.argb((alpha * 0.45f).roundToInt(), 15, 110, 115)
+      canvas.drawCircle(x, y, radius, geometryStrokePaint)
+    }
+
+    geometryGuideGesture?.takeIf { it.kind == "draw-compass" }?.let { gesture ->
+      geometryStrokePaint.color = activeColorInt()
+      geometryStrokePaint.strokeWidth = activeWidth.coerceAtLeast(0.5f)
+      if (compass.optString("drawType") == "circle") {
+        canvas.drawCircle(x, y, radius, geometryStrokePaint)
+      } else if (gesture.points.size >= 4) {
+        val preview = Path().apply {
+          moveTo(gesture.points[0], gesture.points[1])
+          var index = 2
+          while (index + 1 < gesture.points.size) {
+            lineTo(gesture.points[index], gesture.points[index + 1])
+            index += 2
+          }
+        }
+        canvas.drawPath(preview, geometryStrokePaint)
+      }
+    }
+  }
+
+  private fun activeColorInt(): Int =
+    runCatching { Color.parseColor(activeColor) }.getOrDefault(Color.BLACK)
 
   private fun drawSolutionCoverHandle(canvas: Canvas, pageIndex: Int, cover: JSONObject, scale: Float) {
     val handle = solutionCoverHandleBounds(pageIndex, cover, scale) ?: return
@@ -1091,13 +1276,17 @@ internal class NativePdfReaderView(
         lastTouchY = event.y
         scaling = false
         if (beginGeometryGuideAdjustment(event, event.actionIndex)) return true
-        if (nativeRulerDrawingEnabled() && geometryPointerAllowed(event, event.actionIndex)) {
-          activeGestureTool = when (activeTool) {
-            "highlight" -> "highlight"
-            "pencil" -> "pencil"
-            else -> "pen"
+        if (nativeGeometryDrawingEnabled() && geometryPointerAllowed(event, event.actionIndex)) {
+          if (geometryGuide?.optString("tool") == "ruler") {
+            activeGestureTool = when (activeTool) {
+              "highlight" -> "highlight"
+              "pencil" -> "pencil"
+              else -> "pen"
+            }
+            beginStroke(event, event.actionIndex)
+          } else {
+            beginGeometryGuideDrawing(event, event.actionIndex)
           }
-          beginStroke(event, event.actionIndex)
         } else if ((stylusEvent || activeTool == "cover-reveal") && !scaleDetector.isInProgress) {
           beginAnnotationGesture(event, event.actionIndex)
         }
@@ -1105,16 +1294,20 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_POINTER_DOWN -> {
         velocityTracker?.addMovement(event)
-        if (activeStroke == null && nativeRulerDrawingEnabled()
+        if (activeStroke == null && geometryGuideGesture == null && nativeGeometryDrawingEnabled()
           && geometryPointerAllowed(event, event.actionIndex)
           && !scaleDetector.isInProgress
         ) {
-          activeGestureTool = when (activeTool) {
-            "highlight" -> "highlight"
-            "pencil" -> "pencil"
-            else -> "pen"
+          if (geometryGuide?.optString("tool") == "ruler") {
+            activeGestureTool = when (activeTool) {
+              "highlight" -> "highlight"
+              "pencil" -> "pencil"
+              else -> "pen"
+            }
+            beginStroke(event, event.actionIndex)
+          } else {
+            beginGeometryGuideDrawing(event, event.actionIndex)
           }
-          beginStroke(event, event.actionIndex)
           return true
         }
         if (activeStroke == null && !scaleDetector.isInProgress && !scaling
@@ -1357,9 +1550,9 @@ internal class NativePdfReaderView(
     }
   }
 
-  private fun nativeRulerDrawingEnabled(): Boolean {
+  private fun nativeGeometryDrawingEnabled(): Boolean {
     val guide = geometryGuide ?: return false
-    return geometryInputMode == "write" && guide.optString("tool") == "ruler"
+    return geometryInputMode == "write" && guide.optString("tool") in setOf("ruler", "protractor", "compass")
       && guide.optBoolean("visible", false)
       && guide.optBoolean("locked", false)
       && guide.optString("mode") == "draw"
@@ -1368,42 +1561,125 @@ internal class NativePdfReaderView(
   private fun beginGeometryGuideAdjustment(event: MotionEvent, pointerIndex: Int): Boolean {
     val guide = geometryGuide ?: return false
     if (geometryInputMode != "write" || !geometryPointerAllowed(event, pointerIndex)
-      || guide.optString("tool") != "ruler" || !guide.optBoolean("visible", false)
-      || guide.optBoolean("locked", false) || guide.optString("mode") != "adjust"
-      || pageSizes.isEmpty()
+      || guide.optString("tool") !in setOf("ruler", "protractor", "compass")
+      || !guide.optBoolean("visible", false) || pageSizes.isEmpty()
+    ) return false
+    if (guide.optBoolean("locked", false)) return false
+    if (guide.optString("mode") != "adjust"
+      && guide.optString("placement") !in setOf("vertex", "center", "radius")
     ) return false
     val pageIndex = pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex)
     if (pageIndex != activePage - 1) return false
     val point = pagePoint(pageIndex, event.getX(pointerIndex), event.getY(pointerIndex))
-    val ruler = guide.optJSONObject("ruler") ?: return false
-    val x = ruler.optDouble("x", Double.NaN).toFloat()
-    val y = ruler.optDouble("y", Double.NaN).toFloat()
-    val length = ruler.optDouble("length", Double.NaN).toFloat()
-    val angle = ruler.optDouble("angle", 0.0).toFloat()
+    val tool = guide.optString("tool")
+    val instrument = guide.optJSONObject(tool) ?: return false
+    val x = instrument.optDouble("x", Double.NaN).toFloat()
+    val y = instrument.optDouble("y", Double.NaN).toFloat()
+    val angle = instrument.optDouble("angle", 0.0).toFloat()
+    val length = when (tool) {
+      "ruler" -> instrument.optDouble("length", Double.NaN).toFloat()
+      "compass" -> instrument.optDouble("radius", Double.NaN).toFloat()
+      else -> min(pageSizes[pageIndex].width, pageSizes[pageIndex].height) * 0.23f
+    }
     if (!x.isFinite() || !y.isFinite() || !length.isFinite() || !angle.isFinite()) return false
-
-    val radians = Math.toRadians(angle.toDouble())
-    val dx = point.x - x
-    val dy = point.y - y
-    val localX = dx * cos(radians).toFloat() + dy * sin(radians).toFloat()
-    val localY = -dx * sin(radians).toFloat() + dy * cos(radians).toFloat()
     val scale = (baseScale() * zoom).coerceAtLeast(0.01f)
     val tolerance = dp(24) / scale
+    val placement = guide.optString("placement", "")
     val kind = when {
-      hypot(localX - length / 2f, localY) <= tolerance -> "length"
-      hypot(localX, localY + 42f / scale) <= tolerance -> "rotate"
-      abs(localX) <= length / 2f && abs(localY) <= 23f / scale -> "move"
+      placement == "vertex" && tool == "protractor" -> "place-vertex"
+      placement == "center" && tool == "compass" -> "place-center"
+      placement == "radius" && tool == "compass" -> "place-radius"
+      tool == "ruler" -> {
+        val radians = Math.toRadians(angle.toDouble())
+        val dx = point.x - x
+        val dy = point.y - y
+        val localX = dx * cos(radians).toFloat() + dy * sin(radians).toFloat()
+        val localY = -dx * sin(radians).toFloat() + dy * cos(radians).toFloat()
+        when {
+          hypot(localX - length / 2f, localY) <= tolerance -> "length"
+          hypot(localX, localY + 42f / scale) <= tolerance -> "rotate"
+          abs(localX) <= length / 2f && abs(localY) <= 23f / scale -> "move"
+          else -> return false
+        }
+      }
+      tool == "protractor" -> {
+        val radians = Math.toRadians(angle.toDouble())
+        val dx = point.x - x
+        val dy = point.y - y
+        val localX = dx * cos(radians).toFloat() + dy * sin(radians).toFloat()
+        val localY = -dx * sin(radians).toFloat() + dy * cos(radians).toFloat()
+        when {
+          hypot(localX, localY) <= tolerance -> "move-protractor"
+          hypot(localX, localY + length + 24f / scale) <= tolerance -> "rotate-protractor"
+          localY <= tolerance && hypot(localX, localY) <= length -> "move-protractor"
+          else -> return false
+        }
+      }
+      tool == "compass" -> {
+        when {
+          hypot(point.x - (x + length), point.y - y) <= tolerance -> "radius-compass"
+          hypot(point.x - x, point.y - y) <= tolerance -> "move-compass"
+          abs(hypot(point.x - x, point.y - y) - length) <= tolerance -> "move-compass"
+          else -> return false
+        }
+      }
       else -> return false
     }
+    val startAngle = if (tool == "compass" && kind == "draw-compass") {
+      atan2((point.y - y).toDouble(), (point.x - x).toDouble())
+    } else 0.0
     geometryGuideGesture = GeometryGuideGesture(
-      kind,
-      event.getPointerId(pointerIndex),
-      pageIndex,
-      point,
-      x,
-      y,
-      angle,
-      length,
+      kind = kind,
+      tool = tool,
+      pointerId = event.getPointerId(pointerIndex),
+      pageIndex = pageIndex,
+      start = point,
+      startX = x,
+      startY = y,
+      startAngle = angle,
+      startLength = length,
+      originalGuideJson = guide.toString(),
+      current = point,
+      lastAngle = startAngle,
+      compassStartAngle = startAngle,
+    )
+    geometryGuideGestureConsumed = true
+    fling.forceFinished(true)
+    return true
+  }
+
+  private fun beginGeometryGuideDrawing(event: MotionEvent, pointerIndex: Int): Boolean {
+    val guide = geometryGuide ?: return false
+    if (!nativeGeometryDrawingEnabled() || !geometryPointerAllowed(event, pointerIndex) || pageSizes.isEmpty()) return false
+    val pageIndex = pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex)
+    if (pageIndex != activePage - 1) return false
+    val point = pagePoint(pageIndex, event.getX(pointerIndex), event.getY(pointerIndex))
+    val tool = guide.optString("tool")
+    val instrument = guide.optJSONObject(tool) ?: return false
+    val x = instrument.optDouble("x", Double.NaN).toFloat()
+    val y = instrument.optDouble("y", Double.NaN).toFloat()
+    if (!x.isFinite() || !y.isFinite()) return false
+    when (tool) {
+      "protractor" -> if (!instrument.optBoolean("vertexReady", false)) return false
+      "compass" -> if (!instrument.optBoolean("centerReady", false) || !instrument.optBoolean("radiusReady", false)) return false
+      else -> return false
+    }
+    val startAngle = atan2((point.y - y).toDouble(), (point.x - x).toDouble())
+    geometryGuideGesture = GeometryGuideGesture(
+      kind = if (tool == "protractor") "draw-protractor" else "draw-compass",
+      tool = tool,
+      pointerId = event.getPointerId(pointerIndex),
+      pageIndex = pageIndex,
+      start = point,
+      startX = x,
+      startY = y,
+      startAngle = instrument.optDouble("angle", 0.0).toFloat(),
+      startLength = instrument.optDouble("radius", 0.0).toFloat(),
+      originalGuideJson = guide.toString(),
+      current = point,
+      lastAngle = startAngle,
+      compassStartAngle = startAngle,
+      points = listOf(point.x, point.y),
     )
     geometryGuideGestureConsumed = true
     fling.forceFinished(true)
@@ -1414,6 +1690,7 @@ internal class NativePdfReaderView(
     val gesture = geometryGuideGesture ?: return
     val guide = geometryGuide ?: return
     val scale = (baseScale() * zoom).coerceAtLeast(0.01f)
+    val instrument = guide.optJSONObject(gesture.tool) ?: return
     var x = gesture.startX
     var y = gesture.startY
     var angle = gesture.startAngle
@@ -1430,43 +1707,191 @@ internal class NativePdfReaderView(
         length = max(70f / scale, projection * 2f)
       }
       "rotate" -> {
-        val degrees = Math.toDegrees(atan2(
-          (point.y - gesture.startY).toDouble(),
-          (point.x - gesture.startX).toDouble(),
-        )).toFloat()
-        val raw = if (guide.optBoolean("snap", true)) {
-          val step = guide.optInt("snapStep", 15).takeIf { it in setOf(5, 15, 30, 45, 90) } ?: 15
-          ((degrees / step).roundToInt() * step % 360 + 360) % 360
-        } else ((degrees % 360f) + 360f) % 360f
-        angle = raw
+        val degrees = Math.toDegrees(atan2((point.y - gesture.startY).toDouble(), (point.x - gesture.startX).toDouble())).toFloat()
+        angle = snapGeometryAngle(degrees, guide)
+      }
+      "move-protractor" -> {
+        x += point.x - gesture.start.x
+        y += point.y - gesture.start.y
+      }
+      "rotate-protractor" -> {
+        val degrees = Math.toDegrees(atan2((point.y - gesture.startY).toDouble(), (point.x - gesture.startX).toDouble())).toFloat() + 90f
+        angle = snapGeometryAngle(degrees, guide)
+      }
+      "move-compass" -> {
+        x += point.x - gesture.start.x
+        y += point.y - gesture.start.y
+      }
+      "radius-compass", "place-radius" -> {
+        length = max(12f / scale, hypot(point.x - gesture.startX, point.y - gesture.startY))
+      }
+      "place-vertex", "place-center" -> {
+        x = point.x
+        y = point.y
+      }
+      "draw-protractor" -> {
+        val dx = point.x - gesture.startX
+        val dy = point.y - gesture.startY
+        val distance = hypot(dx, dy)
+        var angleFromVertex = atan2(dy.toDouble(), dx.toDouble()) - Math.toRadians(gesture.startAngle.toDouble())
+        var degrees = ((-angleFromVertex * 180.0 / Math.PI) % 360.0 + 360.0) % 360.0
+        if (degrees > 180.0) degrees = 360.0 - degrees
+        if (guide.optBoolean("snap", true)) {
+          val step = geometrySnapStep(guide)
+          degrees = (degrees / step).roundToInt() * step.toDouble()
+        }
+        angleFromVertex = Math.toRadians(gesture.startAngle.toDouble()) - Math.toRadians(degrees)
+        gesture.current = PagePoint(
+          gesture.startX + cos(angleFromVertex).toFloat() * distance,
+          gesture.startY + sin(angleFromVertex).toFloat() * distance,
+        )
+        invalidate()
+        return
+      }
+      "draw-compass" -> {
+        val currentAngle = atan2((point.y - gesture.startY).toDouble(), (point.x - gesture.startX).toDouble())
+        gesture.sweep += shortestAngleDelta(gesture.lastAngle, currentAngle)
+        gesture.lastAngle = currentAngle
+        val count = max(12, kotlin.math.ceil(abs(gesture.sweep) * 20.0).toInt())
+        val compassX = instrument.optDouble("x", 0.0)
+        val compassY = instrument.optDouble("y", 0.0)
+        val radius = instrument.optDouble("radius", 0.0)
+        gesture.points = (0..count).flatMap { index ->
+          val current = gesture.compassStartAngle + gesture.sweep * index / count
+          listOf(
+            (compassX + radius * cos(current)).toFloat(),
+            (compassY + radius * sin(current)).toFloat(),
+          )
+        }
+        gesture.current = point
+        invalidate()
+        return
       }
     }
+    gesture.current = point
     val updated = JSONObject(guide.toString())
-    val updatedRuler = JSONObject(guide.optJSONObject("ruler")?.toString() ?: return)
-      .put("x", x.toDouble())
-      .put("y", y.toDouble())
-      .put("angle", angle.toDouble())
-      .put("length", length.toDouble())
-    updated.put("ruler", updatedRuler)
-    geometryGuide = updated
+    val updatedInstrument = JSONObject(instrument.toString())
+    when (gesture.kind) {
+      "move", "length", "rotate", "move-protractor", "rotate-protractor", "move-compass",
+      "radius-compass", "place-vertex", "place-center", "place-radius" -> {
+        updatedInstrument.put("x", x.toDouble())
+        updatedInstrument.put("y", y.toDouble())
+        if (gesture.tool == "ruler") {
+          updatedInstrument.put("length", length.toDouble())
+          updatedInstrument.put("angle", angle.toDouble())
+        } else if (gesture.tool == "protractor") {
+          updatedInstrument.put("angle", angle.toDouble())
+          if (gesture.kind == "place-vertex") {
+            updatedInstrument.put("vertexReady", true)
+            updatedInstrument.put("rays", JSONArray())
+          }
+        } else {
+          updatedInstrument.put("radius", length.toDouble())
+          if (gesture.kind == "radius-compass" || gesture.kind == "place-radius") updatedInstrument.put("radiusReady", true)
+          if (gesture.kind == "place-center") {
+            updatedInstrument.put("centerReady", true)
+            updatedInstrument.put("radiusReady", false)
+          }
+        }
+        updated.put(gesture.tool, updatedInstrument)
+        geometryGuide = updated
+      }
+    }
     invalidate()
   }
+
+  private fun snapGeometryAngle(degrees: Float, guide: JSONObject): Float {
+    if (!guide.optBoolean("snap", true)) return ((degrees % 360f) + 360f) % 360f
+    val step = geometrySnapStep(guide)
+    val snapped = ((degrees / step).roundToInt() * step % 360 + 360) % 360
+    return snapped.toFloat()
+  }
+
+  private fun geometrySnapStep(guide: JSONObject): Int =
+    guide.optInt("snapStep", 15).takeIf { it in setOf(5, 15, 30, 45, 90) } ?: 15
+
+  private fun shortestAngleDelta(from: Double, to: Double): Double =
+    atan2(kotlin.math.sin(to - from), kotlin.math.cos(to - from))
 
   private fun finishGeometryGuideAdjustment(cancelled: Boolean) {
     val gesture = geometryGuideGesture ?: return
     geometryGuideGesture = null
-    val guide = geometryGuide ?: return
     if (cancelled) {
-      val ruler = JSONObject(guide.optJSONObject("ruler")?.toString() ?: return)
-        .put("x", gesture.startX.toDouble())
-        .put("y", gesture.startY.toDouble())
-        .put("angle", gesture.startAngle.toDouble())
-        .put("length", gesture.startLength.toDouble())
-      geometryGuide = JSONObject(guide.toString()).put("ruler", ruler)
+      if (gesture.originalGuideJson.isNotBlank()) {
+        geometryGuide = runCatching { JSONObject(gesture.originalGuideJson) }.getOrNull()
+      }
       invalidate()
       return
     }
+    var guide = geometryGuide ?: return
+    when (gesture.kind) {
+      "place-vertex", "place-center", "place-radius" -> {
+        guide = JSONObject(guide.toString()).put("placement", JSONObject.NULL)
+        geometryGuide = guide
+      }
+      "draw-protractor" -> {
+        val distance = hypot(gesture.current.x - gesture.startX, gesture.current.y - gesture.startY)
+        if (distance > 2f / (baseScale() * zoom).coerceAtLeast(0.01f)) {
+          val degrees = Math.toDegrees(atan2(
+            (gesture.current.y - gesture.startY).toDouble(),
+            (gesture.current.x - gesture.startX).toDouble(),
+          )).roundToInt()
+          val protractor = JSONObject(guide.optJSONObject("protractor")?.toString() ?: return)
+          val rays = protractor.optJSONArray("rays") ?: JSONArray()
+          val nextRays = JSONArray()
+          if (rays.length() > 0) nextRays.put(rays.optInt(rays.length() - 1))
+          nextRays.put(degrees)
+          protractor.put("rays", nextRays)
+          guide = JSONObject(guide.toString()).put("protractor", protractor)
+          geometryGuide = guide
+          val line = JSONObject()
+            .put("id", UUID.randomUUID().toString())
+            .put("type", "line")
+            .put("color", activeColor)
+            .put("width", activeWidth)
+            .put("x1", gesture.startX)
+            .put("y1", gesture.startY)
+            .put("x2", gesture.current.x)
+            .put("y2", gesture.current.y)
+          commitGeometryAnnotation(gesture.pageIndex, line)
+        }
+      }
+      "draw-compass" -> {
+        if (abs(gesture.sweep) > 0.08) {
+          val compass = guide.optJSONObject("compass") ?: return
+          val x = compass.optDouble("x", 0.0)
+          val y = compass.optDouble("y", 0.0)
+          val radius = compass.optDouble("radius", 0.0)
+          val annotation = if (compass.optString("drawType") == "circle") {
+            JSONObject()
+              .put("id", UUID.randomUUID().toString())
+              .put("type", "ellipse")
+              .put("color", activeColor)
+              .put("width", activeWidth)
+              .put("x1", x - radius).put("y1", y - radius)
+              .put("x2", x + radius).put("y2", y + radius)
+          } else {
+            val points = JSONArray()
+            gesture.points.forEach { points.put(it.toDouble()) }
+            JSONObject()
+              .put("id", UUID.randomUUID().toString())
+              .put("type", "polyline")
+              .put("color", activeColor)
+              .put("width", activeWidth)
+              .put("points", points)
+          }
+          commitGeometryAnnotation(gesture.pageIndex, annotation)
+        }
+      }
+    }
+    invalidate()
     geometryGuideListener?.invoke(guide.toString())
+  }
+
+  private fun commitGeometryAnnotation(pageIndex: Int, annotation: JSONObject) {
+    if (pageIndex !in pageSizes.indices) return
+    annotationsByPage.getOrPut(pageIndex) { mutableListOf() }.add(annotation)
+    emitUpsert(pageIndex, annotation)
   }
 
   private fun beginAnnotationGesture(event: MotionEvent, pointerIndex: Int) {
