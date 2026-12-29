@@ -45,6 +45,10 @@ hardware.
   the native viewport owns page gestures; pen writing and finger scrolling must
   not compete with WebView pointer handlers. Floating-window order is passed to
   the overlay but remains unverified on hardware.
+- The native view covers the page rectangle above the WebView. Shared workspace
+  chrome remains mounted, but React overlays inside that rectangle (such as
+  rulers, protractors, and PDF text-selection layers) are hidden; raising them
+  above the native view risks competing pointer input and added latency.
 - A native viewport can scroll and render independently, but React page labels,
   saved view anchors, fit settings, rotation, and synchronized split-pane
   controls need a well-defined low-frequency state contract.
