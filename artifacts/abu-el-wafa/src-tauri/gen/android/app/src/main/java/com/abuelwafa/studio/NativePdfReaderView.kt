@@ -120,7 +120,12 @@ internal class NativePdfReaderView(
   private var activeTool = runCatching { JSONObject(penStyleJson).optString("tool", "pen") }.getOrDefault("pen")
   private var activeGestureTool = activeTool
   private var activeBrush = runCatching { JSONObject(penStyleJson).optString("brush", "pen") }.getOrDefault("pen")
-  private var eraserMode = "stroke"
+  private var eraserMode = penStyle.optString("eraserMode", "stroke")
+    .takeIf { it in setOf("stroke", "area", "object") } ?: "stroke"
+  private var eraserSensitivity = penStyle.optInt("eraserSensitivity", 100).coerceIn(0, 200)
+  private var eraserOnlyHighlighter = penStyle.optBoolean("eraserOnlyHighlighter", false)
+  private var eraserPressureEnabled = penStyle.optBoolean("eraserPressureEnabled", false)
+  private var eraserLastRadius = 0f
   private var activeColor = runCatching { JSONObject(penStyleJson).optString("color", "#176d70") }.getOrDefault("#176d70")
   private var activeWidth = runCatching { JSONObject(penStyleJson).optDouble("width", 2.0).toFloat() }.getOrDefault(2f)
   private var activeOpacity = penStyle.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
@@ -428,6 +433,13 @@ internal class NativePdfReaderView(
 
   fun setEraserMode(mode: String) {
     eraserMode = mode.takeIf { it in setOf("stroke", "area", "object") } ?: "stroke"
+  }
+
+  fun setEraserStyle(sensitivity: Int, onlyHighlighter: Boolean, pressureEnabled: Boolean) {
+    if (sensitivity !in 0..200) return
+    eraserSensitivity = sensitivity
+    eraserOnlyHighlighter = onlyHighlighter
+    eraserPressureEnabled = pressureEnabled
   }
 
   fun setPressureStyle(enabled: Boolean, sensitivity: Int) {
@@ -860,7 +872,12 @@ internal class NativePdfReaderView(
           }
         } else if (activeGestureTool == "eraser" && stylusEvent) {
           val pointerIndex = (0 until event.pointerCount).firstOrNull { isStylusPointer(event, it) } ?: -1
-          if (pointerIndex >= 0) eraseAt(event.getX(pointerIndex), event.getY(pointerIndex))
+          if (pointerIndex >= 0) eraseAt(
+            event.getX(pointerIndex),
+            event.getY(pointerIndex),
+            event.getPressure(pointerIndex),
+            isStylusPointer(event, pointerIndex),
+          )
         } else if (!stylusEvent && event.pointerCount == 1 && !scaleDetector.isInProgress && !scaling) {
           val oldScrollY = scrollYpx
           scrollXpx += lastTouchX - event.x
@@ -1061,7 +1078,12 @@ internal class NativePdfReaderView(
       }
       "eraser" -> {
         eraserLastPoint = point
-        eraseAt(event.getX(pointerIndex), event.getY(pointerIndex))
+        eraseAt(
+          event.getX(pointerIndex),
+          event.getY(pointerIndex),
+          event.getPressure(pointerIndex),
+          isStylusPointer(event, pointerIndex),
+        )
       }
       "cover-reveal" -> revealCoverAt(
         pageIndex,
@@ -1314,7 +1336,7 @@ internal class NativePdfReaderView(
     return (targetStart + (value - sourceStart) / sourceSpan * (targetEnd - targetStart)).toDouble()
   }
 
-  private fun eraseAt(viewX: Float, viewY: Float) {
+  private fun eraseAt(viewX: Float, viewY: Float, pressure: Float = 1f, stylusInput: Boolean = false) {
     val pageIndex = pageAt(scrollYpx + viewY).coerceIn(0, pageSizes.lastIndex)
     val point = pagePoint(pageIndex, viewX, viewY)
     if (pageIndex !in eraserOriginalsByPage) {
@@ -1322,18 +1344,22 @@ internal class NativePdfReaderView(
         annotationsByPage[pageIndex].orEmpty().map { it.optString("id") },
       )
     }
-    val radius = max(1f, activeWidth / 2f)
+    val pressureFactor = if (eraserPressureEnabled && stylusInput && pressure.isFinite() && pressure > 0f) {
+      0.5f + pressure.coerceIn(0f, 1f) * 0.5f
+    } else 1f
+    val radius = max(1f, activeWidth * pressureFactor / 2f)
     val sample = NativeEraserSample(point.x, point.y, radius)
     val previous = if (eraserLastPageIndex == pageIndex) {
-      eraserLastPoint?.let { NativeEraserSample(it.x, it.y, radius) }
+      eraserLastPoint?.let { NativeEraserSample(it.x, it.y, eraserLastRadius.takeIf { value -> value > 0f } ?: radius) }
     } else null
-    val samples = NativePdfEraser.sweep(previous, sample)
+    val samples = NativePdfEraser.sweep(previous, sample, eraserSensitivity)
     val objects = annotationsByPage[pageIndex] ?: mutableListOf<JSONObject>().also { annotationsByPage[pageIndex] = it }
     if (eraserMode == "area") {
       val next = mutableListOf<JSONObject>()
       objects.forEach { annotation ->
         if (annotation.optBoolean("hidden", false) ||
-          annotation.optString("type") !in setOf("pen", "highlight")
+          annotation.optString("type") !in setOf("pen", "highlight") ||
+          (eraserOnlyHighlighter && annotation.optString("type") != "highlight")
         ) {
           next.add(annotation)
         } else {
@@ -1349,6 +1375,7 @@ internal class NativePdfReaderView(
       val hitRect = RectF(point.x - radius, point.y - radius, point.x + radius, point.y + radius)
       val candidates = objects.filter { annotation ->
         if (annotation.optBoolean("hidden", false)) return@filter false
+        if (eraserOnlyHighlighter && annotation.optString("type") != "highlight") return@filter false
         val hit = when (eraserMode) {
           "stroke" -> annotation.optString("type") in setOf("pen", "highlight") &&
             NativePdfEraser.hitsStroke(annotation, samples)
@@ -1369,6 +1396,7 @@ internal class NativePdfReaderView(
     }
     eraserLastPoint = point
     eraserLastPageIndex = pageIndex
+    eraserLastRadius = radius
     invalidate()
   }
 

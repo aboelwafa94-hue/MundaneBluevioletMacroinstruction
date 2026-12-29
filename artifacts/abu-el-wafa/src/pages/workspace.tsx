@@ -11918,6 +11918,10 @@ function Workspace({
           color: activeNativePenStyle.color,
           width: activeNativePenStyle.width,
           opacity: activeNativePenStyle.opacity,
+          eraserMode: prefs.eraserMode,
+          eraserSensitivity: prefs.eraserSensitivity,
+          eraserOnlyHighlighter: prefs.eraserOnlyHighlighter,
+          eraserPressureEnabled: prefs.eraserPressureEnabled,
           brush: activeNativePenStyle.brush,
           pressureModeEnabled: activeNativePenStyle.pressureModeEnabled,
           pressureSensitivity: activeNativePenStyle.pressureSensitivity,
@@ -11985,6 +11989,9 @@ function Workspace({
           width: activeNativePenStyle.width,
           brush: activeNativePenStyle.brush,
           eraserMode: prefs.eraserMode,
+          eraserSensitivity: prefs.eraserSensitivity,
+          eraserOnlyHighlighter: prefs.eraserOnlyHighlighter,
+          eraserPressureEnabled: prefs.eraserPressureEnabled,
           opacity: activeNativePenStyle.opacity,
           pressureModeEnabled: activeNativePenStyle.pressureModeEnabled,
           pressureSensitivity: activeNativePenStyle.pressureSensitivity,
@@ -12016,7 +12023,8 @@ function Workspace({
   }, [
     activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfPreference, box.h, box.w,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
-    nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.tool, zoomLocked,
+    nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.eraserSensitivity,
+    prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked,
   ]);
 
   useEffect(() => {

@@ -19,6 +19,10 @@ export type NativePdfPenStyle = {
   color: string;
   width: number;
   opacity: number;
+  eraserMode?: 'stroke' | 'area' | 'object';
+  eraserSensitivity?: number;
+  eraserOnlyHighlighter?: boolean;
+  eraserPressureEnabled?: boolean;
   pressureModeEnabled?: boolean;
   pressureSensitivity?: number;
   brush: Brush;
@@ -77,6 +81,9 @@ export type AndroidNativePdfBridge = {
     width: number,
     brush: string,
     eraserMode: string,
+    eraserSensitivity: number,
+    eraserOnlyHighlighter: boolean,
+    eraserPressureEnabled: boolean,
     opacity: number,
     pressureModeEnabled: boolean,
     pressureSensitivity: number,
@@ -182,6 +189,9 @@ export function setAndroidNativePdfViewportTool(input: {
   width: number;
   brush: string;
   eraserMode: string;
+  eraserSensitivity: number;
+  eraserOnlyHighlighter: boolean;
+  eraserPressureEnabled: boolean;
   opacity: number;
   pressureModeEnabled: boolean;
   pressureSensitivity: number;
@@ -197,6 +207,9 @@ export function setAndroidNativePdfViewportTool(input: {
     input.width,
     input.brush,
     input.eraserMode,
+    input.eraserSensitivity,
+    input.eraserOnlyHighlighter,
+    input.eraserPressureEnabled,
     input.opacity,
     input.pressureModeEnabled,
     input.pressureSensitivity,
