@@ -120,7 +120,7 @@ device.
 | Hide/restore objects and scientific diagram layers | React annotation/diagram editor | Hidden annotations are not drawn; layer controls absent | `ناقصة` | No hide/restore controls |
 | Stroke/area/object eraser and partial erasure | Geometry-aware erase modes, highlighter-only filtering, pressure, sensitivity, and partial stroke edits | Stroke mode uses sampled path hits; area mode splits pen/highlighter strokes and preserves width, nib rotation, tilt, and breaks; object mode removes intersecting objects; highlighter-only, eraser pressure, and sweep sensitivity settings synchronize | `ناقصة` | Shape-to-stroke area erase and device gesture/pressure validation remain |
 | 2D shapes, lines, arrows, polygons, and curves | Complete shape catalog and style settings | Native shape factory applies the active shape color, width, fill, dash, stroke opacity, and overall opacity | `ناقصة` | Shape editing handles and all shape variants remain unverified |
-| Angles and measured labels | Geometry handles, measurement labels, right-angle display | Native rays/arc drawing | `ناقصة` | Native renderer lacks the full editable measurement presentation |
+| Angles and measured labels | Geometry handles, measurement labels, right-angle display | Native rays, degree label, arc for non-right angles, and square marker for right angles | `ناقصة` | Kotlin compilation and React geometry reference tests pass; visual parity, opacity, and angle edge cases need device testing |
 | 3D solids and seven crystal systems | Parametric controls, rotation, labels, stored vertices | Native paths can create some solids/crystal geometry | `ناقصة` | Parameter editing, rotations, and lattice labels not integrated |
 | Shape opacity, fills, dashed/dotted lines, and arrow variants | React controls and complete render model | Native renderer combines saved stroke/fill opacity and line style; creation receives configured styles | `ناقصة` | Arrow variants and live style editing remain unverified |
 | Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap selected text opens a native multiline editor; save updates canonical text/width and journals it; handwriting conversion is absent | `ناقصة` | Double-tap, keyboard, undo, and cross-viewer text rendering need device verification; handwriting conversion remains missing |
@@ -175,6 +175,7 @@ device.
 | Native image crop | Implemented in source; device verification pending | Double-tap image sliders update normalized crop fractions and journal the existing image annotation |
 | Native exam-question editing | Implemented in source; device verification pending | Double-tap editor updates question, all existing choices, correct index, and revealed state without truncating extra choices |
 | Native lasso selection | Implemented in source; device verification pending | Stylus lasso selects by annotation bounds, returns multiple IDs to React, and supports moving selected annotations together |
+| Native angle measurements | Implemented in source; device verification pending | Renders degree labels, a curved measurement arc, and the square marker for right angles using the current canonical angle fields |
 
 ## Batch history
 
@@ -202,3 +203,4 @@ device.
 | Native eraser settings | `a5adf24` | Sync highlighter-only mode, pressure radius, and sweep sensitivity to the native eraser | Typecheck, Kotlin compile, 25 bridge/settings/shape tests, and 8 eraser geometry tests passed; native device gestures remain pending |
 | Native exam-question editing | `c33dcc7` | Add double-tap editing for question text, choices, correct answer, and reveal state | Kotlin compile passed; dialog input, answer selection, and data round-trip require Android device testing |
 | Native lasso selection | `604c230` | Add native multi-selection and group movement, then forward all selected IDs to React actions | Typecheck, Kotlin compile, and 15 focused tests passed; lasso geometry, shared toolbar actions, and group-drag behavior need Android device testing |
+| Native angle measurements | `b4cef90` | Match angle degree labels, non-right arcs, and right-angle markers in Android | Kotlin compile and 14 React geometry/angle tests passed; rendered pixel comparison and angle interactions need Android device testing |
