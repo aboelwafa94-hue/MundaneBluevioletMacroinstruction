@@ -124,7 +124,7 @@ device.
 | 3D solids and seven crystal systems | Parametric controls, rotation, labels, stored vertices | Native paths can create some solids/crystal geometry | `ناقصة` | Parameter editing, rotations, and lattice labels not integrated |
 | Shape opacity, fills, dashed/dotted lines, and arrow variants | React controls and complete render model | Native renderer combines saved stroke/fill opacity and line style; creation receives configured styles | `ناقصة` | Arrow variants and live style editing remain unverified |
 | Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap selected text opens a native multiline editor; save updates canonical text/width and journals it; handwriting conversion is absent | `ناقصة` | Double-tap, keyboard, undo, and cross-viewer text rendering need device verification; handwriting conversion remains missing |
-| Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Inserts a data URL, renders stored images, and resizes unrotated images | `ناقصة` | Crop, rotation, asset lifecycle, and layer placement remain missing |
+| Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Double-tap image crop sliders store canonical crop fractions; rotation grip and unrotated resize are available; stored image rendering remains | `ناقصة` | Crop dialog/rotation behavior and cross-viewer rendering need device validation; asset lifecycle and front/behind placement remain incomplete |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Basic create/select/reveal paths | `ناقصة` | Native interaction and export parity not tested |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
 | Geometry tools and drawing guides | Ruler/protractor overlays and drawing action | Not present | `ناقصة` | No native geometry overlay |
@@ -172,6 +172,7 @@ device.
 | Native image rotation handle | Implemented in source; device verification pending | Selected image exposes a rotated grip; drag updates its canonical `rotation` value and commit journals the same annotation |
 | Native text editing dialog | Implemented in source; device verification pending | Double-tapping selected text opens a multiline Android editor; save or blank-delete uses canonical journal operations |
 | Native geometry resize | Implemented in source; device verification pending | Corner handles scale endpoints, polygon points, angle vertices, and curve anchors/handles without replacing unrelated annotation metadata |
+| Native image crop | Implemented in source; device verification pending | Double-tap image sliders update normalized crop fractions and journal the existing image annotation |
 
 ## Batch history
 
@@ -195,3 +196,4 @@ device.
 | Native image rotation handle | `3f9254e` | Add a rotation grip for selected images and save the canonical angle without changing other annotation fields | Kotlin compile and 11 shape/selection tests passed; image rotation and round-trip visual validation pending on Android |
 | Native text editing | `f0bcdb7` | Add double-tap editing for existing text annotations with canonical width updates and journaled save/delete | Kotlin compile passed; keyboard interaction, undo, and cross-viewer rendering need Android device validation |
 | Native geometry resize | `062c153` | Expand corner resize from basic boxes to the native line, polygon, angle, curve, and solution-cover coordinate models | Kotlin compile passed; per-tool resize and annotation round-trip tests pending on Android |
+| Native image crop | `30096ba` | Add a crop dialog for selected images and store changes in the current fractional crop schema | Kotlin compile passed; crop edges and cross-viewer compatibility require Android device testing |
