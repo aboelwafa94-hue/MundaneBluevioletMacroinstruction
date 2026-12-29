@@ -123,7 +123,7 @@ device.
 | Angles and measured labels | Geometry handles, measurement labels, right-angle display | Native rays/arc drawing | `ناقصة` | Native renderer lacks the full editable measurement presentation |
 | 3D solids and seven crystal systems | Parametric controls, rotation, labels, stored vertices | Native paths can create some solids/crystal geometry | `ناقصة` | Parameter editing, rotations, and lattice labels not integrated |
 | Shape opacity, fills, dashed/dotted lines, and arrow variants | React controls and complete render model | Native renderer combines saved stroke/fill opacity and line style; creation receives configured styles | `ناقصة` | Arrow variants and live style editing remain unverified |
-| Editable text and handwriting conversion | Text editor and review-only offline conversion | Dialog adds text; selection can resize text width; no text edit/conversion flow | `ناقصة` | Text editing handles and conversion UI remain missing |
+| Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap selected text opens a native multiline editor; save updates canonical text/width and journals it; handwriting conversion is absent | `ناقصة` | Double-tap, keyboard, undo, and cross-viewer text rendering need device verification; handwriting conversion remains missing |
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Inserts a data URL, renders stored images, and resizes unrotated images | `ناقصة` | Crop, rotation, asset lifecycle, and layer placement remain missing |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Basic create/select/reveal paths | `ناقصة` | Native interaction and export parity not tested |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
@@ -170,6 +170,7 @@ device.
 | Native partial stroke eraser | Implemented in source; device verification pending | Android area eraser clips pen/highlighter paths into saved runs and diffs one gesture into journal operations |
 | Native stylus pressure | Implemented in source; device verification pending | Auto pressure and per-brush sensitivity reach native input; canonical `widths` are persisted only when actual variation is observed |
 | Native image rotation handle | Implemented in source; device verification pending | Selected image exposes a rotated grip; drag updates its canonical `rotation` value and commit journals the same annotation |
+| Native text editing dialog | Implemented in source; device verification pending | Double-tapping selected text opens a multiline Android editor; save or blank-delete uses canonical journal operations |
 
 ## Batch history
 
@@ -191,3 +192,4 @@ device.
 | Native partial stroke eraser | `265861b` | Clip pen/highlighter strokes along an area eraser gesture and persist resulting runs | Kotlin compile, 8 reference geometry tests, and 9 native bridge/journal tests passed; native gesture behavior pending device testing |
 | Native stylus pressure | `2a5cc9e` | Pass Auto pressure and per-brush sensitivity into native input; preserve variable samples in canonical stroke widths | Kotlin compile, typecheck, and 18 focused bridge/settings/drawing tests passed; hardware pressure validation pending |
 | Native image rotation handle | `3f9254e` | Add a rotation grip for selected images and save the canonical angle without changing other annotation fields | Kotlin compile and 11 shape/selection tests passed; image rotation and round-trip visual validation pending on Android |
+| Native text editing | `f0bcdb7` | Add double-tap editing for existing text annotations with canonical width updates and journaled save/delete | Kotlin compile passed; keyboard interaction, undo, and cross-viewer rendering need Android device validation |
