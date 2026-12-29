@@ -113,6 +113,13 @@ internal class NativePdfReaderView(
   private var activeColor = runCatching { JSONObject(penStyleJson).optString("color", "#176d70") }.getOrDefault("#176d70")
   private var activeWidth = runCatching { JSONObject(penStyleJson).optDouble("width", 2.0).toFloat() }.getOrDefault(2f)
   private var activeOpacity = penStyle.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
+  private var pressureModeEnabled = penStyle.optBoolean("pressureModeEnabled", false)
+  private var pressureSensitivity = penStyle.optInt("pressureSensitivity", 100).coerceIn(0, 200)
+  private var activeStrokePressureEnabled = false
+  private var activeStrokePressureSensitivity = 100
+  private var activeStrokeWidths: JSONArray? = null
+  private var activeStrokePressureMin = Float.POSITIVE_INFINITY
+  private var activeStrokePressureMax = Float.NEGATIVE_INFINITY
   private var activeShapeStart: PagePoint? = null
   private var activeShapeCurrent: PagePoint? = null
   private var activeShapePageIndex = -1
@@ -408,6 +415,12 @@ internal class NativePdfReaderView(
 
   fun setEraserMode(mode: String) {
     eraserMode = mode.takeIf { it in setOf("stroke", "area", "object") } ?: "stroke"
+  }
+
+  fun setPressureStyle(enabled: Boolean, sensitivity: Int) {
+    if (sensitivity !in 0..200) return
+    pressureModeEnabled = enabled
+    pressureSensitivity = sensitivity
   }
 
   fun setActiveShapeStyle(styleJson: String) {
@@ -764,9 +777,16 @@ internal class NativePdfReaderView(
               appendStrokePoint(
                 event.getHistoricalX(pointerIndex, historyIndex),
                 event.getHistoricalY(pointerIndex, historyIndex),
+                event.getHistoricalPressure(pointerIndex, historyIndex),
+                isStylusPointer(event, pointerIndex),
               )
             }
-            appendStrokePoint(event.getX(pointerIndex), event.getY(pointerIndex))
+            appendStrokePoint(
+              event.getX(pointerIndex),
+              event.getY(pointerIndex),
+              event.getPressure(pointerIndex),
+              isStylusPointer(event, pointerIndex),
+            )
             invalidate()
           }
         } else if (activeShapeStart != null) {
@@ -803,7 +823,12 @@ internal class NativePdfReaderView(
           return true
         }
         if (activeStroke != null && event.getPointerId(event.actionIndex) == activeStrokePointerId) {
-          appendStrokePoint(event.getX(event.actionIndex), event.getY(event.actionIndex))
+          appendStrokePoint(
+            event.getX(event.actionIndex),
+            event.getY(event.actionIndex),
+            event.getPressure(event.actionIndex),
+            isStylusPointer(event, event.actionIndex),
+          )
           commitStroke()
           return true
         }
@@ -836,7 +861,12 @@ internal class NativePdfReaderView(
         velocityTracker?.addMovement(event)
         if (activeStroke != null) {
           val pointerIndex = event.findPointerIndex(activeStrokePointerId).takeIf { it >= 0 } ?: event.actionIndex
-          appendStrokePoint(event.getX(pointerIndex), event.getY(pointerIndex))
+          appendStrokePoint(
+            event.getX(pointerIndex),
+            event.getY(pointerIndex),
+            event.getPressure(pointerIndex),
+            isStylusPointer(event, pointerIndex),
+          )
           commitStroke()
         } else if (activeShapeStart != null || movingAnnotationId != null || activeGestureTool == "eraser"
           || activeGestureTool == "text" || activeGestureTool == "exam-question"
@@ -1540,14 +1570,25 @@ internal class NativePdfReaderView(
     stroke.put("points", points)
     activeStroke = stroke
     activeStrokePoints = points
+    activeStrokePressureEnabled = pressureModeEnabled && isStylusPointer(event, pointerIndex)
+    activeStrokePressureSensitivity = pressureSensitivity
+    activeStrokeWidths = if (activeStrokePressureEnabled) JSONArray() else null
+    activeStrokePressureMin = Float.POSITIVE_INFINITY
+    activeStrokePressureMax = Float.NEGATIVE_INFINITY
     activeStrokePageIndex = pageIndex
     activeStrokePointerId = event.getPointerId(pointerIndex)
-    appendStrokePoint(event.getX(pointerIndex), event.getY(pointerIndex))
+    appendStrokePoint(
+      event.getX(pointerIndex),
+      event.getY(pointerIndex),
+      event.getPressure(pointerIndex),
+      isStylusPointer(event, pointerIndex),
+    )
     invalidate()
   }
 
-  private fun appendStrokePoint(viewX: Float, viewY: Float) {
+  private fun appendStrokePoint(viewX: Float, viewY: Float, pressure: Float = 1f, stylusInput: Boolean = false) {
     val points = activeStrokePoints ?: return
+    val stroke = activeStroke ?: return
     val pageIndex = activeStrokePageIndex
     if (pageIndex !in pageSizes.indices) return
     val size = pageSizes[pageIndex]
@@ -1563,6 +1604,17 @@ internal class NativePdfReaderView(
       if (abs(pdfX - lastX) + abs(pdfY - lastY) < MIN_STROKE_POINT_DISTANCE) return
     }
     points.put(pdfX.toDouble()).put(pdfY.toDouble())
+    activeStrokeWidths?.let { widths ->
+      val factor = if (activeStrokePressureEnabled && stylusInput && pressure.isFinite() && pressure > 0f) {
+        pressureWidthFactor(pressure, activeStrokePressureSensitivity)
+      } else 1f
+      widths.put(factor.toDouble())
+      activeStrokePressureMin = min(activeStrokePressureMin, factor)
+      activeStrokePressureMax = max(activeStrokePressureMax, factor)
+      if (activeStrokePressureMax - activeStrokePressureMin >= MIN_VARIABLE_PRESSURE_DELTA) {
+        stroke.put("widths", widths)
+      }
+    }
   }
 
   private fun commitStroke() {
@@ -1570,11 +1622,23 @@ internal class NativePdfReaderView(
     val points = activeStrokePoints
     val pageIndex = activeStrokePageIndex
     if (stroke != null && points != null && points.length() >= 2 && pageIndex in pageSizes.indices) {
+      if (activeStrokeWidths != null &&
+        activeStrokePressureMax - activeStrokePressureMin >= MIN_VARIABLE_PRESSURE_DELTA
+      ) {
+        stroke.put("widths", activeStrokeWidths)
+      } else {
+        stroke.remove("widths")
+      }
       annotationsByPage.getOrPut(pageIndex) { mutableListOf() }.add(stroke)
       emitUpsert(pageIndex, stroke)
     }
     activeStroke = null
     activeStrokePoints = null
+    activeStrokePressureEnabled = false
+    activeStrokePressureSensitivity = pressureSensitivity
+    activeStrokeWidths = null
+    activeStrokePressureMin = Float.POSITIVE_INFINITY
+    activeStrokePressureMax = Float.NEGATIVE_INFINITY
     activeStrokePageIndex = -1
     activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
     invalidate()
@@ -1583,9 +1647,22 @@ internal class NativePdfReaderView(
   private fun cancelStroke() {
     activeStroke = null
     activeStrokePoints = null
+    activeStrokePressureEnabled = false
+    activeStrokePressureSensitivity = pressureSensitivity
+    activeStrokeWidths = null
+    activeStrokePressureMin = Float.POSITIVE_INFINITY
+    activeStrokePressureMax = Float.NEGATIVE_INFINITY
     activeStrokePageIndex = -1
     activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
     invalidate()
+  }
+
+  private fun pressureWidthFactor(pressure: Float, sensitivity: Int): Float {
+    if (!pressure.isFinite()) return 1f
+    val actualFactor = 0.35f + pressure.coerceIn(0f, 1f) * 1.1f
+    val blend = (sensitivity / 100f).coerceIn(0f, 2f)
+    return (1f + (actualFactor - 1f) * blend).coerceIn(0.1f, 2f)
+      .let { (it * 100f).roundToInt() / 100f }
   }
 
   private val flingFrame = object : Runnable {
@@ -2044,6 +2121,7 @@ internal class NativePdfReaderView(
     private const val SCALE_END_SETTLE_MS = 80L
     private const val VIEWPORT_STATE_SETTLE_MS = 140L
     private const val MIN_STROKE_POINT_DISTANCE = 0.15f
+    private const val MIN_VARIABLE_PRESSURE_DELTA = 0.02f
     private const val MAX_DOCUMENT_PAGES = 100_000
     private val ALLOWED_ANNOTATION_TYPES = setOf(
       "pen", "highlight", "line", "arrow", "rect", "ellipse", "triangle", "polyline",

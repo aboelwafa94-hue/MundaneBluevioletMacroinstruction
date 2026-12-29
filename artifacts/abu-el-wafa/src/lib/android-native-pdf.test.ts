@@ -121,6 +121,8 @@ test('streams annotation snapshots separately in bounded UTF-8 chunks', async ()
     width: 3.5,
     opacity: 1,
     brush: 'fountain' as const,
+    pressureModeEnabled: true,
+    pressureSensitivity: 150,
     fitMode: 'page' as const,
     fitPageNumber: 4,
     anchorPage: 3,

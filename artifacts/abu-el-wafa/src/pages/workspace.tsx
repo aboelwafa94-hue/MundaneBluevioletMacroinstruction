@@ -11869,8 +11869,12 @@ function Workspace({
     opacity: prefs.tool === 'highlight'
       ? drawingToolSettings.profiles.highlight.opacity
       : drawingToolSettings.profiles[prefs.brush].opacity,
+    pressureModeEnabled: penSettings.pressureMode === 'auto',
+    pressureSensitivity: prefs.tool === 'highlight'
+      ? drawingToolSettings.profiles.highlight.pressureSensitivity
+      : drawingToolSettings.profiles[prefs.brush].pressureSensitivity,
     brush: prefs.brush,
-  }), [drawingToolSettings, prefs.brush, prefs.tool]);
+  }), [drawingToolSettings, penSettings.pressureMode, prefs.brush, prefs.tool]);
   const activeNativeShapeStyle = useMemo(() => {
     if (!SHAPE_TOOLS.includes(prefs.tool)) return null;
     const style = shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool);
@@ -11915,6 +11919,8 @@ function Workspace({
           width: activeNativePenStyle.width,
           opacity: activeNativePenStyle.opacity,
           brush: activeNativePenStyle.brush,
+          pressureModeEnabled: activeNativePenStyle.pressureModeEnabled,
+          pressureSensitivity: activeNativePenStyle.pressureSensitivity,
           brushPresetId: activeBrushPresetId,
           shapeStyle: activeNativeShapeStyle,
           fitMode: fit === 'width' ? 'width' : fit ? 'page' : 'custom',
@@ -11980,6 +11986,8 @@ function Workspace({
           brush: activeNativePenStyle.brush,
           eraserMode: prefs.eraserMode,
           opacity: activeNativePenStyle.opacity,
+          pressureModeEnabled: activeNativePenStyle.pressureModeEnabled,
+          pressureSensitivity: activeNativePenStyle.pressureSensitivity,
           shapeStyle: activeNativeShapeStyle,
           zoomEnabled: !zoomLocked,
         });
