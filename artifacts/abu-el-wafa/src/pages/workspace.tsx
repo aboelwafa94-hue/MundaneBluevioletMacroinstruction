@@ -12060,7 +12060,11 @@ function Workspace({
 
   useLayoutEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
-    const active = androidNativePdfPreference === 'native' && meta?.kind === 'pdf' && layer === 'page';
+    const geometryToolNeedsWebRenderer = Boolean(geometryTools?.tool && geometryTools.visible);
+    const active = androidNativePdfPreference === 'native'
+      && meta?.kind === 'pdf'
+      && layer === 'page'
+      && !geometryToolNeedsWebRenderer;
     const updateViewport = () => {
       const element = containerRef.current;
       if (!element) return;
@@ -12120,6 +12124,7 @@ function Workspace({
     };
   }, [
     activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfPreference, box.h, box.w,
+    geometryTools?.tool, geometryTools?.visible,
     highlightBehindInk,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
     nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.eraserSensitivity,

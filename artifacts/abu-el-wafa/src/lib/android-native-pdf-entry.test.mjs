@@ -27,3 +27,10 @@ test('Android back-to-library control flushes pane state and the native annotati
   assert.match(workspaceSource, /const backToLibrary = \(\) => \{[\s\S]*?await readerExitFlushRef\.current\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\);[\s\S]*?leaveWorkspace\(\)/);
   assert.match(workspaceSource, /const back = async \(\) => \{[\s\S]*?await flush\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\)/);
 });
+
+test('Android geometry guides reveal the existing React page renderer for accurate guide input', () => {
+  assert.match(workspaceSource, /if \(!nativeViewportId \|\| !isAndroidTauriRuntime\(\)\) return;[\s\S]*?const geometryToolNeedsWebRenderer = Boolean\(geometryTools\?\.tool && geometryTools\.visible\);/);
+  assert.match(workspaceSource, /&& !geometryToolNeedsWebRenderer;/);
+  assert.match(workspaceSource, /geometryTools\?\.tool, geometryTools\?\.visible/);
+  assert.match(workspaceSource, /<GeometryToolOverlay[\s\S]*?onCommit=\{p\.onGeometryCommit\}/);
+});
