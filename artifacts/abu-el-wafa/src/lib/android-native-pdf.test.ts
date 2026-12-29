@@ -8,8 +8,10 @@ import {
 function fakeBridge(acceptChunks = true) {
   let nextId = 0;
   const chunks: string[] = [];
+  const annotationChunks: string[] = [];
   const cancelled: string[] = [];
   const calls: Array<{ fileName: string; pageNumber: number; byteCount: number; docId: string; penStyleJson: string }> = [];
+  let annotationSnapshotStarted = false;
   const bridge: AndroidNativePdfBridge = {
     beginTransfer(fileName, pageNumber, byteCount, docId, penStyleJson) {
       calls.push({ fileName, pageNumber, byteCount, docId, penStyleJson });
@@ -21,8 +23,12 @@ function fakeBridge(acceptChunks = true) {
       chunks.push(value);
       return acceptChunks;
     },
-    beginAnnotationSnapshot() { return true; },
-    appendAnnotationSnapshotChunk() { return acceptChunks; },
+    beginAnnotationSnapshot() { annotationSnapshotStarted = true; return true; },
+    appendAnnotationSnapshotChunk(id, value) {
+      assert.equal(id, 'transfer-1');
+      annotationChunks.push(value);
+      return acceptChunks;
+    },
     finishAnnotationSnapshot() { return true; },
     finishTransfer(id) {
       assert.equal(id, 'transfer-1');
@@ -34,7 +40,7 @@ function fakeBridge(acceptChunks = true) {
     getPendingAnnotationJournal() { return '[]'; },
     acknowledgeAnnotationJournal() { return true; },
   };
-  return { bridge, chunks, cancelled, calls };
+  return { bridge, chunks, annotationChunks, cancelled, calls, get annotationSnapshotStarted() { return annotationSnapshotStarted; } };
 }
 
 test('streams PDF in bounded chunks and preserves every source byte', async () => {
@@ -78,4 +84,39 @@ test('cancels the native temporary transfer when a chunk is rejected', async () 
     /توقف نقل PDF/,
   );
   assert.deepEqual(state.cancelled, ['transfer-1']);
+});
+
+test('streams annotation snapshots separately in bounded UTF-8 chunks', async () => {
+  const state = fakeBridge();
+  const legacyObject = {
+    id: 'old-shape',
+    type: 'text',
+    text: 'درس عربي',
+    editorData: { preserve: true },
+  };
+  const penStyle = { color: '#123456', width: 3.5, opacity: 1, brush: 'fountain' as const };
+
+  await streamAndroidNativePdf({
+    blob: new Blob([new Uint8Array([37, 80, 68, 70, 45, 49])], { type: 'application/pdf' }),
+    fileName: 'biology.pdf',
+    pageNumber: 4,
+    docId: 'doc-native',
+    penStyle,
+    annotationPages: (async function* () {
+      yield { pageNumber: 2, objects: [legacyObject as never] };
+    })(),
+  }, state.bridge);
+
+  assert.equal(state.annotationSnapshotStarted, true);
+  const jsonLines = state.annotationChunks
+    .map((chunk) => Uint8Array.from(atob(chunk), (character) => character.charCodeAt(0)))
+    .reduce((all, chunk) => {
+      const merged = new Uint8Array(all.length + chunk.length);
+      merged.set(all);
+      merged.set(chunk, all.length);
+      return merged;
+    }, new Uint8Array());
+  assert.equal(new TextDecoder().decode(jsonLines), `${JSON.stringify({ page: 2, objects: [legacyObject] })}\n`);
+  assert.equal(state.calls[0]?.docId, 'doc-native');
+  assert.equal(state.calls[0]?.penStyleJson, JSON.stringify(penStyle));
 });

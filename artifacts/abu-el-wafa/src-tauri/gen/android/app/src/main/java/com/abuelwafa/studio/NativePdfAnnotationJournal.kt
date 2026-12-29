@@ -15,6 +15,10 @@ internal object NativePdfAnnotationJournal {
   fun append(context: Context, docId: String, pageNumber: Int, annotation: JSONObject) {
     require(docId.isNotBlank()) { "Document ID is missing." }
     require(pageNumber > 0) { "Page number is invalid." }
+    require(annotation.optString("id").isNotBlank()) { "Annotation ID is missing." }
+    require(annotation.optString("type") == "pen" || annotation.optString("type") == "highlight") {
+      "Only pen strokes can be returned from the native reader."
+    }
     val line = JSONObject()
       .put("id", annotation.optString("id"))
       .put("docId", docId)

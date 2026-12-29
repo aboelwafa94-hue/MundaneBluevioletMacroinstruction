@@ -1,0 +1,109 @@
+import 'fake-indexeddb/auto';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { AndroidNativePdfBridge } from './android-native-pdf';
+
+test('native journal stays pending until IndexedDB merge succeeds and retries without duplicates', async () => {
+  const db = await import('./db');
+  const { syncAndroidNativePdfAnnotationJournal } = await import('./android-native-pdf');
+  const docId = 'native-journal-recovery';
+  await db.createDoc({
+    id: docId,
+    kind: 'pdf',
+    title: 'Journal recovery test',
+    createdAt: 1,
+    updatedAt: 1,
+    openedAt: 1,
+    favorite: false,
+    folderId: null,
+    pageCount: 1,
+    size: 8,
+    thumbnail: null,
+    lastPage: 1,
+  }, new Blob(['untouched']));
+
+  const existing = {
+    id: 'existing-text',
+    type: 'text',
+    color: '#000000',
+    size: 16,
+    x: 1,
+    y: 2,
+    text: 'Existing',
+    width: 90,
+    unknownAnnotationMetadata: { keep: true },
+  };
+  await db.saveAnnotationBatch(docId, [[db.annKey(docId, 'page', 1), [existing as never]]]);
+  const nativeStroke = {
+    id: 'journaled-stroke',
+    type: 'pen',
+    color: '#176d70',
+    width: 2.5,
+    points: [5, 6, 7, 8],
+    brush: 'pen',
+    unknownStrokeData: { version: 2 },
+  };
+  const pending = [{ id: nativeStroke.id, docId, page: 1, object: nativeStroke }];
+  let acknowledgeCalls = 0;
+  const dispatched: Array<{ docId?: string; key?: string; objects?: unknown[] }> = [];
+  const fakeBridge = {
+    beginTransfer() { return ''; },
+    appendTransferChunk() { return false; },
+    beginAnnotationSnapshot() { return false; },
+    appendAnnotationSnapshotChunk() { return false; },
+    finishAnnotationSnapshot() { return false; },
+    finishTransfer() { return ''; },
+    cancelTransfer() {},
+    getPendingAnnotationJournal() { return JSON.stringify(pending); },
+    acknowledgeAnnotationJournal(idsJson: string) {
+      acknowledgeCalls++;
+      assert.deepEqual(JSON.parse(idsJson), [nativeStroke.id]);
+      return acknowledgeCalls > 1;
+    },
+  } satisfies AndroidNativePdfBridge;
+
+  const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const target = new EventTarget() as EventTarget & { AewNativePdfReader?: AndroidNativePdfBridge };
+  target.AewNativePdfReader = fakeBridge;
+  Object.defineProperty(target, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+  Object.defineProperty(target, 'dispatchEvent', {
+    configurable: true,
+    value: (event: Event) => {
+      const detail = (event as CustomEvent<{ docId?: string; key?: string; objects?: unknown[] }>).detail;
+      dispatched.push(detail);
+      return true;
+    },
+  });
+  Object.defineProperty(globalThis, 'window', { value: target, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'Android' },
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    await assert.rejects(syncAndroidNativePdfAnnotationJournal(), /تعذر تأكيد سجلها المحلي/);
+    assert.deepEqual(
+      await db.getAnnotations(db.annKey(docId, 'page', 1)),
+      [existing, nativeStroke],
+      'IndexedDB saves the delta while retaining older objects',
+    );
+    assert.equal(acknowledgeCalls, 1, 'the native journal was not acknowledged after a failed confirmation');
+
+    assert.equal(await syncAndroidNativePdfAnnotationJournal(), 1);
+    assert.equal(acknowledgeCalls, 2);
+    assert.deepEqual(
+      await db.getAnnotations(db.annKey(docId, 'page', 1)),
+      [existing, nativeStroke],
+      'retry does not add a duplicate stroke',
+    );
+    assert.equal(dispatched.length, 2, 'both successful IndexedDB merges update the open standard reader');
+    assert.equal(await (await db.getBlob(docId))?.text(), 'untouched');
+  } finally {
+    if (originalWindowDescriptor) Object.defineProperty(globalThis, 'window', originalWindowDescriptor);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (originalNavigatorDescriptor) Object.defineProperty(globalThis, 'navigator', originalNavigatorDescriptor);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});

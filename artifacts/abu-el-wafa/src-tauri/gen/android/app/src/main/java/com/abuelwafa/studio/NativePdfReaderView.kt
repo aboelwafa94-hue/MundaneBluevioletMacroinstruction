@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.os.Handler
@@ -66,6 +65,10 @@ internal class NativePdfReaderView(
   private val prefixPageHeights = mutableListOf<Float>()
   private val annotationsByPage = initialAnnotations.mapValues { it.value.toMutableList() }.toMutableMap()
   private val penStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
+  private val annotationBitmapCache = LinkedHashMap<String, Bitmap>(4, 0.75f, true)
+  private val annotationBitmapRequests = mutableSetOf<String>()
+  private var annotationBitmapBytes = 0L
+  private val annotationRenderer = NativePdfAnnotationRenderer(::annotationBitmapFor)
   private var activeStroke: JSONObject? = null
   private var activeStrokePoints: JSONArray? = null
   private var activeStrokePageIndex = -1
@@ -101,12 +104,6 @@ internal class NativePdfReaderView(
   private val fling = OverScroller(context)
   private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-  private val annotationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    style = Paint.Style.STROKE
-    strokeCap = Paint.Cap.ROUND
-    strokeJoin = Paint.Join.ROUND
-  }
-  private val annotationFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
   private val placeholderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(100, 112, 130)
     textAlign = Paint.Align.CENTER
@@ -223,69 +220,36 @@ internal class NativePdfReaderView(
     canvas.save()
     canvas.translate(destination.left, destination.top)
     canvas.scale(scale, scale)
-    for (annotation in objects) drawStoredAnnotation(canvas, annotation)
-    if (activeStrokePageIndex == pageIndex) activeStroke?.let { drawStoredAnnotation(canvas, it) }
+    val visibleObjects = if (activeStrokePageIndex == pageIndex) objects + listOfNotNull(activeStroke) else objects
+    annotationRenderer.draw(canvas, visibleObjects)
     canvas.restore()
   }
 
-  private fun drawStoredAnnotation(canvas: Canvas, annotation: JSONObject) {
-    if (annotation.optBoolean("hidden", false)) return
-    val type = annotation.optString("type")
-    if (type != "pen" && type != "highlight") return
-    val points = annotation.optJSONArray("points") ?: return
-    if (points.length() < 2) return
-    val baseWidth = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
-    val opacity = annotation.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
-    val color = runCatching { Color.parseColor(annotation.optString("color", "#176d70")) }
-      .getOrDefault(Color.rgb(23, 109, 112))
-    val breaksArray = annotation.optJSONArray("breaks")
-    val breaks = buildSet {
-      if (breaksArray != null) {
-        for (index in 0 until breaksArray.length()) add(breaksArray.optInt(index, -1))
-      }
+  private fun annotationBitmapFor(src: String): Bitmap? {
+    annotationBitmapCache[src]?.let { return it }
+    if (!released && annotationBitmapRequests.add(src)) {
+      runCatching {
+        renderWorker.execute {
+          val bitmap = decodeNativePdfAnnotationImage(src)
+          mainHandler.post {
+            annotationBitmapRequests.remove(src)
+            if (released || bitmap == null) return@post
+            val bytes = bitmap.allocationByteCount.toLong()
+            if (bytes <= MAX_ANNOTATION_BITMAP_CACHE_BYTES) {
+              annotationBitmapCache[src] = bitmap
+              annotationBitmapBytes += bytes
+              while (annotationBitmapBytes > MAX_ANNOTATION_BITMAP_CACHE_BYTES && annotationBitmapCache.isNotEmpty()) {
+                val oldest = annotationBitmapCache.entries.iterator().next()
+                annotationBitmapBytes -= oldest.value.allocationByteCount.toLong()
+                annotationBitmapCache.remove(oldest.key)
+              }
+            }
+            invalidate()
+          }
+        }
+      }.onFailure { annotationBitmapRequests.remove(src) }
     }
-    val widths = annotation.optJSONArray("widths")
-    val path = Path()
-    var previousX = Float.NaN
-    var previousY = Float.NaN
-    var pointIndex = 0
-    while (pointIndex * 2 + 1 < points.length()) {
-      val x = points.optDouble(pointIndex * 2, Double.NaN).toFloat()
-      val y = points.optDouble(pointIndex * 2 + 1, Double.NaN).toFloat()
-      if (!x.isFinite() || !y.isFinite()) {
-        pointIndex++
-        continue
-      }
-      if (pointIndex == 0 || pointIndex in breaks) path.moveTo(x, y) else path.lineTo(x, y)
-      previousX = x
-      previousY = y
-      pointIndex++
-    }
-    if (previousX.isNaN() || previousY.isNaN()) return
-    annotationPaint.color = color
-    annotationPaint.alpha = (opacity * 255f).roundToInt().coerceIn(0, 255)
-    annotationPaint.strokeWidth = baseWidth
-    if (widths == null) {
-      if (points.length() == 2) {
-        annotationFillPaint.color = color
-        annotationFillPaint.alpha = annotationPaint.alpha
-        canvas.drawCircle(previousX, previousY, baseWidth / 2f, annotationFillPaint)
-      } else {
-        canvas.drawPath(path, annotationPaint)
-      }
-      return
-    }
-    for (index in 0 until points.length() / 2 - 1) {
-      if (index + 1 in breaks) continue
-      val x1 = points.optDouble(index * 2, Double.NaN).toFloat()
-      val y1 = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
-      val x2 = points.optDouble((index + 1) * 2, Double.NaN).toFloat()
-      val y2 = points.optDouble((index + 1) * 2 + 1, Double.NaN).toFloat()
-      if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) continue
-      val factor = widths.optDouble(index, 1.0).toFloat().coerceIn(0.1f, 4f)
-      annotationPaint.strokeWidth = baseWidth * factor
-      canvas.drawLine(x1, y1, x2, y2, annotationPaint)
-    }
+    return null
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -304,7 +268,9 @@ internal class NativePdfReaderView(
       }
       MotionEvent.ACTION_POINTER_DOWN -> {
         velocityTracker?.addMovement(event)
-        if (activeStroke == null && isStylusPointer(event, event.actionIndex)) {
+        if (activeStroke == null && !scaleDetector.isInProgress && !scaling
+          && isStylusPointer(event, event.actionIndex)
+        ) {
           beginStroke(event, event.actionIndex)
         }
         return true
@@ -404,10 +370,13 @@ internal class NativePdfReaderView(
     val color = penStyle.optString("color", "#176d70")
     val width = penStyle.optDouble("width", 2.0).toFloat().coerceIn(0.1f, 64f)
     val opacity = penStyle.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
-    val brush = penStyle.optString("brush", "pen").takeIf { it in setOf("pen", "pencil", "highlight") } ?: "pen"
+    val brush = penStyle.optString("brush", "pen")
+      .takeIf { it in setOf("pen", "pencil", "pencil-2b", "marker", "fountain", "felt-tip", "brush") }
+      ?: "pen"
+    val tool = penStyle.optString("tool", "pen")
     val stroke = JSONObject()
       .put("id", UUID.randomUUID().toString())
-      .put("type", if (brush == "highlight") "highlight" else "pen")
+      .put("type", if (tool == "highlight") "highlight" else "pen")
       .put("color", color)
       .put("width", width)
       .put("opacity", opacity)
@@ -864,6 +833,8 @@ internal class NativePdfReaderView(
     }
     // Leave cached bitmaps to GC; Android's render thread may still reference the last submitted frame.
     cache.clear()
+    annotationBitmapCache.clear()
+    annotationBitmapRequests.clear()
     failedRenderScales.clear()
     visiblePages.clear()
     bitmapBytes = 0L
@@ -888,6 +859,7 @@ internal class NativePdfReaderView(
     private const val PAGE_HORIZONTAL_INSET_DP = 24
     private const val MAX_CACHED_PAGES = 6
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
+    private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
     private const val MAX_BITMAP_PIXELS = 12_000_000
     private const val MAX_BITMAP_SIDE = 8192
     private const val CACHE_QUALITY_RATIO = 0.88f

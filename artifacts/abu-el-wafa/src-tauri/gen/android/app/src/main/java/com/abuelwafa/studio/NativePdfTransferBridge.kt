@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.util.Base64
 import android.webkit.JavascriptInterface
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
@@ -26,7 +27,9 @@ class NativePdfTransferBridge(private val activity: Activity) {
   @Synchronized
   fun beginTransfer(fileName: String, pageNumber: Int, byteCount: Long, docId: String, penStyleJson: String): String {
     if (pageNumber < 1) return "ERROR:رقم الصفحة غير صالح."
+    if (docId.isBlank()) return "ERROR:معرّف الملف غير متاح لحفظ التعليقات."
     if (byteCount !in 1..MAX_PDF_BYTES) return "ERROR:حجم الملف خارج حد تجربة العارض الأصلي."
+    if (runCatching { JSONObject(penStyleJson) }.isFailure) return "ERROR:إعداد القلم غير صالح."
     val directory = File(activity.cacheDir, NATIVE_PDF_CACHE_DIR)
     if (!directory.exists() && !directory.mkdirs()) return "ERROR:تعذر تجهيز مساحة العارض الأصلي."
     if (directory.usableSpace < byteCount + MIN_FREE_BYTES) {

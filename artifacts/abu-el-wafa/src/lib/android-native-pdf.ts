@@ -1,10 +1,13 @@
 import { isAndroidTauriRuntime } from '@/lib/pdf-runtime-diagnostics';
-import { annKey, getAnnotations, listAnnotationPageNumbers, mergeAnnotationBatch } from '@/lib/db';
+import { annKey, getAnnotations, getBlob, listAnnotationPageNumbers, mergeAnnotationBatch } from '@/lib/db';
 import type { AnnObj, Brush } from '@/lib/annotations';
+import { localImageBlobAsDataUrl } from '@/lib/local-image-assets';
 
 const TRANSFER_CHUNK_BYTES = 256 * 1024;
+const MAX_ANNOTATION_OBJECT_JSON_BYTES = 8 * 1024 * 1024;
 
 export type NativePdfPenStyle = {
+  tool?: 'pen' | 'pencil' | 'highlight';
   color: string;
   width: number;
   opacity: number;
@@ -68,7 +71,7 @@ export async function openAndroidNativePdfPreview(input: {
 }): Promise<void> {
   const bridge = androidNativePdfBridge();
   if (!bridge) throw new Error('العارض الأصلي التجريبي غير متاح في هذا الإصدار.');
-  installAnnotationJournalSync();
+  installAndroidNativePdfAnnotationJournalSync();
   return streamAndroidNativePdf({
     ...input,
     annotationPages: readPdfAnnotationPages(input.docId),
@@ -89,7 +92,14 @@ async function* readPdfAnnotationPages(docId: string): AsyncGenerator<Annotation
   const pageNumbers = await listAnnotationPageNumbers(docId, 'page');
   for (const pageNumber of pageNumbers) {
     const objects = await getAnnotations(annKey(docId, 'page', pageNumber));
-    if (objects.length) yield { pageNumber, objects };
+    if (!objects.length) continue;
+    const displayObjects = await Promise.all(objects.map(async (object): Promise<AnnObj> => {
+      if (object.type !== 'image' || !object.assetId || object.src) return object;
+      const imageBlob = await getBlob(object.assetId);
+      if (!imageBlob) throw new Error('إحدى الصور المحفوظة غير موجودة في التخزين المحلي.');
+      return { ...object, src: await localImageBlobAsDataUrl(imageBlob) };
+    }));
+    yield { pageNumber, objects: displayObjects };
   }
 }
 
@@ -133,11 +143,7 @@ export async function streamAndroidNativePdf(
         throw new Error('تعذر تجهيز نقل التعليقات إلى العارض الأصلي.');
       }
       for await (const page of input.annotationPages) {
-        await appendUtf8TextInChunks(
-          `${JSON.stringify({ page: page.pageNumber, objects: page.objects })}\n`,
-          transferId,
-          bridge.appendAnnotationSnapshotChunk.bind(bridge),
-        );
+        await appendAnnotationPageSnapshot(page, transferId, bridge.appendAnnotationSnapshotChunk.bind(bridge));
       }
       if (!bridge.finishAnnotationSnapshot(transferId)) {
         throw new Error('لم يكتمل نقل التعليقات إلى العارض الأصلي.');
@@ -166,6 +172,23 @@ async function appendUtf8TextInChunks(
     }
     if ((offset / TRANSFER_CHUNK_BYTES) % 4 === 3) await yieldToWebView();
   }
+}
+
+async function appendAnnotationPageSnapshot(
+  page: AnnotationPageSnapshot,
+  transferId: string,
+  append: (transferId: string, base64Chunk: string) => boolean,
+): Promise<void> {
+  await appendUtf8TextInChunks(`{"page":${page.pageNumber},"objects":[`, transferId, append);
+  for (let index = 0; index < page.objects.length; index++) {
+    if (index > 0) await appendUtf8TextInChunks(',', transferId, append);
+    const serializedObject = JSON.stringify(page.objects[index]);
+    if (new TextEncoder().encode(serializedObject).byteLength > MAX_ANNOTATION_OBJECT_JSON_BYTES) {
+      throw new Error('أحد التعليقات كبير جدًا لنقله إلى العارض الأصلي بأمان.');
+    }
+    await appendUtf8TextInChunks(serializedObject, transferId, append);
+  }
+  await appendUtf8TextInChunks(']}\n', transferId, append);
 }
 
 type NativeAnnotationJournalEntry = {
@@ -225,14 +248,18 @@ export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
 function isNativeAnnotationJournalEntry(value: unknown): value is NativeAnnotationJournalEntry {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Partial<NativeAnnotationJournalEntry>;
+  const stroke = entry.object as (AnnObj & { points?: unknown }) | undefined;
   return typeof entry.id === 'string' && entry.id.length > 0
     && typeof entry.docId === 'string' && entry.docId.length > 0
     && Number.isInteger(entry.page) && (entry.page ?? 0) > 0
-    && !!entry.object && typeof entry.object === 'object'
-    && (entry.object as AnnObj).id === entry.id;
+    && !!stroke && typeof stroke === 'object'
+    && stroke.id === entry.id
+    && (stroke.type === 'pen' || stroke.type === 'highlight')
+    && Array.isArray(stroke.points) && stroke.points.length >= 2 && stroke.points.length % 2 === 0
+    && stroke.points.every((point) => typeof point === 'number' && Number.isFinite(point));
 }
 
-function installAnnotationJournalSync(): void {
+export function installAndroidNativePdfAnnotationJournalSync(): void {
   if (annotationJournalListenersInstalled || typeof window === 'undefined' || !isAndroidTauriRuntime()) return;
   annotationJournalListenersInstalled = true;
   const sync = () => {

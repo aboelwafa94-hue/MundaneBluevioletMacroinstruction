@@ -80,7 +80,10 @@ import {
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
-import { openAndroidNativePdfPreview } from '@/lib/android-native-pdf';
+import {
+  installAndroidNativePdfAnnotationJournalSync,
+  openAndroidNativePdfPreview,
+} from '@/lib/android-native-pdf';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
 import {
   canStartPptxSwipe,
@@ -742,6 +745,9 @@ export default function WorkspaceRoute() {
   const softFullscreen = useSyncExternalStore(subscribeSoftFullscreen, getSoftFullscreen, getSoftFullscreen);
   const isFullscreen = domFullscreen || softFullscreen;
   const [fullscreenFloatingId, setFullscreenFloatingId] = useState<string | null>(null);
+  useEffect(() => {
+    installAndroidNativePdfAnnotationJournalSync();
+  }, []);
   useEffect(() => {
     const onFullscreenChange = () => {
       const on = !!document.fullscreenElement;
@@ -12101,6 +12107,7 @@ function Workspace({
                                   pageNumber: page,
                                   docId,
                                   penStyle: {
+                                    tool: prefs.tool === 'highlight' ? 'highlight' : prefs.tool === 'pencil' ? 'pencil' : 'pen',
                                     color: prefs.tool === 'highlight'
                                       ? drawingToolSettings.profiles.highlight.color
                                       : drawingToolSettings.profiles[prefs.brush].color,

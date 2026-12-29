@@ -1,0 +1,375 @@
+package com.abuelwafa.studio
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.DashPathEffect
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/** Read-only renderer for persisted annotation objects, preserving the canonical JSON objects. */
+internal class NativePdfAnnotationRenderer(
+  private val imageFor: (String) -> Bitmap?,
+) {
+  private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+  }
+  private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.DEFAULT }
+
+  fun draw(canvas: Canvas, objects: List<JSONObject>) {
+    objects.forEach { annotation ->
+      if (annotation.optBoolean("hidden", false)) return@forEach
+      when (annotation.optString("type")) {
+        "pen", "highlight" -> drawStroke(canvas, annotation)
+        "line", "arrow", "rect", "ellipse" -> drawShape(canvas, annotation)
+        "triangle", "polyline", "solution-cover" -> drawPolygon(canvas, annotation)
+        "angle" -> drawAngle(canvas, annotation)
+        "curve" -> drawCurve(canvas, annotation)
+        "text" -> drawText(canvas, annotation)
+        "image" -> drawImage(canvas, annotation)
+        "exam-question" -> drawExamQuestion(canvas, annotation)
+      }
+    }
+  }
+
+  private fun drawStroke(canvas: Canvas, annotation: JSONObject) {
+    val points = annotation.optJSONArray("points") ?: return
+    if (points.length() < 2) return
+    val color = colorOf(annotation.optString("color"), Color.rgb(23, 109, 112))
+    val width = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
+    val alpha = alphaOf(annotation.optDouble("opacity", 1.0).toFloat())
+    val breaks = intSet(annotation.optJSONArray("breaks"))
+    val widths = annotation.optJSONArray("widths")
+    strokePaint.color = color
+    strokePaint.alpha = alpha
+    strokePaint.strokeWidth = width
+    strokePaint.pathEffect = null
+    val path = Path()
+    var lastX = Float.NaN
+    var lastY = Float.NaN
+    for (index in 0 until points.length() / 2) {
+      val x = points.optDouble(index * 2, Double.NaN).toFloat()
+      val y = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+      if (!x.isFinite() || !y.isFinite()) continue
+      if (index == 0 || index in breaks) path.moveTo(x, y) else path.lineTo(x, y)
+      lastX = x
+      lastY = y
+    }
+    if (lastX.isNaN() || lastY.isNaN()) return
+    if (points.length() == 2) {
+      fillPaint.color = color
+      fillPaint.alpha = alpha
+      val factor = widths?.optDouble(0, 1.0)?.toFloat()?.coerceIn(0.1f, 4f) ?: 1f
+      canvas.drawCircle(lastX, lastY, width * factor / 2f, fillPaint)
+      return
+    }
+    if (widths == null) {
+      canvas.drawPath(path, strokePaint)
+      return
+    }
+    for (index in 0 until points.length() / 2 - 1) {
+      if (index + 1 in breaks) continue
+      val x1 = points.optDouble(index * 2, Double.NaN).toFloat()
+      val y1 = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+      val x2 = points.optDouble((index + 1) * 2, Double.NaN).toFloat()
+      val y2 = points.optDouble((index + 1) * 2 + 1, Double.NaN).toFloat()
+      if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) continue
+      strokePaint.strokeWidth = width * widths.optDouble(index, 1.0).toFloat().coerceIn(0.1f, 4f)
+      canvas.drawLine(x1, y1, x2, y2, strokePaint)
+    }
+  }
+
+  private fun drawShape(canvas: Canvas, annotation: JSONObject) {
+    val type = annotation.optString("type")
+    val x1 = annotation.optDouble("x1", Double.NaN).toFloat()
+    val y1 = annotation.optDouble("y1", Double.NaN).toFloat()
+    val x2 = annotation.optDouble("x2", Double.NaN).toFloat()
+    val y2 = annotation.optDouble("y2", Double.NaN).toFloat()
+    if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return
+    val bounds = RectF(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2))
+    val color = colorOf(annotation.optString("color"), Color.BLACK)
+    val alpha = alphaOf(annotation.optDouble("opacity", 1.0).toFloat())
+    val width = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
+    val rotation = annotation.optDouble("rotation", 0.0).toFloat()
+    canvas.save()
+    if (rotation != 0f) canvas.rotate(rotation, bounds.centerX(), bounds.centerY())
+    configureStroke(color, alpha, width, annotation.optString("lineStyle", "solid"))
+    val fillColor = annotation.optString("fillColor").takeIf { it.isNotBlank() && it != "null" }
+    val fillOpacity = alphaOf(annotation.optDouble("fillOpacity", 1.0).toFloat())
+    when (type) {
+      "line" -> canvas.drawLine(x1, y1, x2, y2, strokePaint)
+      "arrow" -> {
+        canvas.drawLine(x1, y1, x2, y2, strokePaint)
+        drawArrowHead(canvas, x1, y1, x2, y2, width, color, alpha)
+      }
+      "rect" -> {
+        if (fillColor != null) {
+          fillPaint.color = colorOf(fillColor, color)
+          fillPaint.alpha = fillOpacity
+          canvas.drawRect(bounds, fillPaint)
+        }
+        canvas.drawRect(bounds, strokePaint)
+      }
+      "ellipse" -> {
+        if (fillColor != null) {
+          fillPaint.color = colorOf(fillColor, color)
+          fillPaint.alpha = fillOpacity
+          canvas.drawOval(bounds, fillPaint)
+        }
+        canvas.drawOval(bounds, strokePaint)
+      }
+    }
+    canvas.restore()
+  }
+
+  private fun drawPolygon(canvas: Canvas, annotation: JSONObject) {
+    val points = annotation.optJSONArray("points") ?: return
+    if (points.length() < 4) return
+    val type = annotation.optString("type")
+    val closed = type != "polyline" || annotation.optBoolean("closed", false)
+    val path = pointsPath(points, intSet(annotation.optJSONArray("breaks")), closed)
+    val color = colorOf(annotation.optString("color"), Color.BLACK)
+    val alpha = alphaOf(annotation.optDouble("opacity", 1.0).toFloat())
+    val width = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
+    val bounds = pathBounds(points)
+    if (type == "solution-cover") {
+      if (annotation.optBoolean("revealed", false)) return
+      val progress = annotation.optDouble("revealProgress", 0.0).toFloat().coerceIn(0f, 1f)
+      canvas.save()
+      if (progress > 0f) {
+        val clipRight = bounds.left + bounds.width() * (1f - progress)
+        canvas.clipRect(bounds.left, bounds.top, clipRight, bounds.bottom)
+      }
+      fillPaint.color = color
+      fillPaint.alpha = alpha
+      canvas.drawPath(path, fillPaint)
+      canvas.restore()
+      return
+    }
+    configureStroke(color, alpha, width, annotation.optString("lineStyle", "solid"))
+    val fillColor = annotation.optString("fillColor").takeIf { it.isNotBlank() && it != "null" }
+    if (closed && fillColor != null) {
+      fillPaint.color = colorOf(fillColor, color)
+      fillPaint.alpha = alphaOf(annotation.optDouble("fillOpacity", 1.0).toFloat())
+      canvas.drawPath(path, fillPaint)
+    }
+    canvas.drawPath(path, strokePaint)
+  }
+
+  private fun drawAngle(canvas: Canvas, annotation: JSONObject) {
+    val vertex = annotation.optJSONObject("vertex") ?: return
+    val first = annotation.optJSONObject("firstEnd") ?: return
+    val second = annotation.optJSONObject("secondEnd") ?: return
+    val vx = vertex.optDouble("x", Double.NaN).toFloat()
+    val vy = vertex.optDouble("y", Double.NaN).toFloat()
+    val x1 = first.optDouble("x", Double.NaN).toFloat()
+    val y1 = first.optDouble("y", Double.NaN).toFloat()
+    val x2 = second.optDouble("x", Double.NaN).toFloat()
+    val y2 = second.optDouble("y", Double.NaN).toFloat()
+    if (!vx.isFinite() || !vy.isFinite() || !x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return
+    val color = colorOf(annotation.optString("color"), Color.BLACK)
+    val width = annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f)
+    configureStroke(color, 255, width, "solid")
+    canvas.drawLine(vx, vy, x1, y1, strokePaint)
+    canvas.drawLine(vx, vy, x2, y2, strokePaint)
+    val radius = min(hypot((x1 - vx).toDouble(), (y1 - vy).toDouble()), hypot((x2 - vx).toDouble(), (y2 - vy).toDouble())).toFloat() * 0.28f
+    val start = Math.toDegrees(atan2((y1 - vy).toDouble(), (x1 - vx).toDouble())).toFloat()
+    var sweep = Math.toDegrees(atan2((y2 - vy).toDouble(), (x2 - vx).toDouble())).toFloat() - start
+    if (sweep > 180f) sweep -= 360f
+    if (sweep < -180f) sweep += 360f
+    canvas.drawArc(RectF(vx - radius, vy - radius, vx + radius, vy + radius), start, sweep, false, strokePaint)
+  }
+
+  private fun drawCurve(canvas: Canvas, annotation: JSONObject) {
+    val anchors = annotation.optJSONArray("anchors") ?: return
+    if (anchors.length() < 2) return
+    val first = anchors.optJSONObject(0) ?: return
+    val path = Path().apply { moveTo(first.optDouble("x").toFloat(), first.optDouble("y").toFloat()) }
+    for (index in 1 until anchors.length()) {
+      val previous = anchors.optJSONObject(index - 1) ?: continue
+      val current = anchors.optJSONObject(index) ?: continue
+      val out = previous.optJSONObject("handleOut")
+      val incoming = current.optJSONObject("handleIn")
+      val x1 = out?.optDouble("x", previous.optDouble("x"))?.toFloat() ?: previous.optDouble("x").toFloat()
+      val y1 = out?.optDouble("y", previous.optDouble("y"))?.toFloat() ?: previous.optDouble("y").toFloat()
+      val x2 = incoming?.optDouble("x", current.optDouble("x"))?.toFloat() ?: current.optDouble("x").toFloat()
+      val y2 = incoming?.optDouble("y", current.optDouble("y"))?.toFloat() ?: current.optDouble("y").toFloat()
+      path.cubicTo(x1, y1, x2, y2, current.optDouble("x").toFloat(), current.optDouble("y").toFloat())
+    }
+    configureStroke(
+      colorOf(annotation.optString("color"), Color.BLACK),
+      alphaOf(annotation.optDouble("opacity", 1.0).toFloat()),
+      annotation.optDouble("width", 1.5).toFloat().coerceAtLeast(0.1f),
+      annotation.optString("lineStyle", "solid"),
+    )
+    canvas.drawPath(path, strokePaint)
+  }
+
+  private fun drawText(canvas: Canvas, annotation: JSONObject) {
+    val text = annotation.optString("text")
+    if (text.isEmpty()) return
+    textPaint.color = colorOf(annotation.optString("color"), Color.BLACK)
+    textPaint.alpha = alphaOf(annotation.optDouble("opacity", 1.0).toFloat())
+    textPaint.textSize = annotation.optDouble("size", 16.0).toFloat().coerceAtLeast(1f)
+    textPaint.typeface = if (annotation.optString("fontWeight").contains("bold", true)) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    val x = annotation.optDouble("x", 0.0).toFloat()
+    var y = annotation.optDouble("y", 0.0).toFloat()
+    val lines = text.split('\n')
+    for (line in lines) {
+      y += textPaint.textSize
+      canvas.drawText(line, x, y, textPaint)
+    }
+  }
+
+  private fun drawImage(canvas: Canvas, annotation: JSONObject) {
+    val src = annotation.optString("src")
+    if (!src.startsWith("data:image/")) return
+    val bitmap = imageFor(src) ?: return
+    val x = annotation.optDouble("x", 0.0).toFloat()
+    val y = annotation.optDouble("y", 0.0).toFloat()
+    val width = annotation.optDouble("width", bitmap.width.toDouble()).toFloat()
+    val height = annotation.optDouble("height", bitmap.height.toDouble()).toFloat()
+    if (width <= 0f || height <= 0f) return
+    val rotation = annotation.optDouble("rotation", 0.0).toFloat()
+    val crop = annotation.optJSONObject("crop")
+    val leftCrop = crop?.optDouble("left", 0.0)?.toFloat()?.coerceIn(0f, 0.45f) ?: 0f
+    val topCrop = crop?.optDouble("top", 0.0)?.toFloat()?.coerceIn(0f, 0.45f) ?: 0f
+    val rightCrop = crop?.optDouble("right", 0.0)?.toFloat()?.coerceIn(0f, 0.45f) ?: 0f
+    val bottomCrop = crop?.optDouble("bottom", 0.0)?.toFloat()?.coerceIn(0f, 0.45f) ?: 0f
+    val fullWidth = width / max(0.1f, 1f - leftCrop - rightCrop)
+    val fullHeight = height / max(0.1f, 1f - topCrop - bottomCrop)
+    val visible = RectF(x, y, x + width, y + height)
+    val full = RectF(x - fullWidth * leftCrop, y - fullHeight * topCrop, x - fullWidth * leftCrop + fullWidth, y - fullHeight * topCrop + fullHeight)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+      alpha = alphaOf(annotation.optDouble("opacity", 1.0).toFloat())
+    }
+    canvas.save()
+    if (rotation != 0f) canvas.rotate(rotation, visible.centerX(), visible.centerY())
+    canvas.clipRect(visible)
+    canvas.drawBitmap(bitmap, null, full, paint)
+    canvas.restore()
+  }
+
+  private fun drawExamQuestion(canvas: Canvas, annotation: JSONObject) {
+    val x = annotation.optDouble("x", 0.0).toFloat()
+    val y = annotation.optDouble("y", 0.0).toFloat()
+    val width = annotation.optDouble("width", 180.0).toFloat().coerceAtLeast(30f)
+    val height = annotation.optDouble("height", 100.0).toFloat().coerceAtLeast(30f)
+    val color = colorOf(annotation.optString("color"), Color.rgb(23, 109, 112))
+    val bounds = RectF(x, y, x + width, y + height)
+    fillPaint.color = Color.WHITE
+    fillPaint.alpha = 244
+    canvas.drawRoundRect(bounds, 4f, 4f, fillPaint)
+    configureStroke(color, 255, 1.5f, "solid")
+    canvas.drawRoundRect(bounds, 4f, 4f, strokePaint)
+    textPaint.color = Color.BLACK
+    textPaint.textSize = 12f
+    textPaint.typeface = Typeface.DEFAULT
+    canvas.drawText(annotation.optString("question"), x + 6f, y + 18f, textPaint)
+    val options = annotation.optJSONArray("options") ?: JSONArray()
+    val selected = annotation.optInt("selectedIndex", -1)
+    for (index in 0 until min(options.length(), 6)) {
+      val optionY = y + 36f + index * 15f
+      val prefix = if (annotation.optBoolean("revealed", false) && index == annotation.optInt("correctIndex", -2)) "✓ " else "${'A' + index}. "
+      textPaint.color = if (index == selected) color else Color.DKGRAY
+      canvas.drawText(prefix + options.optString(index), x + 6f, optionY, textPaint)
+    }
+  }
+
+  private fun drawArrowHead(canvas: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, width: Float, color: Int, alpha: Int) {
+    val angle = atan2((y2 - y1).toDouble(), (x2 - x1).toDouble())
+    val length = max(width * 4f, 7f)
+    val spread = 0.55
+    val path = Path().apply {
+      moveTo(x2, y2)
+      lineTo((x2 - length * cos(angle - spread)).toFloat(), (y2 - length * sin(angle - spread)).toFloat())
+      lineTo((x2 - length * cos(angle + spread)).toFloat(), (y2 - length * sin(angle + spread)).toFloat())
+      close()
+    }
+    fillPaint.color = color
+    fillPaint.alpha = alpha
+    canvas.drawPath(path, fillPaint)
+  }
+
+  private fun pointsPath(points: JSONArray, breaks: Set<Int>, closed: Boolean): Path {
+    val path = Path()
+    for (index in 0 until points.length() / 2) {
+      val x = points.optDouble(index * 2, Double.NaN).toFloat()
+      val y = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+      if (!x.isFinite() || !y.isFinite()) continue
+      if (index == 0 || index in breaks) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    if (closed) path.close()
+    return path
+  }
+
+  private fun pathBounds(points: JSONArray): RectF {
+    var left = Float.POSITIVE_INFINITY
+    var top = Float.POSITIVE_INFINITY
+    var right = Float.NEGATIVE_INFINITY
+    var bottom = Float.NEGATIVE_INFINITY
+    for (index in 0 until points.length() / 2) {
+      val x = points.optDouble(index * 2, Double.NaN).toFloat()
+      val y = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+      if (!x.isFinite() || !y.isFinite()) continue
+      left = min(left, x)
+      top = min(top, y)
+      right = max(right, x)
+      bottom = max(bottom, y)
+    }
+    return if (left.isFinite()) RectF(left, top, right, bottom) else RectF()
+  }
+
+  private fun configureStroke(color: Int, alpha: Int, width: Float, lineStyle: String) {
+    strokePaint.color = color
+    strokePaint.alpha = alpha
+    strokePaint.strokeWidth = width
+    strokePaint.pathEffect = when (lineStyle) {
+      "dashed" -> DashPathEffect(floatArrayOf(width * 5f, width * 3f), 0f)
+      "dotted" -> DashPathEffect(floatArrayOf(width, width * 2f), 0f)
+      else -> null
+    }
+  }
+
+  private fun colorOf(value: String, fallback: Int): Int =
+    runCatching { Color.parseColor(value) }.getOrDefault(fallback)
+
+  private fun alphaOf(value: Float): Int = (value.coerceIn(0f, 1f) * 255f).toInt()
+
+  private fun intSet(array: JSONArray?): Set<Int> = buildSet {
+    if (array == null) return@buildSet
+    for (index in 0 until array.length()) add(array.optInt(index, -1))
+  }
+}
+
+internal fun decodeNativePdfAnnotationImage(src: String): Bitmap? = runCatching {
+  val separator = src.indexOf(',')
+  require(separator >= 0) { "Invalid data URL" }
+  val bytes = android.util.Base64.decode(src.substring(separator + 1), android.util.Base64.DEFAULT)
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+  require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Invalid image dimensions" }
+  var sampleSize = 1
+  while (bounds.outWidth / sampleSize > MAX_IMAGE_SIDE || bounds.outHeight / sampleSize > MAX_IMAGE_SIDE ||
+    (bounds.outWidth / sampleSize).toLong() * (bounds.outHeight / sampleSize) > MAX_IMAGE_PIXELS
+  ) sampleSize *= 2
+  val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+}.getOrNull()
+
+private const val MAX_IMAGE_SIDE = 4096
+private const val MAX_IMAGE_PIXELS = 12_000_000L

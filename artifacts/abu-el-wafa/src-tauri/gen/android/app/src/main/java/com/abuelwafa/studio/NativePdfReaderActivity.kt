@@ -45,7 +45,17 @@ class NativePdfReaderActivity : Activity() {
     }
     val initialPage = intent.getIntExtra(EXTRA_PAGE_NUMBER, 1).coerceAtLeast(1)
     val docId = intent.getStringExtra(EXTRA_DOC_ID).orEmpty()
-    val initialAnnotations = readAnnotationSnapshot(intent.getStringExtra(EXTRA_ANNOTATIONS_PATH))
+    val initialAnnotations = try {
+      readAnnotationSnapshot(intent.getStringExtra(EXTRA_ANNOTATIONS_PATH))
+    } catch (error: Exception) {
+      Toast.makeText(
+        this,
+        "تعذر تحميل التعليقات المحفوظة: ${error.message ?: "بيانات غير صالحة"}",
+        Toast.LENGTH_LONG,
+      ).show()
+      finish()
+      return
+    }
     val penStyleJson = intent.getStringExtra(EXTRA_PEN_STYLE_JSON).orEmpty()
 
     val root = LinearLayout(this).apply {
@@ -125,31 +135,25 @@ class NativePdfReaderActivity : Activity() {
   private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
 
   private fun readAnnotationSnapshot(path: String?): Map<Int, List<JSONObject>> {
-    if (path.isNullOrBlank()) return emptyMap()
+    require(!path.isNullOrBlank()) { "ملف نقل التعليقات غير موجود." }
     val file = File(path)
-    if (!file.isFile || file.length() > MAX_ANNOTATION_SNAPSHOT_BYTES) {
-      Toast.makeText(this, "تعذر تحميل بعض التعليقات المحفوظة.", Toast.LENGTH_LONG).show()
-      return emptyMap()
-    }
-    return runCatching {
-      val pages = mutableMapOf<Int, MutableList<JSONObject>>()
-      file.forEachLine(Charsets.UTF_8) { line ->
-        if (line.isBlank()) return@forEachLine
-        val row = JSONObject(line)
-        val pageNumber = row.optInt("page", 0)
-        val objects = row.optJSONArray("objects") ?: JSONArray()
-        if (pageNumber < 1) return@forEachLine
-        val page = pages.getOrPut(pageNumber - 1) { mutableListOf() }
-        for (index in 0 until objects.length()) {
-          val item = objects.optJSONObject(index) ?: continue
-          page.add(JSONObject(item.toString()))
-        }
+    require(file.isFile) { "ملف نقل التعليقات مفقود." }
+    require(file.length() <= MAX_ANNOTATION_SNAPSHOT_BYTES) { "ملف التعليقات أكبر من الحد المسموح." }
+    val pages = mutableMapOf<Int, MutableList<JSONObject>>()
+    file.forEachLine(Charsets.UTF_8) { line ->
+      if (line.isBlank()) return@forEachLine
+      val row = JSONObject(line)
+      val pageNumber = row.optInt("page", 0)
+      val objects = row.optJSONArray("objects")
+      require(pageNumber > 0 && objects != null) { "بيانات صفحة التعليقات غير صالحة." }
+      val page = pages.getOrPut(pageNumber - 1) { mutableListOf() }
+      for (index in 0 until objects.length()) {
+        val item = objects.optJSONObject(index)
+        require(item != null) { "يوجد تعليق محفوظ بصيغة غير صالحة." }
+        page.add(JSONObject(item.toString()))
       }
-      pages
-    }.getOrElse {
-      Toast.makeText(this, "تعذر قراءة التعليقات المحفوظة لهذا الملف.", Toast.LENGTH_LONG).show()
-      emptyMap()
     }
+    return pages
   }
 
   private fun journalStroke(docId: String, pageNumber: Int, stroke: JSONObject) {
