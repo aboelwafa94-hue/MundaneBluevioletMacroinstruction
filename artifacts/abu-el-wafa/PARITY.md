@@ -115,7 +115,7 @@ device.
 | Finger scroll while pen writes | Platform input adapters separate finger and stylus | Native finger scroll and stylus drawing | `ناقصة` | Requires target stylus and finger test |
 | Brush studio and per-surface presets | Per-tool styles, presets, color, size, opacity | Active brush, color, width, opacity, pressure mode, and sensitivity synchronize; preset IDs and per-surface profiles do not | `ناقصة` | Tilt, preset behavior, and pressure comparison on the target tablet remain unverified |
 | Selection, lasso, and multi-select | Multi-object selection and lasso | Selects/moves one native object and sends its ID to the matching React pane for shared toolbar actions | `ناقصة` | Native selection routing is source-verified; lasso, multi-selection, and device action flows remain unverified |
-| Resize, rotate, and edit handles | Shape, image, curve, and geometry handles | Corner resize handles for rectangles, ellipses, unrotated images, and exam questions; text width only | `ناقصة` | Rotated images, other geometry, rotation handles, and device interaction remain missing |
+| Resize, rotate, and edit handles | Shape, image, curve, and geometry handles | Image rotation grip; corner resize for rectangles, ellipses, unrotated images, and exam questions; text width only | `ناقصة` | Rotated-image grip geometry and saving compile; other geometry, device interaction, and the rest of edit handles remain missing |
 | Copy, cut, paste, duplicate, grouping, and layer order | Selection actions and annotation layer model | Native-selected object ID reaches React selection state; the React shell retains its shared action paths | `ناقصة` | Clipboard, duplicate, grouping, and layer-order flows are not yet device-tested |
 | Hide/restore objects and scientific diagram layers | React annotation/diagram editor | Hidden annotations are not drawn; layer controls absent | `ناقصة` | No hide/restore controls |
 | Stroke/area/object eraser and partial erasure | Geometry-aware erase modes and partial stroke edits | Stroke mode uses sampled path hits; area mode splits pen/highlighter strokes and preserves width, nib rotation, tilt, and breaks; object mode removes intersecting objects | `ناقصة` | Shape-to-stroke area erase, eraser-only-highlighter, pressure-aware eraser behavior, and device testing remain |
@@ -169,6 +169,7 @@ device.
 | Native-to-React selection bridge | Implemented in source; device verification pending | Sends selected object IDs only on discrete selection changes so React pane controls can target the object without per-frame messages |
 | Native partial stroke eraser | Implemented in source; device verification pending | Android area eraser clips pen/highlighter paths into saved runs and diffs one gesture into journal operations |
 | Native stylus pressure | Implemented in source; device verification pending | Auto pressure and per-brush sensitivity reach native input; canonical `widths` are persisted only when actual variation is observed |
+| Native image rotation handle | Implemented in source; device verification pending | Selected image exposes a rotated grip; drag updates its canonical `rotation` value and commit journals the same annotation |
 
 ## Batch history
 
@@ -189,3 +190,4 @@ device.
 | Native-to-React selection | `2be9835` | Forward one selected annotation ID to the matching React pane for shared toolbar actions | Typecheck, Kotlin compile, and 9 native bridge/journal tests passed; workspace action flow pending device testing |
 | Native partial stroke eraser | `265861b` | Clip pen/highlighter strokes along an area eraser gesture and persist resulting runs | Kotlin compile, 8 reference geometry tests, and 9 native bridge/journal tests passed; native gesture behavior pending device testing |
 | Native stylus pressure | `2a5cc9e` | Pass Auto pressure and per-brush sensitivity into native input; preserve variable samples in canonical stroke widths | Kotlin compile, typecheck, and 18 focused bridge/settings/drawing tests passed; hardware pressure validation pending |
+| Native image rotation handle | `3f9254e` | Add a rotation grip for selected images and save the canonical angle without changing other annotation fields | Kotlin compile and 11 shape/selection tests passed; image rotation and round-trip visual validation pending on Android |
