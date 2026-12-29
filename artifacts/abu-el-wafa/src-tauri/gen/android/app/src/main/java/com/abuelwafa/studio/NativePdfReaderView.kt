@@ -818,6 +818,26 @@ internal class NativePdfReaderView(
   private fun geometryRotationBounds(annotation: JSONObject): RectF? {
     val bounds = annotationBounds(annotation) ?: return null
     val type = annotation.optString("type")
+    if (type == "curve") {
+      val points = mutableListOf<PagePoint>()
+      annotation.optJSONArray("anchors")?.let { anchors ->
+        for (index in 0 until anchors.length()) {
+          val anchor = anchors.optJSONObject(index) ?: continue
+          points.add(PagePoint(anchor.optDouble("x").toFloat(), anchor.optDouble("y").toFloat()))
+          for (key in listOf("handleIn", "handleOut")) {
+            anchor.optJSONObject(key)?.let { handle ->
+              points.add(PagePoint(handle.optDouble("x").toFloat(), handle.optDouble("y").toFloat()))
+            }
+          }
+        }
+      }
+      if (points.isNotEmpty() && points.all { it.x.isFinite() && it.y.isFinite() }) {
+        return RectF(
+          points.minOf { it.x }, points.minOf { it.y },
+          points.maxOf { it.x }, points.maxOf { it.y },
+        )
+      }
+    }
     if (type != "rect" && type != "ellipse") return bounds
     val radians = Math.toRadians(annotation.optDouble("rotation", 0.0))
     val cosine = abs(cos(radians)).toFloat()
