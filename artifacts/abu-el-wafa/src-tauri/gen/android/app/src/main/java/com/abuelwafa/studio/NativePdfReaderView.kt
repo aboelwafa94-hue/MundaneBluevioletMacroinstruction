@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.os.Handler
@@ -56,6 +57,7 @@ internal class NativePdfReaderView(
   private val onTextRequested: (pageNumber: Int, x: Float, y: Float) -> Unit,
   private val onQuestionRequested: (pageNumber: Int, x: Float, y: Float) -> Unit,
   private val onSelectionChanged: (pageNumber: Int, objectId: String?) -> Unit = { _, _ -> },
+  private val onSelectionIdsChanged: (pageNumber: Int, objectIds: List<String>) -> Unit = { _, _ -> },
   private val onPageChanged: (page: Int, count: Int) -> Unit,
 ) : View(context) {
   private data class PagePoint(val x: Float, val y: Float)
@@ -145,13 +147,18 @@ internal class NativePdfReaderView(
   private var activeShapeDraft: JSONObject? = null
   private var selectedAnnotationId: String? = null
   private var selectedAnnotationPage = -1
+  private val selectedAnnotationIds = linkedSetOf<String>()
   private var lastTextTapId: String? = null
   private var lastTextTapTime = 0L
+  private var activeSelectionLassoPage = -1
+  private val activeSelectionLasso = mutableListOf<PagePoint>()
   private var coverRevealDrag: CoverRevealDrag? = null
   private var movingAnnotationId: String? = null
   private var movingAnnotationStart: PagePoint? = null
   private var movingAnnotationLast: PagePoint? = null
   private var movingAnnotationOriginal: JSONObject? = null
+  private var movingAnnotationIds = emptySet<String>()
+  private var movingAnnotationOriginals = emptyMap<String, JSONObject>()
   private var movingAnnotationStartBounds: RectF? = null
   private var resizingAnnotationHandle: String? = null
   private var eraserLastPoint: PagePoint? = null
@@ -206,6 +213,12 @@ internal class NativePdfReaderView(
     style = Paint.Style.STROKE
     strokeWidth = 1.5f
     pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 4f), 0f)
+  }
+  private val selectionLassoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(40, 190, 178)
+    style = Paint.Style.STROKE
+    strokeWidth = 2f
+    pathEffect = android.graphics.DashPathEffect(floatArrayOf(7f, 4f), 0f)
   }
   private val coverHandleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(244, 15, 24, 38) }
   private val coverHandleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -512,9 +525,11 @@ internal class NativePdfReaderView(
     val annotation = NativePdfShapes.createText(x, y, text, activeColor, activeWidth.coerceIn(8f, 96f))
     annotationsByPage.getOrPut(objectIndex) { mutableListOf() }.add(annotation)
     selectedAnnotationId = annotation.optString("id")
+    selectedAnnotationIds.clear()
+    selectedAnnotationIds.add(selectedAnnotationId!!)
     selectedAnnotationPage = objectIndex
     emitUpsert(objectIndex, annotation)
-    onSelectionChanged(pageNumber, selectedAnnotationId)
+    notifySelectionChanged(objectIndex)
     invalidate()
   }
 
@@ -524,9 +539,11 @@ internal class NativePdfReaderView(
     val annotation = NativePdfShapes.createExamQuestion(x, y, question, options, activeColor, correctIndex)
     annotationsByPage.getOrPut(objectIndex) { mutableListOf() }.add(annotation)
     selectedAnnotationId = annotation.optString("id")
+    selectedAnnotationIds.clear()
+    selectedAnnotationIds.add(selectedAnnotationId!!)
     selectedAnnotationPage = objectIndex
     emitUpsert(objectIndex, annotation)
-    onSelectionChanged(pageNumber, selectedAnnotationId)
+    notifySelectionChanged(objectIndex)
     invalidate()
   }
 
@@ -549,10 +566,14 @@ internal class NativePdfReaderView(
       }
     }
     annotationsByPage[pageIndex] = next.toMutableList()
-    if (selectedAnnotationPage == pageIndex && selectedAnnotationId !in nextById) {
-      selectedAnnotationId = null
-      selectedAnnotationPage = -1
-      onSelectionChanged(pageNumber, null)
+    if (selectedAnnotationPage == pageIndex) {
+      val priorSelectionSize = selectedAnnotationIds.size
+      selectedAnnotationIds.retainAll(nextById.keys)
+      if (selectedAnnotationId !in nextById) selectedAnnotationId = selectedAnnotationIds.firstOrNull()
+      if (selectedAnnotationIds.size != priorSelectionSize) {
+        if (selectedAnnotationIds.isEmpty()) selectedAnnotationPage = -1
+        notifySelectionChanged(pageIndex)
+      }
     }
     if (movingAnnotationId !in nextById) {
       movingAnnotationId = null
@@ -571,9 +592,11 @@ internal class NativePdfReaderView(
     val annotation = NativePdfShapes.createImage(point.x, point.y, dataUrl)
     annotationsByPage.getOrPut(pageIndex) { mutableListOf() }.add(annotation)
     selectedAnnotationId = annotation.optString("id")
+    selectedAnnotationIds.clear()
+    selectedAnnotationIds.add(selectedAnnotationId!!)
     selectedAnnotationPage = pageIndex
     emitUpsert(pageIndex, annotation)
-    onSelectionChanged(pageIndex + 1, selectedAnnotationId)
+    notifySelectionChanged(pageIndex)
     invalidate()
   }
 
@@ -581,12 +604,14 @@ internal class NativePdfReaderView(
     val pageIndex = selectedAnnotationPage
     val id = selectedAnnotationId ?: return
     val objects = annotationsByPage[pageIndex] ?: return
-    if (objects.removeAll { it.optString("id") == id }) {
-      emitDelete(pageIndex, id)
+    val ids = selectedAnnotationIds.ifEmpty { setOf(id) }
+    ids.forEach { selectedId ->
+      if (objects.removeAll { it.optString("id") == selectedId }) emitDelete(pageIndex, selectedId)
     }
     selectedAnnotationId = null
+    selectedAnnotationIds.clear()
     selectedAnnotationPage = -1
-    onSelectionChanged(pageIndex + 1, null)
+    notifySelectionChanged(pageIndex)
     invalidate()
   }
 
@@ -596,8 +621,9 @@ internal class NativePdfReaderView(
     applyHistoryValue(edit.pageIndex, edit.objectId, edit.before)
     redoHistory.addLast(edit)
     selectedAnnotationId = null
+    selectedAnnotationIds.clear()
     selectedAnnotationPage = -1
-    onSelectionChanged(edit.pageIndex + 1, null)
+    notifySelectionChanged(edit.pageIndex)
     invalidate()
     return true
   }
@@ -607,8 +633,9 @@ internal class NativePdfReaderView(
     applyHistoryValue(edit.pageIndex, edit.objectId, edit.after)
     addHistory(edit)
     selectedAnnotationId = null
+    selectedAnnotationIds.clear()
     selectedAnnotationPage = -1
-    onSelectionChanged(edit.pageIndex + 1, null)
+    notifySelectionChanged(edit.pageIndex)
     invalidate()
     return true
   }
@@ -652,9 +679,20 @@ internal class NativePdfReaderView(
         .forEach { drawSolutionCoverHandle(canvas, pageIndex, it, scale) }
     }
     if (selectedAnnotationPage == pageIndex) {
-      selectedAnnotationId?.let { id ->
-        objects.firstOrNull { it.optString("id") == id }?.let { drawSelectionOutline(canvas, it, scale) }
+      val selectionIds = selectedAnnotationIds.ifEmpty { setOfNotNull(selectedAnnotationId) }
+      selectionIds.forEach { id ->
+        objects.firstOrNull { it.optString("id") == id }?.let {
+          drawSelectionOutline(canvas, it, scale, showHandles = selectionIds.size == 1)
+        }
       }
+    }
+    if (activeSelectionLassoPage == pageIndex && activeSelectionLasso.size > 1) {
+      val lassoPath = Path().apply {
+        moveTo(activeSelectionLasso.first().x, activeSelectionLasso.first().y)
+        activeSelectionLasso.drop(1).forEach { lineTo(it.x, it.y) }
+      }
+      selectionLassoPaint.strokeWidth = dp(2) / scale
+      canvas.drawPath(lassoPath, selectionLassoPaint)
     }
     canvas.restore()
   }
@@ -696,7 +734,7 @@ internal class NativePdfReaderView(
     )
   }
 
-  private fun drawSelectionOutline(canvas: Canvas, annotation: JSONObject, scale: Float) {
+  private fun drawSelectionOutline(canvas: Canvas, annotation: JSONObject, scale: Float, showHandles: Boolean = true) {
     val bounds = annotationBounds(annotation) ?: return
     val padding = max(2f, activeWidth)
     val isImage = annotation.optString("type") == "image"
@@ -709,7 +747,7 @@ internal class NativePdfReaderView(
     } else {
       canvas.drawRect(bounds.left - padding, bounds.top - padding, bounds.right + padding, bounds.bottom + padding, selectionPaint)
     }
-    if (activeTool != "select" || scale <= 0f) return
+    if (activeTool != "select" || !showHandles || scale <= 0f) return
     if (isImage) drawImageRotationHandle(canvas, bounds, rotation, scale)
     if (!isResizableAnnotation(annotation)) return
     val half = dp(SELECTION_HANDLE_SIZE_DP) / scale / 2f
@@ -861,6 +899,13 @@ internal class NativePdfReaderView(
             )
             invalidate()
           }
+        } else if (activeSelectionLassoPage >= 0) {
+          val pointerIndex = event.findPointerIndex(activeStrokePointerId)
+          if (pointerIndex >= 0) appendSelectionLassoPoint(
+            activeSelectionLassoPage,
+            event.getX(pointerIndex),
+            event.getY(pointerIndex),
+          )
         } else if (activeShapeStart != null) {
           val pointerIndex = event.findPointerIndex(activeStrokePointerId)
           if (pointerIndex >= 0) updateAnnotationGesture(event.getX(pointerIndex), event.getY(pointerIndex))
@@ -897,6 +942,11 @@ internal class NativePdfReaderView(
         velocityTracker?.addMovement(event)
         if (coverRevealDrag?.pointerId == event.getPointerId(event.actionIndex)) {
           finishCoverRevealGesture(event.getX(event.actionIndex), event.getY(event.actionIndex), true)
+          return true
+        }
+        if (activeSelectionLassoPage >= 0 && event.getPointerId(event.actionIndex) == activeStrokePointerId) {
+          appendSelectionLassoPoint(activeSelectionLassoPage, event.getX(event.actionIndex), event.getY(event.actionIndex))
+          finishSelectionLasso()
           return true
         }
         if (activeStroke != null && event.getPointerId(event.actionIndex) == activeStrokePointerId) {
@@ -936,7 +986,11 @@ internal class NativePdfReaderView(
         }
         var flingStarted = false
         velocityTracker?.addMovement(event)
-        if (activeStroke != null) {
+        if (activeSelectionLassoPage >= 0) {
+          val pointerIndex = event.findPointerIndex(activeStrokePointerId).takeIf { it >= 0 } ?: event.actionIndex
+          appendSelectionLassoPoint(activeSelectionLassoPage, event.getX(pointerIndex), event.getY(pointerIndex))
+          finishSelectionLasso()
+        } else if (activeStroke != null) {
           val pointerIndex = event.findPointerIndex(activeStrokePointerId).takeIf { it >= 0 } ?: event.actionIndex
           appendStrokePoint(
             event.getX(pointerIndex),
@@ -977,17 +1031,25 @@ internal class NativePdfReaderView(
         cancelCoverRevealGesture()
         cancelEraserGesture()
         cancelStroke()
+        activeSelectionLasso.clear()
+        activeSelectionLassoPage = -1
         activeShapeDraft = null
         activeShapeStart = null
         activeShapeCurrent = null
         activeShapePageIndex = -1
-        movingAnnotationOriginal?.let { original ->
-          val pageIndex = selectedAnnotationPage
-          val objects = annotationsByPage[pageIndex]
+        val pageIndex = selectedAnnotationPage
+        val objects = annotationsByPage[pageIndex]
+        movingAnnotationOriginals.forEach { (id, original) ->
+          val index = objects?.indexOfFirst { it.optString("id") == id } ?: -1
+          if (index >= 0 && objects != null) objects[index] = original
+        }
+        if (movingAnnotationOriginals.isEmpty()) movingAnnotationOriginal?.let { original ->
           val index = objects?.indexOfFirst { it.optString("id") == original.optString("id") } ?: -1
           if (index >= 0 && objects != null) objects[index] = original
         }
         movingAnnotationId = null
+        movingAnnotationIds = emptySet()
+        movingAnnotationOriginals = emptyMap()
         movingAnnotationStart = null
         movingAnnotationLast = null
         movingAnnotationOriginal = null
@@ -1042,22 +1104,49 @@ internal class NativePdfReaderView(
           else showExamQuestionEditor(pageIndex, selectedForDoubleTap)
           return
         }
-        val rotateImage = previouslySelected?.let { hitImageRotationHandle(it, point, scale) } == true
-        val resizeHandle = previouslySelected?.takeUnless { rotateImage }?.let { hitSelectionHandle(it, point, scale) }
+        val canResizeSelected = selectedAnnotationIds.size <= 1
+        val rotateImage = previouslySelected?.takeIf { canResizeSelected }
+          ?.let { hitImageRotationHandle(it, point, scale) } == true
+        val resizeHandle = previouslySelected?.takeIf { canResizeSelected }?.takeUnless { rotateImage }
+          ?.let { hitSelectionHandle(it, point, scale) }
         if (previouslySelected != null && (rotateImage || resizeHandle != null)) {
           selectedAnnotationId = previouslySelected.optString("id")
+          selectedAnnotationIds.clear()
+          selectedAnnotationIds.add(selectedAnnotationId!!)
           movingAnnotationId = selectedAnnotationId
+          movingAnnotationIds = setOf(selectedAnnotationId!!)
           movingAnnotationOriginal = JSONObject(previouslySelected.toString())
+          movingAnnotationOriginals = mapOf(selectedAnnotationId!! to JSONObject(previouslySelected.toString()))
           movingAnnotationStartBounds = annotationBounds(previouslySelected)
           resizingAnnotationHandle = if (rotateImage) "rotate" else resizeHandle
           movingAnnotationStart = point
           movingAnnotationLast = point
-          onSelectionChanged(pageIndex + 1, selectedAnnotationId)
+          notifySelectionChanged(pageIndex)
           invalidate()
           return
         }
+        if (hit == null) {
+          selectedAnnotationId = null
+          selectedAnnotationPage = -1
+          selectedAnnotationIds.clear()
+          notifySelectionChanged(pageIndex)
+          activeSelectionLassoPage = pageIndex
+          activeSelectionLasso.clear()
+          activeSelectionLasso.add(point)
+          movingAnnotationId = null
+          movingAnnotationIds = emptySet()
+          movingAnnotationOriginals = emptyMap()
+          invalidate()
+          return
+        }
+        val keepMultiSelection = hit.optString("id") in selectedAnnotationIds &&
+          selectedAnnotationPage == pageIndex && selectedAnnotationIds.size > 1
+        if (!keepMultiSelection) {
+          selectedAnnotationIds.clear()
+          selectedAnnotationIds.add(hit.optString("id"))
+        }
         selectedAnnotationId = hit?.optString("id")
-        selectedAnnotationPage = if (hit == null) -1 else pageIndex
+        selectedAnnotationPage = pageIndex
         hit?.let { selected ->
           activeColor = selected.optString("color", activeColor)
           activeWidth = if (selected.optString("type") == "text") {
@@ -1065,13 +1154,17 @@ internal class NativePdfReaderView(
           } else selected.optDouble("width", activeWidth.toDouble()).toFloat()
         }
         movingAnnotationId = hit?.optString("id")
+        movingAnnotationIds = if (keepMultiSelection) selectedAnnotationIds.toSet() else setOf(hit.optString("id"))
         movingAnnotationOriginal = hit?.let { JSONObject(it.toString()) }
+        movingAnnotationOriginals = annotationsByPage[pageIndex].orEmpty()
+          .filter { it.optString("id") in movingAnnotationIds }
+          .associate { it.optString("id") to JSONObject(it.toString()) }
         movingAnnotationStartBounds = hit?.let(::annotationBounds)
         resizingAnnotationHandle = null
         movingAnnotationStart = point
         movingAnnotationLast = point
-        onSelectionChanged(pageIndex + 1, selectedAnnotationId)
-        if (hit != null && hit.optString("type") in setOf("text", "image", "exam-question")) {
+        notifySelectionChanged(pageIndex)
+        if (hit.optString("type") in setOf("text", "image", "exam-question")) {
           lastTextTapId = hit.optString("id")
           lastTextTapTime = event.eventTime
         } else {
@@ -1131,6 +1224,74 @@ internal class NativePdfReaderView(
     invalidate()
   }
 
+  private fun appendSelectionLassoPoint(pageIndex: Int, viewX: Float, viewY: Float) {
+    if (pageIndex != activeSelectionLassoPage || pageIndex !in pageSizes.indices) return
+    val point = pagePoint(pageIndex, viewX, viewY)
+    val last = activeSelectionLasso.lastOrNull()
+    if (last == null || hypot(point.x - last.x, point.y - last.y) >= dp(2) / (baseScale() * zoom).coerceAtLeast(0.01f)) {
+      activeSelectionLasso.add(point)
+      invalidate()
+    }
+  }
+
+  private fun finishSelectionLasso() {
+    val pageIndex = activeSelectionLassoPage
+    val polygon = activeSelectionLasso.toList()
+    if (pageIndex in pageSizes.indices && polygon.size >= 3) {
+      val objects = annotationsByPage[pageIndex].orEmpty()
+      val ids = objects.asSequence()
+        .filterNot { it.optBoolean("hidden", false) }
+        .filter { annotationBounds(it)?.let { bounds -> annotationIntersectsLasso(bounds, polygon) } == true }
+        .map { it.optString("id") }
+        .filter(String::isNotBlank)
+        .toCollection(linkedSetOf())
+      selectedAnnotationIds.clear()
+      selectedAnnotationIds.addAll(ids)
+      selectedAnnotationId = ids.firstOrNull()
+      selectedAnnotationPage = if (ids.isEmpty()) -1 else pageIndex
+      notifySelectionChanged(pageIndex)
+    }
+    activeSelectionLasso.clear()
+    activeSelectionLassoPage = -1
+    activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
+    activeGestureTool = activeTool
+    invalidate()
+  }
+
+  private fun annotationIntersectsLasso(bounds: RectF, polygon: List<PagePoint>): Boolean {
+    val corners = listOf(
+      PagePoint(bounds.left, bounds.top),
+      PagePoint(bounds.right, bounds.top),
+      PagePoint(bounds.right, bounds.bottom),
+      PagePoint(bounds.left, bounds.bottom),
+      PagePoint(bounds.centerX(), bounds.centerY()),
+    )
+    return corners.any { pointInPolygon(it, polygon) } ||
+      polygon.any { bounds.contains(it.x, it.y) }
+  }
+
+  private fun pointInPolygon(point: PagePoint, polygon: List<PagePoint>): Boolean {
+    var inside = false
+    var previous = polygon.last()
+    for (current in polygon) {
+      if ((current.y > point.y) != (previous.y > point.y)) {
+        val verticalSpan = previous.y - current.y
+        if (abs(verticalSpan) > 1e-6f) {
+          val crossingX = (previous.x - current.x) * (point.y - current.y) / verticalSpan + current.x
+          if (point.x < crossingX) inside = !inside
+        }
+      }
+      previous = current
+    }
+    return inside
+  }
+
+  private fun notifySelectionChanged(pageIndex: Int) {
+    val ids = selectedAnnotationIds.toList()
+    if (ids.size > 1) onSelectionIdsChanged(pageIndex + 1, ids)
+    else onSelectionChanged(pageIndex + 1, ids.firstOrNull())
+  }
+
   private fun finishAnnotationGesture(viewX: Float? = null, viewY: Float? = null) {
     if (activeGestureTool == "eraser") commitEraserGesture()
     val pageIndex = activeShapePageIndex
@@ -1151,17 +1312,22 @@ internal class NativePdfReaderView(
           if (annotation != null) {
             annotationsByPage.getOrPut(pageIndex) { mutableListOf() }.add(annotation)
             selectedAnnotationId = annotation.optString("id")
+            selectedAnnotationIds.clear()
+            selectedAnnotationIds.add(selectedAnnotationId!!)
             selectedAnnotationPage = pageIndex
             emitUpsert(pageIndex, annotation)
-            onSelectionChanged(pageIndex + 1, selectedAnnotationId)
+            notifySelectionChanged(pageIndex)
           }
         }
       }
     } else {
       val movedId = movingAnnotationId
       if (movedId != null && selectedAnnotationPage in pageSizes.indices) {
-        annotationsByPage[selectedAnnotationPage]?.firstOrNull { it.optString("id") == movedId }?.let {
-          emitUpsert(selectedAnnotationPage, it)
+        val movedIds = movingAnnotationIds.ifEmpty { setOf(movedId) }
+        movedIds.forEach { id ->
+          annotationsByPage[selectedAnnotationPage]?.firstOrNull { it.optString("id") == id }?.let {
+            emitUpsert(selectedAnnotationPage, it)
+          }
         }
       }
     }
@@ -1170,9 +1336,11 @@ internal class NativePdfReaderView(
     activeShapePageIndex = -1
     activeShapeDraft = null
     movingAnnotationId = null
+    movingAnnotationIds = emptySet()
     movingAnnotationStart = null
     movingAnnotationLast = null
     movingAnnotationOriginal = null
+    movingAnnotationOriginals = emptyMap()
     movingAnnotationStartBounds = null
     resizingAnnotationHandle = null
     eraserLastPoint = null
@@ -1198,9 +1366,16 @@ internal class NativePdfReaderView(
     val dy = current.y - previous.y
     if (dx == 0f && dy == 0f) return
     val objects = annotationsByPage[pageIndex] ?: return
-    val index = objects.indexOfFirst { it.optString("id") == id }
-    if (index < 0) return
-    objects[index] = translateAnnotation(objects[index], dx, dy)
+    val moveIds = movingAnnotationIds.ifEmpty { setOf(id) }
+    var moved = false
+    moveIds.forEach { moveId ->
+      val index = objects.indexOfFirst { it.optString("id") == moveId }
+      if (index >= 0) {
+        objects[index] = translateAnnotation(objects[index], dx, dy)
+        moved = true
+      }
+    }
+    if (!moved) return
     movingAnnotationLast = current
     invalidate()
   }
@@ -1415,11 +1590,14 @@ internal class NativePdfReaderView(
       }
       val originalIds = snapshot.originalOrder.toSet()
       currentObjects.filter { it.optString("id") !in originalIds }.forEach { emitUpsert(pageIndex, it) }
-      val removedSelected = selectedAnnotationPage == pageIndex && selectedAnnotationId !in currentById
-      if (removedSelected) {
-        selectedAnnotationId = null
-        selectedAnnotationPage = -1
-        onSelectionChanged(pageIndex + 1, null)
+      if (selectedAnnotationPage == pageIndex) {
+        val previousCount = selectedAnnotationIds.size
+        selectedAnnotationIds.retainAll(currentById.keys)
+        if (selectedAnnotationId !in currentById) selectedAnnotationId = selectedAnnotationIds.firstOrNull()
+        if (selectedAnnotationIds.size != previousCount) {
+          if (selectedAnnotationIds.isEmpty()) selectedAnnotationPage = -1
+          notifySelectionChanged(pageIndex)
+        }
       }
     }
     eraserOriginalsByPage.clear()
@@ -1754,8 +1932,9 @@ internal class NativePdfReaderView(
           objects.removeAt(index)
           if (selectedAnnotationId == objectId) {
             selectedAnnotationId = null
+            selectedAnnotationIds.remove(objectId)
             selectedAnnotationPage = -1
-            onSelectionChanged(pageIndex + 1, null)
+            notifySelectionChanged(pageIndex)
           }
           emitDelete(pageIndex, objectId)
         } else if (text != previous.optString("text")) {

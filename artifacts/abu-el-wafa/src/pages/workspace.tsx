@@ -12090,11 +12090,16 @@ function Workspace({
         docId?: string;
         page?: number;
         objectId?: unknown;
+        objectIds?: unknown;
       }>).detail;
       if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
         || !Number.isInteger(detail.page) || (detail.page ?? 0) < 1
         || (meta && (detail.page ?? 0) > meta.pageCount)) return;
-      if (typeof detail.objectId === 'string' && detail.objectId.length > 0 && detail.objectId.length <= 240) {
+      if (Array.isArray(detail.objectIds)) {
+        const ids = detail.objectIds.filter((id): id is string =>
+          typeof id === 'string' && id.length > 0 && id.length <= 240);
+        setSel({ key: ids.length ? annotationKeyFor('page', detail.page!) : '', ids });
+      } else if (typeof detail.objectId === 'string' && detail.objectId.length > 0 && detail.objectId.length <= 240) {
         setSel({ key: annotationKeyFor('page', detail.page!), ids: [detail.objectId] });
       } else if (detail.objectId === null) {
         setSel({ key: '', ids: [] });
