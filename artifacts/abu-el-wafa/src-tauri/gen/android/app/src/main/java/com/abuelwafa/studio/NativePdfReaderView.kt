@@ -18,10 +18,13 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.OverScroller
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -1027,7 +1030,7 @@ internal class NativePdfReaderView(
         val hit = hitAnnotation(pageIndex, point)
         val selectedForDoubleTap = previouslySelected
         if (selectedForDoubleTap != null &&
-          selectedForDoubleTap.optString("type") in setOf("text", "image") &&
+          selectedForDoubleTap.optString("type") in setOf("text", "image", "exam-question") &&
           hit?.optString("id") == selectedForDoubleTap.optString("id") &&
           lastTextTapId == selectedForDoubleTap.optString("id") &&
           event.eventTime - lastTextTapTime in 1..TEXT_EDIT_DOUBLE_TAP_MS
@@ -1035,7 +1038,8 @@ internal class NativePdfReaderView(
           lastTextTapId = null
           lastTextTapTime = 0L
           if (selectedForDoubleTap.optString("type") == "text") showTextEditor(pageIndex, selectedForDoubleTap)
-          else showImageCropEditor(pageIndex, selectedForDoubleTap)
+          else if (selectedForDoubleTap.optString("type") == "image") showImageCropEditor(pageIndex, selectedForDoubleTap)
+          else showExamQuestionEditor(pageIndex, selectedForDoubleTap)
           return
         }
         val rotateImage = previouslySelected?.let { hitImageRotationHandle(it, point, scale) } == true
@@ -1067,7 +1071,7 @@ internal class NativePdfReaderView(
         movingAnnotationStart = point
         movingAnnotationLast = point
         onSelectionChanged(pageIndex + 1, selectedAnnotationId)
-        if (hit != null && hit.optString("type") in setOf("text", "image")) {
+        if (hit != null && hit.optString("type") in setOf("text", "image", "exam-question")) {
           lastTextTapId = hit.optString("id")
           lastTextTapTime = event.eventTime
         } else {
@@ -1645,6 +1649,84 @@ internal class NativePdfReaderView(
     if (total <= 0.9f) return safeFirst to safeSecond
     val factor = 0.9f / total
     return safeFirst * factor to safeSecond * factor
+  }
+
+  private fun showExamQuestionEditor(pageIndex: Int, annotation: JSONObject) {
+    val objectId = annotation.optString("id")
+    val oldOptions = annotation.optJSONArray("options") ?: JSONArray()
+    val optionCount = max(2, oldOptions.length())
+    val panel = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL
+      setPadding(dp(20), dp(8), dp(20), dp(8))
+    }
+    val questionInput = EditText(context).apply {
+      setText(annotation.optString("question"))
+      hint = "نص السؤال"
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+      minLines = 2
+      maxLines = 4
+      setSingleLine(false)
+      textDirection = TEXT_DIRECTION_FIRST_STRONG
+    }
+    panel.addView(questionInput)
+    val optionInputs = (0 until optionCount).map { index ->
+      val input = EditText(context).apply {
+        setText(oldOptions.optString(index))
+        hint = "الاختيار ${index + 1}"
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        setSingleLine(false)
+        textDirection = TEXT_DIRECTION_FIRST_STRONG
+      }
+      panel.addView(input)
+      input
+    }
+    panel.addView(TextView(context).apply { text = "رقم الإجابة الصحيحة" })
+    val correctAnswer = SeekBar(context).apply {
+      max = optionCount - 1
+      progress = annotation.optInt("correctIndex", 0).coerceIn(0, optionCount - 1)
+    }
+    panel.addView(correctAnswer)
+    val revealAnswer = CheckBox(context).apply {
+      text = "إظهار الإجابة الصحيحة"
+      isChecked = annotation.optBoolean("revealed", false)
+    }
+    panel.addView(revealAnswer)
+    val scrollablePanel = ScrollView(context).apply { addView(panel) }
+    val dialog = AlertDialog.Builder(context)
+      .setTitle("تعديل السؤال")
+      .setView(scrollablePanel)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("حفظ", null)
+      .create()
+    dialog.setOnShowListener {
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val question = questionInput.text.toString().trimEnd()
+        val options = optionInputs.map { it.text.toString().trimEnd() }
+        if (question.isBlank() || options.any(String::isBlank)) {
+          Toast.makeText(context, "أدخل السؤال وكل الاختيارات.", Toast.LENGTH_SHORT).show()
+          return@setOnClickListener
+        }
+        val objects = annotationsByPage[pageIndex]
+        val index = objects?.indexOfFirst { it.optString("id") == objectId } ?: -1
+        if (index < 0 || objects == null) {
+          dialog.dismiss()
+          return@setOnClickListener
+        }
+        val previous = objects[index]
+        val updated = JSONObject(previous.toString())
+          .put("question", question)
+          .put("options", JSONArray().apply { options.forEach(::put) })
+          .put("correctIndex", correctAnswer.progress)
+          .put("revealed", revealAnswer.isChecked)
+        if (updated.toString() != previous.toString()) {
+          objects[index] = updated
+          emitUpsert(pageIndex, updated)
+          invalidate()
+        }
+        dialog.dismiss()
+      }
+    }
+    dialog.show()
   }
 
   private fun showTextEditor(pageIndex: Int, annotation: JSONObject) {
