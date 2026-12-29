@@ -761,6 +761,52 @@ export async function mergeAnnotationBatch(docId: string, entries: Array<[string
   return saved;
 }
 
+export type NativeAnnotationOperation =
+  | { operationId: string; kind: 'upsert'; objectId: string; object: AnnObj }
+  | { operationId: string; kind: 'delete'; objectId: string };
+
+/** Applies native edits atomically while retaining unrelated objects and unknown record fields. */
+export async function applyNativeAnnotationOperations(
+  docId: string,
+  entries: Array<{ key: string; operations: NativeAnnotationOperation[] }>,
+): Promise<Array<[string, AnnObj[]]>> {
+  const now = Date.now();
+  const saved: Array<[string, AnnObj[]]> = [];
+  await run(['annotations', 'docs'], 'readwrite', async (tx) => {
+    const store = tx.objectStore('annotations');
+    for (const { key, operations } of entries) {
+      if (!key.startsWith(`${docId}::`)) throw new Error('مفتاح تعليقات غير صالح');
+      if (!Array.isArray(operations)) throw new Error('دفعة تعديل التعليقات غير صالحة');
+      const record = await req(store.get(key) as IDBRequest<({ objects?: AnnObj[]; updatedAt?: number } & Record<string, unknown>) | undefined>);
+      if (record && !Array.isArray(record.objects)) throw new Error('سجل التعليقات المحفوظ غير صالح');
+      const objects = [...(record?.objects ?? [])];
+      for (const operation of operations) {
+        if (!operation || typeof operation.operationId !== 'string' || !operation.operationId
+          || typeof operation.objectId !== 'string' || !operation.objectId) {
+          throw new Error('عملية تعديل بلا معرّف صالح');
+        }
+        const index = objects.findIndex((object) => object.id === operation.objectId);
+        if (operation.kind === 'delete') {
+          if (index >= 0) objects.splice(index, 1);
+        } else {
+          if (!operation.object || operation.object.id !== operation.objectId) {
+            throw new Error('التعليق المعدّل لا يطابق معرّفه');
+          }
+          if (index >= 0) objects[index] = { ...objects[index], ...operation.object } as AnnObj;
+          else objects.push(operation.object);
+        }
+      }
+      await req(store.put({ ...record, objects, updatedAt: now }, key));
+      saved.push([key, objects]);
+    }
+    const docs = tx.objectStore('docs');
+    const current = (await req(docs.get(docId))) as DocMeta | undefined;
+    if (current) await req(docs.put({ ...current, updatedAt: now }));
+  });
+  emit();
+  return saved;
+}
+
 const miniWhiteboardRecordKey = (docId: string) => `${docId}::mini-whiteboard::state`;
 
 /** Mini whiteboard metadata shares the existing local annotation store; no store/version migration is needed. */

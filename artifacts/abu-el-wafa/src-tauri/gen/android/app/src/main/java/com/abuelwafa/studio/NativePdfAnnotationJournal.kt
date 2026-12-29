@@ -13,18 +13,41 @@ internal object NativePdfAnnotationJournal {
   private val lock = Any()
 
   fun append(context: Context, docId: String, pageNumber: Int, annotation: JSONObject) {
+    val objectId = annotation.optString("id")
+    appendOperation(context, docId, pageNumber, objectId, "upsert", objectId, annotation)
+  }
+
+  fun appendOperation(
+    context: Context,
+    docId: String,
+    pageNumber: Int,
+    operationId: String,
+    operation: String,
+    objectId: String,
+    annotation: JSONObject?,
+  ) {
     require(docId.isNotBlank()) { "Document ID is missing." }
     require(pageNumber > 0) { "Page number is invalid." }
-    require(annotation.optString("id").isNotBlank()) { "Annotation ID is missing." }
-    require(annotation.optString("type") == "pen" || annotation.optString("type") == "highlight") {
-      "Only pen strokes can be returned from the native reader."
+    require(operationId.isNotBlank()) { "Operation ID is missing." }
+    require(objectId.isNotBlank()) { "Annotation ID is missing." }
+    require(operation == "upsert" || operation == "delete") { "Annotation operation is invalid." }
+    if (operation == "upsert") require(annotation != null && annotation.optString("id") == objectId) {
+      "Updated annotation does not match its ID."
     }
-    val line = JSONObject()
-      .put("id", annotation.optString("id"))
+    if (annotation != null) require(annotation.optString("type") in ALLOWED_ANNOTATION_TYPES) {
+      "Annotation type is not supported by the native reader."
+    }
+    require(annotation.optString("type") == "pen" || annotation.optString("type") == "highlight") {
+      "Only supported native annotation records can be returned."
+    }
+    val row = JSONObject()
+      .put("id", operationId)
       .put("docId", docId)
       .put("page", pageNumber)
-      .put("object", annotation)
-      .toString() + "\n"
+      .put("operation", operation)
+      .put("objectId", objectId)
+    if (annotation != null) row.put("object", annotation)
+    val line = row.toString() + "\n"
     val file = journalFile(context)
     synchronized(lock) {
       require(file.length() + line.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) {
@@ -83,4 +106,9 @@ internal object NativePdfAnnotationJournal {
   }
 
   private fun journalFile(context: Context): File = File(context.filesDir, FILE_NAME)
+
+  private val ALLOWED_ANNOTATION_TYPES = setOf(
+    "pen", "highlight", "line", "arrow", "rect", "ellipse", "triangle", "polyline",
+    "angle", "curve", "text", "image", "solution-cover", "exam-question",
+  )
 }

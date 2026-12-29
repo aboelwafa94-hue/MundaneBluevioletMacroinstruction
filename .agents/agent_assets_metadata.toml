@@ -532,3 +532,17 @@ mtime_ms = 1798457190574
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/e76bab04-1b4d-48d1-a4b2-81088ea43826/1526f6fc-0176-4711-97d5-307023a346db"
 storage_version_token = "1798457221346131"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "EeBhv-x48AEZcse9UuMiC"
+uri = "file://generated-artifacts/android/abu-el-wafa-studio-arm64-debug.zip"
+type = "unspecified"
+title = "Abu El Wafa Studio — Android APK"
+description = "ملف ZIP يحتوي APK ARM64 التجريبي الموقّع. فك الضغط ثم ثبّت ملف APK على جهاز Android."
+logical_id = "99a38349-df37-4a2f-9b1b-4c6a52fcac79"
+content_hash = "sha256:95fd7524a5cb49d7dd9daba2d16874145403707ca495988eb1a69956df7b0ed1"
+size = 92618559
+mtime_ms = 1798521063810
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:70c0b1dd-107b-45c0-95f6-22f2953fef05/99a38349-df37-4a2f-9b1b-4c6a52fcac79/38d54b87-97aa-4484-9da0-e8d8a8527c80"
+storage_version_token = "1798521075485339"
+content_type = "application/octet-stream"

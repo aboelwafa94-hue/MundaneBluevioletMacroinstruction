@@ -1,5 +1,13 @@
 import { isAndroidTauriRuntime } from '@/lib/pdf-runtime-diagnostics';
-import { annKey, getAnnotations, getBlob, listAnnotationPageNumbers, mergeAnnotationBatch } from '@/lib/db';
+import {
+  annKey,
+  applyNativeAnnotationOperations,
+  getAnnotations,
+  getBlob,
+  listAnnotationPageNumbers,
+  mergeAnnotationBatch,
+  type NativeAnnotationOperation,
+} from '@/lib/db';
 import type { AnnObj, Brush } from '@/lib/annotations';
 import { localImageBlobAsDataUrl } from '@/lib/local-image-assets';
 
@@ -195,13 +203,15 @@ type NativeAnnotationJournalEntry = {
   id: string;
   docId: string;
   page: number;
-  object: AnnObj;
+  operation?: 'upsert' | 'delete';
+  objectId?: string;
+  object?: AnnObj;
 };
 
 let annotationJournalSync: Promise<number> | null = null;
 let annotationJournalListenersInstalled = false;
 
-/** Merge journaled native strokes into the existing IndexedDB page records, then acknowledge them. */
+/** Apply journaled native edits to the existing IndexedDB page records, then acknowledge them. */
 export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
   if (annotationJournalSync) return annotationJournalSync;
   const bridge = androidNativePdfBridge();
@@ -214,20 +224,30 @@ export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
     const entries = parsed.filter(isNativeAnnotationJournalEntry);
     if (entries.length !== parsed.length) throw new Error('سجل الكتابة الأصلي يحتوي بيانات غير صالحة.');
 
-    const grouped = new Map<string, Map<number, AnnObj[]>>();
+    const grouped = new Map<string, Map<number, NativeAnnotationOperation[]>>();
     for (const entry of entries) {
-      const pages = grouped.get(entry.docId) ?? new Map<number, AnnObj[]>();
-      const objects = pages.get(entry.page) ?? [];
-      objects.push(entry.object);
-      pages.set(entry.page, objects);
+      const pages = grouped.get(entry.docId) ?? new Map<number, NativeAnnotationOperation[]>();
+      const operations = pages.get(entry.page) ?? [];
+      if (!entry.operation) {
+        const object = entry.object!;
+        operations.push({ operationId: entry.id, kind: 'upsert', objectId: object.id, object });
+      } else if (entry.operation === 'delete') {
+        operations.push({ operationId: entry.id, kind: 'delete', objectId: entry.objectId! });
+      } else {
+        const object = entry.object!;
+        operations.push({ operationId: entry.id, kind: 'upsert', objectId: object.id, object });
+      }
+      pages.set(entry.page, operations);
       grouped.set(entry.docId, pages);
     }
 
     const acknowledgedIds: string[] = [];
     for (const [docId, pages] of grouped) {
-      const batch = [...pages.entries()].map(([page, objects]) =>
-        [annKey(docId, 'page', page), objects] as [string, AnnObj[]]);
-      const saved = await mergeAnnotationBatch(docId, batch);
+      const batch = [...pages.entries()].map(([page, operations]) => ({
+        key: annKey(docId, 'page', page),
+        operations,
+      }));
+      const saved = await applyNativeAnnotationOperations(docId, batch);
       for (const [key, objects] of saved) {
         window.dispatchEvent(new CustomEvent('aew:workspace-annotations-updated', {
           detail: { docId, key, objects },
@@ -248,15 +268,27 @@ export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
 function isNativeAnnotationJournalEntry(value: unknown): value is NativeAnnotationJournalEntry {
   if (!value || typeof value !== 'object') return false;
   const entry = value as Partial<NativeAnnotationJournalEntry>;
-  const stroke = entry.object as (AnnObj & { points?: unknown }) | undefined;
-  return typeof entry.id === 'string' && entry.id.length > 0
+  if (!(typeof entry.id === 'string' && entry.id.length > 0
     && typeof entry.docId === 'string' && entry.docId.length > 0
-    && Number.isInteger(entry.page) && (entry.page ?? 0) > 0
-    && !!stroke && typeof stroke === 'object'
-    && stroke.id === entry.id
-    && (stroke.type === 'pen' || stroke.type === 'highlight')
-    && Array.isArray(stroke.points) && stroke.points.length >= 2 && stroke.points.length % 2 === 0
-    && stroke.points.every((point) => typeof point === 'number' && Number.isFinite(point));
+    && Number.isInteger(entry.page) && (entry.page ?? 0) > 0)) return false;
+  // Accept Stage-2 stroke entries already waiting in the durable journal.
+  if (!entry.operation) {
+    const stroke = entry.object as (AnnObj & { points?: unknown }) | undefined;
+    return !!stroke && typeof stroke === 'object'
+      && stroke.id === entry.id
+      && (stroke.type === 'pen' || stroke.type === 'highlight')
+      && Array.isArray(stroke.points) && stroke.points.length >= 2 && stroke.points.length % 2 === 0
+      && stroke.points.every((point) => typeof point === 'number' && Number.isFinite(point));
+  }
+  if (entry.operation === 'delete') {
+    return typeof entry.objectId === 'string' && entry.objectId.length > 0;
+  }
+  const object = entry.object as AnnObj | undefined;
+  return entry.operation === 'upsert'
+    && !!object && typeof object === 'object'
+    && typeof object.id === 'string' && object.id.length > 0
+    && object.id === entry.objectId
+    && ['pen', 'highlight', 'line', 'arrow', 'rect', 'ellipse', 'triangle', 'polyline', 'angle', 'curve', 'text', 'image', 'solution-cover', 'exam-question'].includes(object.type);
 }
 
 export function installAndroidNativePdfAnnotationJournalSync(): void {
