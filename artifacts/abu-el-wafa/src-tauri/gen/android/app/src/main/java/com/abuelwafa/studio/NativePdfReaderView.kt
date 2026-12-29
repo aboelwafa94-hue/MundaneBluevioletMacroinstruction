@@ -110,6 +110,8 @@ internal class NativePdfReaderView(
   private var bitmapBytes = 0L
   private var documentReady = false
   private var initialPositionApplied = false
+  private var zoomEnabled = true
+  private var zoomSettledListener: ((Float) -> Unit)? = null
   private var widestPageWidth = 1f
   private var errorListener: ((String) -> Unit)? = null
 
@@ -150,12 +152,14 @@ internal class NativePdfReaderView(
     context,
     object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
       override fun onScaleBegin(detector: android.view.ScaleGestureDetector): Boolean {
+        if (!zoomEnabled) return false
         scaling = true
         fling.forceFinished(true)
         return true
       }
 
       override fun onScale(detector: android.view.ScaleGestureDetector): Boolean {
+        if (!zoomEnabled) return true
         val previous = zoom
         val next = (previous * detector.scaleFactor).coerceIn(MIN_ZOOM, MAX_ZOOM)
         if (next == previous) return true
@@ -172,8 +176,10 @@ internal class NativePdfReaderView(
 
       override fun onScaleEnd(detector: android.view.ScaleGestureDetector) {
         postDelayed({
+          if (released) return@postDelayed
           scaling = false
           refreshVisiblePages()
+          zoomSettledListener?.invoke(zoom)
         }, SCALE_END_SETTLE_MS)
       }
     },
@@ -193,6 +199,18 @@ internal class NativePdfReaderView(
 
   fun setErrorListener(listener: (String) -> Unit) {
     errorListener = listener
+  }
+
+  fun setZoomEnabled(enabled: Boolean) {
+    zoomEnabled = enabled
+    if (!enabled && scaling) {
+      scaling = false
+      refreshVisiblePages()
+    }
+  }
+
+  fun setZoomSettledListener(listener: (Float) -> Unit) {
+    zoomSettledListener = listener
   }
 
   override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -223,6 +241,7 @@ internal class NativePdfReaderView(
   }
 
   fun zoomBy(factor: Float) {
+    if (!zoomEnabled) return
     val next = (zoom * factor).coerceIn(MIN_ZOOM, MAX_ZOOM)
     if (next == zoom || frameWidth <= 0 || frameHeight <= 0) return
     val centerY = frameHeight / 2f
@@ -233,6 +252,7 @@ internal class NativePdfReaderView(
     zoom = next
     clampScroll()
     refreshVisiblePages()
+    zoomSettledListener?.invoke(zoom)
   }
 
   fun setActiveTool(tool: String) {

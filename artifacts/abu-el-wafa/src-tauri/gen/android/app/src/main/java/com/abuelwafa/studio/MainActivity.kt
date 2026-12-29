@@ -152,7 +152,16 @@ open class MainActivity : TauriActivity() {
     width: Float,
     brush: String,
     eraserMode: String,
-  ): Boolean = nativePdfWorkspaceOverlay?.setTool(viewportId, tool, color, width, brush, eraserMode) ?: false
+    zoomEnabled: Boolean,
+  ): Boolean = nativePdfWorkspaceOverlay?.setTool(
+    viewportId,
+    tool,
+    color,
+    width,
+    brush,
+    eraserMode,
+    zoomEnabled,
+  ) ?: false
 
   internal fun goToNativePdfWorkspacePage(viewportId: String, pageNumber: Int): Boolean =
     nativePdfWorkspaceOverlay?.goToPage(viewportId, pageNumber) ?: false

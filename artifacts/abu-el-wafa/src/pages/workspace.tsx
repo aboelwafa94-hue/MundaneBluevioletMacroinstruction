@@ -7128,15 +7128,30 @@ function Workspace({
       || zoomSyncRequest.revision === lastAppliedZoomSyncRevision.current) return;
     lastAppliedZoomSyncRevision.current = zoomSyncRequest.revision;
     if (zoomLockedRef.current) return;
-    const target = Math.max(0.25, Math.min(isPdfFullscreen ? 12 : 4, zoomSyncRequest.zoom));
+    const nativeZoomTarget = androidNativePdfAttached && androidNativePdfPreference === 'native'
+      && !!nativeViewportId && meta?.kind === 'pdf' && layer === 'page' && isAndroidTauriRuntime();
+    const target = Math.max(nativeZoomTarget ? 0.6 : 0.25, Math.min(
+      nativeZoomTarget ? 5 : isPdfFullscreen ? 12 : 4,
+      zoomSyncRequest.zoom,
+    ));
     if (Math.abs(target - zoom) < 0.005) {
       onZoomChange(pane, zoom);
+      return;
+    }
+    if (nativeZoomTarget && nativeViewportId) {
+      zoomAndroidNativePdfViewport(nativeViewportId, target / zoom);
+      setFit(null);
+      setZoom(target);
       return;
     }
     queueZoomAnchor();
     setFit(null);
     setZoom(target);
-  }, [docId, isPdfFullscreen, onZoomChange, pane, queueZoomAnchor, zoom, zoomSyncEnabled, zoomSyncRequest]);
+  }, [
+    androidNativePdfAttached, androidNativePdfPreference, docId, isPdfFullscreen,
+    layer, meta?.kind, nativeViewportId, onZoomChange, pane, queueZoomAnchor, zoom,
+    zoomSyncEnabled, zoomSyncRequest,
+  ]);
   const recenterPdfPage = useCallback(() => {
     if (!isPdfFullscreen) return;
     const el = containerRef.current;
@@ -11883,6 +11898,7 @@ function Workspace({
           width: activeNativePenStyle.width,
           brush: activeNativePenStyle.brush,
           eraserMode: prefs.eraserMode,
+          zoomEnabled: !zoomLocked,
         });
       }
     };
@@ -11900,8 +11916,8 @@ function Workspace({
       document.removeEventListener('scroll', updateViewport, true);
     };
   }, [
-    activeNativePenStyle, androidNativePdfPreference, layer, meta?.kind, nativeViewportId,
-    nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.tool,
+    activeNativePenStyle, androidNativePdfAttached, androidNativePdfPreference, layer, meta?.kind, nativeViewportId,
+    nativeViewportLayoutRevision, nativeViewportZIndex, prefs.eraserMode, prefs.tool, zoomLocked,
   ]);
 
   useEffect(() => {
@@ -11913,10 +11929,28 @@ function Workspace({
       navigationPageRef.current = detail.page!;
       setPage(detail.page!);
       setPageInput(String(detail.page));
+      viewDataRef.current = { ...viewDataRef.current, page: detail.page! };
+      rememberLayerView({ page: detail.page! });
     };
     window.addEventListener('aew:native-pdf-page-change', onNativePageChanged);
     return () => window.removeEventListener('aew:native-pdf-page-change', onNativePageChanged);
-  }, [docId, nativeViewportId]);
+  }, [docId, nativeViewportId, rememberLayerView]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
+    const onNativeZoomChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ viewportId?: string; docId?: string; zoom?: number }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || !Number.isFinite(detail.zoom) || (detail.zoom ?? 0) < 0.6 || (detail.zoom ?? 0) > 5) return;
+      const nextZoom = detail.zoom!;
+      setFit(null);
+      setZoom(nextZoom);
+      viewDataRef.current = { ...viewDataRef.current, zoom: nextZoom, fit: null };
+      rememberLayerView({ zoom: nextZoom, fit: null });
+    };
+    window.addEventListener('aew:native-pdf-zoom-change', onNativeZoomChanged);
+    return () => window.removeEventListener('aew:native-pdf-zoom-change', onNativeZoomChanged);
+  }, [docId, nativeViewportId, rememberLayerView]);
 
   useEffect(() => () => {
     if (nativeViewportId) {

@@ -71,16 +71,16 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Display every PDF page | PDF.js page slots, lazy raster rendering | `PdfRenderer` worker and visible-page bitmap cache | `ناقصة` | `NativePdfReaderView.kt`; Android device rendering not checked |
 | Continuous page scrolling | React scroll container, cached preview/full-quality scheduling | One native view scrolls a vertical page stack | `ناقصة` | Native view uses `OverScroller`; page geometry parity not checked |
 | Finger drag and fling | Existing Android PDF touch route | Native touch handler scrolls and flings | `ناقصة` | No target-tablet touch/velocity test |
-| Pinch zoom and zoom buttons | React zoom state, fit controls, pinch anchoring | Native pinch detector and toolbar buttons | `ناقصة` | Native implementation exists; no zoom-anchor comparison |
+| Pinch zoom and zoom buttons | React zoom state, fit controls, pinch anchoring | React zoom controls route to native; settled pinch zoom and zoom-lock state update React | `ناقصة` | Fit modes and anchor parity are not implemented; no device test |
 | Page label and previous/next | Workspace page state and controls | React page controls target the native viewport; native page changes update React page state | `ناقصة` | Source path added; no device test or saved-state comparison |
-| Page-number jump and scrubber | Page input and scrubber | Not present in isolated native toolbar | `ناقصة` | No native equivalent |
+| Page-number jump and scrubber | React page input and scrubber | React controls stay visible and route page jumps to the native view | `ناقصة` | Routing is source-verified; no device test |
 | Fit width/page and custom fit modes | Per-document page settings | Native base scale only; fit controls are not synchronized | `ناقصة` | Fit modes do not share React page settings |
 | Per-page rotation and mixed page geometry | Page settings and page-flow geometry | Native page dimensions are read from the PDF; app rotation settings are not integrated | `ناقصة` | Must verify rotated and mixed-size documents |
 | Book/flip reading mode | PDF book mode and turn gestures | Not present in native activity | `ناقصة` | No native book layout/gesture path |
 | Text selection, copy, search, and OCR | PDF text layer, selection UI, OCR tools | Not present in native activity | `ناقصة` | Requires React tools to remain available or explicit native integration |
 | Translation and dictionary lookup | Reader selection and local dictionary panels | Not present in native activity | `ناقصة` | No native activity equivalent |
-| Persist and restore page, zoom, scroll anchor | Per-document and per-layer React state | Initial page is transferred; ongoing view state is not synchronized | `ناقصة` | No close/reopen restoration test |
-| Fullscreen reader controls and auto-hide | React reader and workspace fullscreen controls | Separate activity has its own fixed toolbar | `ناقصة` | No parity testing |
+| Persist and restore page, zoom, scroll anchor | Per-document and per-layer React state | Native current page and settled zoom update React state; initial page uses saved React page | `ناقصة` | Exact scroll anchor and close/reopen restoration need device testing |
+| Fullscreen reader controls and auto-hide | React reader and workspace fullscreen controls | React controls remain in the WebView shell | `ناقصة` | Native viewport fullscreen and auto-hide behavior are not integrated |
 | PDF page export and annotated PDF export | Existing PDF export flow | Not available from native activity | `ناقصة` | Cross-reader annotation export has not been tested |
 
 ### Workspace navigation and document management
@@ -91,7 +91,7 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Switch/close tabs while preserving each view | Pane view state and tab actions | Each active pane can attach a native viewport | `ناقصة` | Native scroll/zoom anchors are not saved per tab |
 | Single, split, and compare layouts | React workspace modes | Separate native viewports can be attached per React pane | `ناقصة` | Multi-pane geometry and touch routing are unverified |
 | Split orientation, divider, and pane focus | Adjustable React split panes | React controls remain; viewport bounds are updated from the pane | `ناقصة` | Divider motion and focus/z-order require device tests |
-| Split scroll/zoom synchronization | React optional sync | Not present | `ناقصة` | No native synchronization |
+| Split scroll/zoom synchronization | React optional sync | React zoom synchronization routes to the native target pane | `ناقصة` | Scroll synchronization and split-device validation are missing |
 | Floating PDF windows, drag, resize, pin, opacity | React floating-window state | Viewport bounds and stack order update with floating-window layout changes | `ناقصة` | Pinning, opacity, drag tracking, and native z-order require device tests |
 | Workspace file drawer and drag-to-pane | React drawer and drop targets | Not present | `ناقصة` | No native workspace drawer |
 | Workspace snapshots and restore | Local snapshot flow | Not accessible while native activity is foreground | `ناقصة` | Restore path not exercised |
@@ -157,6 +157,7 @@ device.
 | Android physical-device testing | Blocked in this environment | `adb` is not installed and no device is connected |
 | Embedded overlay prototype | Implemented in source; device verification pending | Per-pane host, transfer API, bounds/z-order/tool/page/zoom commands |
 | In-workspace transfer test | Passed | `android-native-pdf.test.ts` asserts pane ID and viewport bounds are forwarded |
+| Page/zoom/lock state bridge | Implemented in source; device verification pending | Native page and settled pinch zoom update React; React zoom lock reaches native |
 
 ## Batch history
 
@@ -165,3 +166,4 @@ device.
 | Initial audit | `6d55880` | Feature inventory, overlay proposal, and risks | Source inspection; 8 focused tests and typecheck passed; no device validation |
 | Embedded viewport host | `c6f37c6` | Native view host mounted above the React workspace | Kotlin compile passed; no device validation |
 | React pane integration | Per-pane integration commit | Per-pane PDF transfers, page/tool/zoom/undo routing, workspace bounds and z-order | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
+| Reader view-state bridge | Per-view-state commit | Persist current page and settled pinch zoom, route zoom lock and split zoom | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
