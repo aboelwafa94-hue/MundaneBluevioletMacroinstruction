@@ -179,4 +179,5 @@ device.
 | Native scroll anchors | Per-scroll-anchor commit | Persist normalized top-visible page offset into React per-pane state and restore on attach | Typecheck, Kotlin compile, and 9 focused tests passed; device restore comparison pending |
 | Split scroll sync | Per-split-scroll commit | Apply the active native pane's settled page anchor to its peer when Sync is enabled | Typecheck, Kotlin compile, and 9 focused tests passed; split-device test pending |
 | Native brush opacity | `bd1263f` | Pass current brush opacity into native strokes and annotation edits | Typecheck, Kotlin compile, and 9 focused tests passed; device opacity comparison pending |
-| Native shape styles | Not committed yet | Apply shape color, width, fill, line style, and opacity to supported native creation | Typecheck, Kotlin compile, and transfer style test passed; device drawing comparison pending |
+| Native shape styles | `baf5d92` | Apply shape color, width, fill, line style, and opacity to supported native creation | Typecheck, Kotlin compile, and transfer style test passed; device drawing comparison pending |
+| Native solution-cover reveal | `f59bd77` | Add the draggable quarter-step handle and full reveal/cover eye action using canonical annotation fields | Kotlin compile and 4 canonical behavior tests passed; Android device interaction pending |
