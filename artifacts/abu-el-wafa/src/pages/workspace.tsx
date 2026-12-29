@@ -2680,6 +2680,9 @@ export default function WorkspaceRoute() {
         mainToolbarPortalHost={sharedFloatingMainToolbarHost}
         mainToolbarPortalEnabled={floatingMainToolbarOwner}
         hideMainToolbarInline={layout.mode === 'floating'}
+        androidReaderPreference={androidEdgeGestures ? androidNativeReaderPreference : undefined}
+        androidReaderSwitchBusy={androidNativeReaderSwitchBusy}
+        onAndroidReaderToggle={canSwitchAndroidReader ? switchAndroidReader : undefined}
         sharedPaneLayout={!isFloatingWindow && (layout.mode === 'split' || layout.mode === 'compare')}
         edgeHandleAvoidance={{
           left: !isSharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && fileDrawerSettings.leftAction !== 'none',
@@ -3374,6 +3377,7 @@ function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', viewStateScope = null, isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
   nativeViewportId, nativeViewportZIndex = 0, nativeViewportLayoutRevision = '',
   hidePinnedFullscreenExit = false, fullscreenBackOffset = false, fullscreenModeMenu,
+  androidReaderPreference, androidReaderSwitchBusy = false, onAndroidReaderToggle,
   hideBottomQuickInputMode = false,
   fitOnResizeRevision = 0,
   splitResizeRevision = 0,
@@ -3394,6 +3398,9 @@ function Workspace({
   fullscreenBackOffset?: boolean;
   hideBottomQuickInputMode?: boolean;
   fullscreenModeMenu: ReactNode;
+  androidReaderPreference?: AndroidNativePdfReaderPreference;
+  androidReaderSwitchBusy?: boolean;
+  onAndroidReaderToggle?: () => void | Promise<void>;
   fitOnResizeRevision?: number;
   splitResizeRevision?: number;
   splitPaneShare?: number;
@@ -13100,6 +13107,17 @@ function Workspace({
              className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-8rem)] flex-wrap items-center gap-2"
              style={{ top: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
             {fullscreenModeMenu}
+            {onAndroidReaderToggle && androidReaderPreference && meta?.kind === 'pdf' && layer === 'page' && (
+              <button type="button" data-testid="button-switch-android-pdf-reader-fullscreen"
+                onClick={() => { void onAndroidReaderToggle(); }}
+                disabled={androidReaderSwitchBusy}
+                aria-label={androidReaderPreference === 'native' ? t('العارض القديم', 'Legacy PDF reader') : t('العارض الأصلي', 'Native PDF reader')}
+                title={androidReaderPreference === 'native' ? t('العارض القديم', 'Legacy PDF reader') : t('العارض الأصلي', 'Native PDF reader')}
+                className="theme-chrome inline-flex h-10 shrink-0 touch-manipulation items-center gap-1 rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] px-2 text-xs text-foreground shadow-md backdrop-blur-md hover:bg-secondary disabled:opacity-50">
+                {androidReaderSwitchBusy ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <FileText aria-hidden="true" className="size-3.5" />}
+                <span>{androidReaderPreference === 'native' ? t('العارض القديم', 'Old reader') : t('العارض الأصلي', 'Native reader')}</span>
+              </button>
+            )}
             {!hidePinnedFullscreenExit && fullscreenToggleButton}
             {fullscreenUtilityMenu}
           </div>

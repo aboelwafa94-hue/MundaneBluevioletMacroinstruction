@@ -14,6 +14,8 @@ test('library PDFs route directly into the workspace and Android auto-attaches n
 
 test('Android workspace exposes an old-reader switch and flushes annotations before switching', () => {
   assert.match(workspaceSource, /data-testid="button-switch-android-pdf-reader"/);
+  assert.match(workspaceSource, /data-testid="button-switch-android-pdf-reader-fullscreen"/);
+  assert.match(workspaceSource, /onAndroidReaderToggle=\{canSwitchAndroidReader \? switchAndroidReader : undefined\}/);
   assert.match(workspaceSource, /t\('العارض القديم', 'Old reader'\)/);
   assert.match(workspaceSource, /await syncAndroidNativePdfAnnotationJournal\(\);\s*setAndroidNativePdfReaderPreference\(nextPreference\)/);
   assert.match(workspaceSource, /preference === 'legacy'[\s\S]*?closeAndroidNativePdfViewport\(nativeViewportId\)/);
