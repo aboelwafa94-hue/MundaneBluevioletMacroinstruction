@@ -129,7 +129,12 @@ internal class NativePdfAnnotationRenderer(
       "line" -> canvas.drawLine(x1, y1, x2, y2, strokePaint)
       "arrow" -> {
         canvas.drawLine(x1, y1, x2, y2, strokePaint)
-        drawArrowHead(canvas, x1, y1, x2, y2, width, color, alpha)
+        if (annotation.optBoolean("chevronHead", false)) {
+          drawChevronHead(canvas, x1, y1, x2, y2, width, color, alpha)
+          if (annotation.optBoolean("doubleHead", false)) drawChevronHead(canvas, x2, y2, x1, y1, width, color, alpha)
+        } else {
+          drawArrowHead(canvas, x1, y1, x2, y2, width, color, alpha)
+        }
       }
       "rect" -> {
         if (fillColor != null) {
@@ -189,16 +194,27 @@ internal class NativePdfAnnotationRenderer(
       val lastBreak = intSet(annotation.optJSONArray("breaks")).maxOrNull() ?: 0
       val lastIndex = points.length() / 2 - 1
       if (lastIndex > lastBreak) {
-        drawArrowHead(
-          canvas,
-          points.optDouble((lastIndex - 1) * 2).toFloat(),
-          points.optDouble((lastIndex - 1) * 2 + 1).toFloat(),
-          points.optDouble(lastIndex * 2).toFloat(),
-          points.optDouble(lastIndex * 2 + 1).toFloat(),
-          width,
-          color,
-          alpha,
-        )
+        val tailX = points.optDouble((lastIndex - 1) * 2).toFloat()
+        val tailY = points.optDouble((lastIndex - 1) * 2 + 1).toFloat()
+        val tipX = points.optDouble(lastIndex * 2).toFloat()
+        val tipY = points.optDouble(lastIndex * 2 + 1).toFloat()
+        if (annotation.optBoolean("chevronHead", false)) {
+          drawChevronHead(canvas, tailX, tailY, tipX, tipY, width, color, alpha)
+          if (annotation.optBoolean("doubleHead", false) && points.length() >= 4) {
+            drawChevronHead(
+              canvas,
+              points.optDouble(2).toFloat(),
+              points.optDouble(3).toFloat(),
+              points.optDouble(0).toFloat(),
+              points.optDouble(1).toFloat(),
+              width,
+              color,
+              alpha,
+            )
+          }
+        } else {
+          drawArrowHead(canvas, tailX, tailY, tipX, tipY, width, color, alpha)
+        }
       }
     }
   }
@@ -391,8 +407,8 @@ internal class NativePdfAnnotationRenderer(
 
   private fun drawArrowHead(canvas: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, width: Float, color: Int, alpha: Int) {
     val angle = atan2((y2 - y1).toDouble(), (x2 - x1).toDouble())
-    val length = max(width * 4f, 7f)
-    val spread = 0.55
+    val length = max(width * 2.8f, 6f)
+    val spread = 0.34
     val path = Path().apply {
       moveTo(x2, y2)
       lineTo((x2 - length * cos(angle - spread)).toFloat(), (y2 - length * sin(angle - spread)).toFloat())
@@ -402,6 +418,29 @@ internal class NativePdfAnnotationRenderer(
     fillPaint.color = color
     fillPaint.alpha = alpha
     canvas.drawPath(path, fillPaint)
+  }
+
+  private fun drawChevronHead(canvas: Canvas, x1: Float, y1: Float, x2: Float, y2: Float, width: Float, color: Int, alpha: Int) {
+    val angle = atan2((y2 - y1).toDouble(), (x2 - x1).toDouble())
+    val length = max(12f, width * 4.6f)
+    val spread = 0.52
+    val path = Path().apply {
+      moveTo((x2 + length * cos(angle + Math.PI - spread)).toFloat(), (y2 + length * sin(angle + Math.PI - spread)).toFloat())
+      lineTo(x2, y2)
+      lineTo((x2 + length * cos(angle + Math.PI + spread)).toFloat(), (y2 + length * sin(angle + Math.PI + spread)).toFloat())
+    }
+    val savedEffect = strokePaint.pathEffect
+    val savedStyle = strokePaint.style
+    strokePaint.pathEffect = null
+    strokePaint.style = Paint.Style.STROKE
+    strokePaint.strokeCap = Paint.Cap.ROUND
+    strokePaint.strokeJoin = Paint.Join.ROUND
+    strokePaint.strokeWidth = width
+    strokePaint.color = color
+    strokePaint.alpha = alpha
+    canvas.drawPath(path, strokePaint)
+    strokePaint.pathEffect = savedEffect
+    strokePaint.style = savedStyle
   }
 
   private fun pointsPath(points: JSONArray, breaks: Set<Int>, closed: Boolean): Path {
