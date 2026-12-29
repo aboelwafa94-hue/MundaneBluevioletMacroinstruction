@@ -735,7 +735,8 @@ internal class NativePdfReaderView(
   }
 
   private fun isResizableAnnotation(annotation: JSONObject): Boolean = when (annotation.optString("type")) {
-    "rect", "ellipse", "text", "exam-question" -> true
+    "line", "arrow", "rect", "ellipse", "triangle", "polyline", "angle", "curve", "solution-cover",
+    "text", "exam-question" -> annotation.optJSONObject("crystal") == null
     "image" -> annotation.optDouble("rotation", 0.0) == 0.0
     else -> false
   }
@@ -1226,14 +1227,8 @@ internal class NativePdfReaderView(
       }
     }
 
-    val resized = JSONObject(original.toString())
+    val resized = resizeAnnotationGeometry(original, start, RectF(left, top, right, bottom)) ?: return
     when (resized.optString("type")) {
-      "rect", "ellipse" -> {
-        resized.put("x1", left.toDouble())
-          .put("y1", top.toDouble())
-          .put("x2", right.toDouble())
-          .put("y2", bottom.toDouble())
-      }
       "image", "exam-question" -> {
         resized.put("x", left.toDouble())
           .put("y", top.toDouble())
@@ -1244,7 +1239,6 @@ internal class NativePdfReaderView(
         resized.put("x", left.toDouble())
           .put("width", (right - left).toDouble())
       }
-      else -> return
     }
 
     val objects = annotationsByPage[pageIndex] ?: return
@@ -1253,6 +1247,65 @@ internal class NativePdfReaderView(
     objects[index] = resized
     movingAnnotationLast = current
     invalidate()
+  }
+
+  private fun resizeAnnotationGeometry(original: JSONObject, start: RectF, next: RectF): JSONObject? {
+    val resized = JSONObject(original.toString())
+    val type = resized.optString("type")
+    fun mapX(x: Double): Double = mapResizeCoordinate(x.toFloat(), start.left, start.right, next.left, next.right)
+    fun mapY(y: Double): Double = mapResizeCoordinate(y.toFloat(), start.top, start.bottom, next.top, next.bottom)
+    when (type) {
+      "line", "arrow", "rect", "ellipse" -> {
+        resized.put("x1", mapX(original.optDouble("x1")))
+          .put("y1", mapY(original.optDouble("y1")))
+          .put("x2", mapX(original.optDouble("x2")))
+          .put("y2", mapY(original.optDouble("y2")))
+      }
+      "triangle", "polyline", "solution-cover" -> {
+        val source = original.optJSONArray("points") ?: return null
+        val points = JSONArray()
+        for (index in 0 until source.length() / 2) {
+          points.put(mapX(source.optDouble(index * 2)))
+          points.put(mapY(source.optDouble(index * 2 + 1)))
+        }
+        resized.put("points", points)
+      }
+      "angle" -> {
+        for (key in listOf("vertex", "firstEnd", "secondEnd")) {
+          val point = original.optJSONObject(key) ?: return null
+          resized.put(key, JSONObject(point.toString())
+            .put("x", mapX(point.optDouble("x")))
+            .put("y", mapY(point.optDouble("y"))))
+        }
+      }
+      "curve" -> {
+        val source = original.optJSONArray("anchors") ?: return null
+        val anchors = JSONArray()
+        for (index in 0 until source.length()) {
+          val anchor = source.optJSONObject(index) ?: return null
+          val resizedAnchor = JSONObject(anchor.toString())
+            .put("x", mapX(anchor.optDouble("x")))
+            .put("y", mapY(anchor.optDouble("y")))
+          for (key in listOf("handleIn", "handleOut")) {
+            val handle = anchor.optJSONObject(key) ?: continue
+            resizedAnchor.put(key, JSONObject(handle.toString())
+              .put("x", mapX(handle.optDouble("x")))
+              .put("y", mapY(handle.optDouble("y"))))
+          }
+          anchors.put(resizedAnchor)
+        }
+        resized.put("anchors", anchors)
+      }
+      "image", "exam-question", "text" -> Unit
+      else -> return null
+    }
+    return resized
+  }
+
+  private fun mapResizeCoordinate(value: Float, sourceStart: Float, sourceEnd: Float, targetStart: Float, targetEnd: Float): Double {
+    val sourceSpan = sourceEnd - sourceStart
+    if (abs(sourceSpan) < 0.001f) return ((targetStart + targetEnd) / 2f).toDouble()
+    return (targetStart + (value - sourceStart) / sourceSpan * (targetEnd - targetStart)).toDouble()
   }
 
   private fun eraseAt(viewX: Float, viewY: Float) {
