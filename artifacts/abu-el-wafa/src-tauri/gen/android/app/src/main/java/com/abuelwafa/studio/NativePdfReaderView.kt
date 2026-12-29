@@ -746,9 +746,12 @@ internal class NativePdfReaderView(
   private fun drawSelectionOutline(canvas: Canvas, annotation: JSONObject, scale: Float, showHandles: Boolean = true) {
     val bounds = annotationBounds(annotation) ?: return
     val padding = max(2f, activeWidth)
-    val isImage = annotation.optString("type") == "image"
-    val rotation = if (isImage) annotation.optDouble("rotation", 0.0).toFloat() else 0f
-    if (isImage && abs(rotation) > 0.01f) {
+    val type = annotation.optString("type")
+    val isImage = type == "image"
+    val rotation = if (isImage || type == "rect" || type == "ellipse") {
+      annotation.optDouble("rotation", 0.0).toFloat()
+    } else 0f
+    if (abs(rotation) > 0.01f) {
       canvas.save()
       canvas.rotate(rotation, bounds.centerX(), bounds.centerY())
       canvas.drawRect(bounds.left - padding, bounds.top - padding, bounds.right + padding, bounds.bottom + padding, selectionPaint)
@@ -758,6 +761,9 @@ internal class NativePdfReaderView(
     }
     if (activeTool != "select" || !showHandles || scale <= 0f) return
     if (isImage) drawImageRotationHandle(canvas, bounds, rotation, scale)
+    else if (isRotatableGeometry(annotation)) geometryRotationBounds(annotation)?.let {
+      drawGeometryRotationHandle(canvas, it, scale)
+    }
     if (!isResizableAnnotation(annotation)) return
     val half = dp(SELECTION_HANDLE_SIZE_DP) / scale / 2f
     val handlesBounds = selectionBounds(annotation) ?: bounds
@@ -799,6 +805,46 @@ internal class NativePdfReaderView(
     val handle = imageRotationHandlePosition(bounds, annotation.optDouble("rotation", 0.0).toFloat(), scale)
     return hypot(point.x - handle.first, point.y - handle.second) <= dp(ROTATION_HANDLE_HIT_DP) / scale
   }
+
+  private fun drawGeometryRotationHandle(canvas: Canvas, bounds: RectF, scale: Float) {
+    val handle = geometryRotationHandlePosition(bounds, scale)
+    selectionPaint.strokeWidth = dp(2) / scale
+    canvas.drawLine(bounds.centerX(), bounds.top, handle.first, handle.second, selectionPaint)
+    val radius = dp(ROTATION_HANDLE_SIZE_DP) / scale / 2f
+    canvas.drawCircle(handle.first, handle.second, radius, selectionHandleFillPaint)
+    canvas.drawCircle(handle.first, handle.second, radius, coverHandleBorderPaint)
+  }
+
+  private fun geometryRotationBounds(annotation: JSONObject): RectF? {
+    val bounds = annotationBounds(annotation) ?: return null
+    val type = annotation.optString("type")
+    if (type != "rect" && type != "ellipse") return bounds
+    val radians = Math.toRadians(annotation.optDouble("rotation", 0.0))
+    val cosine = abs(cos(radians)).toFloat()
+    val sine = abs(sin(radians)).toFloat()
+    val width = bounds.width() * cosine + bounds.height() * sine
+    val height = bounds.width() * sine + bounds.height() * cosine
+    return RectF(
+      bounds.centerX() - width / 2f,
+      bounds.centerY() - height / 2f,
+      bounds.centerX() + width / 2f,
+      bounds.centerY() + height / 2f,
+    )
+  }
+
+  private fun geometryRotationHandlePosition(bounds: RectF, scale: Float): Pair<Float, Float> =
+    bounds.centerX() to (bounds.top - dp(ROTATION_HANDLE_GAP_DP) / scale)
+
+  private fun hitGeometryRotationHandle(annotation: JSONObject, point: PagePoint, scale: Float): Boolean {
+    if (!isRotatableGeometry(annotation) || scale <= 0f) return false
+    val bounds = geometryRotationBounds(annotation) ?: return false
+    val handle = geometryRotationHandlePosition(bounds, scale)
+    return hypot(point.x - handle.first, point.y - handle.second) <= dp(ROTATION_HANDLE_HIT_DP) / scale
+  }
+
+  private fun isRotatableGeometry(annotation: JSONObject): Boolean =
+    annotation.optJSONObject("crystal") == null &&
+      annotation.optString("type") in setOf("line", "arrow", "rect", "ellipse", "triangle", "polyline", "angle", "curve", "solution-cover")
 
   private fun isResizableAnnotation(annotation: JSONObject): Boolean = when (annotation.optString("type")) {
     "line", "arrow", "rect", "ellipse", "triangle", "polyline", "angle", "curve", "solution-cover",
@@ -1142,9 +1188,11 @@ internal class NativePdfReaderView(
         val canResizeSelected = selectedAnnotationIds.size <= 1
         val rotateImage = previouslySelected?.takeIf { canResizeSelected }
           ?.let { hitImageRotationHandle(it, point, scale) } == true
-        val resizeHandle = previouslySelected?.takeIf { canResizeSelected }?.takeUnless { rotateImage }
+        val rotateGeometry = previouslySelected?.takeIf { canResizeSelected && !rotateImage }
+          ?.let { hitGeometryRotationHandle(it, point, scale) } == true
+        val resizeHandle = previouslySelected?.takeIf { canResizeSelected }?.takeUnless { rotateImage || rotateGeometry }
           ?.let { hitSelectionHandle(it, point, scale) }
-        if (previouslySelected != null && (rotateImage || resizeHandle != null)) {
+        if (previouslySelected != null && (rotateImage || rotateGeometry || resizeHandle != null)) {
           selectedAnnotationId = previouslySelected.optString("id")
           selectedAnnotationIds.clear()
           selectedAnnotationIds.add(selectedAnnotationId!!)
@@ -1153,7 +1201,11 @@ internal class NativePdfReaderView(
           movingAnnotationOriginal = JSONObject(previouslySelected.toString())
           movingAnnotationOriginals = mapOf(selectedAnnotationId!! to JSONObject(previouslySelected.toString()))
           movingAnnotationStartBounds = if (rotateImage) annotationBounds(previouslySelected) else selectionBounds(previouslySelected)
-          resizingAnnotationHandle = if (rotateImage) "rotate" else resizeHandle
+          resizingAnnotationHandle = when {
+            rotateImage -> "rotate"
+            rotateGeometry -> "rotate-geometry"
+            else -> resizeHandle
+          }
           movingAnnotationStart = point
           movingAnnotationLast = point
           notifySelectionChanged(pageIndex)
@@ -1454,6 +1506,21 @@ internal class NativePdfReaderView(
       invalidate()
       return
     }
+    if (handle == "rotate-geometry" && isRotatableGeometry(original)) {
+      val center = geometryRotationCenter(original) ?: return
+      val startPoint = movingAnnotationStart ?: return
+      val startAngle = atan2(startPoint.y - center.y, startPoint.x - center.x)
+      val currentAngle = atan2(current.y - center.y, current.x - center.x)
+      val delta = atan2(sin(currentAngle - startAngle), cos(currentAngle - startAngle))
+      val rotated = rotateGeometryAnnotation(original, Math.toDegrees(delta.toDouble())) ?: return
+      val objects = annotationsByPage[pageIndex] ?: return
+      val index = objects.indexOfFirst { it.optString("id") == movingAnnotationId }
+      if (index < 0) return
+      objects[index] = rotated
+      movingAnnotationLast = current
+      invalidate()
+      return
+    }
     val minimum = 8f
     var left = start.left
     var top = start.top
@@ -1523,6 +1590,109 @@ internal class NativePdfReaderView(
     objects[index] = resized
     movingAnnotationLast = current
     invalidate()
+  }
+
+  private fun geometryRotationCenter(annotation: JSONObject): PagePoint? {
+    if (annotation.optString("type") == "angle") {
+      val points = listOf("vertex", "firstEnd", "secondEnd").mapNotNull { key ->
+        annotation.optJSONObject(key)?.let { PagePoint(it.optDouble("x").toFloat(), it.optDouble("y").toFloat()) }
+      }
+      if (points.size != 3) return null
+      return PagePoint(points.sumOf { it.x.toDouble() }.toFloat() / 3f, points.sumOf { it.y.toDouble() }.toFloat() / 3f)
+    }
+    if (annotation.optString("type") in setOf("line", "arrow", "rect", "ellipse")) {
+      val x1 = annotation.optDouble("x1", Double.NaN).toFloat()
+      val y1 = annotation.optDouble("y1", Double.NaN).toFloat()
+      val x2 = annotation.optDouble("x2", Double.NaN).toFloat()
+      val y2 = annotation.optDouble("y2", Double.NaN).toFloat()
+      if (x1.isFinite() && y1.isFinite() && x2.isFinite() && y2.isFinite()) {
+        return PagePoint((x1 + x2) / 2f, (y1 + y2) / 2f)
+      }
+      return null
+    }
+    val points = mutableListOf<PagePoint>()
+    annotation.optJSONArray("points")?.let { array ->
+      for (index in 0 until array.length() / 2) {
+        points.add(PagePoint(array.optDouble(index * 2).toFloat(), array.optDouble(index * 2 + 1).toFloat()))
+      }
+    }
+    annotation.optJSONArray("anchors")?.let { anchors ->
+      for (index in 0 until anchors.length()) {
+        val anchor = anchors.optJSONObject(index) ?: continue
+        points.add(PagePoint(anchor.optDouble("x").toFloat(), anchor.optDouble("y").toFloat()))
+        for (key in listOf("handleIn", "handleOut")) {
+          anchor.optJSONObject(key)?.let { handle ->
+            points.add(PagePoint(handle.optDouble("x").toFloat(), handle.optDouble("y").toFloat()))
+          }
+        }
+      }
+    }
+    if (points.isEmpty() || points.any { !it.x.isFinite() || !it.y.isFinite() }) return null
+    val left = points.minOf { it.x }
+    val top = points.minOf { it.y }
+    val right = points.maxOf { it.x }
+    val bottom = points.maxOf { it.y }
+    return PagePoint((left + right) / 2f, (top + bottom) / 2f)
+  }
+
+  private fun rotateGeometryAnnotation(annotation: JSONObject, deltaDegrees: Double): JSONObject? {
+    val center = geometryRotationCenter(annotation) ?: return null
+    val type = annotation.optString("type")
+    val radians = Math.toRadians(deltaDegrees)
+    fun rotate(x: Double, y: Double): Pair<Double, Double> {
+      val dx = x - center.x
+      val dy = y - center.y
+      return (center.x + dx * cos(radians) - dy * sin(radians)) to
+        (center.y + dx * sin(radians) + dy * cos(radians))
+    }
+    val rotated = JSONObject(annotation.toString())
+    when (type) {
+      "rect", "ellipse" -> {
+        val degrees = ((annotation.optDouble("rotation", 0.0) + deltaDegrees) % 360.0 + 360.0) % 360.0
+        rotated.put("rotation", degrees)
+      }
+      "line", "arrow" -> {
+        val first = rotate(annotation.optDouble("x1"), annotation.optDouble("y1"))
+        val second = rotate(annotation.optDouble("x2"), annotation.optDouble("y2"))
+        rotated.put("x1", first.first).put("y1", first.second)
+          .put("x2", second.first).put("y2", second.second)
+      }
+      "angle" -> {
+        for (key in listOf("vertex", "firstEnd", "secondEnd")) {
+          val point = annotation.optJSONObject(key) ?: return null
+          val next = rotate(point.optDouble("x"), point.optDouble("y"))
+          rotated.put(key, JSONObject(point.toString()).put("x", next.first).put("y", next.second))
+        }
+      }
+      "triangle", "polyline", "solution-cover" -> {
+        val points = annotation.optJSONArray("points") ?: return null
+        val next = JSONArray()
+        for (index in 0 until points.length() / 2) {
+          val point = rotate(points.optDouble(index * 2), points.optDouble(index * 2 + 1))
+          next.put(point.first).put(point.second)
+        }
+        rotated.put("points", next)
+      }
+      "curve" -> {
+        val anchors = annotation.optJSONArray("anchors") ?: return null
+        val next = JSONArray()
+        for (index in 0 until anchors.length()) {
+          val anchor = anchors.optJSONObject(index) ?: return null
+          val point = rotate(anchor.optDouble("x"), anchor.optDouble("y"))
+          val rotatedAnchor = JSONObject(anchor.toString()).put("x", point.first).put("y", point.second)
+          for (key in listOf("handleIn", "handleOut")) {
+            val handle = anchor.optJSONObject(key) ?: continue
+            val rotatedHandle = rotate(handle.optDouble("x"), handle.optDouble("y"))
+            rotatedAnchor.put(key, JSONObject(handle.toString())
+              .put("x", rotatedHandle.first).put("y", rotatedHandle.second))
+          }
+          next.put(rotatedAnchor)
+        }
+        rotated.put("anchors", next)
+      }
+      else -> return null
+    }
+    return rotated
   }
 
   private fun resizeAnnotationGeometry(original: JSONObject, start: RectF, next: RectF): JSONObject? {
