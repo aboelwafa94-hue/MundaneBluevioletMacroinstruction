@@ -174,4 +174,4 @@ device.
 | React annotation bridge | Per-annotation-sync commit | Keep native canvas in sync with React page edits without per-frame messages | Kotlin compile, React typecheck, and 9 focused tests passed; no device validation |
 | Native fit modes | Per-fit-mode commit | Apply React Fit width/page requests with anchored page geometry | Kotlin compile, React typecheck, and fit-style transfer test passed; device fit comparison pending |
 | Native scroll anchors | Per-scroll-anchor commit | Persist normalized top-visible page offset into React per-pane state and restore on attach | Typecheck, Kotlin compile, and 9 focused tests passed; device restore comparison pending |
-| Split scroll sync | Not committed yet | Apply the active native pane's settled page anchor to its peer when Sync is enabled | Typecheck, Kotlin compile, and split-device test pending |
+| Split scroll sync | Per-split-scroll commit | Apply the active native pane's settled page anchor to its peer when Sync is enabled | Typecheck, Kotlin compile, and 9 focused tests passed; split-device test pending |
