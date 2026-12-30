@@ -174,7 +174,7 @@ device.
 | Existing native transfer/journal unit tests | Passed: 9/9 | `android-native-pdf`, annotation storage, journal, and preference tests |
 | Native-first library entry and old-reader switch | Passed: 3 focused source regression tests and preference persistence test | `android-native-pdf-entry.test.mjs`; old/new reader control, automatic opening, annotation flush, and library return paths |
 | React typecheck | Passed | `pnpm run typecheck` |
-| Android Kotlin compile | Passed: `:app:compileArm64DebugKotlin` | SDK/NDK local workspace toolchain |
+| Android Kotlin compile | Passed on GitHub Actions for the native text-extraction batch | Run `52699554566`; Android job built and uploaded `android-apk-34` from `69a7597` |
 | Android physical-device testing | Blocked in this environment | `adb` is not installed and no device is connected |
 | Embedded overlay prototype | Implemented in source; device verification pending | Per-pane host, transfer API, bounds/z-order/tool/page/zoom commands |
 | In-workspace transfer test | Passed | `android-native-pdf.test.ts` asserts pane ID and viewport bounds are forwarded |
@@ -263,4 +263,4 @@ device.
 | Native digital-text extraction | `69d4c8e` + `69a7597` | Extract selected PDF text locally with the native Android parser | GitHub Actions run `52699554566` built `android-apk-34`; typecheck and focused tests passed; no Android device verification |
 | Android native OCR raster source | this batch | Render selected regions with native `PdfRenderer` and feed the bundled local Tesseract engine without a PDF.js raster request | TypeScript checks passed; next GitHub Actions Kotlin build and Android Arabic-document testing pending |
 | Native teacher region selection | `3fe5dda` | Capture crop and solution-cover rectangles/freehand paths in the native PDF view, then reuse the current workflows | Typecheck and 11 focused tests passed; Android compilation is blocked by the missing SDK, and actual crop/cover gestures and compatibility remain unverified |
-| Native translator and OCR region gestures | `a6cafb2` | Capture the selected rectangle in the native viewport and hand it to the existing translator/OCR workflow | Typecheck and 15 focused tests passed; processing still relies on the hidden PDF.js text layer and raster path, and Android device behavior is unverified |
+| Native translator and OCR region gestures | `a6cafb2` plus the text/OCR batches | Capture regions natively, extract digital text locally, and feed locally rendered region images to bundled Tesseract | Typecheck and focused tests passed; GitHub Actions text batch passed, OCR batch pending; Android device behavior remains unverified |
