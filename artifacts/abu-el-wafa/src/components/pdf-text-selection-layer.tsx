@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { BookOpen, ExternalLink, LoaderCircle, X } from 'lucide-react';
 import { useSettings } from '@/lib/settings';
@@ -110,7 +111,7 @@ export function PdfTextSelectionLayer({
       return;
     }
     let cancelled = false;
-    let layer: { cancel(): void } | null = null;
+    let layer: TextLayer | null = null;
     setTextLayerReady(false);
     container.replaceChildren();
     void (async () => {
@@ -118,15 +119,12 @@ export function PdfTextSelectionLayer({
         const page = await pdf.getPage(pageNumber);
         const content = await page.getTextContent();
         if (cancelled || !textLayerRef.current) return;
-        const { TextLayer } = await import('pdfjs-dist/legacy/build/pdf.mjs');
-        if (cancelled || !textLayerRef.current) return;
-        const textLayer = new TextLayer({
+        layer = new TextLayer({
           textContentSource: content,
           container: textLayerRef.current,
           viewport: page.getViewport({ scale, rotation }),
         });
-        layer = textLayer;
-        await textLayer.render();
+        await layer.render();
         if (!cancelled) setTextLayerReady(true);
       } catch {
         // The local OCR path handles scanned pages and PDFs without usable text.
