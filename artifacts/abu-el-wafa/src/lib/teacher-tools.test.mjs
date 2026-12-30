@@ -183,5 +183,6 @@ test('Teacher Tools stay available on whiteboards while PDF-only actions remain 
   assert.match(menu, /border border-border bg-secondary text-foreground/);
   assert.match(menu, /text-foreground\/75/);
   assert.match(workspace, /const canAccessTeacherTools = meta\?\.kind === 'pdf' \|\| meta\?\.kind === 'note'/);
-  assert.match(toolbar, /entry\.id === 'teacher-tools'[\s\S]*hsl\(var\(--foreground\)\)/);
+  assert.match(toolbar, /case 'teacherTools':\s*return p\.canUseTeacherTools\s*\?\s*mainButton/);
+  assert.match(toolbar, /!p\.canUseTeacherTools && item === 'teacherTools'/);
 });

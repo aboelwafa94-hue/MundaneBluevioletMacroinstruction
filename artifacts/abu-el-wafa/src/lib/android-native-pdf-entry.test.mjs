@@ -80,6 +80,21 @@ test('Android teacher crop and solution-cover selection use native page gestures
   assert.match(nativeActivitySource, /setNativePdfWorkspacePageSelection\(/);
 });
 
+test('Android teacher crops rasterize on the native PDF worker and bypass PDF.js', () => {
+  assert.match(workspaceSource, /teacherSelectionMode === 'crop'[\s\S]*?renderAndroidNativePdfTeacherCrop\(/);
+  assert.match(workspaceSource, /aew:native-pdf-teacher-crop-result/);
+  assert.match(workspaceSource, /nativeCropDataUrl \?\? null/);
+  assert.match(workspaceSource, /data:image\/png;base64,\$\{imageBase64\}/);
+  assert.match(nativeReaderSource, /fun renderTeacherCrop\(/);
+  assert.match(nativeReaderSource, /renderWorker\.execute \{[\s\S]*?renderTeacherCropRegion/);
+  assert.match(nativeReaderSource, /nativePdfTeacherCropPathPoints\(/);
+  assert.match(nativeReaderSource, /clipPath\(selectionPath, android\.graphics\.Region\.Op\.DIFFERENCE\)/);
+  assert.match(nativeOverlaySource, /fun renderTeacherCrop\(/);
+  assert.match(nativeOverlaySource, /dispatchTeacherCropResult\(/);
+  assert.match(nativeBridgeSource, /fun renderWorkspaceTeacherCrop\(/);
+  assert.match(nativeActivitySource, /renderNativePdfWorkspaceTeacherCrop\(/);
+});
+
 test('Android text and OCR regions start from native gestures and hand results to the existing translator', () => {
   const textSelectionSource = readFileSync(new URL('../components/pdf-text-selection-layer.tsx', import.meta.url), 'utf8');
   assert.match(workspaceSource, /translatorSelectionActive\s*\?\s*translatorForceOcr \? 'translator-ocr' : 'translator-text'/);
@@ -87,7 +102,7 @@ test('Android text and OCR regions start from native gestures and hand results t
   assert.match(workspaceSource, /nativePdfTextSelectionRequest[\s\S]*?setNativePdfTextSelectionRequest/);
   assert.match(workspaceSource, /onNativeTextSelectionRequestHandled=\{handleNativePdfTextSelectionRequestHandled\}/);
   assert.match(textSelectionSource, /request\.pageNumber !== pageNumber/);
-  assert.match(textSelectionSource, /!forceOcr && !textLayerReady/);
+  assert.match(textSelectionSource, /!forceOcr && !request\.forceOcr && !textLayerReady/);
   assert.match(textSelectionSource, /onUseDictionary\(text, 'pdf-text'\)/);
   assert.match(textSelectionSource, /onUseDictionary\(text, 'ocr'\)/);
   assert.match(nativeReaderSource, /"translator-text", "translator-ocr"/);

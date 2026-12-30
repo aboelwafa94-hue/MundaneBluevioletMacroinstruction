@@ -89,6 +89,7 @@ import {
   openAndroidNativePdfPreview,
   redoAndroidNativePdfViewport,
   resolveAndroidNativePdfFitMode,
+  renderAndroidNativePdfTeacherCrop,
   renderAndroidNativePdfTextRegionForOcr,
   scrollAndroidNativePdfViewportToAnchor,
   setAndroidNativePdfViewportFitMode,
@@ -4708,6 +4709,15 @@ function Workspace({
   const [nativePdfTextSelectionRequest, setNativePdfTextSelectionRequest] = useState<NativePdfTextSelectionRequest | null>(null);
   const nativePdfTextSelectionRequestIdRef = useRef(0);
   const pendingNativePdfTextSelectionsRef = useRef(new Map<number, NativePdfTextSelectionRequest>());
+  const nativeTeacherCropRequestIdRef = useRef(0);
+  const pendingNativeTeacherCropRef = useRef<{
+    id: number;
+    docId: string;
+    points: number[];
+    pageNumber: number;
+    pageWidth: number;
+    pageHeight: number;
+  } | null>(null);
   const [nativePdfTextSelectionProcessing, setNativePdfTextSelectionProcessing] = useState(false);
   const [translatorSelectedText, setTranslatorSelectedText] = useState('');
   const [translatorSelectionSource, setTranslatorSelectionSource] = useState<'pdf-text' | 'ocr' | null>(null);
@@ -9411,6 +9421,7 @@ function Workspace({
 
   const finishTeacherSelection = useCallback(async (
     purpose: 'crop' | 'cover', points: number[], pageNumber: number, pageWidth: number, pageHeight: number, rotation: number,
+    nativeCropDataUrl?: string,
   ) => {
     setTeacherSelectionMode(null);
     const region = selectionBounds(points);
@@ -9431,36 +9442,38 @@ function Workspace({
     }
 
     try {
-      const findSourceCanvas = () => containerRef.current?.querySelector<HTMLCanvasElement>(
-        `[data-testid="canvas-pdf-page-${pageNumber}"]`,
-      ) ?? null;
-      let source = findSourceCanvas();
-      const waitUntilRendered = performance.now() + 3000;
-      while ((!source || !source.width || !source.height) && performance.now() < waitUntilRendered) {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        source = findSourceCanvas();
-      }
-      let src: string | null = null;
-      if (pdf && pageWidth > 0 && pageHeight > 0) {
-        let pageProxy: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
-        let highResolutionCanvas: HTMLCanvasElement | null = null;
-        try {
-          pageProxy = await pdf.getPage(pageNumber);
-          const renderScale = Math.min(1.5, Math.sqrt(6_000_000 / (pageWidth * pageHeight)));
-          const viewport = pageProxy.getViewport({ scale: renderScale });
-          highResolutionCanvas = document.createElement('canvas');
-          highResolutionCanvas.width = Math.floor(viewport.width);
-          highResolutionCanvas.height = Math.floor(viewport.height);
-          await pageProxy.render({ canvas: highResolutionCanvas, viewport }).promise;
-          src = cropCanvasToPng(highResolutionCanvas, pageWidth, pageHeight, points, rotation);
-        } catch {
-          src = cropCanvasToPng(source, pageWidth, pageHeight, points, rotation);
-        } finally {
-          pageProxy?.cleanup();
-          if (highResolutionCanvas) { highResolutionCanvas.width = 0; highResolutionCanvas.height = 0; }
+      let src: string | null = nativeCropDataUrl ?? null;
+      if (!src) {
+        const findSourceCanvas = () => containerRef.current?.querySelector<HTMLCanvasElement>(
+          `[data-testid="canvas-pdf-page-${pageNumber}"]`,
+        ) ?? null;
+        let source = findSourceCanvas();
+        const waitUntilRendered = performance.now() + 3000;
+        while ((!source || !source.width || !source.height) && performance.now() < waitUntilRendered) {
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          source = findSourceCanvas();
         }
-      } else {
-        src = cropCanvasToPng(source, pageWidth, pageHeight, points, rotation);
+        if (pdf && pageWidth > 0 && pageHeight > 0) {
+          let pageProxy: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
+          let highResolutionCanvas: HTMLCanvasElement | null = null;
+          try {
+            pageProxy = await pdf.getPage(pageNumber);
+            const renderScale = Math.min(1.5, Math.sqrt(6_000_000 / (pageWidth * pageHeight)));
+            const viewport = pageProxy.getViewport({ scale: renderScale });
+            highResolutionCanvas = document.createElement('canvas');
+            highResolutionCanvas.width = Math.floor(viewport.width);
+            highResolutionCanvas.height = Math.floor(viewport.height);
+            await pageProxy.render({ canvas: highResolutionCanvas, viewport }).promise;
+            src = cropCanvasToPng(highResolutionCanvas, pageWidth, pageHeight, points, rotation);
+          } catch {
+            src = cropCanvasToPng(source, pageWidth, pageHeight, points, rotation);
+          } finally {
+            pageProxy?.cleanup();
+            if (highResolutionCanvas) { highResolutionCanvas.width = 0; highResolutionCanvas.height = 0; }
+          }
+        } else {
+          src = cropCanvasToPng(source, pageWidth, pageHeight, points, rotation);
+        }
       }
       if (!src) {
         toast({ title: t('تعذر قص المنطقة', 'Could not crop selection'), description: t('تأكد من ظهور الصفحة بالكامل ثم أعد التحديد.', 'Wait for the page to finish rendering and try again.') });
@@ -12301,6 +12314,32 @@ function Workspace({
       if (teacherSelectionMode) {
         const expectedTeacherMode = teacherSelectionMode === 'crop' ? 'teacher-crop' : 'teacher-cover';
         if (detail.mode !== expectedTeacherMode) return;
+        if (teacherSelectionMode === 'crop') {
+          const requestId = ++nativeTeacherCropRequestIdRef.current;
+          const cropRequest = {
+            id: requestId,
+            docId,
+            points: detail.points as number[],
+            pageNumber: detail.page!,
+            pageWidth: detail.pageWidth!,
+            pageHeight: detail.pageHeight!,
+          };
+          pendingNativeTeacherCropRef.current = cropRequest;
+          const accepted = renderAndroidNativePdfTeacherCrop({
+            viewportId: nativeViewportId,
+            requestId,
+            pageNumber: cropRequest.pageNumber,
+            points: cropRequest.points,
+            pageWidth: cropRequest.pageWidth,
+            pageHeight: cropRequest.pageHeight,
+          });
+          setTeacherSelectionMode(null);
+          if (!accepted) {
+            pendingNativeTeacherCropRef.current = null;
+            toast({ title: t('تعذر قص المنطقة من العارض الأصلي.', 'Could not crop the selected area natively.'), variant: 'destructive' });
+          }
+          return;
+        }
         void finishTeacherSelection(
           teacherSelectionMode,
           detail.points as number[],
@@ -12352,6 +12391,45 @@ function Workspace({
     docId, finishTeacherSelection, meta, nativeViewportId, page,
     requestNativePdfOcrImage, teacherSelectionMode, toast, t, translatorForceOcr, translatorSelectionActive,
   ]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
+    const onNativeTeacherCropResult = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        requestId?: number;
+        imageBase64?: string;
+        error?: string | null;
+      }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || !Number.isInteger(detail.requestId)
+      ) return;
+      const pending = pendingNativeTeacherCropRef.current;
+      if (!pending || pending.id !== detail.requestId || pending.docId !== docId) return;
+      pendingNativeTeacherCropRef.current = null;
+      const imageBase64 = typeof detail.imageBase64 === 'string' ? detail.imageBase64 : '';
+      if (!imageBase64 || imageBase64.length > 12_000_000) {
+        toast({
+          title: t('تعذر تجهيز صورة القصاصة من العارض الأصلي.', 'Could not prepare the crop image from the native viewer.'),
+          description: detail.error ?? undefined,
+          variant: 'destructive',
+        });
+        return;
+      }
+      void finishTeacherSelection(
+        'crop',
+        pending.points,
+        pending.pageNumber,
+        pending.pageWidth,
+        pending.pageHeight,
+        0,
+        `data:image/png;base64,${imageBase64}`,
+      );
+    };
+    window.addEventListener('aew:native-pdf-teacher-crop-result', onNativeTeacherCropResult);
+    return () => window.removeEventListener('aew:native-pdf-teacher-crop-result', onNativeTeacherCropResult);
+  }, [docId, finishTeacherSelection, nativeViewportId, t, toast]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;

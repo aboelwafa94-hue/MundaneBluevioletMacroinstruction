@@ -3994,11 +3994,19 @@ internal class NativePdfReaderView(
       }
 
       val selectionPath = Path()
-      for (index in points.indices step 2) {
-        val pdfX = points[index].coerceIn(0f, sourceWidth.toFloat())
-        val pdfY = points[index + 1].coerceIn(0f, sourceHeight.toFloat())
-        val x = (pdfX / sourceWidth * size.width - left) * scale
-        val y = (pdfY / sourceHeight * size.height - top) * scale
+      val pathPoints = nativePdfTeacherCropPathPoints(
+        points,
+        sourceWidth,
+        sourceHeight,
+        size.width,
+        size.height,
+        left,
+        top,
+        scale,
+      ) ?: error("Selected PDF region is invalid.")
+      for (index in pathPoints.indices step 2) {
+        val x = pathPoints[index]
+        val y = pathPoints[index + 1]
         if (index == 0) selectionPath.moveTo(x, y) else selectionPath.lineTo(x, y)
       }
       selectionPath.close()

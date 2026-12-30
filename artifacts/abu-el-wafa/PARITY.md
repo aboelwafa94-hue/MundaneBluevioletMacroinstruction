@@ -57,10 +57,11 @@ verification.
 - The native view covers the page rectangle above the WebView. Shared workspace
   chrome remains mounted. Ruler, protractor, compass, teacher region selection,
   and translator/OCR region gestures now originate in the native view. Teacher
-  crop rasterization still uses hidden PDF.js code. Android digital-text
-  extraction now uses the local native parser, and OCR receives a region image
-  rendered by `PdfRenderer`. Mini-board placement and presenter overlays still
-  need native gestures.
+  crop images now rasterize from `PdfRenderer` on the native worker and return
+  to the existing React whiteboard flow; this source path still needs hardware
+  verification. Android digital-text extraction uses the local native parser,
+  and OCR receives a region image rendered by `PdfRenderer`. Mini-board
+  placement and presenter overlays still need native gestures.
   A temporary PDF.js path does not count as parity; the Android release target is
   the native reader.
 - A native viewport can scroll and render independently, but React page labels,
@@ -145,7 +146,7 @@ device.
 | Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap opens a native multiline editor; selection bounds now account for every saved text line; save updates canonical text/width and journals it | `ناقصة` | Keyboard, undo, line-height hit bounds, and cross-viewer text rendering need device verification; handwriting conversion remains missing |
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Double-tap crop stores canonical fractions; images rotate/resize and honor front/behind; local asset-ID images transfer in bounded chunks to temporary files without changing annotation records; closing the viewport or removing the last page reference invalidates transfer state so undo/re-add can transfer again | `ناقصة` | Image data is capped at 30 MiB per asset and downsampled for the bounded bitmap cache; crop, layering, transfer, and cleanup require Android device validation |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Double-tap editing for question/options/correct index/reveal state; answer selection and reveal paths are available | `ناقصة` | Dialog keyboard, answer hit areas, creation flow, and export parity need device validation |
-| Teacher crop and solution-cover region selection | Rectangle or freehand region selection before crop/cover | Android native view captures stylus or permitted finger gestures and sends page-space points into the existing crop/cover workflows; crop rasterization still uses PDF.js offscreen | `ناقصة` | Native input bridge has source tests only; rotation, pointer feel, saved cover compatibility, and on-device crop results are not verified |
+| Teacher crop and solution-cover region selection | Rectangle or freehand region selection before crop/cover | Android native view captures gestures; `PdfRenderer` rasterizes and masks the canonical PDF-point crop on its background worker, then sends a bounded PNG into the existing React whiteboard workflow | `ناقصة` | Geometry/source tests cover canonical crop mapping and transport; device rendering, rotation, freehand edges, memory use, and saved image compatibility remain unverified |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
 | Geometry tools and drawing guides | Ruler/protractor/compass overlays, adjustment handles, and guided drawing | All three guides are rendered and adjusted natively. Locked ruler strokes follow the ruler; protractor creates snapped rays; compass creates circles or pen-traced arcs. Resulting marks use the current canonical annotation journal | `ناقصة` | Source regression coverage is present; Android interaction, snap behavior, guide alignment, and annotation cross-viewer compatibility still need device verification |
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
@@ -173,6 +174,7 @@ device.
 | Code inventory | Done for the React workspace, library, annotation model, current native Activity/View, transfer bridge, and native journal | Source review on the current experiment branch |
 | Existing native transfer/journal unit tests | Passed: 9/9 | `android-native-pdf`, annotation storage, journal, and preference tests |
 | Native-first library entry and old-reader switch | Passed: 3 focused source regression tests and preference persistence test | `android-native-pdf-entry.test.mjs`; old/new reader control, automatic opening, annotation flush, and library return paths |
+| Android native teacher-crop pipeline | Passed: 18 React/source tests, 3 Kotlin crop-geometry tests, full TypeScript typecheck, Kotlin compile, JVM unit tests, and Android instrumentation-test compile | Canonical PDF-point crop mapping and native handoff are covered; actual raster pixels, freehand masking, and insertion need a tablet check |
 | React typecheck | Passed | `pnpm run typecheck` |
 | Android Kotlin compile | Passed on GitHub Actions for the native text and OCR batches | Runs `52699554566` and `52700789733`; APKs `android-apk-34` and `android-apk-35` uploaded |
 | Android physical-device testing | Blocked in this environment | `adb` is not installed and no device is connected |
@@ -264,6 +266,7 @@ device.
 | Android native OCR raster source | `0b7634e` | Render selected regions with native `PdfRenderer` and feed the bundled local Tesseract engine without a PDF.js raster request | GitHub Actions run `52700789733` built `android-apk-35`; typecheck and focused tests passed; Android OCR accuracy not device-tested |
 | Android native fit/rotation/selection transform | this batch | Support Fit, Fill, Stretch, and per-page rotation with one reversible PDF-point transform; preserve tilted selection corners and rectify its local OCR crop | Earlier TypeScript and geometry checks passed; GitHub check and Android device verification pending |
 | Native stylus tilt and nib direction | this batch | Store only reported Android stylus tilt/orientation in canonical annotation arrays and render built-in fountain, marker, and brush geometry from those arrays | Typecheck, Kotlin compile/unit tests, and instrumentation-test compilation pass locally; GitHub check and target-device axis/appearance verification pending |
+| Native teacher crop rasterization | this batch | Render and mask selected PDF regions with native `PdfRenderer` and hand the PNG to the existing whiteboard insertion flow without PDF.js on Android | Typecheck, 18 React/source tests, 3 Kotlin geometry tests, Kotlin compile, JVM tests, and instrumentation-test compile passed; GitHub Actions and tablet crop appearance/memory checks pending |
 | Native teacher region selection | `3fe5dda` | Capture crop and solution-cover rectangles/freehand paths in the native PDF view, then reuse the current workflows | Typecheck and 11 focused tests passed; current Kotlin compilation passes; actual crop/cover gestures and compatibility remain unverified |
 | Native translator and OCR region gestures | `a6cafb2` plus the text/OCR batches | Capture regions natively, extract digital text locally, and feed locally rendered region images to bundled Tesseract | Typecheck and focused tests passed; GitHub Actions text and OCR batches passed; Android device behavior remains unverified |
 
