@@ -113,6 +113,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate the Tauri Android project files
+        run: pnpm --filter @workspace/abu-el-wafa exec tauri android init --ci --skip-targets-install
+
       - name: Compile Kotlin and run Android unit tests
         run: |
           cd artifacts/abu-el-wafa/src-tauri/gen/android
