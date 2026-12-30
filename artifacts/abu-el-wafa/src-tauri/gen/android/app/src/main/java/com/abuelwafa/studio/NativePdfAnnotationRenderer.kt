@@ -78,16 +78,19 @@ internal class NativePdfAnnotationRenderer(
     val breaks = intSet(annotation.optJSONArray("breaks"))
     val widths = annotation.optJSONArray("widths")
     val brush = annotation.optString("brush", "pen")
-    val pointValues = (0 until points.length()).map { points.optDouble(it, Double.NaN).toFloat() }
-    val pressureValues = widths?.let { array ->
+    val usesDirectionalGeometry = brush == "fountain" || brush == "marker" || brush == "brush"
+    val pointValues = if (usesDirectionalGeometry) {
+      (0 until points.length()).map { points.optDouble(it, Double.NaN).toFloat() }
+    } else emptyList()
+    val pressureValues = if (usesDirectionalGeometry) widths?.let { array ->
       (0 until array.length()).map { array.optDouble(it, 1.0).toFloat() }
-    }
-    val rotations = annotation.optJSONArray("nibRotations")?.let { array ->
+    } else null
+    val rotations = if (usesDirectionalGeometry) annotation.optJSONArray("nibRotations")?.let { array ->
       (0 until array.length()).map { array.optDouble(it, 0.0).toFloat() }
-    }
-    val tilts = annotation.optJSONArray("tilts")?.let { array ->
+    } else null
+    val tilts = if (usesDirectionalGeometry) annotation.optJSONArray("tilts")?.let { array ->
       (0 until array.length()).map { array.optDouble(it, 0.0).toFloat() }
-    }
+    } else null
     strokePaint.color = color
     strokePaint.alpha = alpha
     strokePaint.strokeWidth = width
