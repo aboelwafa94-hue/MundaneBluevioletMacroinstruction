@@ -21,6 +21,14 @@ const nativeViewportPageAssets = new Map<string, Map<number, Set<string>>>();
 const nativeAssetTransferGenerations = new Map<string, number>();
 const nativeImageActiveTransfers = new Map<string, { bridge: AndroidNativePdfBridge; transferId: string }>();
 
+export type AndroidNativePdfFitMode = 'width' | 'page' | 'fill' | 'custom';
+
+export function resolveAndroidNativePdfFitMode(
+  mode: 'width' | 'page' | 'fill' | 'stretch' | null,
+): AndroidNativePdfFitMode {
+  return mode === 'stretch' || mode === null ? 'custom' : mode;
+}
+
 export type NativePdfPenStyle = {
   tool?: 'pen' | 'pencil' | 'highlight';
   color: string;
@@ -34,7 +42,7 @@ export type NativePdfPenStyle = {
   pressureSensitivity?: number;
   brush: Brush;
   brushPresetId?: string | null;
-  fitMode?: 'width' | 'page' | 'custom';
+  fitMode?: AndroidNativePdfFitMode;
   fitPageNumber?: number;
   highlightBehindInk?: boolean;
   anchorPage?: number;
@@ -129,7 +137,7 @@ export type AndroidNativePdfBridge = {
   ): boolean;
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
   zoomWorkspace?(viewportId: string, factor: number): boolean;
-  setWorkspaceFitMode?(viewportId: string, mode: 'width' | 'page' | 'custom', referencePage: number): boolean;
+  setWorkspaceFitMode?(viewportId: string, mode: AndroidNativePdfFitMode, referencePage: number): boolean;
   scrollWorkspaceToAnchor?(viewportId: string, pageNumber: number, offset: number): boolean;
   undoWorkspace?(viewportId: string): boolean;
   redoWorkspace?(viewportId: string): boolean;
@@ -355,7 +363,7 @@ export function zoomAndroidNativePdfViewport(viewportId: string, factor: number)
 
 export function setAndroidNativePdfViewportFitMode(
   viewportId: string,
-  mode: 'width' | 'page' | 'custom',
+  mode: AndroidNativePdfFitMode,
   referencePage: number,
 ): boolean {
   return androidNativePdfBridge()?.setWorkspaceFitMode?.(viewportId, mode, referencePage) ?? false;

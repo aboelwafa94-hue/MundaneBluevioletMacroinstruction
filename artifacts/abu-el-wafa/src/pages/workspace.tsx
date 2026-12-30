@@ -87,6 +87,7 @@ import {
   installAndroidNativePdfAnnotationJournalSync,
   openAndroidNativePdfPreview,
   redoAndroidNativePdfViewport,
+  resolveAndroidNativePdfFitMode,
   renderAndroidNativePdfTextRegionForOcr,
   scrollAndroidNativePdfViewportToAnchor,
   setAndroidNativePdfViewportFitMode,
@@ -5362,7 +5363,7 @@ function Workspace({
   }, [page]);
   const applyFitMode = useCallback((nextFit: Exclude<LayerFitMode, null>) => {
     if (zoomLockedRef.current) return;
-    if (nextFit === 'page' && layer === 'page') fitPageReferencePage.current = page;
+    if ((nextFit === 'page' || nextFit === 'fill') && layer === 'page') fitPageReferencePage.current = page;
     if (nextFit === 'width' && layer === 'page') fitWidthReferencePage.current = page;
     if (nextFit === 'width' && !isPdfFullscreen && layer === 'page' && meta?.kind === 'pdf'
       && pageSettings.turnMode === 'continuous') {
@@ -12114,7 +12115,7 @@ function Workspace({
           brushPresetId: activeBrushPresetId,
           highlightBehindInk,
           shapeStyle: activeNativeShapeStyle,
-          fitMode: fit === 'width' ? 'width' : fit ? 'page' : 'custom',
+          fitMode: resolveAndroidNativePdfFitMode(fit),
           fitPageNumber: fit === 'width'
             ? fitWidthReferencePage.current
             : fitPageReferencePage.current,
@@ -12214,7 +12215,7 @@ function Workspace({
         if (androidNativePdfAttached) {
           setAndroidNativePdfViewportFitMode(
             nativeViewportId,
-            fit === 'width' ? 'width' : fit ? 'page' : 'custom',
+            resolveAndroidNativePdfFitMode(fit),
             fit === 'width' ? fitWidthReferencePage.current : fitPageReferencePage.current,
           );
         }

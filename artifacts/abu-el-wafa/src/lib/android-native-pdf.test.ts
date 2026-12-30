@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
+  resolveAndroidNativePdfFitMode,
   streamAndroidNativePdf,
   type AndroidNativePdfBridge,
 } from './android-native-pdf';
@@ -64,6 +65,14 @@ function fakeBridge(acceptChunks = true) {
     get annotationSnapshotStarted() { return annotationSnapshotStarted; },
   };
 }
+
+test('maps Android-native fit modes and leaves stretch as custom until supported', () => {
+  assert.equal(resolveAndroidNativePdfFitMode('width'), 'width');
+  assert.equal(resolveAndroidNativePdfFitMode('page'), 'page');
+  assert.equal(resolveAndroidNativePdfFitMode('fill'), 'fill');
+  assert.equal(resolveAndroidNativePdfFitMode('stretch'), 'custom');
+  assert.equal(resolveAndroidNativePdfFitMode(null), 'custom');
+});
 
 test('streams PDF in bounded chunks and preserves every source byte', async () => {
   const source = Uint8Array.from({ length: 700_123 }, (_, index) => index % 251);
