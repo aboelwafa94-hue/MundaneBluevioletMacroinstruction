@@ -202,6 +202,22 @@ open class MainActivity : TauriActivity() {
     allowTouch: Boolean,
   ): Boolean = nativePdfWorkspaceOverlay?.setPageSelection(viewportId, mode, shape, allowTouch) ?: false
 
+  internal fun extractNativePdfWorkspaceTextRegion(
+    viewportId: String,
+    requestId: Int,
+    pageNumber: Int,
+    pointsJson: String,
+    pageWidth: Int,
+    pageHeight: Int,
+  ): Boolean = nativePdfWorkspaceOverlay?.extractTextRegion(
+    viewportId,
+    requestId,
+    pageNumber,
+    pointsJson,
+    pageWidth,
+    pageHeight,
+  ) ?: false
+
   internal fun scrollNativePdfWorkspaceToAnchor(viewportId: String, pageNumber: Int, offset: Float): Boolean =
     nativePdfWorkspaceOverlay?.scrollToAnchor(viewportId, pageNumber, offset) ?: false
 

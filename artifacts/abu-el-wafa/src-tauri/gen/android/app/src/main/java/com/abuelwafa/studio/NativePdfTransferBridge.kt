@@ -394,6 +394,36 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun extractWorkspaceTextRegion(
+    viewportId: String,
+    requestId: Int,
+    pageNumber: Int,
+    pointsJson: String,
+    pageWidth: Int,
+    pageHeight: Int,
+  ): Boolean {
+    if (viewportId.isBlank() || viewportId.length > 240 || requestId <= 0 || pageNumber < 1
+      || pointsJson.length > 40_000 || pageWidth !in 1..20_000 || pageHeight !in 1..20_000
+    ) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    val latch = CountDownLatch(1)
+    var accepted = false
+    activity.runOnUiThread {
+      accepted = mainActivity.extractNativePdfWorkspaceTextRegion(
+        viewportId,
+        requestId,
+        pageNumber,
+        pointsJson,
+        pageWidth,
+        pageHeight,
+      )
+      latch.countDown()
+    }
+    return runCatching { latch.await(WORKSPACE_ATTACH_TIMEOUT_SECONDS, TimeUnit.SECONDS) && accepted }
+      .getOrDefault(false)
+  }
+
+  @JavascriptInterface
   fun scrollWorkspaceToAnchor(viewportId: String, pageNumber: Int, offset: Float): Boolean {
     if (pageNumber < 1 || !offset.isFinite() || offset !in 0f..1f) return false
     val mainActivity = activity as? MainActivity ?: return false

@@ -82,6 +82,7 @@ import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type 
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import {
   closeAndroidNativePdfViewport,
+  extractAndroidNativePdfTextRegion,
   goToAndroidNativePdfViewportPage,
   installAndroidNativePdfAnnotationJournalSync,
   openAndroidNativePdfPreview,
@@ -4701,6 +4702,7 @@ function Workspace({
   const [translatorForceOcr, setTranslatorForceOcr] = useState(false);
   const [nativePdfTextSelectionRequest, setNativePdfTextSelectionRequest] = useState<NativePdfTextSelectionRequest | null>(null);
   const nativePdfTextSelectionRequestIdRef = useRef(0);
+  const pendingNativePdfTextSelectionsRef = useRef(new Map<number, NativePdfTextSelectionRequest>());
   const [nativePdfTextSelectionProcessing, setNativePdfTextSelectionProcessing] = useState(false);
   const [translatorSelectedText, setTranslatorSelectedText] = useState('');
   const [translatorSelectionSource, setTranslatorSelectionSource] = useState<'pdf-text' | 'ocr' | null>(null);
@@ -4749,6 +4751,8 @@ function Workspace({
 
   const openTranslator = useCallback(() => {
     if (meta?.kind !== 'pdf' || layer !== 'page') return;
+    pendingNativePdfTextSelectionsRef.current.clear();
+    nativePdfTextSelectionRequestIdRef.current += 1;
     setTranslatorSelectionActive(false);
     setTranslatorForceOcr(false);
     setNativePdfTextSelectionRequest(null);
@@ -4761,6 +4765,8 @@ function Workspace({
 
   const startOcrSelection = useCallback(() => {
     if (meta?.kind !== 'pdf' || layer !== 'page') return;
+    pendingNativePdfTextSelectionsRef.current.clear();
+    nativePdfTextSelectionRequestIdRef.current += 1;
     setTranslatorOpen(false);
     setTranslatorSelectionActive(true);
     setTranslatorForceOcr(true);
@@ -4772,6 +4778,8 @@ function Workspace({
   }, [layer, meta?.kind]);
 
   const closeTranslator = useCallback(() => {
+    pendingNativePdfTextSelectionsRef.current.clear();
+    nativePdfTextSelectionRequestIdRef.current += 1;
     setTranslatorOpen(false);
     setTranslatorSelectionActive(false);
     setTranslatorForceOcr(false);
@@ -12270,22 +12278,74 @@ function Workspace({
       setPage(detail.page!);
       setPageInput(String(detail.page));
       setNativePdfTextSelectionProcessing(true);
-      setNativePdfTextSelectionRequest({
+      const request: NativePdfTextSelectionRequest = {
         id: ++nativePdfTextSelectionRequestIdRef.current,
         docId,
         pageNumber: detail.page!,
         points: detail.points as number[],
         pageWidth: detail.pageWidth!,
         pageHeight: detail.pageHeight!,
-        forceOcr: translatorForceOcr,
+        forceOcr: true,
+      };
+      if (translatorForceOcr) {
+        setNativePdfTextSelectionRequest(request);
+        return;
+      }
+      pendingNativePdfTextSelectionsRef.current.clear();
+      pendingNativePdfTextSelectionsRef.current.set(request.id, request);
+      const accepted = extractAndroidNativePdfTextRegion({
+        viewportId: nativeViewportId,
+        requestId: request.id,
+        pageNumber: request.pageNumber,
+        points: request.points,
+        pageWidth: request.pageWidth,
+        pageHeight: request.pageHeight,
       });
+      if (!accepted) {
+        pendingNativePdfTextSelectionsRef.current.delete(request.id);
+        setNativePdfTextSelectionProcessing(false);
+        toast({ title: t('تعذر بدء استخراج النص محليًا.', 'Could not start local text extraction.'), variant: 'destructive' });
+      }
     };
     window.addEventListener('aew:native-pdf-page-region-selected', onNativePageRegionSelected);
     return () => window.removeEventListener('aew:native-pdf-page-region-selected', onNativePageRegionSelected);
   }, [
     docId, finishTeacherSelection, meta, nativeViewportId, page,
-    teacherSelectionMode, translatorForceOcr, translatorSelectionActive,
+    teacherSelectionMode, toast, t, translatorForceOcr, translatorSelectionActive,
   ]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
+    const onNativeTextExtractionResult = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        requestId?: number;
+        text?: string;
+        error?: string | null;
+      }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || !Number.isInteger(detail.requestId)
+      ) return;
+      const requestId = detail.requestId!;
+      const pending = pendingNativePdfTextSelectionsRef.current.get(requestId);
+      if (!pending || requestId !== nativePdfTextSelectionRequestIdRef.current) return;
+      pendingNativePdfTextSelectionsRef.current.delete(requestId);
+      const text = typeof detail.text === 'string' ? detail.text.trim() : '';
+      if (text) {
+        useDictionaryFromPage(text, 'pdf-text');
+        return;
+      }
+      if (!translatorSelectionActive || translatorForceOcr) {
+        setNativePdfTextSelectionProcessing(false);
+        return;
+      }
+      setNativePdfTextSelectionProcessing(true);
+      setNativePdfTextSelectionRequest({ ...pending, forceOcr: true });
+    };
+    window.addEventListener('aew:native-pdf-text-extraction-result', onNativeTextExtractionResult);
+    return () => window.removeEventListener('aew:native-pdf-text-extraction-result', onNativeTextExtractionResult);
+  }, [docId, nativeViewportId, translatorForceOcr, translatorSelectionActive, useDictionaryFromPage]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;

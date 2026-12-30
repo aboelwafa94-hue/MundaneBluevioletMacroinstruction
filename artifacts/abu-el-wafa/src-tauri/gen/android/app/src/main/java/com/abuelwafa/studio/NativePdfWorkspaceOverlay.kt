@@ -38,6 +38,9 @@ internal class NativePdfWorkspaceOverlay(
   private val journalWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "NativePdfWorkspaceJournal").apply { isDaemon = true }
   }
+  private val textExtractionWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "NativePdfTextExtraction").apply { isDaemon = true }
+  }
   private var disposed = false
 
   init {
@@ -273,6 +276,44 @@ internal class NativePdfWorkspaceOverlay(
     return viewports[viewportId]?.view?.setPageSelectionMode(mode, shape, allowTouch) ?: false
   }
 
+  fun extractTextRegion(
+    viewportId: String,
+    requestId: Int,
+    pageNumber: Int,
+    pointsJson: String,
+    pageWidth: Int,
+    pageHeight: Int,
+  ): Boolean {
+    if (disposed || viewportId.isBlank() || viewportId.length > MAX_VIEWPORT_ID_LENGTH
+      || requestId <= 0 || pageNumber <= 0 || pageWidth !in 1..MAX_PAGE_DIMENSION
+      || pageHeight !in 1..MAX_PAGE_DIMENSION || pointsJson.length > MAX_SELECTION_POINTS_JSON_LENGTH
+    ) return false
+    val viewport = viewports[viewportId] ?: return false
+    val region = runCatching {
+      val pointArray = JSONArray(pointsJson)
+      NativePdfTextExtractor.normalizeRegion(
+        List(pointArray.length()) { index -> pointArray.getDouble(index).toFloat() },
+        pageWidth,
+        pageHeight,
+      )
+    }.getOrNull() ?: return false
+    return runCatching {
+      textExtractionWorker.execute {
+        val result = runCatching {
+          NativePdfTextExtractor.extract(activity, viewport.pdfFile, pageNumber, region)
+        }
+        dispatchTextExtractionResult(
+          viewportId = viewportId,
+          docId = viewport.docId,
+          requestId = requestId,
+          text = result.getOrDefault(""),
+          error = result.exceptionOrNull()?.let { "تعذر استخراج النص محليًا؛ سيتم تجربة OCR." },
+        )
+      }
+      true
+    }.getOrDefault(false)
+  }
+
   fun undo(viewportId: String): Boolean = viewports[viewportId]?.view?.undoLastEdit() ?: false
 
   fun redo(viewportId: String): Boolean = viewports[viewportId]?.view?.redoLastEdit() ?: false
@@ -305,6 +346,7 @@ internal class NativePdfWorkspaceOverlay(
     viewports.values.toList().forEach(::removeViewport)
     viewports.clear()
     journalWorker.shutdown()
+    textExtractionWorker.shutdownNow()
   }
 
   private fun removeViewport(viewport: Viewport) {
@@ -451,6 +493,23 @@ internal class NativePdfWorkspaceOverlay(
     webView.post { webView.evaluateJavascript(script, null) }
   }
 
+  private fun dispatchTextExtractionResult(
+    viewportId: String,
+    docId: String,
+    requestId: Int,
+    text: String,
+    error: String?,
+  ) {
+    val detail = JSONObject()
+      .put("viewportId", viewportId)
+      .put("docId", docId)
+      .put("requestId", requestId)
+      .put("text", text)
+      .put("error", error ?: JSONObject.NULL)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-text-extraction-result',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
   private fun dispatchZoomChanged(viewportId: String, docId: String, zoom: Float, preserveFit: Boolean = false) {
     val detail = JSONObject()
       .put("viewportId", viewportId)
@@ -498,5 +557,7 @@ internal class NativePdfWorkspaceOverlay(
     const val MAX_DEVICE_PIXEL_RATIO = 6f
     const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
     const val MAX_PAGE_ANNOTATIONS_BYTES = 8L * 1024L * 1024L
+    const val MAX_PAGE_DIMENSION = 20_000
+    const val MAX_SELECTION_POINTS_JSON_LENGTH = 40_000
   }
 }
