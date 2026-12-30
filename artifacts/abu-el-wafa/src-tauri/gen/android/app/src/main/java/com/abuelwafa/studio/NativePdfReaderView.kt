@@ -195,6 +195,8 @@ internal class NativePdfReaderView(
   private var activeStrokePressureEnabled = false
   private var activeStrokePressureSensitivity = 100
   private var activeStrokeWidths: JSONArray? = null
+  private var activeStrokeNibRotations: JSONArray? = null
+  private var activeStrokeTilts: JSONArray? = null
   private var activeStrokePressureMin = Float.POSITIVE_INFINITY
   private var activeStrokePressureMax = Float.NEGATIVE_INFINITY
   private var activeShapeStart: PagePoint? = null
@@ -1503,6 +1505,8 @@ internal class NativePdfReaderView(
                 event.getHistoricalY(pointerIndex, historyIndex),
                 event.getHistoricalPressure(pointerIndex, historyIndex),
                 isStylusPointer(event, pointerIndex),
+                event.getHistoricalAxisValue(MotionEvent.AXIS_TILT, pointerIndex, historyIndex),
+                event.getHistoricalAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex, historyIndex),
               )
             }
             appendStrokePoint(
@@ -1510,6 +1514,8 @@ internal class NativePdfReaderView(
               event.getY(pointerIndex),
               event.getPressure(pointerIndex),
               isStylusPointer(event, pointerIndex),
+              event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex),
+              event.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex),
             )
             invalidate()
           }
@@ -1577,6 +1583,8 @@ internal class NativePdfReaderView(
             event.getY(event.actionIndex),
             event.getPressure(event.actionIndex),
             isStylusPointer(event, event.actionIndex),
+            event.getAxisValue(MotionEvent.AXIS_TILT, event.actionIndex),
+            event.getAxisValue(MotionEvent.AXIS_ORIENTATION, event.actionIndex),
           )
           commitStroke()
           return true
@@ -1637,6 +1645,8 @@ internal class NativePdfReaderView(
             event.getY(pointerIndex),
             event.getPressure(pointerIndex),
             isStylusPointer(event, pointerIndex),
+            event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex),
+            event.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex),
           )
           commitStroke()
         } else if (activeShapeStart != null || movingAnnotationId != null || activeGestureTool == "eraser"
@@ -3536,6 +3546,8 @@ internal class NativePdfReaderView(
     activeStrokePressureEnabled = pressureModeEnabled && isStylusPointer(event, pointerIndex)
     activeStrokePressureSensitivity = pressureSensitivity
     activeStrokeWidths = if (activeStrokePressureEnabled) JSONArray() else null
+    activeStrokeNibRotations = null
+    activeStrokeTilts = null
     activeStrokePressureMin = Float.POSITIVE_INFINITY
     activeStrokePressureMax = Float.NEGATIVE_INFINITY
     activeStrokePageIndex = pageIndex
@@ -3545,11 +3557,20 @@ internal class NativePdfReaderView(
       event.getY(pointerIndex),
       event.getPressure(pointerIndex),
       isStylusPointer(event, pointerIndex),
+      event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex),
+      event.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex),
     )
     invalidate()
   }
 
-  private fun appendStrokePoint(viewX: Float, viewY: Float, pressure: Float = 1f, stylusInput: Boolean = false) {
+  private fun appendStrokePoint(
+    viewX: Float,
+    viewY: Float,
+    pressure: Float = 1f,
+    stylusInput: Boolean = false,
+    tiltRadians: Float? = null,
+    orientationRadians: Float? = null,
+  ) {
     val points = activeStrokePoints ?: return
     val stroke = activeStroke ?: return
     val pageIndex = activeStrokePageIndex
@@ -3579,6 +3600,27 @@ internal class NativePdfReaderView(
       if (abs(pdfX - lastX) + abs(pdfY - lastY) < MIN_STROKE_POINT_DISTANCE) return
     }
     points.put(pdfX.toDouble()).put(pdfY.toDouble())
+    val tip = if (stylusInput) {
+      nativePdfStylusSample(orientationRadians, tiltRadians, pageRotation(pageIndex))
+    } else NativePdfStylusSample(null, null)
+    if (tip.nibRotationDegrees != null && activeStrokeNibRotations == null) {
+      activeStrokeNibRotations = JSONArray().also { samples ->
+        repeat(points.length() / 2 - 1) { samples.put(0.0) }
+      }
+    }
+    if (tip.tiltFactor != null && activeStrokeTilts == null) {
+      activeStrokeTilts = JSONArray().also { samples ->
+        repeat(points.length() / 2 - 1) { samples.put(0.0) }
+      }
+    }
+    activeStrokeNibRotations?.let { samples ->
+      val previous = samples.optDouble(samples.length() - 1, 0.0).toFloat()
+      samples.put((tip.nibRotationDegrees ?: previous).toDouble())
+    }
+    activeStrokeTilts?.let { samples ->
+      val previous = samples.optDouble(samples.length() - 1, 0.0).toFloat()
+      samples.put((tip.tiltFactor ?: previous).toDouble())
+    }
     activeStrokeWidths?.let { widths ->
       val factor = if (activeStrokePressureEnabled && stylusInput && pressure.isFinite() && pressure > 0f) {
         pressureWidthFactor(pressure, activeStrokePressureSensitivity)
@@ -3604,6 +3646,8 @@ internal class NativePdfReaderView(
       } else {
         stroke.remove("widths")
       }
+      activeStrokeNibRotations?.let { stroke.put("nibRotations", it) } ?: stroke.remove("nibRotations")
+      activeStrokeTilts?.let { stroke.put("tilts", it) } ?: stroke.remove("tilts")
       annotationsByPage.getOrPut(pageIndex) { mutableListOf() }.add(stroke)
       emitUpsert(pageIndex, stroke)
     }
@@ -3612,6 +3656,8 @@ internal class NativePdfReaderView(
     activeStrokePressureEnabled = false
     activeStrokePressureSensitivity = pressureSensitivity
     activeStrokeWidths = null
+    activeStrokeNibRotations = null
+    activeStrokeTilts = null
     activeStrokePressureMin = Float.POSITIVE_INFINITY
     activeStrokePressureMax = Float.NEGATIVE_INFINITY
     activeStrokePageIndex = -1
@@ -3625,6 +3671,8 @@ internal class NativePdfReaderView(
     activeStrokePressureEnabled = false
     activeStrokePressureSensitivity = pressureSensitivity
     activeStrokeWidths = null
+    activeStrokeNibRotations = null
+    activeStrokeTilts = null
     activeStrokePressureMin = Float.POSITIVE_INFINITY
     activeStrokePressureMax = Float.NEGATIVE_INFINITY
     activeStrokePageIndex = -1

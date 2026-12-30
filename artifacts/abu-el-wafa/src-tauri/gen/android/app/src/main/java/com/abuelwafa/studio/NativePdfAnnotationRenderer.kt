@@ -77,6 +77,17 @@ internal class NativePdfAnnotationRenderer(
     val alpha = alphaOf(annotation.optDouble("opacity", 1.0).toFloat())
     val breaks = intSet(annotation.optJSONArray("breaks"))
     val widths = annotation.optJSONArray("widths")
+    val brush = annotation.optString("brush", "pen")
+    val pointValues = (0 until points.length()).map { points.optDouble(it, Double.NaN).toFloat() }
+    val pressureValues = widths?.let { array ->
+      (0 until array.length()).map { array.optDouble(it, 1.0).toFloat() }
+    }
+    val rotations = annotation.optJSONArray("nibRotations")?.let { array ->
+      (0 until array.length()).map { array.optDouble(it, 0.0).toFloat() }
+    }
+    val tilts = annotation.optJSONArray("tilts")?.let { array ->
+      (0 until array.length()).map { array.optDouble(it, 0.0).toFloat() }
+    }
     strokePaint.color = color
     strokePaint.alpha = alpha
     strokePaint.strokeWidth = width
@@ -98,6 +109,35 @@ internal class NativePdfAnnotationRenderer(
       fillPaint.alpha = alpha
       val factor = widths?.optDouble(0, 1.0)?.toFloat()?.coerceIn(0.1f, 4f) ?: 1f
       canvas.drawCircle(lastX, lastY, width * factor / 2f, fillPaint)
+      return
+    }
+    if (brush == "fountain" || brush == "marker") {
+      fillPaint.color = color
+      fillPaint.alpha = alpha
+      nativePdfNibContours(pointValues, pressureValues, breaks, rotations, tilts, brush, width).forEach { contour ->
+        val nibPath = Path()
+        contour.points.forEachIndexed { index, point ->
+          if (index == 0) nibPath.moveTo(point.first, point.second) else nibPath.lineTo(point.first, point.second)
+        }
+        nibPath.close()
+        canvas.drawPath(nibPath, fillPaint)
+      }
+      return
+    }
+    if (brush == "brush") {
+      val factors = nativePdfWidthFactors(pointValues, pressureValues, brush, breaks, rotations, tilts)
+      fillPaint.color = color
+      fillPaint.alpha = alpha
+      for (index in 0 until points.length() / 2 - 1) {
+        if (index + 1 in breaks) continue
+        val x1 = points.optDouble(index * 2, Double.NaN).toFloat()
+        val y1 = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+        val x2 = points.optDouble((index + 1) * 2, Double.NaN).toFloat()
+        val y2 = points.optDouble((index + 1) * 2 + 1, Double.NaN).toFloat()
+        if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) continue
+        strokePaint.strokeWidth = width * ((factors.getOrNull(index) ?: 1f) + (factors.getOrNull(index + 1) ?: 1f)) / 2f
+        canvas.drawLine(x1, y1, x2, y2, strokePaint)
+      }
       return
     }
     if (widths == null) {
