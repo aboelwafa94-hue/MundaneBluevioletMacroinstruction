@@ -5,6 +5,9 @@ import test from 'node:test';
 const workspaceSource = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
 const librarySource = readFileSync(new URL('../pages/library.tsx', import.meta.url), 'utf8');
 const nativeReaderSource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfReaderView.kt', import.meta.url), 'utf8');
+const nativeOverlaySource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfWorkspaceOverlay.kt', import.meta.url), 'utf8');
+const nativeBridgeSource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfTransferBridge.kt', import.meta.url), 'utf8');
+const nativeActivitySource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/MainActivity.kt', import.meta.url), 'utf8');
 
 test('library PDFs route directly into the workspace and Android auto-attaches native rendering', () => {
   assert.match(librarySource, /navigate\(`\/document\/\$\{encodeURIComponent\(docId\)\}`\)/);
@@ -29,9 +32,13 @@ test('Android back-to-library control flushes pane state and the native annotati
   assert.match(workspaceSource, /const back = async \(\) => \{[\s\S]*?await flush\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\)/);
 });
 
-test('Android routes only non-geometry page overlays through the migration compatibility path', () => {
+test('Android routes only remaining React page overlays through the migration compatibility path', () => {
+  const compatibilityStart = workspaceSource.indexOf('const reactPageGestureNeedsPdfJs');
+  const compatibilityEnd = workspaceSource.indexOf('const active = androidNativePdfPreference', compatibilityStart);
+  const compatibilityExpression = workspaceSource.slice(compatibilityStart, compatibilityEnd);
   assert.match(workspaceSource, /if \(!nativeViewportId \|\| !isAndroidTauriRuntime\(\)\) return;[\s\S]*?const reactPageGestureNeedsPdfJs = meta\?\.kind === 'pdf' && layer === 'page' && \(/);
-  assert.doesNotMatch(workspaceSource.slice(workspaceSource.indexOf('const reactPageGestureNeedsPdfJs'), workspaceSource.indexOf('const active = androidNativePdfPreference')), /geometryTools/);
+  assert.doesNotMatch(compatibilityExpression, /geometryTools|teacherSelectionMode/);
+  assert.match(compatibilityExpression, /translatorSelectionActive[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn/);
   assert.match(workspaceSource, /translatorSelectionActive[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
   assert.match(workspaceSource, /&& !reactPageGestureNeedsPdfJs;/);
   assert.match(workspaceSource, /miniWhiteboardPlacementActive, miniWhiteboardResizeActive[\s\S]*?remote\.presenter\.visible, teacherSelectionMode, translatorSelectionActive/);
@@ -63,6 +70,12 @@ test('Android teacher crop and solution-cover selection use native page gestures
   assert.match(workspaceSource, /button-native-selection-freehand/);
   assert.match(workspaceSource, /finishTeacherSelection\([\s\S]*?detail\.pageWidth![\s\S]*?detail\.pageHeight![\s\S]*?0,/);
   assert.match(nativeReaderSource, /fun setPageSelectionMode\(/);
+  assert.match(nativeReaderSource, /MotionEvent\.TOOL_TYPE_STYLUS, MotionEvent\.TOOL_TYPE_ERASER, MotionEvent\.TOOL_TYPE_MOUSE -> true/);
+  assert.match(nativeReaderSource, /MotionEvent\.TOOL_TYPE_FINGER -> pageSelectionAllowTouch/);
   assert.match(nativeReaderSource, /private fun beginPageSelection\(/);
   assert.match(nativeReaderSource, /private fun finishPageSelection\(/);
+  assert.match(nativeOverlaySource, /fun setPageSelection\(/);
+  assert.match(nativeOverlaySource, /dispatchPageRegionSelection\(/);
+  assert.match(nativeBridgeSource, /fun setWorkspacePageSelection\(/);
+  assert.match(nativeActivitySource, /setNativePdfWorkspacePageSelection\(/);
 });

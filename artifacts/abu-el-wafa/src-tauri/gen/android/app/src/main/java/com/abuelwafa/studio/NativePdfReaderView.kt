@@ -1479,7 +1479,7 @@ internal class NativePdfReaderView(
       MotionEvent.ACTION_POINTER_UP -> {
         velocityTracker?.addMovement(event)
         if (pageSelectionGesture?.pointerId == event.getPointerId(event.actionIndex)) {
-          finishPageSelection(cancelled = false)
+          finishPageSelection(event, event.actionIndex)
           return true
         }
         if (geometryGuideGesture?.pointerId == event.getPointerId(event.actionIndex)) {
@@ -1517,7 +1517,9 @@ internal class NativePdfReaderView(
         return true
       }
       MotionEvent.ACTION_UP -> {
-        if (pageSelectionGesture != null) finishPageSelection(cancelled = false)
+        pageSelectionGesture?.let { gesture ->
+          finishPageSelection(event, event.findPointerIndex(gesture.pointerId).takeIf { it >= 0 } ?: event.actionIndex)
+        }
         if (pageSelectionGestureConsumed) {
           pageSelectionGestureConsumed = false
           velocityTracker?.recycle()
@@ -1665,7 +1667,6 @@ internal class NativePdfReaderView(
       || pageSizes.isEmpty()
     ) return false
     val pageIndex = pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex)
-    if (pageIndex != activePage - 1) return false
     val point = pagePoint(pageIndex, event.getX(pointerIndex), event.getY(pointerIndex))
     val pageSize = pageSizes[pageIndex]
     pageSelectionGesture = PageSelectionGesture(
@@ -1753,6 +1754,14 @@ internal class NativePdfReaderView(
       )
     }
     invalidate()
+  }
+
+  private fun finishPageSelection(event: MotionEvent, pointerIndex: Int) {
+    val gesture = pageSelectionGesture ?: return
+    if (pointerIndex in 0 until event.pointerCount) {
+      updatePageSelection(gesture, pagePoint(gesture.pageIndex, event.getX(pointerIndex), event.getY(pointerIndex)))
+    }
+    finishPageSelection(cancelled = false)
   }
 
   private fun nativeGeometryDrawingEnabled(): Boolean {
