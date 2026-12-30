@@ -105,4 +105,28 @@ class NativePdfPageTransformTest {
     assertEquals(150f / 612f, region!!.right - region.left, 0.001f)
     assertEquals(200f / 792f, region.bottom - region.top, 0.001f)
   }
+
+  @Test
+  fun tiltedSelectionKeepsItsFourPdfCornersForOcrRectification() {
+    val transform = NativePdfPageTransform(1000f, 1000f, 45f, 1f, 1f)
+    val corners = transform.viewportRectangleToPdf(
+      left = 400f,
+      top = 400f,
+      right = 600f,
+      bottom = 550f,
+      pageLeft = 0f,
+      pageTop = 0f,
+      scrollX = 0f,
+      scrollY = 0f,
+    )
+    assertEquals(4, corners.size)
+    assertTrue(abs(corners[1].x - corners[0].x) > 1f)
+    assertTrue(abs(corners[1].y - corners[0].y) > 1f)
+    assertTrue(abs(corners[2].x - corners[1].x) > 1f)
+    assertTrue(abs(corners[2].y - corners[1].y) > 1f)
+
+    val points = corners.flatMap { listOf(it.x, it.y) }
+    val normalizedBounds = NativePdfTextExtractor.normalizeRegion(points, 1000, 1000)
+    assertNotNull(normalizedBounds)
+  }
 }

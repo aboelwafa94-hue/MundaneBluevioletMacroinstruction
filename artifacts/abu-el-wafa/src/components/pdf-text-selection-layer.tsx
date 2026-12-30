@@ -39,6 +39,8 @@ interface PdfTextSelectionLayerProps {
   onNativeSelectionError?: (message: string) => void;
 }
 
+type NativeSelectionRequest = NonNullable<PdfTextSelectionLayerProps['nativeSelectionRequest']>;
+
 const MIN_DRAG_PX = 8;
 const ACTIONS_WIDTH = 244;
 const ACTIONS_HEIGHT = 48;
@@ -156,7 +158,7 @@ export function PdfTextSelectionLayer({
   const runRegionOcr = useCallback(async (
     rect: PixelRect,
     root: HTMLDivElement,
-    nativeRequest: boolean,
+    nativeRequest?: NativeSelectionRequest,
     nativeImageDataUrl?: string,
   ) => {
     const bounds = root.getBoundingClientRect();
@@ -184,7 +186,16 @@ export function PdfTextSelectionLayer({
         if (!nativeImageDataUrl) {
           throw new Error(t('لم تصل صورة الصفحة من العارض الأصلي.', 'The native reader did not provide the page image.'));
         }
-        result = await recognizeNativeRenderedRegionLocally(nativeImageDataUrl, controller.signal, setOcrProgress);
+        result = await recognizeNativeRenderedRegionLocally(
+          nativeImageDataUrl,
+          controller.signal,
+          setOcrProgress,
+          {
+            points: nativeRequest.points,
+            pageWidth: nativeRequest.pageWidth,
+            pageHeight: nativeRequest.pageHeight,
+          },
+        );
       } else {
         result = await recognizePdfRegionLocally(pdf, pageNumber, region, rotation, controller.signal, setOcrProgress);
       }
@@ -217,7 +228,7 @@ export function PdfTextSelectionLayer({
   const processSelectionRegion = useCallback((
     rect: PixelRect,
     root: HTMLDivElement,
-    nativeRequest: boolean,
+    nativeRequest?: NativeSelectionRequest,
     nativeImageDataUrl?: string,
   ) => {
     const bounds = root.getBoundingClientRect();
@@ -225,14 +236,15 @@ export function PdfTextSelectionLayer({
     setSelection(null);
     setError(null);
     const clientRect = new DOMRect(bounds.left + rect.left, bounds.top + rect.top, rect.width, rect.height);
-    const text = !forceOcr && textLayerRef.current
+    const shouldForceOcr = forceOcr || Boolean(nativeRequest?.forceOcr);
+    const text = !shouldForceOcr && textLayerRef.current
       ? textInsideRegion(textLayerRef.current, clientRect)
       : '';
     if (text) {
       setSelection({ ...rect, text, source: 'pdf-text' });
       if (nativeRequest) onUseDictionary(text, 'pdf-text');
     } else {
-      void runRegionOcr(rect, root, nativeRequest && autoUseNativeSelection, nativeImageDataUrl);
+      void runRegionOcr(rect, root, nativeRequest, nativeImageDataUrl);
     }
   }, [autoUseNativeSelection, forceOcr, onUseDictionary, runRegionOcr]);
 
@@ -258,14 +270,14 @@ export function PdfTextSelectionLayer({
       width: Math.max(2, Math.min(raw.width, bounds.width - left)),
       height: Math.max(2, Math.min(raw.height, bounds.height - top)),
     };
-    processSelectionRegion(rect, root, false);
+    processSelectionRegion(rect, root);
   }, [processSelectionRegion]);
 
   useEffect(() => {
     const request = nativeSelectionRequest;
     const root = rootRef.current;
     if (!active || !request || request.pageNumber !== pageNumber || !root
-      || (!forceOcr && !textLayerReady)
+      || (!forceOcr && !request.forceOcr && !textLayerReady)
       || handledNativeRequestRef.current === request.id
     ) return;
     handledNativeRequestRef.current = request.id;
@@ -283,7 +295,7 @@ export function PdfTextSelectionLayer({
       height: Math.max(2, bottom - top),
     };
     setDragRect(rect);
-    processSelectionRegion(rect, root, true, request.ocrImageDataUrl);
+    processSelectionRegion(rect, root, request, request.ocrImageDataUrl);
     onNativeSelectionRequestHandled?.(request.id);
   }, [active, forceOcr, nativeSelectionRequest, onNativeSelectionRequestHandled, pageNumber, processSelectionRegion, textLayerReady]);
 

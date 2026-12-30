@@ -96,6 +96,30 @@ internal class NativePdfPageTransform(
     return displayToPdf(displayX, displayY)
   }
 
+  fun viewportRectangleToPdf(
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    pageLeft: Float,
+    pageTop: Float,
+    scrollX: Float,
+    scrollY: Float,
+  ): List<NativePdfPagePoint> {
+    val rectangleLeft = min(left, right)
+    val rectangleTop = min(top, bottom)
+    val rectangleRight = max(left, right)
+    val rectangleBottom = max(top, bottom)
+    return listOf(
+      rectangleLeft to rectangleTop,
+      rectangleRight to rectangleTop,
+      rectangleRight to rectangleBottom,
+      rectangleLeft to rectangleBottom,
+    ).map { (x, y) ->
+      viewportToPdf(x, y, pageLeft, pageTop, scrollX, scrollY)
+    }
+  }
+
   /** Android Matrix values mapping PDF points to local canvas pixels. */
   fun canvasMatrixValues(): FloatArray = floatArrayOf(
     cosine * scaleX,

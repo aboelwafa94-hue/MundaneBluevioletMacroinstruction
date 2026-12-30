@@ -80,6 +80,7 @@ import {
 } from '@/lib/db';
 import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type PDFDocumentProxy } from '@/lib/pdf';
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
+import { isNativePdfSelectionTilted } from '@/lib/pdf-page-ocr';
 import {
   closeAndroidNativePdfViewport,
   extractAndroidNativePdfTextRegion,
@@ -12325,7 +12326,7 @@ function Workspace({
         pageHeight: detail.pageHeight!,
         forceOcr: true,
       };
-      if (translatorForceOcr) {
+      if (translatorForceOcr || isNativePdfSelectionTilted(request.points)) {
         requestNativePdfOcrImage(request);
         return;
       }

@@ -11,7 +11,8 @@ test('PDF selection uses a drawn region and falls back to OCR on that region onl
   const panel = readSource('src/components/smart-ocr-translator-panel.tsx');
 
   assert.match(selection, /textInsideRegion\(textLayerRef\.current, clientRect\)/);
-  assert.match(selection, /!forceOcr && textLayerRef\.current/);
+  assert.match(selection, /const shouldForceOcr = forceOcr \|\| Boolean\(nativeRequest\?\.forceOcr\)/);
+  assert.match(selection, /!shouldForceOcr && textLayerRef\.current/);
   assert.match(selection, /recognizePdfRegionLocally\(pdf, pageNumber, region, rotation/);
   assert.match(selection, /data-testid="button-selection-dictionary"/);
   assert.match(selection, /data-testid="button-selection-google"/);
@@ -33,6 +34,7 @@ test('selection hides the translator sheet and restores it only for dictionary l
 test('Android digital-text selection uses the native parser before local OCR fallback', () => {
   const workspace = readSource('src/pages/workspace.tsx');
   const bridge = readSource('src/lib/android-native-pdf.ts');
+  assert.match(workspace, /translatorForceOcr \|\| isNativePdfSelectionTilted\(request\.points\)/);
   const nativeExtractor = readSource('src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfTextExtractor.kt');
   const nativeReader = readSource('src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfReaderView.kt');
   const ocr = readSource('src/lib/pdf-page-ocr.ts');

@@ -37,6 +37,19 @@ export interface PdfOcrRegion {
   y1: number;
 }
 
+export interface NativePdfOcrRegion {
+  points: readonly number[];
+  pageWidth: number;
+  pageHeight: number;
+}
+
+export interface NativePdfOcrRectification {
+  width: number;
+  height: number;
+  /** Canvas transform [a, b, c, d, e, f] mapping source pixels into the selected rectangle. */
+  matrix: readonly [number, number, number, number, number, number];
+}
+
 type PdfJsPage = Awaited<ReturnType<PDFDocumentProxy['getPage']>>;
 type TesseractWord = {
   text?: string;
@@ -99,6 +112,70 @@ export function cachePdfPageOcr(key: string, result: PdfPageOcrResult) {
 
 export function clearPdfPageOcrCache() {
   pageOcrCache.clear();
+}
+
+export function isNativePdfSelectionTilted(points: readonly number[]): boolean {
+  if (points.length !== 8 || points.some((value) => !Number.isFinite(value))) return false;
+  const firstX = points[2] - points[0];
+  const firstY = points[3] - points[1];
+  const secondX = points[4] - points[2];
+  const secondY = points[5] - points[3];
+  if (Math.hypot(firstX, firstY) < 1 || Math.hypot(secondX, secondY) < 1) return false;
+  const angle = (Math.atan2(firstY, firstX) * 180 / Math.PI + 360) % 360;
+  const nearestQuarterTurn = Math.round(angle / 90) * 90;
+  const difference = Math.abs(((angle - nearestQuarterTurn + 540) % 360) - 180);
+  return difference > 1;
+}
+
+export function nativePdfOcrRectification(
+  sourceWidth: number,
+  sourceHeight: number,
+  region: NativePdfOcrRegion,
+): NativePdfOcrRectification | null {
+  const { points, pageWidth, pageHeight } = region;
+  if (sourceWidth < 1 || sourceHeight < 1 || !Number.isFinite(pageWidth) || !Number.isFinite(pageHeight)
+    || pageWidth <= 0 || pageHeight <= 0
+    || points.length !== 8 || points.some((value) => !Number.isFinite(value))
+  ) return null;
+  const xs = [points[0], points[2], points[4], points[6]];
+  const ys = [points[1], points[3], points[5], points[7]];
+  const left = Math.min(...xs);
+  const top = Math.min(...ys);
+  const regionWidth = Math.max(...xs) - left;
+  const regionHeight = Math.max(...ys) - top;
+  if (regionWidth < 1 || regionHeight < 1) return null;
+
+  const pixelPoints = points.reduce<number[][]>((result, value, index) => {
+    if (index % 2 === 0) {
+      result.push([
+        ((value - left) / regionWidth) * sourceWidth,
+        ((points[index + 1] - top) / regionHeight) * sourceHeight,
+      ]);
+    }
+    return result;
+  }, []);
+  const [p0, p1, p2, p3] = pixelPoints;
+  if (!p0 || !p1 || !p2 || !p3) return null;
+  const edge1X = p1[0] - p0[0];
+  const edge1Y = p1[1] - p0[1];
+  const edge2X = p3[0] - p0[0];
+  const edge2Y = p3[1] - p0[1];
+  const width = Math.hypot(edge1X, edge1Y);
+  const height = Math.hypot(edge2X, edge2Y);
+  const determinant = edge1X * edge2Y - edge1Y * edge2X;
+  const closureError = Math.hypot(
+    p2[0] - (p1[0] + p3[0] - p0[0]),
+    p2[1] - (p1[1] + p3[1] - p0[1]),
+  );
+  if (width < 1 || height < 1 || Math.abs(determinant) < 1 || closureError > 2) return null;
+
+  const a = width * edge2Y / determinant;
+  const c = -width * edge2X / determinant;
+  const b = -height * edge1Y / determinant;
+  const d = height * edge1X / determinant;
+  const e = -a * p0[0] - c * p0[1];
+  const f = -b * p0[0] - d * p0[1];
+  return { width, height, matrix: [a, b, c, d, e, f] };
 }
 
 export function pdfOcrRenderScale(width: number, height: number): number {
@@ -408,6 +485,7 @@ export async function recognizeNativeRenderedRegionLocally(
   imageDataUrl: string,
   signal: AbortSignal,
   onProgress?: (progress: PdfOcrProgress) => void,
+  region?: NativePdfOcrRegion,
 ): Promise<PdfPageOcrResult> {
   if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl)
     || imageDataUrl.length > 4_000_000
@@ -438,17 +516,64 @@ export async function recognizeNativeRenderedRegionLocally(
     if (width < 1 || height < 1 || width > PDF_OCR_MAX_EDGE || height > PDF_OCR_MAX_EDGE
       || width * height > PDF_OCR_MAX_PIXELS
     ) throw new Error('أبعاد صورة OCR المحلية تتجاوز الحد الآمن.');
+    const rectification = region ? nativePdfOcrRectification(width, height, region) : null;
+    const rectifiedScale = rectification
+      ? Math.min(
+        1,
+        PDF_OCR_MAX_EDGE / Math.max(rectification.width, rectification.height),
+        Math.sqrt(PDF_OCR_MAX_PIXELS / (rectification.width * rectification.height)),
+      )
+      : 1;
     canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
+    canvas.width = rectification ? Math.max(1, Math.floor(rectification.width * rectifiedScale)) : width;
+    canvas.height = rectification ? Math.max(1, Math.floor(rectification.height * rectifiedScale)) : height;
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) throw new Error('تعذر تجهيز صورة المنطقة لمسحها محليًا.');
     context.fillStyle = '#fff';
-    context.fillRect(0, 0, width, height);
-    context.drawImage(image, 0, 0, width, height);
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    if (rectification) {
+      const [a, b, c, d, e, f] = rectification.matrix;
+      context.setTransform(
+        a * rectifiedScale,
+        b * rectifiedScale,
+        c * rectifiedScale,
+        d * rectifiedScale,
+        e * rectifiedScale,
+        f * rectifiedScale,
+      );
+      context.drawImage(image, 0, 0, width, height);
+      context.setTransform(1, 0, 0, 1, 0, 0);
+    } else if (region && region.points.length >= 6) {
+      const xs = region.points.filter((_, index) => index % 2 === 0);
+      const ys = region.points.filter((_, index) => index % 2 === 1);
+      const left = Math.min(...xs);
+      const top = Math.min(...ys);
+      const regionWidth = Math.max(...xs) - left;
+      const regionHeight = Math.max(...ys) - top;
+      if (regionWidth > 0 && regionHeight > 0) {
+        context.save();
+        context.beginPath();
+        region.points.forEach((value, index) => {
+          if (index % 2 === 0) {
+            const x = ((value - left) / regionWidth) * width;
+            const y = ((region.points[index + 1] - top) / regionHeight) * height;
+            if (index === 0) context.moveTo(x, y);
+            else context.lineTo(x, y);
+          }
+        });
+        context.closePath();
+        context.clip();
+        context.drawImage(image, 0, 0, width, height);
+        context.restore();
+      } else {
+        context.drawImage(image, 0, 0, width, height);
+      }
+    } else {
+      context.drawImage(image, 0, 0, width, height);
+    }
     enhanceRegionContrast(canvas);
-    const segmentation = width >= height * 1.5 ? 'line' : 'block';
-    return await recognizeCanvasLocally(canvas, width, height, signal, onProgress, segmentation);
+    const segmentation = canvas.width >= canvas.height * 1.5 ? 'line' : 'block';
+    return await recognizeCanvasLocally(canvas, canvas.width, canvas.height, signal, onProgress, segmentation);
   } finally {
     image.src = '';
     if (canvas) {

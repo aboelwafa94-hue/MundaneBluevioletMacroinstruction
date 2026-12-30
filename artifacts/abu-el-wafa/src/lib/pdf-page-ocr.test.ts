@@ -7,6 +7,8 @@ import {
   clearPdfPageOcrCache,
   expandPdfOcrRegion,
   getCachedPdfPageOcr,
+  isNativePdfSelectionTilted,
+  nativePdfOcrRectification,
   normalizePdfOcrRegion,
   pdfOcrCacheKey,
   pdfOcrRegionRasterBounds,
@@ -69,6 +71,38 @@ test('converts a normalized selection to a clipped raster crop', () => {
     { left: 0, top: 400, width: 200, height: 100 },
   );
   assert.equal(pdfOcrRegionRasterBounds(0, 500, { x0: 0, y0: 0, x1: 1, y1: 1 }), null);
+});
+
+test('detects tilted native selections and straightens only parallelogram crops', () => {
+  const points = [500, 300, 700, 500, 500, 700, 300, 500];
+  assert.equal(isNativePdfSelectionTilted(points), true);
+  assert.equal(isNativePdfSelectionTilted([300, 300, 700, 300, 700, 700, 300, 700]), false);
+
+  const crop = nativePdfOcrRectification(200, 200, {
+    points,
+    pageWidth: 1000,
+    pageHeight: 1000,
+  });
+  assert.ok(crop);
+  assert.ok(Math.abs(crop.width - Math.SQRT2 * 100) < 0.01);
+  assert.ok(Math.abs(crop.height - Math.SQRT2 * 100) < 0.01);
+  const [a, b, c, d, e, f] = crop.matrix;
+  const sourceCorners = [
+    [100, 0],
+    [200, 100],
+    [100, 200],
+    [0, 100],
+  ];
+  const mapped = sourceCorners.map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+  assert.deepEqual(mapped[0], [0, 0]);
+  assert.deepEqual(mapped[1], [crop.width, 0]);
+  assert.deepEqual(mapped[2], [crop.width, crop.height]);
+  assert.deepEqual(mapped[3], [0, crop.height]);
+  assert.equal(nativePdfOcrRectification(200, 200, {
+    points: [300, 300, 700, 300, 650, 700, 300, 700],
+    pageWidth: 1000,
+    pageHeight: 1000,
+  }), null);
 });
 
 test('keeps a three-page LRU OCR cache keyed by document, page, rotation and language', () => {
