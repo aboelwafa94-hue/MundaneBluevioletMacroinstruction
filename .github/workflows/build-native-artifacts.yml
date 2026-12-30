@@ -128,7 +128,8 @@ jobs:
           export TAURI_ANDROID_PROJECT_PATH="$GITHUB_WORKSPACE/artifacts/abu-el-wafa/src-tauri/gen/android"
           export WRY_ANDROID_PACKAGE="com.abuelwafa.studio"
           export WRY_ANDROID_LIBRARY="abu_el_wafa_studio_lib"
-          export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$GITHUB_WORKSPACE/artifacts/abu-el-wafa/src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio"
+          export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$RUNNER_TEMP/tauri-android-kotlin-check"
+          mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
           cargo check --manifest-path artifacts/abu-el-wafa/src-tauri/Cargo.toml --target aarch64-linux-android --lib
           find artifacts/abu-el-wafa/src-tauri/gen/android -maxdepth 4 \( -name tauri.settings.gradle -o -name tauri.build.gradle.kts \) -print
           test -f artifacts/abu-el-wafa/src-tauri/gen/android/tauri.settings.gradle
