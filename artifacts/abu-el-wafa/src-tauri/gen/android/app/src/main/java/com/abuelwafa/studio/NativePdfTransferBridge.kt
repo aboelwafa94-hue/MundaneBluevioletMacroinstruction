@@ -383,7 +383,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
     allowTouch: Boolean,
   ): Boolean {
     if (viewportId.isBlank() || viewportId.length > 240
-      || mode !in setOf("none", "teacher-crop", "teacher-cover")
+      || mode !in setOf("none", "teacher-crop", "teacher-cover", "translator-text", "translator-ocr")
       || shape !in setOf("rectangle", "freehand")
     ) return false
     val mainActivity = activity as? MainActivity ?: return false

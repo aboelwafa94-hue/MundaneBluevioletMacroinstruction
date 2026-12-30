@@ -267,7 +267,9 @@ internal class NativePdfWorkspaceOverlay(
   }
 
   fun setPageSelection(viewportId: String, mode: String, shape: String, allowTouch: Boolean): Boolean {
-    if (mode !in setOf("none", "teacher-crop", "teacher-cover") || shape !in setOf("rectangle", "freehand")) return false
+    if (mode !in setOf("none", "teacher-crop", "teacher-cover", "translator-text", "translator-ocr")
+      || shape !in setOf("rectangle", "freehand")
+    ) return false
     return viewports[viewportId]?.view?.setPageSelectionMode(mode, shape, allowTouch) ?: false
   }
 

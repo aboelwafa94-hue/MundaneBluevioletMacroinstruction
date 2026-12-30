@@ -24,6 +24,17 @@ interface PdfTextSelectionLayerProps {
   onUseDictionary: (text: string, source: 'pdf-text' | 'ocr') => void;
   onUseGoogle: (text: string, source: 'pdf-text' | 'ocr') => void;
   onStop: () => void;
+  nativeSelectionRequest?: {
+    id: number;
+    pageNumber: number;
+    points: number[];
+    pageWidth: number;
+    pageHeight: number;
+    forceOcr: boolean;
+  } | null;
+  autoUseNativeSelection?: boolean;
+  onNativeSelectionRequestHandled?: (requestId: number) => void;
+  onNativeSelectionError?: (message: string) => void;
 }
 
 const MIN_DRAG_PX = 8;
@@ -69,23 +80,37 @@ export function PdfTextSelectionLayer({
   onUseDictionary,
   onUseGoogle,
   onStop,
+  nativeSelectionRequest = null,
+  autoUseNativeSelection = false,
+  onNativeSelectionRequestHandled,
+  onNativeSelectionError,
 }: PdfTextSelectionLayerProps) {
   const { t } = useSettings();
   const rootRef = useRef<HTMLDivElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number } | null>(null);
   const ocrAbortRef = useRef<AbortController | null>(null);
+  const handledNativeRequestRef = useRef(0);
   const [dragRect, setDragRect] = useState<PixelRect | null>(null);
   const [selection, setSelection] = useState<ReadySelection | null>(null);
   const [ocrRunning, setOcrRunning] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<PdfOcrProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [textLayerReady, setTextLayerReady] = useState(false);
 
   useEffect(() => {
     const container = textLayerRef.current;
-    if (!active || forceOcr || !container) return;
+    if (!active || !container) {
+      setTextLayerReady(false);
+      return;
+    }
+    if (forceOcr) {
+      setTextLayerReady(true);
+      return;
+    }
     let cancelled = false;
     let layer: TextLayer | null = null;
+    setTextLayerReady(false);
     container.replaceChildren();
     void (async () => {
       try {
@@ -98,8 +123,10 @@ export function PdfTextSelectionLayer({
           viewport: page.getViewport({ scale, rotation }),
         });
         await layer.render();
+        if (!cancelled) setTextLayerReady(true);
       } catch {
         // The local OCR path handles scanned pages and PDFs without usable text.
+        if (!cancelled) setTextLayerReady(true);
       }
     })();
     return () => {
@@ -124,7 +151,7 @@ export function PdfTextSelectionLayer({
     ocrAbortRef.current?.abort();
   }, []);
 
-  const runRegionOcr = useCallback(async (rect: PixelRect, root: HTMLDivElement) => {
+  const runRegionOcr = useCallback(async (rect: PixelRect, root: HTMLDivElement, nativeRequest: boolean) => {
     const bounds = root.getBoundingClientRect();
     const region: PdfOcrRegion | null = normalizePdfOcrRegion({
       x0: rect.left / Math.max(1, bounds.width),
@@ -133,7 +160,9 @@ export function PdfTextSelectionLayer({
       y1: (rect.top + rect.height) / Math.max(1, bounds.height),
     });
     if (!region) {
-      setError(t('المساحة صغيرة جدًا. اسحب حول الكلمة أو السطر مرة أخرى.', 'The area is too small. Drag around the word or line again.'));
+      const message = t('المساحة صغيرة جدًا. اسحب حول الكلمة أو السطر مرة أخرى.', 'The area is too small. Drag around the word or line again.');
+      setError(message);
+      if (nativeRequest) onNativeSelectionError?.(message);
       return;
     }
     ocrAbortRef.current?.abort();
@@ -147,15 +176,20 @@ export function PdfTextSelectionLayer({
       if (controller.signal.aborted) return;
       const text = result.text.trim();
       if (!text) {
-        setError(t('لم يعثر OCR على نص هنا. وسّع التحديد حول الكلمة أو السطر وحاول مجددًا.', 'OCR found no text in this area. Expand the selection around the word or line and retry.'));
+        const message = t('لم يعثر OCR على نص هنا. وسّع التحديد حول الكلمة أو السطر وحاول مجددًا.', 'OCR found no text in this area. Expand the selection around the word or line and retry.');
+        setError(message);
+        if (nativeRequest) onNativeSelectionError?.(message);
         return;
       }
       setSelection({ ...rect, text, source: 'ocr' });
+      if (nativeRequest) onUseDictionary(text, 'ocr');
     } catch (cause) {
       if (controller.signal.aborted || (cause as { name?: string })?.name === 'AbortError') return;
-      setError(cause instanceof Error
+      const message = cause instanceof Error
         ? cause.message
-        : t('تعذر قراءة المنطقة المحددة محليًا.', 'Could not read the selected area locally.'));
+        : t('تعذر قراءة المنطقة المحددة محليًا.', 'Could not read the selected area locally.');
+      setError(message);
+      if (nativeRequest) onNativeSelectionError?.(message);
     } finally {
       if (ocrAbortRef.current === controller) {
         ocrAbortRef.current = null;
@@ -163,7 +197,24 @@ export function PdfTextSelectionLayer({
         setOcrProgress(null);
       }
     }
-  }, [pageNumber, pdf, rotation, t]);
+  }, [onNativeSelectionError, onUseDictionary, pageNumber, pdf, rotation, t]);
+
+  const processSelectionRegion = useCallback((rect: PixelRect, root: HTMLDivElement, nativeRequest: boolean) => {
+    const bounds = root.getBoundingClientRect();
+    setDragRect(null);
+    setSelection(null);
+    setError(null);
+    const clientRect = new DOMRect(bounds.left + rect.left, bounds.top + rect.top, rect.width, rect.height);
+    const text = !forceOcr && textLayerRef.current
+      ? textInsideRegion(textLayerRef.current, clientRect)
+      : '';
+    if (text) {
+      setSelection({ ...rect, text, source: 'pdf-text' });
+      if (nativeRequest) onUseDictionary(text, 'pdf-text');
+    } else {
+      void runRegionOcr(rect, root, nativeRequest && autoUseNativeSelection);
+    }
+  }, [autoUseNativeSelection, forceOcr, onUseDictionary, runRegionOcr]);
 
   const finishSelection = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
@@ -187,19 +238,34 @@ export function PdfTextSelectionLayer({
       width: Math.max(2, Math.min(raw.width, bounds.width - left)),
       height: Math.max(2, Math.min(raw.height, bounds.height - top)),
     };
-    setDragRect(null);
-    setSelection(null);
-    setError(null);
-    const clientRect = new DOMRect(bounds.left + rect.left, bounds.top + rect.top, rect.width, rect.height);
-    const text = !forceOcr && textLayerRef.current
-      ? textInsideRegion(textLayerRef.current, clientRect)
-      : '';
-    if (text) {
-      setSelection({ ...rect, text, source: 'pdf-text' });
-    } else {
-      void runRegionOcr(rect, root);
-    }
-  }, [forceOcr, runRegionOcr]);
+    processSelectionRegion(rect, root, false);
+  }, [processSelectionRegion]);
+
+  useEffect(() => {
+    const request = nativeSelectionRequest;
+    const root = rootRef.current;
+    if (!active || !request || request.pageNumber !== pageNumber || !root
+      || (!forceOcr && !textLayerReady)
+      || handledNativeRequestRef.current === request.id
+    ) return;
+    handledNativeRequestRef.current = request.id;
+    const bounds = root.getBoundingClientRect();
+    const xs = request.points.filter((_, index) => index % 2 === 0);
+    const ys = request.points.filter((_, index) => index % 2 === 1);
+    const left = bounded((Math.min(...xs) / request.pageWidth) * bounds.width, 0, Math.max(0, bounds.width - 1));
+    const top = bounded((Math.min(...ys) / request.pageHeight) * bounds.height, 0, Math.max(0, bounds.height - 1));
+    const right = bounded((Math.max(...xs) / request.pageWidth) * bounds.width, left + 2, bounds.width);
+    const bottom = bounded((Math.max(...ys) / request.pageHeight) * bounds.height, top + 2, bounds.height);
+    const rect = {
+      left,
+      top,
+      width: Math.max(2, right - left),
+      height: Math.max(2, bottom - top),
+    };
+    setDragRect(rect);
+    processSelectionRegion(rect, root, true);
+    onNativeSelectionRequestHandled?.(request.id);
+  }, [active, forceOcr, nativeSelectionRequest, onNativeSelectionRequestHandled, pageNumber, processSelectionRegion, textLayerReady]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;

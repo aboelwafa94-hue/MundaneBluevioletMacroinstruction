@@ -55,10 +55,10 @@ verification.
   not compete with WebView pointer handlers. Floating-window order is passed to
   the overlay but remains unverified on hardware.
 - The native view covers the page rectangle above the WebView. Shared workspace
-  chrome remains mounted. Ruler, protractor, compass, and teacher region-selection
-  gestures now run in the native view. Crop still uses the existing PDF.js code
-  to rasterize the chosen region offscreen. Text-selection/OCR, translation,
-  mini-board placement, and presenter overlays still need native implementations.
+  chrome remains mounted. Ruler, protractor, compass, teacher region selection,
+  and translator/OCR region gestures now originate in the native view. Teacher
+  crop rasterization and translator text/OCR processing still use hidden PDF.js
+  code. Mini-board placement and presenter overlays still need native gestures.
   A temporary PDF.js path does not count as parity; the Android release target is
   the native reader.
 - A native viewport can scroll and render independently, but React page labels,
@@ -94,8 +94,8 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Fit width/page and custom fit modes | Per-document page settings | React Fit width/page commands update native scale; custom mode preserves the current native zoom | `ناقصة` | Fill/stretch modes, rotation-aware fitting, and visual anchors need verification |
 | Per-page rotation and mixed page geometry | Page settings and page-flow geometry | Native page dimensions are read from the PDF; app rotation settings are not integrated | `ناقصة` | Must verify rotated and mixed-size documents |
 | Book/flip reading mode | PDF book mode and turn gestures | Not present in native activity | `ناقصة` | No native book layout/gesture path |
-| Text selection, copy, search, and OCR | PDF text layer, selection UI, OCR tools | Android exposes the existing PDF.js page when React text-selection/OCR overlays need pointer input | `ناقصة` | Reuses the WebView text layer only during those modes; native text extraction and device handoff are not verified |
-| Translation and dictionary lookup | Reader selection and local dictionary panels | Android exposes the existing PDF.js page while React translation selection is active | `ناقصة` | Existing React dictionary panels remain in the shell; selection routing and handoff need device verification |
+| Text selection, copy, search, and OCR | PDF text layer, selection UI, OCR tools | Android region gestures are captured natively; the existing hidden PDF.js text layer and local OCR processor receive the selected area, then open the existing dictionary panel | `ناقصة` | The visible reader no longer switches to PDF.js for these gestures, but text extraction and OCR rasterization still depend on PDF.js; native extraction, copy/search parity, rotation, and device handoff remain unverified |
+| Translation and dictionary lookup | Reader selection and local dictionary panels | Native region selection hands the result to the existing local dictionary and translation panel | `ناقصة` | Native selection is source-tested only; extraction still uses the hidden PDF.js text/OCR path and the full handoff needs Android device verification |
 | Persist and restore page, zoom, scroll anchor | Per-document and per-layer React state | Native sends a normalized top-visible page anchor after scroll settles; next native viewport starts from the saved anchor | `ناقصة` | Close/reopen, orientation, and exact page alignment need device testing |
 | Fullscreen reader controls and auto-hide | React reader and workspace fullscreen controls | React controls remain in the WebView shell | `ناقصة` | Native viewport fullscreen and auto-hide behavior are not integrated |
 | PDF page export and annotated PDF export | Existing PDF export flow | Not available from native activity | `ناقصة` | Cross-reader annotation export has not been tested |
@@ -257,5 +257,6 @@ device.
 | Android reader exit flush | `1d33be8` | Flush React annotation saves and the native journal before using the fullscreen or inner-toolbar back controls | Typecheck and 11 focused tests passed; Android return flow still needs device verification |
 | Fullscreen legacy-reader switch | `ea5e180` | Keep the Android old/native reader switch available when the workspace header is hidden in fullscreen | Typecheck and 11 focused tests passed; Android fullscreen interaction still needs device verification |
 | Native geometry guides | `78cf428` | Render and operate ruler, protractor, and compass directly over Android native PDF pages | Typecheck and 18 source/unit tests passed; Android build and device gestures remain unverified |
-| Android React page-overlay compatibility path | `ae1231c` | Reveal the existing React PDF page only while text selection/OCR, translation selection, mini-board placement, or presenter overlays need page input | Typecheck and focused source tests passed; these remaining paths are temporary and are not parity |
+| Android React page-overlay compatibility path | `ae1231c` | Reveal the existing React PDF page only while mini-board placement or presenter overlays need page input | Geometry, teacher selection, and text-region gestures now stay in the native viewport; remaining overlays are temporary and are not parity |
 | Native teacher region selection | `3fe5dda` | Capture crop and solution-cover rectangles/freehand paths in the native PDF view, then reuse the current workflows | Typecheck and 11 focused tests passed; Android compilation is blocked by the missing SDK, and actual crop/cover gestures and compatibility remain unverified |
+| Native translator and OCR region gestures | Pending | Capture the selected rectangle in the native viewport and hand it to the existing translator/OCR workflow | Typecheck and focused bridge, region-selection, and OCR tests pass; processing still relies on the hidden PDF.js text layer and raster path, and Android device behavior is unverified |

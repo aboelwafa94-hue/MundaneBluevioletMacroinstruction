@@ -524,7 +524,7 @@ internal class NativePdfReaderView(
   }
 
   fun setPageSelectionMode(mode: String, shape: String, allowTouch: Boolean): Boolean {
-    if (mode !in setOf("none", "teacher-crop", "teacher-cover")
+    if (mode !in setOf("none", "teacher-crop", "teacher-cover", "translator-text", "translator-ocr")
       || shape !in setOf("rectangle", "freehand")
     ) return false
     pageSelectionMode = mode

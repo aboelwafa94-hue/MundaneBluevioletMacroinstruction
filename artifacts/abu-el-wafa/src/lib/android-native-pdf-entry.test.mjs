@@ -37,11 +37,11 @@ test('Android routes only remaining React page overlays through the migration co
   const compatibilityEnd = workspaceSource.indexOf('const active = androidNativePdfPreference', compatibilityStart);
   const compatibilityExpression = workspaceSource.slice(compatibilityStart, compatibilityEnd);
   assert.match(workspaceSource, /if \(!nativeViewportId \|\| !isAndroidTauriRuntime\(\)\) return;[\s\S]*?const reactPageGestureNeedsPdfJs = meta\?\.kind === 'pdf' && layer === 'page' && \(/);
-  assert.doesNotMatch(compatibilityExpression, /geometryTools|teacherSelectionMode/);
-  assert.match(compatibilityExpression, /translatorSelectionActive[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn/);
-  assert.match(workspaceSource, /translatorSelectionActive[\s\S]*?miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
+  assert.doesNotMatch(compatibilityExpression, /geometryTools|teacherSelectionMode|translatorSelectionActive/);
+  assert.match(compatibilityExpression, /miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn/);
+  assert.match(workspaceSource, /miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
   assert.match(workspaceSource, /&& !reactPageGestureNeedsPdfJs;/);
-  assert.match(workspaceSource, /miniWhiteboardPlacementActive, miniWhiteboardResizeActive[\s\S]*?remote\.presenter\.visible, teacherSelectionMode, translatorSelectionActive/);
+  assert.match(workspaceSource, /remote\.presenter\.visible, teacherSelectionMode, translatorForceOcr, translatorSelectionActive/);
   assert.match(workspaceSource, /<GeometryToolOverlay[\s\S]*?onCommit=\{p\.onGeometryCommit\}/);
   assert.match(workspaceSource, /<TeacherSelectionOverlay[\s\S]*?onComplete=\{\(points\) => p\.onTeacherSelectionComplete/);
   assert.match(workspaceSource, /translatorSelectionActive && p\.pdf/);
@@ -78,4 +78,18 @@ test('Android teacher crop and solution-cover selection use native page gestures
   assert.match(nativeOverlaySource, /dispatchPageRegionSelection\(/);
   assert.match(nativeBridgeSource, /fun setWorkspacePageSelection\(/);
   assert.match(nativeActivitySource, /setNativePdfWorkspacePageSelection\(/);
+});
+
+test('Android text and OCR regions start from native gestures and hand results to the existing translator', () => {
+  const textSelectionSource = readFileSync(new URL('../components/pdf-text-selection-layer.tsx', import.meta.url), 'utf8');
+  assert.match(workspaceSource, /translatorSelectionActive\s*\?\s*translatorForceOcr \? 'translator-ocr' : 'translator-text'/);
+  assert.match(workspaceSource, /button-native-selection-toggle-ocr/);
+  assert.match(workspaceSource, /nativePdfTextSelectionRequest[\s\S]*?setNativePdfTextSelectionRequest/);
+  assert.match(workspaceSource, /onNativeTextSelectionRequestHandled=\{handleNativePdfTextSelectionRequestHandled\}/);
+  assert.match(textSelectionSource, /request\.pageNumber !== pageNumber/);
+  assert.match(textSelectionSource, /!forceOcr && !textLayerReady/);
+  assert.match(textSelectionSource, /onUseDictionary\(text, 'pdf-text'\)/);
+  assert.match(textSelectionSource, /onUseDictionary\(text, 'ocr'\)/);
+  assert.match(nativeReaderSource, /"translator-text", "translator-ocr"/);
+  assert.match(workspaceSource, /navigationPageRef\.current = detail\.page!;\s*setPage\(detail\.page!\)/);
 });

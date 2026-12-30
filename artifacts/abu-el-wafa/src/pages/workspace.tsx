@@ -532,6 +532,15 @@ type PaneScrollSyncRequest = {
   anchorOffset: number;
   revision: number;
 };
+type NativePdfTextSelectionRequest = {
+  id: number;
+  docId: string;
+  pageNumber: number;
+  points: number[];
+  pageWidth: number;
+  pageHeight: number;
+  forceOcr: boolean;
+};
 type WorkspaceLayoutState = {
   openIds: string[];
   primaryId: string;
@@ -4690,6 +4699,9 @@ function Workspace({
   const [translatorOpen, setTranslatorOpen] = useState(false);
   const [translatorSelectionActive, setTranslatorSelectionActive] = useState(false);
   const [translatorForceOcr, setTranslatorForceOcr] = useState(false);
+  const [nativePdfTextSelectionRequest, setNativePdfTextSelectionRequest] = useState<NativePdfTextSelectionRequest | null>(null);
+  const nativePdfTextSelectionRequestIdRef = useRef(0);
+  const [nativePdfTextSelectionProcessing, setNativePdfTextSelectionProcessing] = useState(false);
   const [translatorSelectedText, setTranslatorSelectedText] = useState('');
   const [translatorSelectionSource, setTranslatorSelectionSource] = useState<'pdf-text' | 'ocr' | null>(null);
   const [translatorQuery, setTranslatorQuery] = useState('');
@@ -4739,6 +4751,8 @@ function Workspace({
     if (meta?.kind !== 'pdf' || layer !== 'page') return;
     setTranslatorSelectionActive(false);
     setTranslatorForceOcr(false);
+    setNativePdfTextSelectionRequest(null);
+    setNativePdfTextSelectionProcessing(false);
     setTranslatorSelectedText('');
     setTranslatorSelectionSource(null);
     setTranslatorQuery('');
@@ -4750,6 +4764,8 @@ function Workspace({
     setTranslatorOpen(false);
     setTranslatorSelectionActive(true);
     setTranslatorForceOcr(true);
+    setNativePdfTextSelectionRequest(null);
+    setNativePdfTextSelectionProcessing(false);
     setTranslatorSelectedText('');
     setTranslatorSelectionSource(null);
     setTranslatorQuery('');
@@ -4759,6 +4775,8 @@ function Workspace({
     setTranslatorOpen(false);
     setTranslatorSelectionActive(false);
     setTranslatorForceOcr(false);
+    setNativePdfTextSelectionRequest(null);
+    setNativePdfTextSelectionProcessing(false);
     setTranslatorSelectedText('');
     setTranslatorSelectionSource(null);
   }, []);
@@ -4767,6 +4785,7 @@ function Workspace({
     const cleaned = text.trim();
     if (!cleaned) return;
     setTranslatorSelectedText(cleaned);
+    setNativePdfTextSelectionProcessing(false);
     setTranslatorSelectionSource(source);
     lastTranslatorHistoryRef.current = { query: cleaned, source };
     setTranslatorQuery(cleaned);
@@ -4774,6 +4793,15 @@ function Workspace({
       setTranslatorDictionaryError(error instanceof Error ? error.message : t('تعذر حفظ سجل البحث محليًا.', 'Could not save lookup history locally.'));
     });
   }, [refreshTranslatorData, t]);
+
+  const handleNativePdfTextSelectionRequestHandled = useCallback((requestId: number) => {
+    setNativePdfTextSelectionRequest((current) => current?.id === requestId ? null : current);
+  }, []);
+
+  const handleNativePdfTextSelectionError = useCallback((message: string) => {
+    setNativePdfTextSelectionProcessing(false);
+    toast({ title: message, variant: 'destructive' });
+  }, [toast]);
 
   useEffect(() => {
     if (!translatorOpen || meta?.kind !== 'pdf' || layer !== 'page') return;
@@ -11143,17 +11171,23 @@ function Workspace({
     handleTranslatorTextSelected(text, source);
     setTranslatorSelectionActive(false);
     setTranslatorForceOcr(false);
+    setNativePdfTextSelectionRequest(null);
+    setNativePdfTextSelectionProcessing(false);
     setTranslatorOpen(true);
   }, [handleTranslatorTextSelected]);
   const useExternalTranslatorFromPage = useCallback((text: string, source: 'pdf-text' | 'ocr') => {
     handleTranslatorTextSelected(text, source);
     setTranslatorSelectionActive(false);
     setTranslatorForceOcr(false);
+    setNativePdfTextSelectionRequest(null);
+    setNativePdfTextSelectionProcessing(false);
     void openExternalTranslator(text);
   }, [handleTranslatorTextSelected, openExternalTranslator]);
   const stopTranslatorSelectionFromPage = useCallback(() => {
     setTranslatorSelectionActive(false);
     setTranslatorForceOcr(false);
+    setNativePdfTextSelectionRequest(null);
+    setNativePdfTextSelectionProcessing(false);
   }, []);
 
   /* ---------- render ---------- */
@@ -11335,6 +11369,11 @@ function Workspace({
         pdf={pdf}
         translatorSelectionActive={translatorSelectionActive && n === page && layer === 'page' && meta.kind === 'pdf'}
         translatorForceOcr={translatorForceOcr}
+        nativeTextSelectionRequest={nativePdfTextSelectionRequest?.docId === docId
+          && nativePdfTextSelectionRequest.pageNumber === n ? nativePdfTextSelectionRequest : null}
+        autoUseNativeTextSelection={isAndroidTauriRuntime() && androidNativePdfPreference === 'native' && androidNativePdfAttached}
+        onNativeTextSelectionRequestHandled={handleNativePdfTextSelectionRequestHandled}
+        onNativeTextSelectionError={handleNativePdfTextSelectionError}
         onTranslatorUseDictionary={useDictionaryFromPage}
         onTranslatorUseGoogle={useExternalTranslatorFromPage}
         onTranslatorStop={stopTranslatorSelectionFromPage}
@@ -12079,8 +12118,7 @@ function Workspace({
   useLayoutEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
     const reactPageGestureNeedsPdfJs = meta?.kind === 'pdf' && layer === 'page' && (
-      translatorSelectionActive
-      || miniWhiteboardPlacementActive
+      miniWhiteboardPlacementActive
       || miniWhiteboardResizeActive
       || (presenterOn && !androidSourceScopedPresenter)
       || remote.presenter.visible
@@ -12110,9 +12148,11 @@ function Workspace({
         viewportId: nativeViewportId,
         mode: active && teacherSelectionMode
           ? teacherSelectionMode === 'crop' ? 'teacher-crop' : 'teacher-cover'
-          : 'none',
-        shape: teacherSelectionShape,
-        allowTouch: active && teacherSelectionMode === 'crop',
+          : active && translatorSelectionActive
+            ? translatorForceOcr ? 'translator-ocr' : 'translator-text'
+            : 'none',
+        shape: teacherSelectionMode ? teacherSelectionShape : 'rectangle',
+        allowTouch: active && (teacherSelectionMode === 'crop' || translatorSelectionActive),
       });
       if (active) {
         setAndroidNativePdfViewportTool({
@@ -12168,7 +12208,7 @@ function Workspace({
     miniWhiteboardPlacementActive, miniWhiteboardResizeActive, nativeViewportLayoutRevision, nativeViewportZIndex,
     presenterOn, prefs.eraserMode, prefs.eraserSensitivity, teacherSelectionShape,
     prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked,
-    remote.presenter.visible, teacherSelectionMode, translatorSelectionActive,
+    remote.presenter.visible, teacherSelectionMode, translatorForceOcr, translatorSelectionActive,
   ]);
 
   useEffect(() => {
@@ -12189,7 +12229,9 @@ function Workspace({
   }, [docId, nativeViewportId]);
 
   useEffect(() => {
-    if (!nativeViewportId || !isAndroidTauriRuntime() || !teacherSelectionMode) return;
+    if (!nativeViewportId || !isAndroidTauriRuntime()
+      || (!teacherSelectionMode && !translatorSelectionActive)
+    ) return;
     const onNativePageRegionSelected = (event: Event) => {
       const detail = (event as CustomEvent<{
         viewportId?: string;
@@ -12200,9 +12242,7 @@ function Workspace({
         pageWidth?: number;
         pageHeight?: number;
       }>).detail;
-      const expectedMode = teacherSelectionMode === 'crop' ? 'teacher-crop' : 'teacher-cover';
       if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
-        || detail.mode !== expectedMode
         || !Number.isInteger(detail.page) || (detail.page ?? 0) < 1
         || (meta && (detail.page ?? 0) > meta.pageCount)
         || !Number.isFinite(detail.pageWidth) || (detail.pageWidth ?? 0) <= 0
@@ -12211,18 +12251,41 @@ function Workspace({
         || detail.points.length > 2_400 || detail.points.length % 2 !== 0
         || !detail.points.every((value) => typeof value === 'number' && Number.isFinite(value))
       ) return;
-      void finishTeacherSelection(
-        teacherSelectionMode,
-        detail.points as number[],
-        detail.page!,
-        detail.pageWidth!,
-        detail.pageHeight!,
-        0,
-      );
+      if (teacherSelectionMode) {
+        const expectedTeacherMode = teacherSelectionMode === 'crop' ? 'teacher-crop' : 'teacher-cover';
+        if (detail.mode !== expectedTeacherMode) return;
+        void finishTeacherSelection(
+          teacherSelectionMode,
+          detail.points as number[],
+          detail.page!,
+          detail.pageWidth!,
+          detail.pageHeight!,
+          0,
+        );
+        return;
+      }
+      const expectedMode = translatorForceOcr ? 'translator-ocr' : 'translator-text';
+      if (!translatorSelectionActive || detail.mode !== expectedMode) return;
+      navigationPageRef.current = detail.page!;
+      setPage(detail.page!);
+      setPageInput(String(detail.page));
+      setNativePdfTextSelectionProcessing(true);
+      setNativePdfTextSelectionRequest({
+        id: ++nativePdfTextSelectionRequestIdRef.current,
+        docId,
+        pageNumber: detail.page!,
+        points: detail.points as number[],
+        pageWidth: detail.pageWidth!,
+        pageHeight: detail.pageHeight!,
+        forceOcr: translatorForceOcr,
+      });
     };
     window.addEventListener('aew:native-pdf-page-region-selected', onNativePageRegionSelected);
     return () => window.removeEventListener('aew:native-pdf-page-region-selected', onNativePageRegionSelected);
-  }, [docId, finishTeacherSelection, meta, nativeViewportId, teacherSelectionMode]);
+  }, [
+    docId, finishTeacherSelection, meta, nativeViewportId, page,
+    teacherSelectionMode, translatorForceOcr, translatorSelectionActive,
+  ]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
@@ -12478,6 +12541,24 @@ function Workspace({
               {t('حر بالقلم', 'Freehand')}
             </button>
             <button type="button" data-testid="button-native-selection-cancel" onClick={() => setTeacherSelectionMode(null)}
+              className="min-h-8 rounded-md px-2 text-[10px] font-semibold text-destructive hover:bg-destructive/10">
+              {t('إلغاء', 'Cancel')}
+            </button>
+          </div>
+        )}
+        {isAndroidTauriRuntime() && androidNativePdfPreference === 'native' && androidNativePdfAttached && translatorSelectionActive && (
+          <div data-testid="native-translator-selection-controls" className="flex shrink-0 items-center gap-1 rounded-lg border border-border/80 bg-secondary/35 p-1">
+            <span className="px-1 text-[10px] font-semibold">
+              {nativePdfTextSelectionProcessing
+                ? t('جارٍ قراءة المنطقة…', 'Reading selected area…')
+                : translatorForceOcr ? t('اسحب لقراءة المنطقة', 'Select OCR area') : t('اسحب حول النص', 'Select text')}
+            </span>
+            <button type="button" data-testid="button-native-selection-toggle-ocr" aria-pressed={translatorForceOcr}
+              onClick={() => setTranslatorForceOcr((force) => !force)}
+              className={`min-h-8 rounded-md px-2 text-[10px] font-semibold ${translatorForceOcr ? 'bg-primary text-primary-foreground' : 'bg-background hover:bg-secondary'}`}>
+              {t('OCR فقط', 'OCR only')}
+            </button>
+            <button type="button" data-testid="button-native-translator-selection-stop" onClick={stopTranslatorSelectionFromPage}
               className="min-h-8 rounded-md px-2 text-[10px] font-semibold text-destructive hover:bg-destructive/10">
               {t('إلغاء', 'Cancel')}
             </button>
@@ -13527,6 +13608,11 @@ function Workspace({
                     pdf={pdf}
                     translatorSelectionActive={translatorSelectionActive && n === page && layer === 'page' && meta!.kind === 'pdf'}
                     translatorForceOcr={translatorForceOcr}
+                    nativeTextSelectionRequest={nativePdfTextSelectionRequest?.docId === docId
+                      && nativePdfTextSelectionRequest.pageNumber === n ? nativePdfTextSelectionRequest : null}
+                    autoUseNativeTextSelection={isAndroidTauriRuntime() && androidNativePdfPreference === 'native' && androidNativePdfAttached}
+                    onNativeTextSelectionRequestHandled={handleNativePdfTextSelectionRequestHandled}
+                    onNativeTextSelectionError={handleNativePdfTextSelectionError}
                     onTranslatorUseDictionary={useDictionaryFromPage}
                     onTranslatorUseGoogle={useExternalTranslatorFromPage}
                     onTranslatorStop={stopTranslatorSelectionFromPage}
@@ -14164,6 +14250,8 @@ function Workspace({
               setTranslatorOpen(false);
               setTranslatorSelectionActive(true);
               setTranslatorForceOcr(false);
+              setNativePdfTextSelectionRequest(null);
+              setNativePdfTextSelectionProcessing(false);
               setTranslatorSelectedText('');
               setTranslatorSelectionSource(null);
               setTranslatorQuery('');
@@ -14171,6 +14259,8 @@ function Workspace({
             onStopSelection={() => {
               setTranslatorSelectionActive(false);
               setTranslatorForceOcr(false);
+              setNativePdfTextSelectionRequest(null);
+              setNativePdfTextSelectionProcessing(false);
             }}
             selectedText={translatorSelectedText}
             selectionSource={translatorSelectionSource}
@@ -14398,6 +14488,10 @@ interface SlotProps {
   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
   translatorSelectionActive: boolean;
   translatorForceOcr: boolean;
+  nativeTextSelectionRequest: NativePdfTextSelectionRequest | null;
+  autoUseNativeTextSelection: boolean;
+  onNativeTextSelectionRequestHandled: (requestId: number) => void;
+  onNativeTextSelectionError: (message: string) => void;
   onTranslatorUseDictionary: (text: string, source: 'pdf-text' | 'ocr') => void;
   onTranslatorUseGoogle: (text: string, source: 'pdf-text' | 'ocr') => void;
   onTranslatorStop: () => void;
@@ -14943,6 +15037,10 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             pageHeight={p.pageH * p.zoom}
             active={p.translatorSelectionActive}
             forceOcr={p.translatorForceOcr}
+            nativeSelectionRequest={p.nativeTextSelectionRequest}
+            autoUseNativeSelection={p.autoUseNativeTextSelection}
+            onNativeSelectionRequestHandled={p.onNativeTextSelectionRequestHandled}
+            onNativeSelectionError={p.onNativeTextSelectionError}
             onUseDictionary={p.onTranslatorUseDictionary}
             onUseGoogle={p.onTranslatorUseGoogle}
             onStop={p.onTranslatorStop}

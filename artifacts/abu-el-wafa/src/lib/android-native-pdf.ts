@@ -107,7 +107,7 @@ export type AndroidNativePdfBridge = {
   ): boolean;
   setWorkspacePageSelection?(
     viewportId: string,
-    mode: 'none' | 'teacher-crop' | 'teacher-cover',
+    mode: 'none' | 'teacher-crop' | 'teacher-cover' | 'translator-text' | 'translator-ocr',
     shape: 'rectangle' | 'freehand',
     allowTouch: boolean,
   ): boolean;
@@ -265,7 +265,7 @@ export function setAndroidNativePdfGeometryGuide(input: {
 
 export function setAndroidNativePdfPageSelection(input: {
   viewportId: string;
-  mode: 'none' | 'teacher-crop' | 'teacher-cover';
+  mode: 'none' | 'teacher-crop' | 'teacher-cover' | 'translator-text' | 'translator-ocr';
   shape: 'rectangle' | 'freehand';
   allowTouch: boolean;
 }): boolean {
