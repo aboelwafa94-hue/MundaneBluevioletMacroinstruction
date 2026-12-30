@@ -151,7 +151,7 @@ device.
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
 | Undo/redo and edit recovery | React history and recovery records | Workspace undo/redo actions route to the native view; edits persist through the journal | `ناقصة` | Tool routing and recovery still need device validation |
 | Clear/restore annotations and per-page state | React clear, restore, and recovery UI | React page snapshots are diffed into the native view and journal; sync runs before switching back | `ناقصة` | Large pages can exceed the 8 MiB bridge update cap; device testing required |
-| Stickers, diagrams, and scientific library insertion | React floating/library tools | Not present in native activity | `ناقصة` | Requires the shared React shell or explicit integration |
+| Stickers and scientific-library images | React sticker and scientific-library dialogs create canonical image annotations backed by local blobs | Existing native image-asset bridge transfers the blob and annotation into the native viewport | `ناقصة` | Source route exists, but selection, placement, save/undo, and cross-viewer rendering need device verification; diagram editing beyond image insertion is not transferred |
 
 ### Whiteboard and shared workspace surfaces
 
