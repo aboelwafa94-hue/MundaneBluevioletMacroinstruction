@@ -119,7 +119,7 @@ jobs:
       - name: Compile Kotlin and run Android unit tests
         run: |
           cd artifacts/abu-el-wafa/src-tauri/gen/android
-          ./gradlew :app:compileArm64DebugKotlin :app:testArm64DebugUnitTest --console=plain
+          ./gradlew :app:compileArm64DebugKotlin :app:testArm64DebugUnitTest :app:compileArm64DebugAndroidTestKotlin --console=plain
 
       - name: Choose unique APK filename
         if: ${{ inputs.build_android_apk }}

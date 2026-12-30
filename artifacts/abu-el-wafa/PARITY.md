@@ -284,8 +284,8 @@ checks, not evidence that pen, OCR text, or selection visuals work on hardware.
 
 | Test | Current coverage | Status |
 | --- | --- | --- |
-| Select Arabic PDF text and extract it without changing logical word order | Native PDFBox extraction exists; no embedded-Arabic fixture or real-file order assertion has run | `ناقصة` |
-| Select a tilted or rotated OCR region and verify the result comes only from that region | Unit tests verify quarter-turn crop mapping, tilted selection corners, and affine crop rectification; Tesseract output on a real document has not been checked | `ناقصة` |
+| Select Arabic PDF text and extract it without changing logical word order | Added an Android instrumentation test that builds an Arabic PDF with an Android system font and compares exact extracted text; the test compiles but has not run on a device | `ناقصة` |
+| Select a tilted or rotated OCR region and verify the result comes only from that region | Unit tests verify quarter-turn crop mapping, tilted selection corners, and affine crop rectification; Tesseract output on an actual document has not been checked | `ناقصة` |
 | Switch Fit, Fill, and Stretch without moving annotations | Unit test round-trips canonical PDF points through every fit transform and scroll offset; native overlay alignment needs hardware verification | `ناقصة` |
 | Rotate by 90°, 180°, and 270° and keep drawing and selection aligned | Unit tests verify bounds and reversible PDF coordinates for each quarter turn; visible pen/selection behavior needs hardware verification | `ناقصة` |
-| Scroll a large PDF while repeating OCR and measure memory | No large-file stress test or Android memory measurement has run | `ناقصة` |
+| Scroll a large PDF while repeating OCR and measure memory | Added an Android instrumentation test for 180 pages, 48 scroll/OCR cycles, OCR image cap, and PSS growth; it compiles locally but has not run on an emulator or tablet | `ناقصة` |
