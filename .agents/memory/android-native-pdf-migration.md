@@ -34,3 +34,9 @@ All tool and annotation coordinates must use one canonical PDF page coordinate s
 **How to apply:** keep UI-owned cache/rendering state separate from the worker-owned PdfRenderer, and preserve cached images across interaction while higher-quality replacements are generated.
 
 **How to apply:** convert pointer positions into canonical PDF points before saving; apply the same reversible display transform to page pixels, annotation rendering, selection, and tool geometry.
+
+Every migrated feature needs all three release gates before it can be called complete: native implementation exists, automated tests pass, and real behavior passes on the MatePad 12X. Compilation alone is not behavioral verification. Android-native operations must not silently route to PDF.js; keep the whole-reader legacy switch explicit only while parity work remains.
+
+**Why:** The user set these three checks as the acceptance standard and explicitly rejected visually equivalent PDF.js fallback for functions assigned to the native reader.
+
+**How to apply:** Record code, automated-test, and MatePad evidence separately in `PARITY.md`; keep a feature `ناقصة` until each gate has evidence. Port the operation into the native view before removing any React/PDF.js compatibility path that currently owns its gestures.

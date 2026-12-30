@@ -17,6 +17,43 @@ contains partial implementations, but this environment has no connected Android
 device (`adb` is not installed), so device behavior has not been verified.
 No feature is currently proven `لا يمكن`.
 
+## Completion gate and Android fallback rule
+
+A feature can be marked `منقولة` only after all three checks pass:
+
+1. Native Android implementation exists.
+2. Its automated tests pass.
+3. Its actual behavior passes on a MatePad 12X.
+
+Keep a feature `ناقصة` if any check is missing. Compilation is not a substitute
+for behavioral tests. Record each level's evidence separately before changing
+the status.
+
+When native mode is active, do not silently expose the React/PDF.js page to
+perform a tool or gesture that belongs to the native viewer. Keep the explicit
+whole-reader switch to the old reader only while migration is incomplete. The
+existing mini-board and presenter compatibility path is a known migration gap;
+port those gestures natively before removing that path, and do not count its
+current behavior as native parity.
+
+## Next implementation order
+
+1. **Teacher crop on Android:** verify content inside the selected region,
+   transparency outside it, crop bounds and canonical-coordinate alignment,
+   then test crop gestures with both stylus and finger on MatePad 12X.
+2. **Brush Studio:** port each supported preset's actual native stroke behavior,
+   including size, opacity, smoothing, and stabilization; a visible settings
+   panel alone is not parity.
+3. **Smart shape recognition:** port straight-line, circle, rectangle, and
+   geometric-shape recognition; test pen input and undo/redo.
+4. **Mini Map:** show the full page, mark the current viewport, and let the
+   user jump directly to any page region in the native view.
+5. **Tabs, split panes, and floating PDFs:** test multiple documents, split
+   modes, tab dragging/reordering, floating-window interaction, and stylus
+   input while the native viewport bounds and z-order change.
+
+Keep each item `ناقصة` until its code, automated tests, and MatePad test all pass.
+
 ## Architecture assessment
 
 **Reuse is feasible as a prototype, not yet verified as a production design.**
@@ -94,6 +131,7 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 | Pinch zoom and zoom buttons | React zoom state, fit controls, pinch anchoring | React zoom controls route to native; settled pinch zoom and zoom-lock state update React; native viewport uses the same page transform | `ناقصة` | Source and transform tests exist; pinch-anchor parity and split-pane zoom behavior still need device verification |
 | Page label and previous/next | Workspace page state and controls | React page controls target the native viewport; native page changes update React page state | `ناقصة` | Source path added; no device test or saved-state comparison |
 | Page-number jump and scrubber | React page input and scrubber | React controls stay visible and route page jumps to the native view | `ناقصة` | Routing is source-verified; no device test |
+| Mini Map page overview | Full-page miniature, current viewport rectangle, tap/drag navigation to any page area | Not present in the native view | `ناقصة` | Native overview rendering, viewport rectangle updates, and jump gestures need implementation, automated coverage, and MatePad 12X validation |
 | Fit width/page/fill/stretch and custom fit modes | Per-document page settings | React width/page/fill/stretch commands update native scale; fill uses the larger viewport scale while stretch scales each axis independently | `ناقصة` | Transform and canonical-point unit tests exist; visual alignment and saved settings still need device verification |
 | Per-page rotation and mixed page geometry | Page settings and page-flow geometry | Native per-page rotation settings feed the reversible PDF-point transform and page dimensions | `ناقصة` | Quarter-turn mapping has unit coverage; mixed-size page layout and drawing alignment still need device verification |
 | Book/flip reading mode | PDF book mode and turn gestures | Not present in native activity | `ناقصة` | No native book layout/gesture path |
@@ -107,12 +145,12 @@ tools. Until those checks pass, the architecture remains `ناقصة`.
 
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
-| Multiple open-document tabs | `openIds` and workspace tab bar | React tab bar remains visible above the native viewport | `ناقصة` | Viewport closes/reopens on pane document change; no device test |
+| Multiple open-document tabs | `openIds` and workspace tab bar | React tab bar remains visible above the native viewport | `ناقصة` | Test several PDFs, switching and closing tabs, and dragging tabs to reorder; verify each reading state and pen target on MatePad 12X |
 | Switch/close tabs while preserving each view | Pane view state and tab actions | Page, zoom, and normalized scroll anchor flow into React per-pane state and back on attach | `ناقصة` | Tab switching and exact restore are not device-tested |
-| Single, split, and compare layouts | React workspace modes | Separate native viewports can be attached per React pane | `ناقصة` | Multi-pane geometry and touch routing are unverified |
+| Single, split, and compare layouts | React workspace modes | Separate native viewports can be attached per React pane | `ناقصة` | Test split entry/exit, side-by-side and top/bottom modes, divider resizing, pane focus, and pen input without PDF.js fallback on MatePad 12X |
 | Split orientation, divider, and pane focus | Adjustable React split panes | React controls remain; viewport bounds are updated from the pane | `ناقصة` | Divider motion and focus/z-order require device tests |
 | Split scroll/zoom synchronization | React optional sync | Settled native page anchors route to the other native pane when Sync is enabled; zoom lock remains routed | `ناقصة` | Scroll matching is page-anchor based, not per-frame; split-device validation is missing |
-| Floating PDF windows, drag, resize, pin, opacity | React floating-window state | Viewport bounds and stack order update with floating-window layout changes | `ناقصة` | Pinning, opacity, drag tracking, and native z-order require device tests |
+| Floating PDF windows, drag, resize, pin, opacity | React floating-window state | Viewport bounds and stack order update with floating-window layout changes | `ناقصة` | Test drag, resize, pin, opacity, overlap/z-order, and stylus interaction while a floating PDF is active on MatePad 12X |
 | Workspace file drawer and drag-to-pane | React drawer and drop targets | React drawer remains in the mounted shell; native viewport bounds track the active PDF pane | `ناقصة` | Verify drawer z-order, drop targets, and native viewport reattachment on device |
 | Workspace snapshots and restore | Local snapshot flow | React snapshot actions remain in the mounted shell; native journal merge before restore is not device-verified | `ناقصة` | Test restore while native edits are pending |
 | Library search, folders, favorites, sorting, and recent files | React library and IndexedDB | Remains in the mounted WebView workspace | `ناقصة` | In-workspace switching has not been tested on device |
@@ -146,7 +184,7 @@ device.
 | Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap opens a native multiline editor; selection bounds now account for every saved text line; save updates canonical text/width and journals it | `ناقصة` | Keyboard, undo, line-height hit bounds, and cross-viewer text rendering need device verification; handwriting conversion remains missing |
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Double-tap crop stores canonical fractions; images rotate/resize and honor front/behind; local asset-ID images transfer in bounded chunks to temporary files without changing annotation records; closing the viewport or removing the last page reference invalidates transfer state so undo/re-add can transfer again | `ناقصة` | Image data is capped at 30 MiB per asset and downsampled for the bounded bitmap cache; crop, layering, transfer, and cleanup require Android device validation |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Double-tap editing for question/options/correct index/reveal state; answer selection and reveal paths are available | `ناقصة` | Dialog keyboard, answer hit areas, creation flow, and export parity need device validation |
-| Teacher crop and solution-cover region selection | Rectangle or freehand region selection before crop/cover | Android native view captures gestures; `PdfRenderer` rasterizes and masks the canonical PDF-point crop on its background worker, then sends a bounded PNG into the existing React whiteboard workflow | `ناقصة` | Geometry/source tests cover canonical crop mapping and transport; an Android instrumentation test now checks PNG alpha inside/outside a freehand crop, but it has not run on a device or emulator; rotation, memory use, and saved image compatibility remain unverified |
+| Teacher crop and solution-cover region selection | Rectangle or freehand region selection before crop/cover | Android native view captures gestures; `PdfRenderer` rasterizes and masks the canonical PDF-point crop on its background worker, then sends a bounded PNG into the existing React whiteboard workflow | `ناقصة` | Geometry/source tests cover canonical crop mapping and transport; an Android instrumentation test checks crop proportions, known content coordinates inside the freehand region, and transparency outside, but has not run on a device or emulator; stylus/finger gestures, rotation, memory use, and saved image compatibility remain unverified |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
 | Geometry tools and drawing guides | Ruler/protractor/compass overlays, adjustment handles, and guided drawing | All three guides are rendered and adjusted natively. Locked ruler strokes follow the ruler; protractor creates snapped rays; compass creates circles or pen-traced arcs. Resulting marks use the current canonical annotation journal | `ناقصة` | Source regression coverage is present; Android interaction, snap behavior, guide alignment, and annotation cross-viewer compatibility still need device verification |
 | Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
@@ -174,7 +212,7 @@ device.
 | Code inventory | Done for the React workspace, library, annotation model, current native Activity/View, transfer bridge, and native journal | Source review on the current experiment branch |
 | Existing native transfer/journal unit tests | Passed: 9/9 | `android-native-pdf`, annotation storage, journal, and preference tests |
 | Native-first library entry and old-reader switch | Passed: 3 focused source regression tests and preference persistence test | `android-native-pdf-entry.test.mjs`; old/new reader control, automatic opening, annotation flush, and library return paths |
-| Android native teacher-crop pipeline | Passed: 18 React/source tests, 3 Kotlin crop-geometry tests, full TypeScript typecheck, Kotlin compile, JVM unit tests, and Android instrumentation-test compile; raster instrumentation test added but not executed | Canonical PDF-point crop mapping and native handoff are covered; actual raster-pixel test, device rendering, and insertion need a tablet check |
+| Android native teacher-crop pipeline | Passed: 18 React/source tests, 3 Kotlin crop-geometry tests, full TypeScript typecheck, Kotlin compile, JVM unit tests, and Android instrumentation-test compile; strengthened raster assertions await the current GitHub run and have not executed on device | Canonical PDF-point crop mapping and native handoff are covered; actual raster-pixel test, device rendering, and insertion need a tablet check |
 | React typecheck | Passed | `pnpm run typecheck` |
 | Android Kotlin compile | Passed on GitHub Actions for the native text and OCR batches | Runs `52699554566` and `52700789733`; APKs `android-apk-34` and `android-apk-35` uploaded |
 | Android physical-device testing | Blocked in this environment | `adb` is not installed and no device is connected |

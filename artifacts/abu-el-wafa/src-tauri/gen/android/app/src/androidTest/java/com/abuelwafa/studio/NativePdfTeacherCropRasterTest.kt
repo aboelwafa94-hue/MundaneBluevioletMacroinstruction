@@ -84,9 +84,18 @@ class NativePdfTeacherCropRasterTest {
       assertNotNull("Native crop returned invalid PNG data.", bitmap)
       val cropBitmap = bitmap!!
       try {
-        val inside = cropBitmap.getPixel(cropBitmap.width / 10, cropBitmap.height / 10)
+        assertEquals(
+          "The crop should retain the selected square's proportions.",
+          1f,
+          cropBitmap.width.toFloat() / cropBitmap.height.toFloat(),
+          0.01f,
+        )
+        val upperInside = cropBitmap.getPixel(cropBitmap.width * 75 / 100, cropBitmap.height * 5 / 100)
+        val lowerInside = cropBitmap.getPixel(cropBitmap.width * 10 / 100, cropBitmap.height * 75 / 100)
         val outside = cropBitmap.getPixel(cropBitmap.width * 9 / 10, cropBitmap.height * 9 / 10)
-        assertTrue("A pixel inside the selected region should remain visible.", Color.alpha(inside) > 0)
+        val expectedPageColor = Color.rgb(40, 100, 180)
+        assertEquals("The upper selected point should map to the expected PDF content.", expectedPageColor, upperInside)
+        assertEquals("The lower selected point should map to the expected PDF content.", expectedPageColor, lowerInside)
         assertEquals("A pixel outside the selected region should be transparent.", 0, Color.alpha(outside))
       } finally {
         cropBitmap.recycle()
