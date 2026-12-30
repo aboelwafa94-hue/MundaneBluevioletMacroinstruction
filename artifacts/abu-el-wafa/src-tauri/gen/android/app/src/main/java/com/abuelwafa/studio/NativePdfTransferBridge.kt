@@ -352,9 +352,17 @@ class NativePdfTransferBridge(private val activity: Activity) {
 
   @JavascriptInterface
   fun setWorkspaceFitMode(viewportId: String, mode: String, referencePage: Int): Boolean {
-    if (mode !in setOf("width", "page", "fill", "custom") || referencePage < 1) return false
+    if (mode !in setOf("width", "page", "fill", "stretch", "custom") || referencePage < 1) return false
     val mainActivity = activity as? MainActivity ?: return false
     activity.runOnUiThread { mainActivity.setNativePdfWorkspaceFitMode(viewportId, mode, referencePage) }
+    return true
+  }
+
+  @JavascriptInterface
+  fun setWorkspacePageRotations(viewportId: String, rotationJson: String): Boolean {
+    if (viewportId.isBlank() || viewportId.length > 240 || rotationJson.length > 32_768) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread { mainActivity.setNativePdfWorkspacePageRotations(viewportId, rotationJson) }
     return true
   }
 

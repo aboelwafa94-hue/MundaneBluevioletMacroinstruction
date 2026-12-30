@@ -21,6 +21,10 @@ For the native stage-one viewer, draw only cached page bitmaps from the UI threa
 
 **Why:** scrolling must remain independent of PDF raster time, and recycling an image before Android finishes the submitted frame can cause blank or corrupted pages.
 
+All tool and annotation coordinates must use one canonical PDF page coordinate system. Rotation, fit mode, zoom, scroll, and split-pane placement are presentation transforms; never save screen or overlay coordinates.
+
+**Why:** the user requires annotations and tools to stay aligned when the native viewport is layered over the React workspace, especially during zoom, rotation, and split-screen layout.
+
 **How to apply:** gate the native viewer to Android, avoid changing or replacing the local annotation store, and do not retire the WebView path until the user validates the native implementation through the remaining stages.
 
 **How to apply:** port each missing Android tool into the native viewport and keep its canonical annotation format; do not solve native gaps by switching only that tool back to PDF.js.
@@ -28,3 +32,5 @@ For the native stage-one viewer, draw only cached page bitmaps from the UI threa
 **How to apply:** attach native views to the Android activity above the WebView using measured pane bounds; validate touch routing, clipping, z-order, and lifecycle on device before treating any pane mode as transferred.
 
 **How to apply:** keep UI-owned cache/rendering state separate from the worker-owned PdfRenderer, and preserve cached images across interaction while higher-quality replacements are generated.
+
+**How to apply:** convert pointer positions into canonical PDF points before saving; apply the same reversible display transform to page pixels, annotation rendering, selection, and tool geometry.

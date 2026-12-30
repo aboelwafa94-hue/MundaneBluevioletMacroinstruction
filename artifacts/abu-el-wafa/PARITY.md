@@ -255,13 +255,37 @@ device.
 | Native geometry rotation | `55021de` | Rotate selected native 2D geometry from a dedicated grip | Typecheck, Kotlin compile, and 25 reference geometry/selection tests passed; native grip precision and per-shape results need Android device testing |
 | Native eraser undo grouping | `ca250e7` | Group multiple eraser changes on a page into one undo/redo action | Typecheck, Kotlin compile, and 6 line/arrow clipping tests passed; grouped undo/redo and persistence still need Android device testing |
 | Native open-polyline area eraser | `4524712` | Split unfilled open multi-point paths while leaving closed or arrowed paths untouched | Typecheck, Kotlin compile, and 8 eraser unit tests passed; on-device precision, undo, and persistence remain untested |
-| Android native-first entry and fallback | `fbf9329` | Open library PDFs directly in the native view, expose the old reader in the workspace header, and flush before switching or returning to the library | Typecheck and 11 focused tests passed; Android Kotlin compile is blocked because the Android SDK is unavailable in this workspace; device checks remain pending |
+| Android native-first entry and fallback | `fbf9329` | Open library PDFs directly in the native view, expose the old reader in the workspace header, and flush before switching or returning to the library | Typecheck and 11 focused tests passed; current Android Kotlin compile passes; device checks remain pending |
 | Android reader exit flush | `1d33be8` | Flush React annotation saves and the native journal before using the fullscreen or inner-toolbar back controls | Typecheck and 11 focused tests passed; Android return flow still needs device verification |
 | Fullscreen legacy-reader switch | `ea5e180` | Keep the Android old/native reader switch available when the workspace header is hidden in fullscreen | Typecheck and 11 focused tests passed; Android fullscreen interaction still needs device verification |
-| Native geometry guides | `78cf428` | Render and operate ruler, protractor, and compass directly over Android native PDF pages | Typecheck and 18 source/unit tests passed; Android build and device gestures remain unverified |
+| Native geometry guides | `78cf428` | Render and operate ruler, protractor, and compass directly over Android native PDF pages | Typecheck, Kotlin compilation, and 18 source/unit tests passed; device gestures remain unverified |
 | Android React page-overlay compatibility path | `ae1231c` | Reveal the existing React PDF page only while mini-board placement or presenter overlays need page input | Geometry, teacher selection, and text-region gestures now stay in the native viewport; remaining overlays are temporary and are not parity |
 | Native digital-text extraction | `69d4c8e` + `69a7597` | Extract selected PDF text locally with the native Android parser | GitHub Actions run `52699554566` built `android-apk-34`; typecheck and focused tests passed; no Android device verification |
 | Android native OCR raster source | `0b7634e` | Render selected regions with native `PdfRenderer` and feed the bundled local Tesseract engine without a PDF.js raster request | GitHub Actions run `52700789733` built `android-apk-35`; typecheck and focused tests passed; Android OCR accuracy not device-tested |
-| Android native fill fit | this batch | Apply the fill mode using the larger proportional width/height scale and keep stretch explicitly unsupported | TypeScript checks and GitHub Actions Kotlin build pending; target-device crop/anchor behavior unverified |
-| Native teacher region selection | `3fe5dda` | Capture crop and solution-cover rectangles/freehand paths in the native PDF view, then reuse the current workflows | Typecheck and 11 focused tests passed; Android compilation is blocked by the missing SDK, and actual crop/cover gestures and compatibility remain unverified |
+| Android native fill/stretch fit and rotation transform | this batch | Support Fit, Fill, Stretch, and per-page rotation with one reversible PDF-point-to-viewport transform for rendering, annotations, selection, and pen input | Typecheck passed; Kotlin compilation and transform tests passed locally; no Android device verification |
+| Native teacher region selection | `3fe5dda` | Capture crop and solution-cover rectangles/freehand paths in the native PDF view, then reuse the current workflows | Typecheck and 11 focused tests passed; current Kotlin compilation passes; actual crop/cover gestures and compatibility remain unverified |
 | Native translator and OCR region gestures | `a6cafb2` plus the text/OCR batches | Capture regions natively, extract digital text locally, and feed locally rendered region images to bundled Tesseract | Typecheck and focused tests passed; GitHub Actions text and OCR batches passed; Android device behavior remains unverified |
+
+## Canonical coordinate contract
+
+Every annotation, pen sample, selection region, and tool anchor is stored in
+the PDF page's canonical point coordinates. Page rotation, Fit/Fill/Stretch,
+zoom, scroll, and pane placement are display transforms only. Pointer input is
+converted from viewport coordinates back to PDF points before it is saved;
+rendering applies the inverse presentation transform. Never persist screen or
+overlay coordinates as annotation data.
+
+`NativePdfPageTransformTest` checks reversible point mapping for quarter-turn
+rotation and Fit/Fill/Stretch/zoom/scroll, matrix agreement between drawing and
+pointer transforms, and a quarter-turn OCR selection crop. These are unit
+checks, not evidence that pen, OCR text, or selection visuals work on hardware.
+
+## Requested acceptance tests
+
+| Test | Current coverage | Status |
+| --- | --- | --- |
+| Select Arabic PDF text and extract it without changing logical word order | Native PDFBox extraction exists; no embedded-Arabic fixture or real-file order assertion has run | `ناقصة` |
+| Select a tilted or rotated OCR region and verify the result comes only from that region | Unit test verifies the selected crop maps through a 90° page rotation; OCR recognition/content matching and arbitrary-angle selection have not been tested | `ناقصة` |
+| Switch Fit, Fill, and Stretch without moving annotations | Unit test round-trips canonical PDF points through every fit transform and scroll offset; native overlay alignment needs hardware verification | `ناقصة` |
+| Rotate by 90°, 180°, and 270° and keep drawing and selection aligned | Unit tests verify bounds and reversible PDF coordinates for each quarter turn; visible pen/selection behavior needs hardware verification | `ناقصة` |
+| Scroll a large PDF while repeating OCR and measure memory | No large-file stress test or Android memory measurement has run | `ناقصة` |

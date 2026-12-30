@@ -21,12 +21,12 @@ const nativeViewportPageAssets = new Map<string, Map<number, Set<string>>>();
 const nativeAssetTransferGenerations = new Map<string, number>();
 const nativeImageActiveTransfers = new Map<string, { bridge: AndroidNativePdfBridge; transferId: string }>();
 
-export type AndroidNativePdfFitMode = 'width' | 'page' | 'fill' | 'custom';
+export type AndroidNativePdfFitMode = 'width' | 'page' | 'fill' | 'stretch' | 'custom';
 
 export function resolveAndroidNativePdfFitMode(
   mode: 'width' | 'page' | 'fill' | 'stretch' | null,
 ): AndroidNativePdfFitMode {
-  return mode === 'stretch' || mode === null ? 'custom' : mode;
+  return mode ?? 'custom';
 }
 
 export type NativePdfPenStyle = {
@@ -44,6 +44,8 @@ export type NativePdfPenStyle = {
   brushPresetId?: string | null;
   fitMode?: AndroidNativePdfFitMode;
   fitPageNumber?: number;
+  pageRotation?: number;
+  rotationByPage?: Record<string, number>;
   highlightBehindInk?: boolean;
   anchorPage?: number;
   anchorOffset?: number;
@@ -138,6 +140,7 @@ export type AndroidNativePdfBridge = {
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
   zoomWorkspace?(viewportId: string, factor: number): boolean;
   setWorkspaceFitMode?(viewportId: string, mode: AndroidNativePdfFitMode, referencePage: number): boolean;
+  setWorkspacePageRotations?(viewportId: string, rotationJson: string): boolean;
   scrollWorkspaceToAnchor?(viewportId: string, pageNumber: number, offset: number): boolean;
   undoWorkspace?(viewportId: string): boolean;
   redoWorkspace?(viewportId: string): boolean;
@@ -367,6 +370,18 @@ export function setAndroidNativePdfViewportFitMode(
   referencePage: number,
 ): boolean {
   return androidNativePdfBridge()?.setWorkspaceFitMode?.(viewportId, mode, referencePage) ?? false;
+}
+
+export function setAndroidNativePdfViewportPageRotations(
+  viewportId: string,
+  rotation: number,
+  rotationByPage: Record<string, number>,
+): boolean {
+  const normalizedRotation = Number.isFinite(rotation) ? ((rotation % 360) + 360) % 360 : 0;
+  return androidNativePdfBridge()?.setWorkspacePageRotations?.(
+    viewportId,
+    JSON.stringify({ default: normalizedRotation, byPage: rotationByPage }),
+  ) ?? false;
 }
 
 export function scrollAndroidNativePdfViewportToAnchor(

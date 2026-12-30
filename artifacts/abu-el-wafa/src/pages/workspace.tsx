@@ -93,6 +93,7 @@ import {
   setAndroidNativePdfViewportFitMode,
   setAndroidNativePdfGeometryGuide,
   setAndroidNativePdfPageSelection,
+  setAndroidNativePdfViewportPageRotations,
   setAndroidNativePdfViewportTool,
   syncAndroidNativePdfAnnotationJournal,
   undoAndroidNativePdfViewport,
@@ -5363,7 +5364,10 @@ function Workspace({
   }, [page]);
   const applyFitMode = useCallback((nextFit: Exclude<LayerFitMode, null>) => {
     if (zoomLockedRef.current) return;
-    if ((nextFit === 'page' || nextFit === 'fill') && layer === 'page') fitPageReferencePage.current = page;
+    if ((nextFit === 'page' || nextFit === 'fill'
+      || (nextFit === 'stretch' && isAndroidTauriRuntime())) && layer === 'page') {
+      fitPageReferencePage.current = page;
+    }
     if (nextFit === 'width' && layer === 'page') fitWidthReferencePage.current = page;
     if (nextFit === 'width' && !isPdfFullscreen && layer === 'page' && meta?.kind === 'pdf'
       && pageSettings.turnMode === 'continuous') {
@@ -12119,6 +12123,8 @@ function Workspace({
           fitPageNumber: fit === 'width'
             ? fitWidthReferencePage.current
             : fitPageReferencePage.current,
+          pageRotation: pageSettings.rotation,
+          rotationByPage: pageSettings.rotationByPage,
           anchorPage: initialLayerView.anchorPage ?? page,
           anchorOffset: initialLayerView.anchorOffset ?? 0,
           zoom: fit ? 1 : zoom,
@@ -12146,7 +12152,7 @@ function Workspace({
   }, [
     activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, docId, fit,
     initialLayerView.anchorOffset, initialLayerView.anchorPage, meta, nativeViewportId,
-    nativeViewportZIndex, page, pdf, t, toast, zoom,
+    nativeViewportZIndex, page, pageSettings.rotation, pageSettings.rotationByPage, pdf, t, toast, zoom,
   ]);
 
   useLayoutEffect(() => {
@@ -12213,6 +12219,11 @@ function Workspace({
           allowTouch: inputMode === 'write' && (!androidAutoInputRouting || androidFingerWritingEnabled),
         });
         if (androidNativePdfAttached) {
+          setAndroidNativePdfViewportPageRotations(
+            nativeViewportId,
+            pageSettings.rotation,
+            pageSettings.rotationByPage,
+          );
           setAndroidNativePdfViewportFitMode(
             nativeViewportId,
             resolveAndroidNativePdfFitMode(fit),
@@ -12239,6 +12250,7 @@ function Workspace({
     androidAutoInputRouting, androidFingerWritingEnabled, geometryTools, inputMode,
     highlightBehindInk,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
+    pageSettings.rotation, pageSettings.rotationByPage,
     miniWhiteboardPlacementActive, miniWhiteboardResizeActive, nativeViewportLayoutRevision, nativeViewportZIndex,
     presenterOn, prefs.eraserMode, prefs.eraserSensitivity, teacherSelectionShape,
     prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked,

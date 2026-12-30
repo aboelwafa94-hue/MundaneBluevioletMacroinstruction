@@ -264,6 +264,12 @@ internal class NativePdfWorkspaceOverlay(
     return true
   }
 
+  fun setPageRotations(viewportId: String, rotationJson: String): Boolean {
+    if (rotationJson.length > 32_768) return false
+    val viewport = viewports[viewportId] ?: return false
+    return viewport.view.setPageRotations(rotationJson)
+  }
+
   fun setGeometryGuide(viewportId: String, guideJson: String, inputMode: String, allowTouch: Boolean): Boolean {
     if (guideJson.length > 8_192 || inputMode !in setOf("write", "scroll")) return false
     return viewports[viewportId]?.view?.setGeometryGuide(guideJson, inputMode, allowTouch) ?: false

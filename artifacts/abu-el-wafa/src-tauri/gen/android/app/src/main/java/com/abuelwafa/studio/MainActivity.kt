@@ -188,6 +188,9 @@ open class MainActivity : TauriActivity() {
   internal fun setNativePdfWorkspaceFitMode(viewportId: String, mode: String, referencePage: Int): Boolean =
     nativePdfWorkspaceOverlay?.setFitMode(viewportId, mode, referencePage) ?: false
 
+  internal fun setNativePdfWorkspacePageRotations(viewportId: String, rotationJson: String): Boolean =
+    nativePdfWorkspaceOverlay?.setPageRotations(viewportId, rotationJson) ?: false
+
   internal fun setNativePdfWorkspaceGeometryGuide(
     viewportId: String,
     guideJson: String,

@@ -66,11 +66,11 @@ function fakeBridge(acceptChunks = true) {
   };
 }
 
-test('maps Android-native fit modes and leaves stretch as custom until supported', () => {
+test('maps Android-native fit modes without collapsing stretch into custom zoom', () => {
   assert.equal(resolveAndroidNativePdfFitMode('width'), 'width');
   assert.equal(resolveAndroidNativePdfFitMode('page'), 'page');
   assert.equal(resolveAndroidNativePdfFitMode('fill'), 'fill');
-  assert.equal(resolveAndroidNativePdfFitMode('stretch'), 'custom');
+  assert.equal(resolveAndroidNativePdfFitMode('stretch'), 'stretch');
   assert.equal(resolveAndroidNativePdfFitMode(null), 'custom');
 });
 

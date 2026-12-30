@@ -1,0 +1,108 @@
+package com.abuelwafa.studio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.abs
+
+class NativePdfPageTransformTest {
+  @Test
+  fun quarterTurnBoundsMatchTheRotatedPageAndKeepPdfCoordinatesReversible() {
+    val width = 612f
+    val height = 792f
+    val point = NativePdfPagePoint(137.25f, 501.75f)
+
+    for (rotation in listOf(0f, 90f, 180f, 270f)) {
+      val transform = NativePdfPageTransform(width, height, rotation, 1.7f, 1.25f)
+      val expectedBounds = if (rotation == 90f || rotation == 270f) {
+        NativePdfPageBounds(height, width)
+      } else {
+        NativePdfPageBounds(width, height)
+      }
+      assertEquals(expectedBounds.width, transform.displayBounds.width, 0.001f)
+      assertEquals(expectedBounds.height, transform.displayBounds.height, 0.001f)
+
+      val display = transform.pdfToDisplay(point.x, point.y)
+      val restored = transform.displayToPdf(display.x, display.y)
+      assertEquals(point.x, restored.x, 0.001f)
+      assertEquals(point.y, restored.y, 0.001f)
+    }
+  }
+
+  @Test
+  fun fitFillStretchZoomAndScrollNeverChangeTheStoredPdfPoint() {
+    val original = NativePdfPagePoint(209.5f, 410.25f)
+    val rotations = listOf(0f, 90f, 180f, 270f)
+    val scales = listOf(
+      1f to 1f,       // Fit
+      1.8f to 1.8f,   // Fill
+      1.15f to 0.82f, // Stretch
+      2.4f to 2.4f,   // Zoom
+    )
+
+    for (rotation in rotations) {
+      for ((scaleX, scaleY) in scales) {
+        val transform = NativePdfPageTransform(612f, 792f, rotation, scaleX, scaleY)
+        val screen = transform.pdfToViewport(
+          original.x,
+          original.y,
+          pageLeft = 83f,
+          pageTop = 121f,
+          scrollX = 37f,
+          scrollY = 59f,
+        )
+        val restored = transform.viewportToPdf(
+          screen.x,
+          screen.y,
+          pageLeft = 83f,
+          pageTop = 121f,
+          scrollX = 37f,
+          scrollY = 59f,
+        )
+        assertEquals(original.x, restored.x, 0.002f)
+        assertEquals(original.y, restored.y, 0.002f)
+      }
+    }
+  }
+
+  @Test
+  fun canvasMatrixUsesTheSamePdfToDisplayMappingAsPointerCoordinates() {
+    val transform = NativePdfPageTransform(612f, 792f, 270f, 1.5f, 0.75f)
+    val values = transform.canvasMatrixValues()
+    val pdfX = 123f
+    val pdfY = 456f
+    val matrixX = values[0] * pdfX + values[1] * pdfY + values[2]
+    val matrixY = values[3] * pdfX + values[4] * pdfY + values[5]
+    val display = transform.pdfToDisplay(pdfX, pdfY)
+    assertTrue(abs(matrixX - display.x * 1.5f) < 0.001f)
+    assertTrue(abs(matrixY - display.y * 0.75f) < 0.001f)
+  }
+
+  @Test
+  fun quarterTurnOcrSelectionMapsBackToTheSelectedPdfCrop() {
+    val transform = NativePdfPageTransform(612f, 792f, 90f, 1f, 1f)
+    val viewCorners = listOf(
+      100f to 200f,
+      300f to 200f,
+      300f to 350f,
+      100f to 350f,
+    )
+    val pdfPoints = viewCorners.flatMap { (x, y) ->
+      val point = transform.viewportToPdf(
+        x = x,
+        y = y,
+        pageLeft = 0f,
+        pageTop = 0f,
+        scrollX = 0f,
+        scrollY = 0f,
+      )
+      listOf(point.x, point.y)
+    }
+
+    val region = NativePdfTextExtractor.normalizeRegion(pdfPoints, 612, 792)
+    assertNotNull(region)
+    assertEquals(150f / 612f, region!!.right - region.left, 0.001f)
+    assertEquals(200f / 792f, region.bottom - region.top, 0.001f)
+  }
+}
