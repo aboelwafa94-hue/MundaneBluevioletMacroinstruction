@@ -12079,7 +12079,15 @@ function Workspace({
       ? drawingToolSettings.profiles.highlight.pressureSensitivity
       : drawingToolSettings.profiles[prefs.brush].pressureSensitivity,
     brush: prefs.brush,
-  }), [drawingToolSettings, penSettings.pressureMode, prefs.brush, prefs.tool]);
+    brushPresetId: activeBrushPresetId,
+    smoothing: effectivePenSettings.smoothing,
+    stabilizer: effectivePenSettings.stabilizer,
+    speedPreset: penSettings.speedPreset,
+    lowLatency: penSettings.lowLatency,
+  }), [
+    activeBrushPresetId, drawingToolSettings, effectivePenSettings, penSettings.lowLatency,
+    penSettings.pressureMode, penSettings.speedPreset, prefs.brush, prefs.tool,
+  ]);
   const activeNativeShapeStyle = useMemo(() => {
     if (!SHAPE_TOOLS.includes(prefs.tool)) return null;
     const style = shapeToolStyle(shapeToolSettings, prefs.tool as ShapeTool);
@@ -12130,7 +12138,11 @@ function Workspace({
           brush: activeNativePenStyle.brush,
           pressureModeEnabled: activeNativePenStyle.pressureModeEnabled,
           pressureSensitivity: activeNativePenStyle.pressureSensitivity,
-          brushPresetId: activeBrushPresetId,
+          brushPresetId: activeNativePenStyle.brushPresetId,
+          smoothing: activeNativePenStyle.smoothing,
+          stabilizer: activeNativePenStyle.stabilizer,
+          speedPreset: activeNativePenStyle.speedPreset,
+          lowLatency: activeNativePenStyle.lowLatency,
           highlightBehindInk,
           shapeStyle: activeNativeShapeStyle,
           fitMode: resolveAndroidNativePdfFitMode(fit),
@@ -12222,6 +12234,11 @@ function Workspace({
           opacity: activeNativePenStyle.opacity,
           pressureModeEnabled: activeNativePenStyle.pressureModeEnabled,
           pressureSensitivity: activeNativePenStyle.pressureSensitivity,
+          brushPresetId: activeNativePenStyle.brushPresetId,
+          smoothing: activeNativePenStyle.smoothing,
+          stabilizer: activeNativePenStyle.stabilizer,
+          speedPreset: activeNativePenStyle.speedPreset,
+          lowLatency: activeNativePenStyle.lowLatency,
           shapeStyle: activeNativeShapeStyle,
            highlightBehindInk,
           zoomEnabled: !zoomLocked,

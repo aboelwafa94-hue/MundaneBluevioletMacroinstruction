@@ -161,6 +161,11 @@ open class MainActivity : TauriActivity() {
     shapeStyleJson: String,
     highlightBehindInk: Boolean,
     zoomEnabled: Boolean,
+    brushPresetId: String,
+    smoothing: Int,
+    stabilizer: String,
+    speedPreset: String,
+    lowLatency: Boolean,
   ): Boolean = nativePdfWorkspaceOverlay?.setTool(
     viewportId,
     tool,
@@ -177,6 +182,11 @@ open class MainActivity : TauriActivity() {
     shapeStyleJson,
     highlightBehindInk,
     zoomEnabled,
+    brushPresetId,
+    smoothing,
+    stabilizer,
+    speedPreset,
+    lowLatency,
   ) ?: false
 
   internal fun goToNativePdfWorkspacePage(viewportId: String, pageNumber: Int): Boolean =

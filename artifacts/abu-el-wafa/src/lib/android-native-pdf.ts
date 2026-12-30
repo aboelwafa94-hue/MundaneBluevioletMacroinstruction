@@ -1,4 +1,5 @@
 import { isAndroidTauriRuntime } from '@/lib/pdf-runtime-diagnostics';
+import type { PenSpeedPreset, PenStabilizer } from './pen-settings';
 import {
   annKey,
   applyNativeAnnotationOperations,
@@ -42,6 +43,10 @@ export type NativePdfPenStyle = {
   pressureSensitivity?: number;
   brush: Brush;
   brushPresetId?: string | null;
+  smoothing?: number;
+  stabilizer?: PenStabilizer;
+  speedPreset?: PenSpeedPreset;
+  lowLatency?: boolean;
   fitMode?: AndroidNativePdfFitMode;
   fitPageNumber?: number;
   pageRotation?: number;
@@ -108,6 +113,11 @@ export type AndroidNativePdfBridge = {
     shapeStyleJson: string,
     highlightBehindInk: boolean,
     zoomEnabled: boolean,
+    brushPresetId: string,
+    smoothing: number,
+    stabilizer: PenStabilizer,
+    speedPreset: PenSpeedPreset,
+    lowLatency: boolean,
   ): boolean;
   setWorkspaceGeometryGuide?(
     viewportId: string,
@@ -255,6 +265,11 @@ export function setAndroidNativePdfViewportTool(input: {
   opacity: number;
   pressureModeEnabled: boolean;
   pressureSensitivity: number;
+  brushPresetId: string | null;
+  smoothing: number;
+  stabilizer: PenStabilizer;
+  speedPreset: PenSpeedPreset;
+  lowLatency: boolean;
   shapeStyle?: NativePdfPenStyle['shapeStyle'];
   highlightBehindInk: boolean;
   zoomEnabled: boolean;
@@ -277,6 +292,11 @@ export function setAndroidNativePdfViewportTool(input: {
     JSON.stringify(input.shapeStyle ?? {}),
     input.highlightBehindInk,
     input.zoomEnabled,
+    input.brushPresetId ?? '',
+    input.smoothing,
+    input.stabilizer,
+    input.speedPreset,
+    input.lowLatency,
   );
 }
 

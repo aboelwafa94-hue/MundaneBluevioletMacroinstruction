@@ -221,17 +221,27 @@ internal class NativePdfWorkspaceOverlay(
     shapeStyleJson: String,
     highlightBehindInk: Boolean,
     zoomEnabled: Boolean,
+    brushPresetId: String,
+    smoothing: Int,
+    stabilizer: String,
+    speedPreset: String,
+    lowLatency: Boolean,
   ): Boolean {
     val reader = viewports[viewportId]?.view ?: return false
     if (!width.isFinite() || width !in 0.5f..96f || !opacity.isFinite() || opacity !in 0f..1f) return false
     if (eraserSensitivity !in 0..200) return false
     if (pressureSensitivity !in 0..200) return false
+    if (brushPresetId.length > 100 || smoothing !in 0..100
+      || stabilizer !in setOf("low", "medium", "high")
+      || speedPreset !in setOf("fast", "balanced", "precise")
+    ) return false
     reader.setActiveTool(tool.take(48))
     reader.setAnnotationStyle(color.take(32), width, opacity)
     reader.setActiveBrush(brush.take(32))
     reader.setEraserMode(eraserMode.take(16))
     reader.setEraserStyle(eraserSensitivity, eraserOnlyHighlighter, eraserPressureEnabled)
     reader.setPressureStyle(pressureModeEnabled, pressureSensitivity)
+    reader.setBrushStudioProfile(brushPresetId, smoothing, stabilizer, speedPreset, lowLatency)
     reader.setActiveShapeStyle(shapeStyleJson)
     reader.setHighlightBehindInk(highlightBehindInk)
     reader.setZoomEnabled(zoomEnabled)
