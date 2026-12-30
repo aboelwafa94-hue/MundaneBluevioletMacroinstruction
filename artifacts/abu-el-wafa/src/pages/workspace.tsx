@@ -11192,6 +11192,8 @@ function Workspace({
     void openExternalTranslator(text);
   }, [handleTranslatorTextSelected, openExternalTranslator]);
   const stopTranslatorSelectionFromPage = useCallback(() => {
+    pendingNativePdfTextSelectionsRef.current.clear();
+    nativePdfTextSelectionRequestIdRef.current += 1;
     setTranslatorSelectionActive(false);
     setTranslatorForceOcr(false);
     setNativePdfTextSelectionRequest(null);
@@ -15085,7 +15087,8 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             )}
           </>
         )}
-      {p.kind === 'pdf' && p.layer === 'page' && p.current && p.translatorSelectionActive && p.pdf && (
+      {p.kind === 'pdf' && p.layer === 'page' && p.current && p.translatorSelectionActive && p.pdf
+        && (!p.autoUseNativeTextSelection || p.translatorForceOcr || p.nativeTextSelectionRequest?.forceOcr) && (
         <div data-testid={`pdf-translator-selection-surface-${p.n}`}
           className="pointer-events-auto absolute left-0 top-0 z-[12]"
           style={{ width: p.pageW * p.zoom, height: p.pageH * p.zoom }}>
@@ -15096,7 +15099,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
             rotation={p.rotation}
             pageHeight={p.pageH * p.zoom}
             active={p.translatorSelectionActive}
-            forceOcr={p.translatorForceOcr}
+            forceOcr={p.translatorForceOcr || !!p.nativeTextSelectionRequest?.forceOcr}
             nativeSelectionRequest={p.nativeTextSelectionRequest}
             autoUseNativeSelection={p.autoUseNativeTextSelection}
             onNativeSelectionRequestHandled={p.onNativeTextSelectionRequestHandled}

@@ -26,8 +26,19 @@ test('selection hides the translator sheet and restores it only for dictionary l
   assert.match(workspace, /const useDictionaryFromPage = useCallback\(\(text: string, source: 'pdf-text' \| 'ocr'\) => \{\s*handleTranslatorTextSelected\(text, source\);\s*setTranslatorSelectionActive\(false\);\s*setTranslatorForceOcr\(false\);\s*setNativePdfTextSelectionRequest\(null\);\s*setNativePdfTextSelectionProcessing\(false\);\s*setTranslatorOpen\(true\)/);
   assert.match(workspace, /onTranslatorUseDictionary=\{useDictionaryFromPage\}/);
   assert.match(workspace, /case 'ocr-selection': startOcrSelection\(\); break/);
-  assert.match(workspace, /const startOcrSelection = useCallback\(\(\) => \{\s*if \(meta\?\.kind !== 'pdf' \|\| layer !== 'page'\) return;\s*setTranslatorOpen\(false\);\s*setTranslatorSelectionActive\(true\);\s*setTranslatorForceOcr\(true\)/);
+  assert.match(workspace, /const startOcrSelection = useCallback\(\(\) => \{\s*if \(meta\?\.kind !== 'pdf' \|\| layer !== 'page'\) return;\s*pendingNativePdfTextSelectionsRef\.current\.clear\(\);\s*nativePdfTextSelectionRequestIdRef\.current \+= 1;\s*setTranslatorOpen\(false\);\s*setTranslatorSelectionActive\(true\);\s*setTranslatorForceOcr\(true\)/);
   assert.match(workspace, /translatorForceOcr=\{translatorForceOcr\}/);
+});
+
+test('Android digital-text selection uses the native parser before local OCR fallback', () => {
+  const workspace = readSource('src/pages/workspace.tsx');
+  const bridge = readSource('src/lib/android-native-pdf.ts');
+  const nativeExtractor = readSource('src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfTextExtractor.kt');
+  assert.match(workspace, /extractAndroidNativePdfTextRegion\(\{/);
+  assert.match(workspace, /aew:native-pdf-text-extraction-result/);
+  assert.match(workspace, /nativeTextSelectionRequest\?\.forceOcr/);
+  assert.match(bridge, /extractWorkspaceTextRegion\?/);
+  assert.match(nativeExtractor, /PDFTextStripperByArea/);
 });
 
 test('the selected translation site opens through the URL-hidden app browser on native platforms', () => {
