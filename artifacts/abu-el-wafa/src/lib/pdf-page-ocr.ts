@@ -404,6 +404,60 @@ async function recognizeCanvasLocally(
   }
 }
 
+export async function recognizeNativeRenderedRegionLocally(
+  imageDataUrl: string,
+  signal: AbortSignal,
+  onProgress?: (progress: PdfOcrProgress) => void,
+): Promise<PdfPageOcrResult> {
+  if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl)
+    || imageDataUrl.length > 4_000_000
+  ) throw new Error('صورة OCR المحلية غير صالحة.');
+  throwIfAborted(signal);
+  const image = new Image();
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        image.src = '';
+        reject(abortError());
+      };
+      image.onload = () => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      image.onerror = () => {
+        signal.removeEventListener('abort', onAbort);
+        reject(new Error('تعذر فتح صورة المنطقة المحلية.'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      image.src = imageDataUrl;
+    });
+    throwIfAborted(signal);
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    if (width < 1 || height < 1 || width > PDF_OCR_MAX_EDGE || height > PDF_OCR_MAX_EDGE
+      || width * height > PDF_OCR_MAX_PIXELS
+    ) throw new Error('أبعاد صورة OCR المحلية تتجاوز الحد الآمن.');
+    canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { alpha: false });
+    if (!context) throw new Error('تعذر تجهيز صورة المنطقة لمسحها محليًا.');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
+    enhanceRegionContrast(canvas);
+    const segmentation = width >= height * 1.5 ? 'line' : 'block';
+    return await recognizeCanvasLocally(canvas, width, height, signal, onProgress, segmentation);
+  } finally {
+    image.src = '';
+    if (canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
+}
+
 export async function recognizePdfPageLocally(
   pdf: PDFDocumentProxy,
   pageNumber: number,

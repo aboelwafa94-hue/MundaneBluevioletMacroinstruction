@@ -34,11 +34,18 @@ test('Android digital-text selection uses the native parser before local OCR fal
   const workspace = readSource('src/pages/workspace.tsx');
   const bridge = readSource('src/lib/android-native-pdf.ts');
   const nativeExtractor = readSource('src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfTextExtractor.kt');
+  const nativeReader = readSource('src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfReaderView.kt');
+  const ocr = readSource('src/lib/pdf-page-ocr.ts');
+  const selection = readSource('src/components/pdf-text-selection-layer.tsx');
   assert.match(workspace, /extractAndroidNativePdfTextRegion\(\{/);
   assert.match(workspace, /aew:native-pdf-text-extraction-result/);
   assert.match(workspace, /nativeTextSelectionRequest\?\.forceOcr/);
   assert.match(bridge, /extractWorkspaceTextRegion\?/);
   assert.match(nativeExtractor, /PDFTextStripperByArea/);
+  assert.match(workspace, /renderAndroidNativePdfTextRegionForOcr\(\{/);
+  assert.match(nativeReader, /renderTextRegionAsOcrImage/);
+  assert.match(ocr, /recognizeNativeRenderedRegionLocally/);
+  assert.match(selection, /nativeRequest && autoUseNativeSelection/);
 });
 
 test('the selected translation site opens through the URL-hidden app browser on native platforms', () => {

@@ -314,6 +314,38 @@ internal class NativePdfWorkspaceOverlay(
     }.getOrDefault(false)
   }
 
+  fun renderTextRegionForOcr(
+    viewportId: String,
+    requestId: Int,
+    pageNumber: Int,
+    pointsJson: String,
+    pageWidth: Int,
+    pageHeight: Int,
+  ): Boolean {
+    if (disposed || viewportId.isBlank() || viewportId.length > MAX_VIEWPORT_ID_LENGTH
+      || requestId <= 0 || pageNumber <= 0 || pageWidth !in 1..MAX_PAGE_DIMENSION
+      || pageHeight !in 1..MAX_PAGE_DIMENSION || pointsJson.length > MAX_SELECTION_POINTS_JSON_LENGTH
+    ) return false
+    val viewport = viewports[viewportId] ?: return false
+    val region = runCatching {
+      val pointArray = JSONArray(pointsJson)
+      NativePdfTextExtractor.normalizeRegion(
+        List(pointArray.length()) { index -> pointArray.getDouble(index).toFloat() },
+        pageWidth,
+        pageHeight,
+      )
+    }.getOrNull() ?: return false
+    return viewport.view.renderTextRegionAsOcrImage(pageNumber, region) { imageBase64, error ->
+      dispatchOcrImageResult(
+        viewportId = viewportId,
+        docId = viewport.docId,
+        requestId = requestId,
+        imageBase64 = imageBase64,
+        error = error,
+      )
+    }
+  }
+
   fun undo(viewportId: String): Boolean = viewports[viewportId]?.view?.undoLastEdit() ?: false
 
   fun redo(viewportId: String): Boolean = viewports[viewportId]?.view?.redoLastEdit() ?: false
@@ -507,6 +539,23 @@ internal class NativePdfWorkspaceOverlay(
       .put("text", text)
       .put("error", error ?: JSONObject.NULL)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-text-extraction-result',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
+  private fun dispatchOcrImageResult(
+    viewportId: String,
+    docId: String,
+    requestId: Int,
+    imageBase64: String?,
+    error: String?,
+  ) {
+    val detail = JSONObject()
+      .put("viewportId", viewportId)
+      .put("docId", docId)
+      .put("requestId", requestId)
+      .put("imageBase64", imageBase64 ?: "")
+      .put("error", error ?: JSONObject.NULL)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-ocr-image-result',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }
 

@@ -218,6 +218,22 @@ open class MainActivity : TauriActivity() {
     pageHeight,
   ) ?: false
 
+  internal fun renderNativePdfWorkspaceTextRegionForOcr(
+    viewportId: String,
+    requestId: Int,
+    pageNumber: Int,
+    pointsJson: String,
+    pageWidth: Int,
+    pageHeight: Int,
+  ): Boolean = nativePdfWorkspaceOverlay?.renderTextRegionForOcr(
+    viewportId,
+    requestId,
+    pageNumber,
+    pointsJson,
+    pageWidth,
+    pageHeight,
+  ) ?: false
+
   internal fun scrollNativePdfWorkspaceToAnchor(viewportId: String, pageNumber: Int, offset: Float): Boolean =
     nativePdfWorkspaceOverlay?.scrollToAnchor(viewportId, pageNumber, offset) ?: false
 

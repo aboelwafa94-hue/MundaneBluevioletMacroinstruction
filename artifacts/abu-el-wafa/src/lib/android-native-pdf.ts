@@ -119,6 +119,14 @@ export type AndroidNativePdfBridge = {
     pageWidth: number,
     pageHeight: number,
   ): boolean;
+  renderWorkspaceTextRegionForOcr?(
+    viewportId: string,
+    requestId: number,
+    pageNumber: number,
+    pointsJson: string,
+    pageWidth: number,
+    pageHeight: number,
+  ): boolean;
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
   zoomWorkspace?(viewportId: string, factor: number): boolean;
   setWorkspaceFitMode?(viewportId: string, mode: 'width' | 'page' | 'custom', referencePage: number): boolean;
@@ -303,6 +311,31 @@ export function extractAndroidNativePdfTextRegion(input: {
     || !input.points.every(Number.isFinite)
   ) return false;
   return androidNativePdfBridge()?.extractWorkspaceTextRegion?.(
+    input.viewportId,
+    input.requestId,
+    input.pageNumber,
+    JSON.stringify(input.points),
+    Math.round(input.pageWidth),
+    Math.round(input.pageHeight),
+  ) ?? false;
+}
+
+export function renderAndroidNativePdfTextRegionForOcr(input: {
+  viewportId: string;
+  requestId: number;
+  pageNumber: number;
+  points: number[];
+  pageWidth: number;
+  pageHeight: number;
+}): boolean {
+  if (!input.viewportId || !Number.isInteger(input.requestId) || input.requestId <= 0
+    || !Number.isInteger(input.pageNumber) || input.pageNumber < 1
+    || !Number.isFinite(input.pageWidth) || input.pageWidth <= 0
+    || !Number.isFinite(input.pageHeight) || input.pageHeight <= 0
+    || input.points.length < 6 || input.points.length > 2_400 || input.points.length % 2 !== 0
+    || !input.points.every(Number.isFinite)
+  ) return false;
+  return androidNativePdfBridge()?.renderWorkspaceTextRegionForOcr?.(
     input.viewportId,
     input.requestId,
     input.pageNumber,

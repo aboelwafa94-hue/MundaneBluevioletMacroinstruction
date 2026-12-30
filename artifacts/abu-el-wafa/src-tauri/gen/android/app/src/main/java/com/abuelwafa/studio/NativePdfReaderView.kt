@@ -6,10 +6,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
+import android.util.Base64
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
@@ -30,6 +33,7 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
 import java.util.LinkedHashMap
 import java.util.concurrent.ExecutorService
@@ -40,6 +44,7 @@ import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -535,6 +540,28 @@ internal class NativePdfReaderView(
     }
     invalidate()
     return true
+  }
+
+  fun renderTextRegionAsOcrImage(
+    pageNumber: Int,
+    region: NativePdfTextRegion,
+    onComplete: (imageBase64: String?, error: String?) -> Unit,
+  ): Boolean {
+    if (released || pageNumber < 1) return false
+    return runCatching {
+      renderWorker.execute {
+        val result = runCatching {
+          renderOcrRegion(pageNumber - 1, region)
+        }
+        mainHandler.post {
+          onComplete(
+            result.getOrNull(),
+            result.exceptionOrNull()?.let { "تعذر تجهيز صورة المنطقة لمسحها محليًا." },
+          )
+        }
+      }
+      true
+    }.getOrDefault(false)
   }
 
   fun setAnnotationStyle(color: String = activeColor, width: Float = activeWidth, opacity: Float = activeOpacity) {
@@ -3732,6 +3759,51 @@ internal class NativePdfReaderView(
     }
   }
 
+  private fun renderOcrRegion(pageIndex: Int, region: NativePdfTextRegion): String {
+    check(!released) { "PDF viewport is closed." }
+    val pdf = workerRenderer ?: error("PDF renderer is unavailable.")
+    val size = workerPageSizes.getOrNull(pageIndex) ?: error("PDF page is unavailable.")
+    val left = (region.left.coerceIn(0f, 1f) * size.width).roundToInt().coerceIn(0, size.width - 1)
+    val top = (region.top.coerceIn(0f, 1f) * size.height).roundToInt().coerceIn(0, size.height - 1)
+    val right = (region.right.coerceIn(0f, 1f) * size.width).roundToInt().coerceIn(left + 1, size.width)
+    val bottom = (region.bottom.coerceIn(0f, 1f) * size.height).roundToInt().coerceIn(top + 1, size.height)
+    val regionWidth = right - left
+    val regionHeight = bottom - top
+    val pixelScale = sqrt(MAX_OCR_IMAGE_PIXELS.toFloat() / (regionWidth.toFloat() * regionHeight))
+    val edgeScale = MAX_OCR_IMAGE_EDGE.toFloat() / max(regionWidth, regionHeight)
+    val scale = min(MAX_OCR_IMAGE_SCALE, min(pixelScale, edgeScale)).coerceAtLeast(0.1f)
+    val outputWidth = max(1, (regionWidth * scale).roundToInt())
+    val outputHeight = max(1, (regionHeight * scale).roundToInt())
+    val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+    val output = ByteArrayOutputStream()
+    try {
+      bitmap.eraseColor(Color.WHITE)
+      val transform = Matrix().apply {
+        setScale(scale, scale)
+        postTranslate(-left * scale, -top * scale)
+      }
+      val page = pdf.openPage(pageIndex)
+      try {
+        page.render(
+          bitmap,
+          Rect(0, 0, outputWidth, outputHeight),
+          transform,
+          PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
+        )
+      } finally {
+        page.close()
+      }
+      check(bitmap.compress(Bitmap.CompressFormat.JPEG, OCR_IMAGE_JPEG_QUALITY, output)) {
+        "Could not encode selected PDF region."
+      }
+      check(output.size() <= MAX_OCR_IMAGE_BYTES) { "Selected region image is too large." }
+      return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+    } finally {
+      bitmap.recycle()
+      output.close()
+    }
+  }
+
   private fun acceptRenderedPage(request: RenderRequest, bitmap: Bitmap) {
     if (released || !isPageDesired(request.pageIndex)) {
       bitmap.recycle()
@@ -3990,6 +4062,11 @@ internal class NativePdfReaderView(
     private const val TEXT_EDIT_DOUBLE_TAP_MS = 350L
     private const val MAX_CACHED_PAGES = 6
     private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
+    private const val MAX_OCR_IMAGE_EDGE = 2_048
+    private const val MAX_OCR_IMAGE_PIXELS = 2_000_000
+    private const val MAX_OCR_IMAGE_SCALE = 4f
+    private const val MAX_OCR_IMAGE_BYTES = 2_500_000
+    private const val OCR_IMAGE_JPEG_QUALITY = 88
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
     private const val MAX_ANNOTATION_ASSET_BYTES = 30L * 1024L * 1024L
     private const val TEXT_LINE_HEIGHT = 1.4f

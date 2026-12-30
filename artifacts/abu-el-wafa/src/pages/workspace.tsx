@@ -87,6 +87,7 @@ import {
   installAndroidNativePdfAnnotationJournalSync,
   openAndroidNativePdfPreview,
   redoAndroidNativePdfViewport,
+  renderAndroidNativePdfTextRegionForOcr,
   scrollAndroidNativePdfViewportToAnchor,
   setAndroidNativePdfViewportFitMode,
   setAndroidNativePdfGeometryGuide,
@@ -541,6 +542,7 @@ type NativePdfTextSelectionRequest = {
   pageWidth: number;
   pageHeight: number;
   forceOcr: boolean;
+  ocrImageDataUrl?: string;
 };
 type WorkspaceLayoutState = {
   openIds: string[];
@@ -11183,6 +11185,27 @@ function Workspace({
     setNativePdfTextSelectionProcessing(false);
     setTranslatorOpen(true);
   }, [handleTranslatorTextSelected]);
+  const requestNativePdfOcrImage = useCallback((request: NativePdfTextSelectionRequest) => {
+    if (!nativeViewportId) return false;
+    const ocrRequest = { ...request, forceOcr: true, ocrImageDataUrl: undefined };
+    pendingNativePdfTextSelectionsRef.current.clear();
+    pendingNativePdfTextSelectionsRef.current.set(ocrRequest.id, ocrRequest);
+    const accepted = renderAndroidNativePdfTextRegionForOcr({
+      viewportId: nativeViewportId,
+      requestId: ocrRequest.id,
+      pageNumber: ocrRequest.pageNumber,
+      points: ocrRequest.points,
+      pageWidth: ocrRequest.pageWidth,
+      pageHeight: ocrRequest.pageHeight,
+    });
+    if (!accepted) {
+      pendingNativePdfTextSelectionsRef.current.delete(ocrRequest.id);
+      setNativePdfTextSelectionProcessing(false);
+      toast({ title: t('تعذر تجهيز صورة OCR من العارض الأصلي.', 'Could not prepare a native OCR image.'), variant: 'destructive' });
+      return false;
+    }
+    return true;
+  }, [nativeViewportId, t, toast]);
   const useExternalTranslatorFromPage = useCallback((text: string, source: 'pdf-text' | 'ocr') => {
     handleTranslatorTextSelected(text, source);
     setTranslatorSelectionActive(false);
@@ -12290,7 +12313,7 @@ function Workspace({
         forceOcr: true,
       };
       if (translatorForceOcr) {
-        setNativePdfTextSelectionRequest(request);
+        requestNativePdfOcrImage(request);
         return;
       }
       pendingNativePdfTextSelectionsRef.current.clear();
@@ -12313,7 +12336,7 @@ function Workspace({
     return () => window.removeEventListener('aew:native-pdf-page-region-selected', onNativePageRegionSelected);
   }, [
     docId, finishTeacherSelection, meta, nativeViewportId, page,
-    teacherSelectionMode, toast, t, translatorForceOcr, translatorSelectionActive,
+    requestNativePdfOcrImage, teacherSelectionMode, toast, t, translatorForceOcr, translatorSelectionActive,
   ]);
 
   useEffect(() => {
@@ -12343,11 +12366,48 @@ function Workspace({
         return;
       }
       setNativePdfTextSelectionProcessing(true);
-      setNativePdfTextSelectionRequest({ ...pending, forceOcr: true });
+      requestNativePdfOcrImage({ ...pending, forceOcr: true });
     };
     window.addEventListener('aew:native-pdf-text-extraction-result', onNativeTextExtractionResult);
     return () => window.removeEventListener('aew:native-pdf-text-extraction-result', onNativeTextExtractionResult);
-  }, [docId, nativeViewportId, translatorForceOcr, translatorSelectionActive, useDictionaryFromPage]);
+  }, [docId, nativeViewportId, requestNativePdfOcrImage, translatorForceOcr, translatorSelectionActive, useDictionaryFromPage]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
+    const onNativeOcrImageResult = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        requestId?: number;
+        imageBase64?: string;
+        error?: string | null;
+      }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || !Number.isInteger(detail.requestId)
+      ) return;
+      const requestId = detail.requestId!;
+      const pending = pendingNativePdfTextSelectionsRef.current.get(requestId);
+      if (!pending || requestId !== nativePdfTextSelectionRequestIdRef.current) return;
+      pendingNativePdfTextSelectionsRef.current.delete(requestId);
+      const imageBase64 = typeof detail.imageBase64 === 'string' ? detail.imageBase64 : '';
+      if (!translatorSelectionActive || !imageBase64 || imageBase64.length > 4_000_000) {
+        setNativePdfTextSelectionProcessing(false);
+        if (translatorSelectionActive) {
+          handleNativePdfTextSelectionError(
+            t('تعذر تجهيز صورة المنطقة للمسح المحلي.', 'Could not prepare the selected area for local OCR.'),
+          );
+        }
+        return;
+      }
+      setNativePdfTextSelectionRequest({
+        ...pending,
+        forceOcr: true,
+        ocrImageDataUrl: `data:image/jpeg;base64,${imageBase64}`,
+      });
+    };
+    window.addEventListener('aew:native-pdf-ocr-image-result', onNativeOcrImageResult);
+    return () => window.removeEventListener('aew:native-pdf-ocr-image-result', onNativeOcrImageResult);
+  }, [docId, handleNativePdfTextSelectionError, nativeViewportId, t, translatorSelectionActive]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
