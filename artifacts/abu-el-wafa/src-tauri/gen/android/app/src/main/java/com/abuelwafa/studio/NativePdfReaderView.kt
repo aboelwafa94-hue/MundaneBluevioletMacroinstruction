@@ -598,6 +598,31 @@ internal class NativePdfReaderView(
     }.getOrDefault(false)
   }
 
+  fun renderTeacherCrop(
+    pageNumber: Int,
+    points: List<Float>,
+    pageWidth: Int,
+    pageHeight: Int,
+    onComplete: (imageBase64: String?, error: String?) -> Unit,
+  ): Boolean {
+    if (released || pageNumber < 1) return false
+    val region = NativePdfTextExtractor.normalizeRegion(points, pageWidth, pageHeight) ?: return false
+    return runCatching {
+      renderWorker.execute {
+        val result = runCatching {
+          renderTeacherCropRegion(pageNumber - 1, points, pageWidth, pageHeight, region)
+        }
+        mainHandler.post {
+          onComplete(
+            result.getOrNull(),
+            result.exceptionOrNull()?.let { "تعذر تجهيز قصاصة السؤال من ملف PDF." },
+          )
+        }
+      }
+      true
+    }.getOrDefault(false)
+  }
+
   fun setAnnotationStyle(color: String = activeColor, width: Float = activeWidth, opacity: Float = activeOpacity) {
     val colorChanged = color != activeColor
     val widthChanged = width != activeWidth
@@ -3927,6 +3952,72 @@ internal class NativePdfReaderView(
     }
   }
 
+  private fun renderTeacherCropRegion(
+    pageIndex: Int,
+    points: List<Float>,
+    sourceWidth: Int,
+    sourceHeight: Int,
+    region: NativePdfTextRegion,
+  ): String {
+    check(!released) { "PDF viewport is closed." }
+    val pdf = workerRenderer ?: error("PDF renderer is unavailable.")
+    val size = workerPageSizes.getOrNull(pageIndex) ?: error("PDF page is unavailable.")
+    val left = (region.left * size.width).roundToInt().coerceIn(0, size.width - 1)
+    val top = (region.top * size.height).roundToInt().coerceIn(0, size.height - 1)
+    val right = (region.right * size.width).roundToInt().coerceIn(left + 1, size.width)
+    val bottom = (region.bottom * size.height).roundToInt().coerceIn(top + 1, size.height)
+    val regionWidth = right - left
+    val regionHeight = bottom - top
+    val pixelScale = sqrt(MAX_TEACHER_CROP_PIXELS.toFloat() / (regionWidth.toFloat() * regionHeight))
+    val edgeScale = MAX_TEACHER_CROP_EDGE.toFloat() / max(regionWidth, regionHeight)
+    val scale = min(MAX_TEACHER_CROP_SCALE, min(pixelScale, edgeScale)).coerceAtLeast(0.1f)
+    val outputWidth = max(1, (regionWidth * scale).roundToInt())
+    val outputHeight = max(1, (regionHeight * scale).roundToInt())
+    val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+    val output = ByteArrayOutputStream()
+    try {
+      bitmap.eraseColor(Color.WHITE)
+      val transform = Matrix().apply {
+        setScale(scale, scale)
+        postTranslate(-left * scale, -top * scale)
+      }
+      val page = pdf.openPage(pageIndex)
+      try {
+        page.render(
+          bitmap,
+          Rect(0, 0, outputWidth, outputHeight),
+          transform,
+          PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY,
+        )
+      } finally {
+        page.close()
+      }
+
+      val selectionPath = Path()
+      for (index in points.indices step 2) {
+        val pdfX = points[index].coerceIn(0f, sourceWidth.toFloat())
+        val pdfY = points[index + 1].coerceIn(0f, sourceHeight.toFloat())
+        val x = (pdfX / sourceWidth * size.width - left) * scale
+        val y = (pdfY / sourceHeight * size.height - top) * scale
+        if (index == 0) selectionPath.moveTo(x, y) else selectionPath.lineTo(x, y)
+      }
+      selectionPath.close()
+      val maskCanvas = Canvas(bitmap)
+      @Suppress("DEPRECATION")
+      maskCanvas.clipPath(selectionPath, android.graphics.Region.Op.DIFFERENCE)
+      maskCanvas.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+
+      check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+        "Could not encode selected PDF region."
+      }
+      check(output.size() <= MAX_TEACHER_CROP_BYTES) { "Selected crop image is too large." }
+      return Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+    } finally {
+      bitmap.recycle()
+      output.close()
+    }
+  }
+
   private fun acceptRenderedPage(request: RenderRequest, bitmap: Bitmap) {
     if (released || !isPageDesired(request.pageIndex)) {
       bitmap.recycle()
@@ -4251,6 +4342,10 @@ internal class NativePdfReaderView(
     private const val MAX_OCR_IMAGE_SCALE = 4f
     private const val MAX_OCR_IMAGE_BYTES = 2_500_000
     private const val OCR_IMAGE_JPEG_QUALITY = 88
+    private const val MAX_TEACHER_CROP_EDGE = 3_072
+    private const val MAX_TEACHER_CROP_PIXELS = 3_000_000
+    private const val MAX_TEACHER_CROP_SCALE = 1.5f
+    private const val MAX_TEACHER_CROP_BYTES = 8_000_000
     private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
     private const val MAX_ANNOTATION_ASSET_BYTES = 30L * 1024L * 1024L
     private const val TEXT_LINE_HEIGHT = 1.4f

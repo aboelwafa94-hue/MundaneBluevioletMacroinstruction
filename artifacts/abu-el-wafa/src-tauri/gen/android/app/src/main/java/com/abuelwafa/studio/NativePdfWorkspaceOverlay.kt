@@ -352,6 +352,34 @@ internal class NativePdfWorkspaceOverlay(
     }
   }
 
+  fun renderTeacherCrop(
+    viewportId: String,
+    requestId: Int,
+    pageNumber: Int,
+    pointsJson: String,
+    pageWidth: Int,
+    pageHeight: Int,
+  ): Boolean {
+    if (disposed || viewportId.isBlank() || viewportId.length > MAX_VIEWPORT_ID_LENGTH
+      || requestId <= 0 || pageNumber <= 0 || pageWidth !in 1..MAX_PAGE_DIMENSION
+      || pageHeight !in 1..MAX_PAGE_DIMENSION || pointsJson.length > MAX_SELECTION_POINTS_JSON_LENGTH
+    ) return false
+    val viewport = viewports[viewportId] ?: return false
+    val points = runCatching {
+      val pointArray = JSONArray(pointsJson)
+      List(pointArray.length()) { index -> pointArray.getDouble(index).toFloat() }
+    }.getOrNull() ?: return false
+    return viewport.view.renderTeacherCrop(pageNumber, points, pageWidth, pageHeight) { imageBase64, error ->
+      dispatchTeacherCropResult(
+        viewportId = viewportId,
+        docId = viewport.docId,
+        requestId = requestId,
+        imageBase64 = imageBase64,
+        error = error,
+      )
+    }
+  }
+
   fun undo(viewportId: String): Boolean = viewports[viewportId]?.view?.undoLastEdit() ?: false
 
   fun redo(viewportId: String): Boolean = viewports[viewportId]?.view?.redoLastEdit() ?: false
@@ -562,6 +590,23 @@ internal class NativePdfWorkspaceOverlay(
       .put("imageBase64", imageBase64 ?: "")
       .put("error", error ?: JSONObject.NULL)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-ocr-image-result',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
+  private fun dispatchTeacherCropResult(
+    viewportId: String,
+    docId: String,
+    requestId: Int,
+    imageBase64: String?,
+    error: String?,
+  ) {
+    val detail = JSONObject()
+      .put("viewportId", viewportId)
+      .put("docId", docId)
+      .put("requestId", requestId)
+      .put("imageBase64", imageBase64 ?: "")
+      .put("error", error ?: JSONObject.NULL)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-teacher-crop-result',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }
 
