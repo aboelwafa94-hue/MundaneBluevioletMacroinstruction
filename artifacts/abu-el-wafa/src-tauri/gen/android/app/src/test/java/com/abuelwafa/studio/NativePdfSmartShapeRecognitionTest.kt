@@ -129,6 +129,52 @@ class NativePdfSmartShapeRecognitionTest {
   }
 
   @Test
+  fun recognizesASingleWingArrowAsAnEditableChevron() {
+    val points = buildList {
+      fun segment(startX: Float, startY: Float, endX: Float, endY: Float, steps: Int) {
+        repeat(steps + 1) { index ->
+          val t = index / steps.toFloat()
+          add(startX + (endX - startX) * t)
+          add(startY + (endY - startY) * t)
+        }
+      }
+      segment(100f, 100f, 340f, 100f, 24)
+      segment(340f, 100f, 300f, 60f, 8)
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("arrow", shape?.type)
+    assertTrue(shape?.chevronHead == true)
+    assertEquals(100f, shape?.x1 ?: 0f, 0.5f)
+    assertEquals(340f, shape?.x2 ?: 0f, 0.5f)
+  }
+
+  @Test
+  fun recognizesBothSingleWingEndsAsADoubleHeadedArrow() {
+    val points = buildList {
+      fun segment(startX: Float, startY: Float, endX: Float, endY: Float, steps: Int) {
+        repeat(steps + 1) { index ->
+          val t = index / steps.toFloat()
+          add(startX + (endX - startX) * t)
+          add(startY + (endY - startY) * t)
+        }
+      }
+      segment(200f, 160f, 160f, 200f, 8)
+      segment(160f, 200f, 560f, 200f, 30)
+      segment(560f, 200f, 520f, 160f, 8)
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("arrow", shape?.type)
+    assertTrue(shape?.chevronHead == true)
+    assertTrue(shape?.doubleHead == true)
+    assertEquals(160f, shape?.x1 ?: 0f, 1f)
+    assertEquals(560f, shape?.x2 ?: 0f, 1f)
+  }
+
+  @Test
   fun doesNotClassifyAnOrdinaryRightAngleAsAnArrow() {
     val points = buildList {
       repeat(15) { step ->

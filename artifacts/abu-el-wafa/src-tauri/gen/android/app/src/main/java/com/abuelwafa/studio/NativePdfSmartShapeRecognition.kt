@@ -23,6 +23,7 @@ internal data class NativePdfRecognizedShape(
   val straightSegments: Boolean = false,
   val shapeKind: String? = null,
   val chevronHead: Boolean = false,
+  val doubleHead: Boolean = false,
   val smooth: Boolean = false,
   val cloud: Boolean = false,
   val heart: Boolean = false,
@@ -76,8 +77,16 @@ internal fun recognizeNativePdfSmartShape(
   val diagonal = hypot(bounds.width, bounds.height)
   if (!diagonal.isFinite() || diagonal < MIN_SHAPE_DIAGONAL) return null
 
+  val doubleArrow = doubleArrowCandidate(points, diagonal)
+  if (doubleArrow != null && doubleArrow.confidence >= profile.minConfidence) return doubleArrow
+  val oneWingDoubleArrow = singleWingDoubleArrowCandidate(points, diagonal)
+  if (oneWingDoubleArrow != null && oneWingDoubleArrow.confidence >= profile.minConfidence) {
+    return oneWingDoubleArrow
+  }
   val arrow = arrowCandidate(points, diagonal)
   if (arrow != null && arrow.confidence >= profile.minConfidence) return arrow
+  val oneWingArrow = oneWingArrowCandidate(points, diagonal)
+  if (oneWingArrow != null && oneWingArrow.confidence >= profile.minConfidence) return oneWingArrow
 
   val line = lineCandidate(points)
   if (line != null && line.confidence >= profile.minConfidence) return line
@@ -318,6 +327,170 @@ private fun arrowCandidateForward(points: List<SmartPoint>, diagonal: Float): Na
     }
   }
   return bestShape
+}
+
+private fun oneWingArrowCandidate(points: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? =
+  oneWingArrowCandidateForward(points, diagonal) ?: oneWingArrowCandidateForward(points.asReversed(), diagonal)
+
+private fun oneWingArrowCandidateForward(
+  points: List<SmartPoint>,
+  diagonal: Float,
+): NativePdfRecognizedShape? {
+  val total = pathLength(points)
+  if (points.size < MIN_RECOGNITION_POINTS || total < 50f) return null
+  val tail = points.first()
+  val wing = points.last()
+  var bestShape: NativePdfRecognizedShape? = null
+  var bestError = Float.POSITIVE_INFINITY
+
+  for (tipIndex in (points.size * 0.55f).toInt() until points.size - 3) {
+    val tip = points[tipIndex]
+    val shaftLength = distance(tail, tip)
+    val wingLength = distance(tip, wing)
+    if (shaftLength < 40f || pathLength(points.subList(0, tipIndex + 1)) < total * 0.7f) continue
+    if (wingLength < diagonal * 0.07f || wingLength > min(diagonal * 0.3f, shaftLength * 0.35f)) continue
+
+    val shaftError = percentile(
+      points.subList(0, tipIndex + 1).map { pointSegmentDistance(it, tail, tip) },
+      0.9f,
+    ) / shaftLength
+    val wingError = percentile(
+      points.subList(tipIndex, points.size).map { pointSegmentDistance(it, tip, wing) },
+      0.9f,
+    ) / wingLength
+    if (shaftError > 0.04f || wingError > 0.12f) continue
+
+    val backX = tail.x - tip.x
+    val backY = tail.y - tip.y
+    val branchX = wing.x - tip.x
+    val branchY = wing.y - tip.y
+    val angle = acos(
+      ((backX * branchX + backY * branchY) / (shaftLength * wingLength)).coerceIn(-1f, 1f),
+    )
+    if (angle < 0.4f || angle > 1.25f) continue
+    val error = shaftError + wingError
+    if (error >= bestError) continue
+    bestError = error
+    bestShape = NativePdfRecognizedShape(
+      type = "arrow",
+      confidence = 0.96f,
+      x1 = tail.x,
+      y1 = tail.y,
+      x2 = tip.x,
+      y2 = tip.y,
+      chevronHead = true,
+    )
+  }
+  return bestShape
+}
+
+private fun singleWingDoubleArrowCandidate(
+  points: List<SmartPoint>,
+  diagonal: Float,
+): NativePdfRecognizedShape? {
+  val vertices = simplifyOpen(points, max(1.5f, diagonal * 0.025f))
+  if (vertices.size != 4) return null
+  val (wingA, tipA, tipB, wingB) = vertices
+  val shaftLength = distance(tipA, tipB)
+  val total = pathLength(points)
+  if (shaftLength < 60f || shaftLength < total * 0.7f) return null
+
+  fun validWing(tip: SmartPoint, wing: SmartPoint, other: SmartPoint): Boolean {
+    val wingLength = distance(tip, wing)
+    if (wingLength < diagonal * 0.07f || wingLength > min(diagonal * 0.3f, shaftLength * 0.3f)) {
+      return false
+    }
+    val backX = other.x - tip.x
+    val backY = other.y - tip.y
+    val branchX = wing.x - tip.x
+    val branchY = wing.y - tip.y
+    val angle = acos(
+      ((backX * branchX + backY * branchY) / (shaftLength * wingLength)).coerceIn(-1f, 1f),
+    )
+    return angle in 0.4f..1.25f
+  }
+
+  if (!validWing(tipA, wingA, tipB) || !validWing(tipB, wingB, tipA)) return null
+  val shaftErrors = points
+    .filter { distance(it, wingA) > 1f && distance(it, wingB) > 1f }
+    .filter { distance(it, tipA) > shaftLength * 0.2f && distance(it, tipB) > shaftLength * 0.2f }
+    .map { pointSegmentDistance(it, tipA, tipB) }
+  if (shaftErrors.size < 4 || percentile(shaftErrors, 0.9f) / shaftLength > 0.045f) return null
+
+  return NativePdfRecognizedShape(
+    type = "arrow",
+    confidence = 0.96f,
+    x1 = tipA.x,
+    y1 = tipA.y,
+    x2 = tipB.x,
+    y2 = tipB.y,
+    chevronHead = true,
+    doubleHead = true,
+  )
+}
+
+private fun doubleArrowCandidate(
+  points: List<SmartPoint>,
+  diagonal: Float,
+): NativePdfRecognizedShape? {
+  if (points.size < 14) return null
+  var start = points.first()
+  var end = points[1]
+  var span = 0f
+  for (firstIndex in points.indices) {
+    for (secondIndex in firstIndex + 1 until points.size) {
+      val distance = distance(points[firstIndex], points[secondIndex])
+      if (distance > span) {
+        span = distance
+        start = points[firstIndex]
+        end = points[secondIndex]
+      }
+    }
+  }
+  if (span < 60f || span < diagonal * 0.8f || pathLength(points) > span * 3f) return null
+
+  val unitX = (end.x - start.x) / span
+  val unitY = (end.y - start.y) / span
+  val local = points.map { point ->
+    val dx = point.x - start.x
+    val dy = point.y - start.y
+    (dx * unitX + dy * unitY) to (-dx * unitY + dy * unitX)
+  }
+  val tolerance = max(5f, span * 0.07f)
+  val zone = span * 0.3f
+  if (local.any { (t, d) -> abs(d) > tolerance && t > zone && t < span - zone }) return null
+  val bins = local
+    .filter { (_, d) -> abs(d) <= tolerance }
+    .map { (t, _) -> (t / span).coerceIn(0f, 0.999f).let { (it * 6).toInt() } }
+    .toSet()
+  if (bins.size < 6) return null
+
+  for (atFar in listOf(false, true)) {
+    val wings = local.filter { (t, d) ->
+      (if (atFar) t > span - zone else t < zone) && abs(d) > tolerance
+    }
+    for (sign in listOf(1f, -1f)) {
+      val side = wings.filter { (_, d) -> d * sign > 0f }
+      if (side.isEmpty()) return null
+      val outer = side.maxByOrNull { (_, d) -> abs(d) } ?: return null
+      val inward = if (atFar) span - outer.first else outer.first
+      val angle = atan2(abs(outer.second), inward)
+      val length = hypot(inward, outer.second)
+      if (inward <= 0f || angle < 0.25f || angle > 1.2f ||
+        length < span * 0.07f || length > span * 0.32f
+      ) return null
+    }
+  }
+  return NativePdfRecognizedShape(
+    type = "arrow",
+    confidence = 0.96f,
+    x1 = start.x,
+    y1 = start.y,
+    x2 = end.x,
+    y2 = end.y,
+    chevronHead = true,
+    doubleHead = true,
+  )
 }
 
 private fun farthestFrom(
