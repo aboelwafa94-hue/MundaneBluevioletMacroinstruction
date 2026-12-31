@@ -306,6 +306,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
   fun setWorkspaceTool(
     viewportId: String,
     tool: String,
+    temporarySelection: Boolean,
     color: String,
     width: Float,
     brush: String,
@@ -340,7 +341,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
     val mainActivity = activity as? MainActivity ?: return false
     activity.runOnUiThread {
       mainActivity.setNativePdfWorkspaceTool(
-        viewportId, tool, color, width, brush, eraserMode, eraserSensitivity,
+        viewportId, tool, temporarySelection, color, width, brush, eraserMode, eraserSensitivity,
         eraserOnlyHighlighter, eraserPressureEnabled, opacity, pressureModeEnabled,
         pressureSensitivity, shapeStyleJson, highlightBehindInk, zoomEnabled,
         brushPresetId, smoothing, stabilizer, speedPreset, lowLatency, handwritingEnhancement,
