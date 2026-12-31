@@ -32,7 +32,7 @@ test('native Android page geometry drives the React workspace page sizes', () =>
   assert.match(nativeOverlaySource, /aew:native-pdf-page-geometry-change/);
   assert.match(nativeOverlaySource, /PAGE_GEOMETRY_CHUNK_SIZE = 500/);
   assert.match(workspaceSource, /window\.addEventListener\('aew:native-pdf-page-geometry-change'/);
-  assert.match(workspaceSource, /pendingGeometry\.chunks\.set\(detail\.chunkIndex!/);
+  assert.match(workspaceSource, /geometryCollector\.accept\(detail, nativeViewportId, docId\)/);
   assert.match(workspaceSource, /setSizes\(resolvedSizes\)/);
   assert.match(workspaceSource, /measuredSizes\.current = new Map\(resolvedSizes\.map/);
 });
