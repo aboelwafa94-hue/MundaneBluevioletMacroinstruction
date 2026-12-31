@@ -38,19 +38,31 @@ current behavior as native parity.
 
 ## Next implementation order
 
-1. **Brush Studio:** verify native size, opacity, smoothing, stabilization, and
+1. **Fullscreen and auto-hide:** native immersive system-bar behavior is now
+   wired to the Android fullscreen state; verify the transient-bar swipe,
+   fullscreen controls, and return behavior on MatePad 12X.
+2. **Handwriting to text:** the current review-and-restore workflow uses
+   Tesseract.js in the WebView and is not native. Add an offline Android
+   recognizer and connect the existing deliberate review/conversion flow without
+   losing source strokes; keep Arabic, English, and mixed handwriting accuracy
+   explicitly unverified until real samples are checked.
+3. **Whiteboard tools:** the current tools, pages, and settings remain React
+   features, not native PDF-viewer tools. Check native viewport visibility,
+   pointer routing, and mini-board interactions on Android; port only behavior
+   that the native PDF overlay actually blocks or that must own PDF points.
+4. **Brush Studio:** verify native size, opacity, smoothing, stabilization, and
    the actual differences among brush presets on MatePad 12X. A visible settings
    panel alone is not parity.
-2. **Teacher crop on Android:** the user reports the crop is correct on MatePad.
+5. **Teacher crop on Android:** the user reports the crop is correct on MatePad.
    Confirm the specific inside/outside pixel, alignment, stylus, and finger cases
    before closing the remaining crop checks.
-3. **Smart shape recognition:** the first native recognizer now covers lines,
+6. **Smart shape recognition:** the first native recognizer now covers lines,
    circles/ellipses, axis-aligned rectangles, triangles, closed polygons, and
    exact right angles. Extend missing recognition types and test pen input,
    preview, undo, redo, and restoration on MatePad.
-4. **Mini Map:** show the full page, mark the current viewport, and let the
+7. **Mini Map:** show the full page, mark the current viewport, and let the
    user jump directly to any page region in the native view.
-5. **Tabs, split panes, and floating PDFs:** test multiple documents, split
+8. **Tabs, split panes, and floating PDFs:** test multiple documents, split
    modes, tab dragging/reordering, floating-window interaction, and stylus
    input while the native viewport bounds and z-order change.
 
