@@ -11300,6 +11300,12 @@ function Workspace({
   const bookStageHeight = isPdfBookMode && layout
     ? Math.max(1, ...bookWindow.pageNumbers.map((pageNumber) => layout.hs[pageNumber - 1] ?? 1))
     : 1;
+  const nativePdfOwnsRendering = isAndroidTauriRuntime()
+    && androidNativePdfPreference === 'native'
+    && androidNativePdfAttached
+    && !!nativeViewportId
+    && layer === 'page'
+    && meta?.kind === 'pdf';
   const renderPageSlot = (i: number, inBookMode = false) => {
     if (!layout || !meta) return null;
     const n = i + 1;
@@ -11375,6 +11381,7 @@ function Workspace({
         windowsDesktopInput={windowsDesktopInput}
         n={n}
         annK={k}
+        nativePdfOwnsRendering={nativePdfOwnsRendering}
         renderMaxDpr={renderMaxDpr}
         top={bookSlotTop}
         left={inBookMode
@@ -13838,6 +13845,7 @@ function Workspace({
                     windowsDesktopInput={windowsDesktopInput}
                     n={n}
                     annK={k}
+                    nativePdfOwnsRendering={nativePdfOwnsRendering}
                     renderMaxDpr={renderMaxDpr}
                     top={layout.tops[i]}
                     left={Math.round(isPdfFullscreen
@@ -14758,7 +14766,8 @@ interface SlotProps {
   rotation: PageSettings['rotation']; snap: boolean; bookMode?: boolean;
   layer: Layer; kind: DocMeta['kind']; imageNote: boolean; paper: string; imageNoteUrl: string | null; scientificDiagramEditor?: DocMeta['scientificDiagramEditor'];
   onExportScientificDiagram: () => void; onRestoreScientificDiagram: () => void;
-  pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
+   pdf: PDFDocumentProxy | null; live: boolean; current: boolean; overlay: boolean;
+   nativePdfOwnsRendering: boolean;
   translatorSelectionActive: boolean;
   translatorForceOcr: boolean;
   nativeTextSelectionRequest: NativePdfTextSelectionRequest | null;
@@ -15076,7 +15085,7 @@ const PageSlot = memo(function PageSlot(p: SlotProps) {
     ? p.imageNoteUrl
       ? <img src={p.imageNoteUrl} alt="" draggable={false} className="absolute inset-0 size-full object-fill" />
       : <div className={cn('absolute inset-0', `paper-${p.paper}`)} style={{ ['--rule' as string]: `${noteRuleSpacing}px` }} />
-    : p.live && p.pdf
+    : p.live && p.pdf && !p.nativePdfOwnsRendering
       ? <>
         <div
           className={cn('absolute overflow-hidden', hasMiniExtensions ? 'left-0 top-0' : 'inset-0')}

@@ -16,6 +16,16 @@ test('library PDFs route directly into the workspace and Android auto-attaches n
   assert.doesNotMatch(workspaceSource, /button-open-android-native-pdf-preview/);
 });
 
+test('Android native view suppresses every hidden React PDF page canvas', () => {
+  assert.match(workspaceSource, /const nativePdfOwnsRendering = isAndroidTauriRuntime\(\)[\s\S]*?androidNativePdfPreference === 'native'[\s\S]*?androidNativePdfAttached/);
+  assert.equal(
+    (workspaceSource.match(/nativePdfOwnsRendering=\{nativePdfOwnsRendering\}/g) ?? []).length,
+    2,
+  );
+  assert.match(workspaceSource, /p\.live && p\.pdf && !p\.nativePdfOwnsRendering/);
+  assert.match(workspaceSource, /autoUseNativeTextSelection=\{isAndroidTauriRuntime\(\) && androidNativePdfPreference === 'native' && androidNativePdfAttached\}/);
+});
+
 test('Android workspace exposes an old-reader switch and flushes annotations before switching', () => {
   assert.match(workspaceSource, /data-testid="button-switch-android-pdf-reader"/);
   assert.match(workspaceSource, /data-testid="button-switch-android-pdf-reader-fullscreen"/);
