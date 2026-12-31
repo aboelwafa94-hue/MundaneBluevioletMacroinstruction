@@ -175,6 +175,35 @@ class NativePdfSmartShapeRecognitionTest {
   }
 
   @Test
+  fun recognizesACurvedTwoWingArrowAsASmoothPdfPointPath() {
+    val points = curvedArrowStroke(twoWings = true)
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertTrue(shape?.arrowHead == true)
+    assertTrue(shape?.chevronHead == true)
+    assertTrue(shape?.smooth == true)
+    val shapePoints = shape?.points ?: emptyList()
+    assertTrue(shapePoints.size >= 18)
+    assertEquals(400f, shapePoints.getOrNull(shapePoints.lastIndex - 1) ?: 0f, 2f)
+    assertEquals(300f, shapePoints.lastOrNull() ?: 0f, 2f)
+  }
+
+  @Test
+  fun recognizesACurvedSingleWingArrowAsASmoothPdfPointPath() {
+    val points = curvedArrowStroke(twoWings = false)
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertTrue(shape?.arrowHead == true)
+    assertTrue(shape?.chevronHead == true)
+    assertTrue(shape?.smooth == true)
+    assertTrue((shape?.points?.size ?: 0) >= 18)
+  }
+
+  @Test
   fun doesNotClassifyAnOrdinaryRightAngleAsAnArrow() {
     val points = buildList {
       repeat(15) { step ->
@@ -421,5 +450,25 @@ class NativePdfSmartShapeRecognitionTest {
     }
     add(vertices.first().first)
     add(vertices.first().second)
+  }
+
+  private fun curvedArrowStroke(twoWings: Boolean): List<Float> = buildList {
+    fun segment(startX: Float, startY: Float, endX: Float, endY: Float, steps: Int) {
+      repeat(steps + 1) { index ->
+        val t = index / steps.toFloat()
+        add(startX + (endX - startX) * t)
+        add(startY + (endY - startY) * t)
+      }
+    }
+    repeat(41) { index ->
+      val angle = -PI / 2.0 + PI * index / 80.0
+      add(300f + (100.0 * cos(angle)).toFloat())
+      add(300f + (100.0 * sin(angle)).toFloat())
+    }
+    segment(400f, 300f, 438f, 262f, 8)
+    if (twoWings) {
+      segment(438f, 262f, 400f, 300f, 8)
+      segment(400f, 300f, 362f, 262f, 8)
+    }
   }
 }

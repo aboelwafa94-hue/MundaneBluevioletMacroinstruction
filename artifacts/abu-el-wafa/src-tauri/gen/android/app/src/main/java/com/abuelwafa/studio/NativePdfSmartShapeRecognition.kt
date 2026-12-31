@@ -29,10 +29,17 @@ internal data class NativePdfRecognizedShape(
   val heart: Boolean = false,
   val breaks: List<Int> = emptyList(),
   val templateScore: Float? = null,
+  val arrowHead: Boolean = false,
 )
 
 internal data class SmartPoint(val x: Float, val y: Float)
-private data class SmartCircle(val centerX: Float, val centerY: Float, val radius: Float, val rms: Float)
+private data class SmartCircle(
+  val centerX: Float,
+  val centerY: Float,
+  val radius: Float,
+  val rms: Float,
+  val worst: Float,
+)
 private data class SmartPeak(val index: Int)
 internal data class SmartBounds(val minX: Float, val minY: Float, val maxX: Float, val maxY: Float) {
   val width: Float get() = maxX - minX
@@ -85,8 +92,14 @@ internal fun recognizeNativePdfSmartShape(
   }
   val arrow = arrowCandidate(points, diagonal)
   if (arrow != null && arrow.confidence >= profile.minConfidence) return arrow
+  val curvedArrow = curvedArrowCandidate(points, diagonal)
+  if (curvedArrow != null && curvedArrow.confidence >= profile.minConfidence) return curvedArrow
   val oneWingArrow = oneWingArrowCandidate(points, diagonal)
   if (oneWingArrow != null && oneWingArrow.confidence >= profile.minConfidence) return oneWingArrow
+  val curvedOneWingArrow = curvedOneWingArrowCandidate(points, diagonal)
+  if (curvedOneWingArrow != null && curvedOneWingArrow.confidence >= profile.minConfidence) {
+    return curvedOneWingArrow
+  }
 
   val line = lineCandidate(points)
   if (line != null && line.confidence >= profile.minConfidence) return line
@@ -219,7 +232,10 @@ private fun fitCircle(points: List<SmartPoint>): SmartCircle? {
     val error = hypot(dx, dy) - radius
     error * error
   } / count)
-  return SmartCircle(centerX.toFloat(), centerY.toFloat(), radius.toFloat(), rms.toFloat())
+  val worst = points.maxOf { point ->
+    abs(hypot(point.x - centerX, point.y - centerY) - radius)
+  }
+  return SmartCircle(centerX.toFloat(), centerY.toFloat(), radius.toFloat(), rms.toFloat(), worst.toFloat())
 }
 
 private fun arcCandidate(points: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? {
@@ -327,6 +343,186 @@ private fun arrowCandidateForward(points: List<SmartPoint>, diagonal: Float): Na
     }
   }
   return bestShape
+}
+
+private fun curvedArrowCandidate(
+  points: List<SmartPoint>,
+  diagonal: Float,
+): NativePdfRecognizedShape? =
+  curvedArrowCandidateForward(points, diagonal) ?: curvedArrowCandidateForward(points.asReversed(), diagonal)
+
+private fun curvedArrowCandidateForward(
+  points: List<SmartPoint>,
+  diagonal: Float,
+): NativePdfRecognizedShape? {
+  val samples = sampleArrowPoints(points)
+  val total = pathLength(samples)
+  if (samples.size < 10 || total < 60f) return null
+  val tolerance = max(5f, diagonal * 0.09f)
+  val candidates = mutableListOf<Triple<Float, Float, NativePdfRecognizedShape>>()
+
+  for (tipIndex in 5 until samples.size - 3) {
+    val tip = samples[tipIndex]
+    val shaft = samples.subList(0, tipIndex + 1)
+    if (pathLength(shaft) < total * 0.4f || distance(samples.first(), tip) < diagonal * 0.35f) continue
+    val circle = fitCircle(shaft) ?: continue
+    if (circle.rms / circle.radius > 0.07f || circle.worst / circle.radius > 0.14f ||
+      !bendsEnough(shaft)
+    ) continue
+    val (startAngle, sweep) = sweepAround(shaft, circle)
+    val degrees = abs(sweep) * 180f / Math.PI.toFloat()
+    if (degrees < 25f || degrees > 260f) continue
+
+    for (returnIndex in tipIndex + 2 until samples.lastIndex) {
+      if (distance(tip, samples[returnIndex]) > tolerance) continue
+      val wingA = farthestFrom(tip, samples, tipIndex + 1, returnIndex) ?: continue
+      val wingB = farthestFrom(
+        tip,
+        samples,
+        returnIndex + 1,
+        min(samples.size, returnIndex + MAX_ARROW_BRANCH_SAMPLES),
+      ) ?: continue
+      val lengthA = distance(tip, wingA)
+      val lengthB = distance(tip, wingB)
+      if (lengthA < diagonal * 0.07f || lengthB < diagonal * 0.07f ||
+        lengthA > diagonal * 0.32f || lengthB > diagonal * 0.32f
+      ) continue
+
+      val tipAngle = startAngle + sweep
+      val direction = if (sweep < 0f) -1f else 1f
+      val tangentX = -sin(tipAngle) * direction
+      val tangentY = cos(tipAngle) * direction
+      val aX = wingA.x - tip.x
+      val aY = wingA.y - tip.y
+      val bX = wingB.x - tip.x
+      val bY = wingB.y - tip.y
+      if ((tangentX * aY - tangentY * aX) * (tangentX * bY - tangentY * bX) >= 0f) continue
+      val angleA = acos(((-tangentX * aX - tangentY * aY) / lengthA).coerceIn(-1f, 1f))
+      val angleB = acos(((-tangentX * bX - tangentY * bY) / lengthB).coerceIn(-1f, 1f))
+      if (angleA < 0.25f || angleA > 1.3f || angleB < 0.25f || angleB > 1.3f) continue
+
+      val path = sampledArc(circle, startAngle, sweep)
+      val shape = NativePdfRecognizedShape(
+        type = "polyline",
+        confidence = 0.96f,
+        points = path.flatMap { listOf(it.x, it.y) },
+        chevronHead = true,
+        arrowHead = true,
+        smooth = true,
+      )
+      val fit = circle.rms / circle.radius
+      val balance = abs(lengthA - lengthB) / (lengthA + lengthB)
+      candidates.add(Triple(fit, balance, shape))
+    }
+  }
+
+  if (candidates.isEmpty()) return null
+  val bestFit = candidates.minOf { it.first }
+  return candidates
+    .filter { it.first <= bestFit * 1.4f + 0.006f }
+    .minByOrNull { it.second }
+    ?.third
+}
+
+private fun curvedOneWingArrowCandidate(
+  points: List<SmartPoint>,
+  diagonal: Float,
+): NativePdfRecognizedShape? =
+  curvedOneWingArrowCandidateForward(points, diagonal) ?:
+    curvedOneWingArrowCandidateForward(points.asReversed(), diagonal)
+
+private fun curvedOneWingArrowCandidateForward(
+  points: List<SmartPoint>,
+  diagonal: Float,
+): NativePdfRecognizedShape? {
+  val samples = sampleArrowPoints(points)
+  val total = pathLength(samples)
+  if (samples.size < 14 || total < 70f) return null
+  var best: NativePdfRecognizedShape? = null
+  var bestFit = Float.POSITIVE_INFINITY
+
+  for (tipIndex in (samples.size * 0.6f).toInt() until samples.size - 3) {
+    val tip = samples[tipIndex]
+    val wing = samples.last()
+    val wingLength = distance(tip, wing)
+    val shaft = samples.subList(0, tipIndex + 1)
+    val shaftPath = pathLength(shaft)
+    if (wingLength < diagonal * 0.08f || wingLength > diagonal * 0.3f ||
+      shaftPath < total * 0.7f || distance(samples.first(), tip) < diagonal * 0.35f
+    ) continue
+    val wingError = percentile(
+      samples.subList(tipIndex, samples.size).map { pointSegmentDistance(it, tip, wing) },
+      0.9f,
+    ) / wingLength
+    if (wingError > 0.12f) continue
+    val circle = fitCircle(shaft) ?: continue
+    if (circle.rms / circle.radius > 0.05f || circle.worst / circle.radius > 0.09f ||
+      !bendsEnough(shaft)
+    ) continue
+    val (startAngle, sweep) = sweepAround(shaft, circle)
+    val degrees = abs(sweep) * 180f / Math.PI.toFloat()
+    if (degrees < 25f || degrees > 260f) continue
+    val tipAngle = startAngle + sweep
+    val direction = if (sweep < 0f) -1f else 1f
+    val tangentX = -sin(tipAngle) * direction
+    val tangentY = cos(tipAngle) * direction
+    val branchX = wing.x - tip.x
+    val branchY = wing.y - tip.y
+    val angle = acos((-(tangentX * branchX + tangentY * branchY) / wingLength).coerceIn(-1f, 1f))
+    if (angle < 0.4f || angle > 1.25f) continue
+    val fit = circle.rms / circle.radius
+    if (fit >= bestFit) continue
+    bestFit = fit
+    best = NativePdfRecognizedShape(
+      type = "polyline",
+      confidence = 0.96f,
+      points = sampledArc(circle, startAngle, sweep).flatMap { listOf(it.x, it.y) },
+      chevronHead = true,
+      arrowHead = true,
+      smooth = true,
+    )
+  }
+  return best
+}
+
+private fun sampleArrowPoints(points: List<SmartPoint>): List<SmartPoint> =
+  if (points.size > MAX_ARROW_SAMPLES) {
+    List(MAX_ARROW_SAMPLES) { index ->
+      points[(index * points.lastIndex / (MAX_ARROW_SAMPLES - 1)).coerceIn(0, points.lastIndex)]
+    }
+  } else {
+    points
+  }
+
+private fun bendsEnough(points: List<SmartPoint>): Boolean {
+  val start = points.firstOrNull() ?: return false
+  val end = points.lastOrNull() ?: return false
+  val chord = distance(start, end)
+  if (chord <= 0f) return false
+  return points.maxOf { pointSegmentDistance(it, start, end) } >= chord * 0.07f
+}
+
+private fun sweepAround(points: List<SmartPoint>, circle: SmartCircle): Pair<Float, Float> {
+  val angles = points.map { atan2(it.y - circle.centerY, it.x - circle.centerX) }
+  var sweep = 0f
+  for (index in 1 until angles.size) {
+    var delta = angles[index] - angles[index - 1]
+    while (delta > Math.PI.toFloat()) delta -= (Math.PI * 2).toFloat()
+    while (delta < -Math.PI.toFloat()) delta += (Math.PI * 2).toFloat()
+    sweep += delta
+  }
+  return angles.first() to sweep
+}
+
+private fun sampledArc(circle: SmartCircle, start: Float, sweep: Float): List<SmartPoint> {
+  val steps = max(8, ceil(abs(sweep) / 0.1f).toInt())
+  return (0..steps).map { index ->
+    val angle = start + sweep * index / steps
+    SmartPoint(
+      circle.centerX + circle.radius * cos(angle),
+      circle.centerY + circle.radius * sin(angle),
+    )
+  }
 }
 
 private fun oneWingArrowCandidate(points: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? =
