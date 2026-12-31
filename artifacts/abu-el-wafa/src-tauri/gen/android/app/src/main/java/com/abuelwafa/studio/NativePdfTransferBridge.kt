@@ -324,6 +324,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
     stabilizer: String,
     speedPreset: String,
     lowLatency: Boolean,
+    handwritingEnhancement: Boolean,
   ): Boolean {
     if (!width.isFinite() || !opacity.isFinite() || opacity !in 0f..1f
       || eraserSensitivity !in 0..200 || pressureSensitivity !in 0..200 || shapeStyleJson.length > 4_096
@@ -337,7 +338,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
         viewportId, tool, color, width, brush, eraserMode, eraserSensitivity,
         eraserOnlyHighlighter, eraserPressureEnabled, opacity, pressureModeEnabled,
         pressureSensitivity, shapeStyleJson, highlightBehindInk, zoomEnabled,
-        brushPresetId, smoothing, stabilizer, speedPreset, lowLatency,
+        brushPresetId, smoothing, stabilizer, speedPreset, lowLatency, handwritingEnhancement,
       )
     }
     return true

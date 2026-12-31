@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
@@ -14,6 +15,16 @@ test('catalog contains the 54 reference entries without duplicate ids and maps e
   assert.equal(new Set(BRUSH_STUDIO_PRESETS.map((item) => item.id)).size, BRUSH_STUDIO_PRESETS.length);
   assert.deepEqual(new Set(BRUSH_STUDIO_PRESETS.map((item) => item.section)), new Set(BRUSH_STUDIO_SECTIONS.map((item) => item.id)));
   assert.deepEqual(new Set(BRUSH_STUDIO_PRESETS.map((item) => item.family)), new Set(['pen', 'pencil', 'marker', 'brush', 'arabic']));
+});
+
+test('Android native rendering declares a profile for every catalog preset', () => {
+  const nativeProfiles = readFileSync(
+    new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfBrushSettings.kt', import.meta.url),
+    'utf8',
+  );
+  for (const preset of BRUSH_STUDIO_PRESETS) {
+    assert.ok(nativeProfiles.includes(`"${preset.id}"`), `${preset.id} needs an Android native profile`);
+  }
 });
 
 test('all brush names visible in the supplied reference images exist as usable catalog entries', () => {

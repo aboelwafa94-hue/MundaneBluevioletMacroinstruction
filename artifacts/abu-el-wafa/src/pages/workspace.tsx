@@ -12084,9 +12084,10 @@ function Workspace({
     stabilizer: effectivePenSettings.stabilizer,
     speedPreset: penSettings.speedPreset,
     lowLatency: penSettings.lowLatency,
+    handwritingEnhancement: penSettings.handwritingEnhancement,
   }), [
     activeBrushPresetId, drawingToolSettings, effectivePenSettings, penSettings.lowLatency,
-    penSettings.pressureMode, penSettings.speedPreset, prefs.brush, prefs.tool,
+    penSettings.handwritingEnhancement, penSettings.pressureMode, penSettings.speedPreset, prefs.brush, prefs.tool,
   ]);
   const activeNativeShapeStyle = useMemo(() => {
     if (!SHAPE_TOOLS.includes(prefs.tool)) return null;
@@ -12143,6 +12144,7 @@ function Workspace({
           stabilizer: activeNativePenStyle.stabilizer,
           speedPreset: activeNativePenStyle.speedPreset,
           lowLatency: activeNativePenStyle.lowLatency,
+          handwritingEnhancement: activeNativePenStyle.handwritingEnhancement,
           highlightBehindInk,
           shapeStyle: activeNativeShapeStyle,
           fitMode: resolveAndroidNativePdfFitMode(fit),
@@ -12239,6 +12241,7 @@ function Workspace({
           stabilizer: activeNativePenStyle.stabilizer,
           speedPreset: activeNativePenStyle.speedPreset,
           lowLatency: activeNativePenStyle.lowLatency,
+          handwritingEnhancement: activeNativePenStyle.handwritingEnhancement,
           shapeStyle: activeNativeShapeStyle,
            highlightBehindInk,
           zoomEnabled: !zoomLocked,

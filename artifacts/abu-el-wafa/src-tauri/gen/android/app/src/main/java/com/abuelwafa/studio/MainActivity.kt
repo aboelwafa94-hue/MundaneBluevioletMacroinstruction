@@ -166,6 +166,7 @@ open class MainActivity : TauriActivity() {
     stabilizer: String,
     speedPreset: String,
     lowLatency: Boolean,
+    handwritingEnhancement: Boolean,
   ): Boolean = nativePdfWorkspaceOverlay?.setTool(
     viewportId,
     tool,
@@ -187,6 +188,7 @@ open class MainActivity : TauriActivity() {
     stabilizer,
     speedPreset,
     lowLatency,
+    handwritingEnhancement,
   ) ?: false
 
   internal fun goToNativePdfWorkspacePage(viewportId: String, pageNumber: Int): Boolean =

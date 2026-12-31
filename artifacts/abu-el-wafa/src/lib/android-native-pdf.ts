@@ -47,6 +47,7 @@ export type NativePdfPenStyle = {
   stabilizer?: PenStabilizer;
   speedPreset?: PenSpeedPreset;
   lowLatency?: boolean;
+  handwritingEnhancement?: boolean;
   fitMode?: AndroidNativePdfFitMode;
   fitPageNumber?: number;
   pageRotation?: number;
@@ -118,6 +119,7 @@ export type AndroidNativePdfBridge = {
     stabilizer: PenStabilizer,
     speedPreset: PenSpeedPreset,
     lowLatency: boolean,
+    handwritingEnhancement: boolean,
   ): boolean;
   setWorkspaceGeometryGuide?(
     viewportId: string,
@@ -270,6 +272,7 @@ export function setAndroidNativePdfViewportTool(input: {
   stabilizer: PenStabilizer;
   speedPreset: PenSpeedPreset;
   lowLatency: boolean;
+  handwritingEnhancement: boolean;
   shapeStyle?: NativePdfPenStyle['shapeStyle'];
   highlightBehindInk: boolean;
   zoomEnabled: boolean;
@@ -297,6 +300,7 @@ export function setAndroidNativePdfViewportTool(input: {
     input.stabilizer,
     input.speedPreset,
     input.lowLatency,
+    input.handwritingEnhancement,
   );
 }
 

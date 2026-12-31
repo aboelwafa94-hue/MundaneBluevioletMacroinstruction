@@ -13,14 +13,17 @@ internal data class NativePdfBrushRenderProfile(
   val trackOffsetScale: Float = 0f,
   val trackWidthScale: Float = 0f,
   val trackOpacity: Float = 0f,
+  val nibAngleDegrees: Float? = null,
 )
 
 /** Map stable Brush Studio preset IDs to deterministic native stroke behavior. */
 internal fun nativePdfBrushRenderProfile(presetId: String?, baseBrush: String): NativePdfBrushRenderProfile {
   return when (presetId) {
     "solid-line", "ink-pen" -> NativePdfBrushRenderProfile()
-    "drawing-pen", "writing-pen", "classic-fountain", "arabic-naskh" ->
-      NativePdfBrushRenderProfile(widthScale = 1.04f, opacityScale = 0.96f)
+    "drawing-pen" ->
+      NativePdfBrushRenderProfile(widthScale = 1.04f, opacityScale = 0.96f, nibAngleDegrees = 34f)
+    "writing-pen", "classic-fountain", "arabic-naskh" ->
+      NativePdfBrushRenderProfile(widthScale = 1.04f, opacityScale = 0.96f, nibAngleDegrees = 42f)
     "fineliner", "extra-fine-tip", "arabic-retouch" ->
       NativePdfBrushRenderProfile(widthScale = 0.58f, opacityScale = 0.98f)
     "ballpoint-pen" ->
@@ -30,9 +33,9 @@ internal fun nativePdfBrushRenderProfile(presetId: String?, baseBrush: String): 
     "gel-pen" ->
       NativePdfBrushRenderProfile(widthScale = 0.96f, opacityScale = 0.98f, centerWidthScale = 0.32f, centerOpacity = 0.32f)
     "brush-pen" ->
-      NativePdfBrushRenderProfile(widthScale = 1.08f, opacityScale = 0.86f, trackCount = 2, trackOffsetScale = 0.17f, trackWidthScale = 0.07f, trackOpacity = 0.3f)
+      NativePdfBrushRenderProfile(widthScale = 1.08f, opacityScale = 0.86f, trackCount = 2, trackOffsetScale = 0.17f, trackWidthScale = 0.07f, trackOpacity = 0.3f, nibAngleDegrees = 38f)
     "art-marker", "art-marker-rotation" ->
-      NativePdfBrushRenderProfile(widthScale = 1.04f, opacityScale = 0.94f)
+      NativePdfBrushRenderProfile(widthScale = 1.04f, opacityScale = 0.94f, nibAngleDegrees = if (presetId == "art-marker-rotation") 22f else 20f)
     "gradient-line" ->
       NativePdfBrushRenderProfile(widthScale = 0.62f, opacityScale = 0.92f, outerWidthScale = 1.65f, outerOpacity = 0.32f)
     "hb-pencil" ->
@@ -93,15 +96,15 @@ internal fun nativePdfBrushRenderProfile(presetId: String?, baseBrush: String): 
     "hair-strands" ->
       NativePdfBrushRenderProfile(widthScale = 0.55f, opacityScale = 0.7f, trackCount = 5, trackOffsetScale = 0.42f, trackWidthScale = 0.055f, trackOpacity = 0.7f)
     "arabic-ruqah" ->
-      NativePdfBrushRenderProfile(widthScale = 0.92f, opacityScale = 0.96f)
+      NativePdfBrushRenderProfile(widthScale = 0.92f, opacityScale = 0.96f, nibAngleDegrees = 32f)
     "arabic-diwani" ->
-      NativePdfBrushRenderProfile(widthScale = 0.82f, opacityScale = 0.9f)
+      NativePdfBrushRenderProfile(widthScale = 0.82f, opacityScale = 0.9f, nibAngleDegrees = 48f)
     "arabic-thuluth" ->
-      NativePdfBrushRenderProfile(widthScale = 1.2f, opacityScale = 0.96f)
+      NativePdfBrushRenderProfile(widthScale = 1.2f, opacityScale = 0.96f, nibAngleDegrees = 35f)
     "arabic-nastaliq" ->
-      NativePdfBrushRenderProfile(widthScale = 1.08f, opacityScale = 0.92f)
+      NativePdfBrushRenderProfile(widthScale = 1.08f, opacityScale = 0.92f, nibAngleDegrees = 28f)
     "arabic-ends" ->
-      NativePdfBrushRenderProfile(widthScale = 0.78f, opacityScale = 0.94f)
+      NativePdfBrushRenderProfile(widthScale = 0.78f, opacityScale = 0.94f, nibAngleDegrees = 38f)
     "arabic-powder" ->
       NativePdfBrushRenderProfile(widthScale = 0.9f, opacityScale = 0.62f, dashOnScale = 0.42f, dashOffScale = 0.32f, trackCount = 2, trackOffsetScale = 0.3f, trackWidthScale = 0.12f, trackOpacity = 0.38f)
     else -> NativePdfBrushRenderProfile(
@@ -120,6 +123,7 @@ internal fun nativePdfFilterStrokePoint(
   stabilizer: String,
   speedPreset: String,
   lowLatency: Boolean,
+  handwritingEnhancement: Boolean = false,
 ): Pair<Float, Float> {
   if (!previousX.isFinite() || !previousY.isFinite() || !nextX.isFinite() || !nextY.isFinite()) {
     return nextX to nextY
@@ -135,7 +139,8 @@ internal fun nativePdfFilterStrokePoint(
     else -> 0f
   }
   val smoothingFactor = smoothing.coerceIn(0, 100) / 100f * 0.62f
+  val enhancement = if (handwritingEnhancement) 0.08f else 0f
   val latencyTradeoff = if (lowLatency) 0f else 0.08f
-  val alpha = (1f - minOf(0.8f, speed + stabilization + smoothingFactor + latencyTradeoff)).coerceAtLeast(0.2f)
+  val alpha = (1f - minOf(0.8f, speed + stabilization + smoothingFactor + enhancement + latencyTradeoff)).coerceAtLeast(0.2f)
   return (previousX + (nextX - previousX) * alpha) to (previousY + (nextY - previousY) * alpha)
 }

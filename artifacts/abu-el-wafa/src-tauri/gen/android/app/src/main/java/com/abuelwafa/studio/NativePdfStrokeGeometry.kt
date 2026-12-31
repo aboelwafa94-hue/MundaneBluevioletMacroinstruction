@@ -40,10 +40,11 @@ internal fun nativePdfWidthFactors(
   breaks: Set<Int>,
   nibRotations: List<Float>?,
   tilts: List<Float>?,
+  baseAngleOverride: Float? = null,
 ): List<Float> {
   val count = points.size / 2
   if (count == 0) return emptyList()
-  val baseAngle = if (brush == "marker") 20f else 45f
+  val baseAngle = baseAngleOverride ?: if (brush == "marker") 20f else 45f
   return List(count) { index ->
     val start = (0 until index).lastOrNull { it in breaks }?.plus(1) ?: 0
     val end = (index + 1 until count).firstOrNull { it in breaks } ?: count
@@ -96,10 +97,11 @@ internal fun nativePdfNibContours(
   tilts: List<Float>?,
   brush: String,
   baseWidth: Float,
+  baseAngleOverride: Float? = null,
 ): List<NativePdfNibContour> {
   val count = points.size / 2
   if (count < 2) return emptyList()
-  val baseAngle = if (brush == "marker") 20f else 45f
+  val baseAngle = baseAngleOverride ?: if (brush == "marker") 20f else 45f
   val flat = brush == "marker"
   val ranges = mutableListOf<IntRange>()
   var start = 0

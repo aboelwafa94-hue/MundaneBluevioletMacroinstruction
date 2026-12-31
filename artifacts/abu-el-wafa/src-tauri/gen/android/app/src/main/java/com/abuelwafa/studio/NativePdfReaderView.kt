@@ -192,8 +192,21 @@ internal class NativePdfReaderView(
   private var activeOpacity = penStyle.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
   private var pressureModeEnabled = penStyle.optBoolean("pressureModeEnabled", false)
   private var pressureSensitivity = penStyle.optInt("pressureSensitivity", 100).coerceIn(0, 200)
+  private var activeBrushPresetId = penStyle.optString("brushPresetId").take(100)
+  private var activeSmoothing = penStyle.optInt("smoothing", 0).coerceIn(0, 100)
+  private var activeStabilizer = penStyle.optString("stabilizer", "low")
+    .takeIf { it in setOf("low", "medium", "high") } ?: "low"
+  private var activeSpeedPreset = penStyle.optString("speedPreset", "fast")
+    .takeIf { it in setOf("fast", "balanced", "precise") } ?: "fast"
+  private var activeLowLatency = penStyle.optBoolean("lowLatency", true)
+  private var activeHandwritingEnhancement = penStyle.optBoolean("handwritingEnhancement", false)
   private var activeStrokePressureEnabled = false
   private var activeStrokePressureSensitivity = 100
+  private var activeStrokeSmoothing = 0
+  private var activeStrokeStabilizer = "low"
+  private var activeStrokeSpeedPreset = "fast"
+  private var activeStrokeLowLatency = true
+  private var activeStrokeHandwritingEnhancement = false
   private var activeStrokeWidths: JSONArray? = null
   private var activeStrokeNibRotations: JSONArray? = null
   private var activeStrokeTilts: JSONArray? = null
@@ -680,6 +693,26 @@ internal class NativePdfReaderView(
     if (sensitivity !in 0..200) return
     pressureModeEnabled = enabled
     pressureSensitivity = sensitivity
+  }
+
+  fun setBrushStudioProfile(
+    presetId: String,
+    smoothing: Int,
+    stabilizer: String,
+    speedPreset: String,
+    lowLatency: Boolean,
+    handwritingEnhancement: Boolean,
+  ) {
+    if (presetId.length > 100 || smoothing !in 0..100
+      || stabilizer !in setOf("low", "medium", "high")
+      || speedPreset !in setOf("fast", "balanced", "precise")
+    ) return
+    activeBrushPresetId = presetId
+    activeSmoothing = smoothing
+    activeStabilizer = stabilizer
+    activeSpeedPreset = speedPreset
+    activeLowLatency = lowLatency
+    activeHandwritingEnhancement = handwritingEnhancement
   }
 
   fun setActiveShapeStyle(styleJson: String) {
@@ -3554,6 +3587,7 @@ internal class NativePdfReaderView(
     val width = activeWidth.coerceIn(0.1f, 64f)
     val opacity = activeOpacity
     val requestedBrush = activeBrush
+    val brushPresetId = activeBrushPresetId
     val brush = (if (activeGestureTool == "pencil" && requestedBrush !in setOf("pencil", "pencil-2b")) "pencil" else requestedBrush)
       .takeIf { it in setOf("pen", "pencil", "pencil-2b", "marker", "fountain", "felt-tip", "brush") }
       ?: "pen"
@@ -3564,12 +3598,17 @@ internal class NativePdfReaderView(
       .put("width", width)
       .put("opacity", opacity)
       .put("brush", brush)
-    penStyle.optString("brushPresetId").takeIf { it.isNotBlank() }?.let { stroke.put("brushPresetId", it) }
+    brushPresetId.takeIf { it.isNotBlank() }?.let { stroke.put("brushPresetId", it) }
     stroke.put("points", points)
     activeStroke = stroke
     activeStrokePoints = points
     activeStrokePressureEnabled = pressureModeEnabled && isStylusPointer(event, pointerIndex)
     activeStrokePressureSensitivity = pressureSensitivity
+    activeStrokeSmoothing = activeSmoothing
+    activeStrokeStabilizer = activeStabilizer
+    activeStrokeSpeedPreset = activeSpeedPreset
+    activeStrokeLowLatency = activeLowLatency
+    activeStrokeHandwritingEnhancement = activeHandwritingEnhancement
     activeStrokeWidths = if (activeStrokePressureEnabled) JSONArray() else null
     activeStrokeNibRotations = null
     activeStrokeTilts = null
@@ -3622,6 +3661,19 @@ internal class NativePdfReaderView(
     if (points.length() >= 2) {
       val lastX = points.optDouble(points.length() - 2, 0.0).toFloat()
       val lastY = points.optDouble(points.length() - 1, 0.0).toFloat()
+      val filtered = nativePdfFilterStrokePoint(
+        lastX,
+        lastY,
+        pdfX,
+        pdfY,
+        activeStrokeSmoothing,
+        activeStrokeStabilizer,
+        activeStrokeSpeedPreset,
+        activeStrokeLowLatency,
+        activeStrokeHandwritingEnhancement,
+      )
+      pdfX = filtered.first
+      pdfY = filtered.second
       if (abs(pdfX - lastX) + abs(pdfY - lastY) < MIN_STROKE_POINT_DISTANCE) return
     }
     points.put(pdfX.toDouble()).put(pdfY.toDouble())

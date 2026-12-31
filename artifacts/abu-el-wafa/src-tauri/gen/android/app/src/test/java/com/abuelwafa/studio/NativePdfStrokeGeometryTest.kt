@@ -49,6 +49,19 @@ class NativePdfStrokeGeometryTest {
   }
 
   @Test
+  fun configuredPresetNibAngleChangesTheNativeOutlineWithoutTouchCoordinates() {
+    val points = listOf(0f, 0f, 40f, 0f, 80f, 20f)
+    val ruqahAngle = nativePdfBrushRenderProfile("arabic-ruqah", "fountain").nibAngleDegrees
+    val thuluthAngle = nativePdfBrushRenderProfile("arabic-thuluth", "fountain").nibAngleDegrees
+    val ruqah = nativePdfNibContours(points, null, emptySet(), null, null, "fountain", 6f, ruqahAngle)
+    val thuluth = nativePdfNibContours(points, null, emptySet(), null, null, "fountain", 6f, thuluthAngle)
+
+    assertEquals(1, ruqah.size)
+    assertEquals(1, thuluth.size)
+    assertTrue(ruqah.first().points != thuluth.first().points)
+  }
+
+  @Test
   fun brushWidthFactorsUseOnlyReportedGeometryAndPressure() {
     val points = listOf(0f, 0f, 20f, 0f, 40f, 20f)
     val noTilt = nativePdfWidthFactors(points, null, "brush", emptySet(), null, null)

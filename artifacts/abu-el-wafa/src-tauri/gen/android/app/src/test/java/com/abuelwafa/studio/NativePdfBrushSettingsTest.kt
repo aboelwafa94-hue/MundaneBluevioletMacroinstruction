@@ -48,11 +48,26 @@ class NativePdfBrushSettingsTest {
     val soft = nativePdfBrushRenderProfile("pressure-soft-edge", "brush")
     val hb = nativePdfBrushRenderProfile("hb-pencil", "pencil")
     val hair = nativePdfBrushRenderProfile("hair-strands", "brush")
+    val ruqah = nativePdfBrushRenderProfile("arabic-ruqah", "fountain")
 
     assertNotEquals(solid, ballpoint)
     assertNotEquals(ballpoint, soft)
     assertNotEquals(hb, hair)
     assertTrue(soft.outerWidthScale > 1f)
     assertEquals(5, hair.trackCount)
+    assertEquals(32f, ruqah.nibAngleDegrees!!, 0.001f)
+  }
+
+  @Test
+  fun handwritingEnhancementAddsTheSameExtraFilteringAsTheWebSetting() {
+    val withoutEnhancement = nativePdfFilterStrokePoint(
+      0f, 0f, 100f, 0f, 0, "low", "fast", true, false,
+    )
+    val withEnhancement = nativePdfFilterStrokePoint(
+      0f, 0f, 100f, 0f, 0, "low", "fast", true, true,
+    )
+
+    assertTrue(withEnhancement.first < withoutEnhancement.first)
+    assertNotEquals(withoutEnhancement, withEnhancement)
   }
 }

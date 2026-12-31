@@ -78,6 +78,10 @@ internal class NativePdfAnnotationRenderer(
     val breaks = intSet(annotation.optJSONArray("breaks"))
     val widths = annotation.optJSONArray("widths")
     val brush = annotation.optString("brush", "pen")
+    val presetId = annotation.optString("brushPresetId").takeIf { it.isNotBlank() }
+    val profile = nativePdfBrushRenderProfile(presetId, brush)
+    val renderWidth = width * profile.widthScale
+    val renderAlpha = (alpha * profile.opacityScale).roundToInt().coerceIn(0, 255)
     val usesDirectionalGeometry = brush == "fountain" || brush == "marker" || brush == "brush"
     val pointValues = if (usesDirectionalGeometry) {
       (0 until points.length()).map { points.optDouble(it, Double.NaN).toFloat() }
@@ -92,9 +96,9 @@ internal class NativePdfAnnotationRenderer(
       (0 until array.length()).map { array.optDouble(it, 0.0).toFloat() }
     } else null
     strokePaint.color = color
-    strokePaint.alpha = alpha
-    strokePaint.strokeWidth = width
-    strokePaint.pathEffect = null
+    strokePaint.alpha = renderAlpha
+    strokePaint.strokeWidth = renderWidth
+    strokePaint.pathEffect = brushDashEffect(profile, renderWidth)
     val path = Path()
     var lastX = Float.NaN
     var lastY = Float.NaN
@@ -109,15 +113,23 @@ internal class NativePdfAnnotationRenderer(
     if (lastX.isNaN() || lastY.isNaN()) return
     if (points.length() == 2) {
       fillPaint.color = color
-      fillPaint.alpha = alpha
+      fillPaint.alpha = renderAlpha
       val factor = widths?.optDouble(0, 1.0)?.toFloat()?.coerceIn(0.1f, 4f) ?: 1f
-      canvas.drawCircle(lastX, lastY, width * factor / 2f, fillPaint)
+      val dotWidth = renderWidth * factor
+      if (profile.outerWidthScale > 0f && profile.outerOpacity > 0f) {
+        fillPaint.alpha = (renderAlpha * profile.outerOpacity).roundToInt().coerceIn(0, 255)
+        canvas.drawCircle(lastX, lastY, dotWidth * profile.outerWidthScale / 2f, fillPaint)
+      }
+      fillPaint.alpha = renderAlpha
+      canvas.drawCircle(lastX, lastY, dotWidth / 2f, fillPaint)
       return
     }
     if (brush == "fountain" || brush == "marker") {
       fillPaint.color = color
-      fillPaint.alpha = alpha
-      nativePdfNibContours(pointValues, pressureValues, breaks, rotations, tilts, brush, width).forEach { contour ->
+      fillPaint.alpha = renderAlpha
+      nativePdfNibContours(
+        pointValues, pressureValues, breaks, rotations, tilts, brush, renderWidth, profile.nibAngleDegrees,
+      ).forEach { contour ->
         val nibPath = Path()
         contour.points.forEachIndexed { index, point ->
           if (index == 0) nibPath.moveTo(point.first, point.second) else nibPath.lineTo(point.first, point.second)
@@ -125,12 +137,15 @@ internal class NativePdfAnnotationRenderer(
         nibPath.close()
         canvas.drawPath(nibPath, fillPaint)
       }
+      drawProfileOverlays(canvas, points, breaks, color, renderAlpha, renderWidth, profile)
       return
     }
     if (brush == "brush") {
-      val factors = nativePdfWidthFactors(pointValues, pressureValues, brush, breaks, rotations, tilts)
+      val factors = nativePdfWidthFactors(
+        pointValues, pressureValues, brush, breaks, rotations, tilts, profile.nibAngleDegrees,
+      )
       fillPaint.color = color
-      fillPaint.alpha = alpha
+      fillPaint.alpha = renderAlpha
       for (index in 0 until points.length() / 2 - 1) {
         if (index + 1 in breaks) continue
         val x1 = points.optDouble(index * 2, Double.NaN).toFloat()
@@ -138,13 +153,15 @@ internal class NativePdfAnnotationRenderer(
         val x2 = points.optDouble((index + 1) * 2, Double.NaN).toFloat()
         val y2 = points.optDouble((index + 1) * 2 + 1, Double.NaN).toFloat()
         if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) continue
-        strokePaint.strokeWidth = width * ((factors.getOrNull(index) ?: 1f) + (factors.getOrNull(index + 1) ?: 1f)) / 2f
+        strokePaint.strokeWidth = renderWidth * ((factors.getOrNull(index) ?: 1f) + (factors.getOrNull(index + 1) ?: 1f)) / 2f
         canvas.drawLine(x1, y1, x2, y2, strokePaint)
       }
+      drawProfileOverlays(canvas, points, breaks, color, renderAlpha, renderWidth, profile)
       return
     }
     if (widths == null) {
       canvas.drawPath(path, strokePaint)
+      drawProfileOverlays(canvas, points, breaks, color, renderAlpha, renderWidth, profile)
       return
     }
     for (index in 0 until points.length() / 2 - 1) {
@@ -154,9 +171,86 @@ internal class NativePdfAnnotationRenderer(
       val x2 = points.optDouble((index + 1) * 2, Double.NaN).toFloat()
       val y2 = points.optDouble((index + 1) * 2 + 1, Double.NaN).toFloat()
       if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) continue
-      strokePaint.strokeWidth = width * widths.optDouble(index, 1.0).toFloat().coerceIn(0.1f, 4f)
+      strokePaint.strokeWidth = renderWidth * widths.optDouble(index, 1.0).toFloat().coerceIn(0.1f, 4f)
       canvas.drawLine(x1, y1, x2, y2, strokePaint)
     }
+    drawProfileOverlays(canvas, points, breaks, color, renderAlpha, renderWidth, profile)
+  }
+
+  private fun brushDashEffect(profile: NativePdfBrushRenderProfile, width: Float): DashPathEffect? {
+    if (profile.dashOnScale <= 0f || profile.dashOffScale <= 0f) return null
+    return DashPathEffect(
+      floatArrayOf((width * profile.dashOnScale).coerceAtLeast(0.1f), (width * profile.dashOffScale).coerceAtLeast(0.1f)),
+      0f,
+    )
+  }
+
+  private fun drawProfileOverlays(
+    canvas: Canvas,
+    points: JSONArray,
+    breaks: Set<Int>,
+    color: Int,
+    alpha: Int,
+    width: Float,
+    profile: NativePdfBrushRenderProfile,
+  ) {
+    if (profile.outerWidthScale > 0f && profile.outerOpacity > 0f) {
+      strokePaint.color = color
+      strokePaint.alpha = (alpha * profile.outerOpacity).roundToInt().coerceIn(0, 255)
+      strokePaint.strokeWidth = width * profile.outerWidthScale
+      strokePaint.pathEffect = null
+      canvas.drawPath(strokePath(points, breaks), strokePaint)
+    }
+    if (profile.centerWidthScale > 0f && profile.centerOpacity > 0f) {
+      strokePaint.color = color
+      strokePaint.alpha = (alpha * profile.centerOpacity).roundToInt().coerceIn(0, 255)
+      strokePaint.strokeWidth = width * profile.centerWidthScale
+      strokePaint.pathEffect = null
+      canvas.drawPath(strokePath(points, breaks), strokePaint)
+    }
+    if (profile.trackCount > 0 && profile.trackWidthScale > 0f && profile.trackOpacity > 0f) {
+      strokePaint.color = color
+      strokePaint.alpha = (alpha * profile.trackOpacity).roundToInt().coerceIn(0, 255)
+      strokePaint.strokeWidth = (width * profile.trackWidthScale).coerceAtLeast(0.1f)
+      strokePaint.pathEffect = null
+      val center = (profile.trackCount - 1) / 2f
+      for (index in 0 until points.length() / 2 - 1) {
+        if (index + 1 in breaks) continue
+        val x1 = points.optDouble(index * 2, Double.NaN).toFloat()
+        val y1 = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+        val x2 = points.optDouble((index + 1) * 2, Double.NaN).toFloat()
+        val y2 = points.optDouble((index + 1) * 2 + 1, Double.NaN).toFloat()
+        if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) continue
+        val length = hypot(x2 - x1, y2 - y1)
+        if (length <= 0.001f) continue
+        val normalX = -(y2 - y1) / length
+        val normalY = (x2 - x1) / length
+        for (track in 0 until profile.trackCount) {
+          val offset = (track - center) * width * profile.trackOffsetScale
+          canvas.drawLine(
+            x1 + normalX * offset,
+            y1 + normalY * offset,
+            x2 + normalX * offset,
+            y2 + normalY * offset,
+            strokePaint,
+          )
+        }
+      }
+    }
+    strokePaint.alpha = alpha
+    strokePaint.strokeWidth = width
+    strokePaint.pathEffect = null
+  }
+
+  private fun strokePath(points: JSONArray, breaks: Set<Int>): Path {
+    val path = Path()
+    for (index in 0 until points.length() / 2) {
+      val x = points.optDouble(index * 2, Double.NaN).toFloat()
+      val y = points.optDouble(index * 2 + 1, Double.NaN).toFloat()
+      if (!x.isFinite() || !y.isFinite()) continue
+      if (index == 0 || index in breaks) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    return path
   }
 
   private fun drawShape(canvas: Canvas, annotation: JSONObject) {
