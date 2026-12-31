@@ -168,6 +168,68 @@ class NativePdfSmartShapeRecognitionTest {
   }
 
   @Test
+  fun recognizesAnOpenCircleArcAsCanonicalSampledPath() {
+    val points = (0..80).flatMap { index ->
+      val angle = -PI / 2.0 + PI * index / 80.0
+      listOf(
+        300f + (70.0 * cos(angle)).toFloat(),
+        400f + (70.0 * sin(angle)).toFloat(),
+      )
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertEquals("arc", shape?.shapeKind)
+    assertTrue(shape?.smooth == true)
+    assertTrue((shape?.points?.size ?: 0) > 30)
+  }
+
+  @Test
+  fun recognizesHeartAndPersistsItsShapeFlags() {
+    val points = (0..64).flatMap { index ->
+      val angle = 2.0 * PI * index / 64.0
+      val hx = 16.0 * sin(angle) * sin(angle) * sin(angle)
+      val hy = 13.0 * cos(angle) - 5.0 * cos(2.0 * angle) -
+        2.0 * cos(3.0 * angle) - cos(4.0 * angle)
+      listOf(
+        (200.0 + 4.0 * hx).toFloat(),
+        (200.0 + 4.0 * (12.0 - hy)).toFloat(),
+      )
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertEquals("heart", shape?.shapeKind)
+    assertTrue(shape?.closed == true)
+    assertTrue(shape?.heart == true)
+    assertTrue(shape?.cloud == true)
+    assertEquals(128, shape?.points?.size)
+  }
+
+  @Test
+  fun recognizesScallopedCloudWithoutFallingBackToAnEllipse() {
+    val points = (0..240).flatMap { index ->
+      val angle = 2.0 * PI * index / 240.0
+      val radius = 60.0 + 12.0 * cos(6.0 * angle)
+      listOf(
+        (200.0 + radius * cos(angle)).toFloat(),
+        (300.0 + radius * sin(angle)).toFloat(),
+      )
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertEquals("cloud", shape?.shapeKind)
+    assertTrue(shape?.closed == true)
+    assertTrue(shape?.smooth == true)
+    assertTrue(shape?.cloud == true)
+    assertTrue((shape?.points?.size ?: 0) >= 70)
+  }
+
+  @Test
   fun correctsRoundedRightAngleWithoutMovingTheCornerOrChangingArmLengths() {
     val points = buildList {
       repeat(15) { step ->

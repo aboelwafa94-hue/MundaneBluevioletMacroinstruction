@@ -4130,6 +4130,9 @@ internal class NativePdfReaderView(
     }
     recognized.shapeKind?.let { shape.put("shapeKind", it) }
     if (recognized.chevronHead) shape.put("chevronHead", true)
+    if (recognized.smooth) shape.put("smooth", true)
+    if (recognized.cloud) shape.put("cloud", true)
+    if (recognized.heart) shape.put("heart", true)
     return shape
   }
 

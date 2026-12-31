@@ -37,4 +37,7 @@ test('recognized arrows and shape kinds keep their native geometry fields', () =
   assert.match(conversion, /"line", "arrow", "rect", "ellipse", "circle"/);
   assert.match(conversion, /recognized\.shapeKind\?\.let \{ shape\.put\("shapeKind", it\) \}/);
   assert.match(conversion, /if \(recognized\.chevronHead\) shape\.put\("chevronHead", true\)/);
+  assert.match(conversion, /if \(recognized\.smooth\) shape\.put\("smooth", true\)/);
+  assert.match(conversion, /if \(recognized\.cloud\) shape\.put\("cloud", true\)/);
+  assert.match(conversion, /if \(recognized\.heart\) shape\.put\("heart", true\)/);
 });

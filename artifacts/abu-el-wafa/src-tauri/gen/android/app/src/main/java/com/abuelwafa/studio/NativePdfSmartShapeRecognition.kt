@@ -3,11 +3,13 @@ package com.abuelwafa.studio
 import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal data class NativePdfRecognizedShape(
   val type: String,
@@ -21,9 +23,14 @@ internal data class NativePdfRecognizedShape(
   val straightSegments: Boolean = false,
   val shapeKind: String? = null,
   val chevronHead: Boolean = false,
+  val smooth: Boolean = false,
+  val cloud: Boolean = false,
+  val heart: Boolean = false,
 )
 
 private data class SmartPoint(val x: Float, val y: Float)
+private data class SmartCircle(val centerX: Float, val centerY: Float, val radius: Float, val rms: Float)
+private data class SmartPeak(val index: Int)
 private data class SmartBounds(val minX: Float, val minY: Float, val maxX: Float, val maxY: Float) {
   val width: Float get() = maxX - minX
   val height: Float get() = maxY - minY
@@ -83,6 +90,8 @@ internal fun recognizeNativePdfSmartShape(
     if (ellipse != null && ellipse.confidence >= profile.minConfidence) return ellipse
   }
   if (!isClosed) {
+    val arc = arcCandidate(points, diagonal)
+    if (arc != null && arc.confidence >= profile.minConfidence) return arc
     val axes = axesCandidate(points, diagonal)
     if (axes != null && axes.confidence >= profile.minConfidence) return axes
     val rightAngle = rightAngleCandidate(points, diagonal)
@@ -94,6 +103,10 @@ internal fun recognizeNativePdfSmartShape(
   val vertices = simplifyClosed(closed, max(1.6f, diagonal * 0.045f))
   val star = starCandidate(vertices, diagonal)
   if (star != null && star.confidence >= profile.minConfidence) return star
+  val heart = heartCandidate(points, bounds)
+  if (heart != null && heart.confidence >= profile.minConfidence) return heart
+  val cloud = cloudCandidate(closed, bounds, diagonal)
+  if (cloud != null && cloud.confidence >= profile.minConfidence) return cloud
   if (vertices.size == 3) {
     val triangle = triangleCandidate(points, vertices, diagonal)
     if (triangle != null && triangle.confidence >= profile.minConfidence) return triangle
@@ -147,6 +160,80 @@ private fun lineCandidate(points: List<SmartPoint>): NativePdfRecognizedShape? {
     y1 = start.y,
     x2 = end.x,
     y2 = end.y,
+  )
+}
+
+private fun fitCircle(points: List<SmartPoint>): SmartCircle? {
+  val count = points.size
+  if (count < 3) return null
+  val meanX = points.sumOf { it.x.toDouble() } / count
+  val meanY = points.sumOf { it.y.toDouble() } / count
+  var suu = 0.0
+  var suv = 0.0
+  var svv = 0.0
+  var suuu = 0.0
+  var svvv = 0.0
+  var suvv = 0.0
+  var svuu = 0.0
+  for (point in points) {
+    val u = point.x - meanX
+    val v = point.y - meanY
+    suu += u * u
+    suv += u * v
+    svv += v * v
+    suuu += u * u * u
+    svvv += v * v * v
+    suvv += u * v * v
+    svuu += v * u * u
+  }
+  val determinant = suu * svv - suv * suv
+  if (abs(determinant) < 1e-9) return null
+  val rhsU = (suuu + suvv) / 2.0
+  val rhsV = (svvv + svuu) / 2.0
+  val centerU = (rhsU * svv - rhsV * suv) / determinant
+  val centerV = (suu * rhsV - suv * rhsU) / determinant
+  val centerX = meanX + centerU
+  val centerY = meanY + centerV
+  val radius = sqrt(centerU * centerU + centerV * centerV + (suu + svv) / count)
+  if (!radius.isFinite() || radius <= 0.0) return null
+  val rms = sqrt(points.sumOf { point ->
+    val dx = point.x - centerX
+    val dy = point.y - centerY
+    val error = hypot(dx, dy) - radius
+    error * error
+  } / count)
+  return SmartCircle(centerX.toFloat(), centerY.toFloat(), radius.toFloat(), rms.toFloat())
+}
+
+private fun arcCandidate(points: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? {
+  if (pathLength(points) < 40f) return null
+  val circle = fitCircle(points) ?: return null
+  if (circle.rms / circle.radius > 0.035f || circle.radius > diagonal * 3f) return null
+  val angles = points.map { atan2(it.y - circle.centerY, it.x - circle.centerX) }
+  var sweep = 0f
+  for (index in 1 until angles.size) {
+    var delta = angles[index] - angles[index - 1]
+    while (delta > Math.PI.toFloat()) delta -= (Math.PI * 2).toFloat()
+    while (delta < -Math.PI.toFloat()) delta += (Math.PI * 2).toFloat()
+    sweep += delta
+  }
+  val degrees = abs(sweep) * 180f / Math.PI.toFloat()
+  if (degrees < 45f || degrees > 270f) return null
+  val start = angles.first()
+  val steps = max(8, ceil(abs(sweep) / 0.1f).toInt())
+  val fittedPoints = (0..steps).flatMap { index ->
+    val angle = start + sweep * index / steps
+    listOf(
+      circle.centerX + circle.radius * cos(angle),
+      circle.centerY + circle.radius * sin(angle),
+    )
+  }
+  return NativePdfRecognizedShape(
+    type = "polyline",
+    confidence = min(0.97f, 0.99f - circle.rms / circle.radius),
+    points = fittedPoints,
+    shapeKind = "arc",
+    smooth = true,
   )
 }
 
@@ -445,6 +532,171 @@ private fun regularStar(
   )
 }
 
+private fun heartCandidate(points: List<SmartPoint>, box: SmartBounds): NativePdfRecognizedShape? {
+  val width = box.width
+  val height = box.height
+  val aspect = width / max(1f, height)
+  if (aspect < 0.65f || aspect > 1.5f) return null
+  val normalized = points.map { point ->
+    SmartPoint(
+      (point.x - box.minX) / max(1f, width),
+      (point.y - box.minY) / max(1f, height),
+    )
+  }
+  fun topAt(left: Float, right: Float): Float? = normalized
+    .filter { it.x in left..right }
+    .minOfOrNull { it.y }
+  val centerTop = topAt(0.45f, 0.55f) ?: return null
+  val leftTop = topAt(0.12f, 0.36f) ?: return null
+  val rightTop = topAt(0.64f, 0.88f) ?: return null
+  val dip = centerTop - min(leftTop, rightTop)
+  if (dip < 0.07f || abs(leftTop - rightTop) > 0.16f || leftTop > 0.22f || rightTop > 0.22f) {
+    return null
+  }
+  val bottom = normalized.filter { it.y > 0.9f }
+  if (bottom.isEmpty()) return null
+  val bottomWidth = (bottom.maxOf { it.x } - bottom.minOf { it.x })
+  if (bottomWidth > 0.32f) return null
+  val tip = normalized.maxByOrNull { it.y } ?: return null
+  if (tip.x < 0.34f || tip.x > 0.66f) return null
+  val middle = normalized.filter { it.y in 0.2f..0.5f }
+  val widthAtMiddle = if (middle.isEmpty()) 0f else middle.maxOf { it.x } - middle.minOf { it.x }
+  if (widthAtMiddle < 0.82f) return null
+  val heartPoints = mutableListOf<Float>()
+  for (index in 0 until HEART_SAMPLES) {
+    val angle = Math.PI * 2.0 * index / HEART_SAMPLES
+    val hx = 16.0 * sin(angle).let { it * it * it }
+    val hy = 13.0 * cos(angle) - 5.0 * cos(2.0 * angle) -
+      2.0 * cos(3.0 * angle) - cos(4.0 * angle)
+    heartPoints.add(box.minX + (((hx + 16.0) / 32.0) * width).toFloat())
+    heartPoints.add(box.minY + (((12.0 - hy) / 29.0) * height).toFloat())
+  }
+  return NativePdfRecognizedShape(
+    type = "polyline",
+    confidence = 0.96f,
+    points = heartPoints,
+    closed = true,
+    shapeKind = "heart",
+    smooth = true,
+    cloud = true,
+    heart = true,
+  )
+}
+
+private fun cloudCandidate(
+  points: List<SmartPoint>,
+  box: SmartBounds,
+  diagonal: Float,
+): NativePdfRecognizedShape? {
+  val aspect = box.width / max(1f, box.height)
+  if (aspect < 0.22f || aspect > 4.6f) return null
+  val centerX = (box.minX + box.maxX) / 2f
+  val centerY = (box.minY + box.maxY) / 2f
+  val radiusX = box.width / 2f
+  val radiusY = box.height / 2f
+  val radial = MutableList<Float?>(CLOUD_RADIAL_BINS) { null }
+  for (point in points) {
+    val normalizedX = (point.x - centerX) / max(1f, radiusX)
+    val normalizedY = (point.y - centerY) / max(1f, radiusY)
+    val angle = (atan2(normalizedY, normalizedX) + (Math.PI * 2).toFloat()) %
+      (Math.PI * 2).toFloat()
+    val bin = (angle / (Math.PI * 2).toFloat() * CLOUD_RADIAL_BINS)
+      .toInt().coerceIn(0, CLOUD_RADIAL_BINS - 1)
+    val radius = hypot(normalizedX, normalizedY)
+    radial[bin] = max(radial[bin] ?: 0f, radius)
+  }
+  val occupied = radial.indices.filter { radial[it] != null }
+  if (occupied.size < 44) return null
+  for (index in radial.indices) {
+    if (radial[index] != null) continue
+    val nearest = occupied.minByOrNull { candidate ->
+      min(
+        (candidate - index + CLOUD_RADIAL_BINS) % CLOUD_RADIAL_BINS,
+        (index - candidate + CLOUD_RADIAL_BINS) % CLOUD_RADIAL_BINS,
+      )
+    } ?: return null
+    radial[index] = radial[nearest]
+  }
+  val weights = listOf(1f, 2f, 3f, 2f, 1f)
+  val smoothed = radial.indices.map { index ->
+    weights.indices.sumOf { offset ->
+      val sample = radial[(index + offset - 2 + CLOUD_RADIAL_BINS) % CLOUD_RADIAL_BINS] ?: 0f
+      (sample * weights[offset]).toDouble()
+    }.toFloat() / 9f
+  }
+  val mean = smoothed.average().toFloat()
+  val minimumRadius = smoothed.minOrNull() ?: return null
+  val maximumRadius = smoothed.maxOrNull() ?: return null
+  val ratio = maximumRadius / max(0.01f, minimumRadius)
+  if (ratio < 1.09f || ratio > 2.6f) return null
+  val peaks = mutableListOf<SmartPeak>()
+  for (index in smoothed.indices) {
+    val previous = smoothed[(index + CLOUD_RADIAL_BINS - 1) % CLOUD_RADIAL_BINS]
+    val next = smoothed[(index + 1) % CLOUD_RADIAL_BINS]
+    val value = smoothed[index]
+    if (value <= previous || value < next) continue
+    val nearbyMinimum = (-4..4).minOf { offset ->
+      smoothed[(index + offset + CLOUD_RADIAL_BINS) % CLOUD_RADIAL_BINS]
+    }
+    if (value - nearbyMinimum < mean * 0.04f) continue
+    val tooNear = peaks.any { peak ->
+      min(
+        (peak.index - index + CLOUD_RADIAL_BINS) % CLOUD_RADIAL_BINS,
+        (index - peak.index + CLOUD_RADIAL_BINS) % CLOUD_RADIAL_BINS,
+      ) < 5
+    }
+    if (!tooNear) peaks.add(SmartPeak(index))
+  }
+  if (peaks.size !in 4..14) return null
+  val vertices = simplifyClosed(points, max(1.2f, diagonal * 0.009f))
+  if (vertices.size !in 10..48) return null
+  val bumps = peaks.size.coerceIn(5, 12)
+  val phase = (peaks.first().index + 0.5f) / CLOUD_RADIAL_BINS * (Math.PI * 2).toFloat()
+  return NativePdfRecognizedShape(
+    type = "polyline",
+    confidence = min(0.97f, 0.94f + min(0.03f, peaks.size * 0.002f)),
+    points = scallopedCloudOutline(box, bumps, phase),
+    closed = true,
+    shapeKind = "cloud",
+    smooth = true,
+    cloud = true,
+  )
+}
+
+private fun scallopedCloudOutline(box: SmartBounds, bumps: Int, phase: Float): List<Float> {
+  val centerX = (box.minX + box.maxX) / 2f
+  val centerY = (box.minY + box.maxY) / 2f
+  val radiusX = box.width / 2f
+  val radiusY = box.height / 2f
+  val lift = 0.2f
+  val baseX = radiusX / (1f + lift * 0.9f)
+  val baseY = radiusY / (1f + lift * 0.9f)
+  val points = mutableListOf<Float>()
+  for (bump in 0 until bumps) {
+    val angle0 = phase + (Math.PI * 2).toFloat() * bump / bumps
+    val angle1 = phase + (Math.PI * 2).toFloat() * (bump + 1) / bumps
+    val x0 = centerX + baseX * cos(angle0)
+    val y0 = centerY + baseY * sin(angle0)
+    val x1 = centerX + baseX * cos(angle1)
+    val y1 = centerY + baseY * sin(angle1)
+    val chord = hypot(x1 - x0, y1 - y0)
+    var normalX = ((x0 + x1) / 2f - centerX) / max(1f, baseX)
+    var normalY = ((y0 + y1) / 2f - centerY) / max(1f, baseY)
+    val measuredNormal = hypot(normalX, normalY)
+    val normalLength = if (measuredNormal > 0f) measuredNormal else 1f
+    normalX /= normalLength
+    normalY /= normalLength
+    val height = chord * 0.34f
+    for (sample in 0 until CLOUD_SAMPLES_PER_BUMP) {
+      val t = sample / CLOUD_SAMPLES_PER_BUMP.toFloat()
+      val bulge = height * sqrt(max(0f, 1f - (2f * t - 1f) * (2f * t - 1f)))
+      points.add(x0 + (x1 - x0) * t + normalX * bulge)
+      points.add(y0 + (y1 - y0) * t + normalY * bulge)
+    }
+  }
+  return points
+}
+
 private fun hasSelfIntersection(vertices: List<SmartPoint>): Boolean {
   for (first in vertices.indices) {
     val firstNext = (first + 1) % vertices.size
@@ -685,3 +937,6 @@ private const val MIN_PRESSURE_VARIATION = 0.035f
 private const val MAX_ARROW_SAMPLES = 180
 private const val MAX_ARROW_BRANCH_SAMPLES = 40
 private const val MIN_ARROW_PATH_LENGTH = 38f
+private const val HEART_SAMPLES = 64
+private const val CLOUD_RADIAL_BINS = 72
+private const val CLOUD_SAMPLES_PER_BUMP = 14
