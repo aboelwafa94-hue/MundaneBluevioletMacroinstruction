@@ -4944,7 +4944,7 @@ internal class NativePdfReaderView(
     private const val VIEWPORT_STATE_SETTLE_MS = 140L
     private const val MIN_STROKE_POINT_DISTANCE = 0.15f
     private const val MIN_SMART_SHAPE_POINTS = 8
-    private const val SMART_SHAPE_RESTORE_WINDOW_MS = 5_000L
+    private const val SMART_SHAPE_RESTORE_WINDOW_MS = 8_000L
     private const val MIN_VARIABLE_PRESSURE_DELTA = 0.02f
     private const val MAX_DOCUMENT_PAGES = 100_000
     private val ALLOWED_ANNOTATION_TYPES = setOf(
