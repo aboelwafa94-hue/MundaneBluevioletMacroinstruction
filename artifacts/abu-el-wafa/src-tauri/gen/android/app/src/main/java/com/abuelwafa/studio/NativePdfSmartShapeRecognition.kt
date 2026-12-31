@@ -263,7 +263,7 @@ private fun rightAngleCandidate(points: List<SmartPoint>, diagonal: Float): Nati
   val secondLength = distance(corner, last)
   if (min(firstLength, secondLength) < diagonal * 0.16f) return null
   val residual = (points.sumOf { point ->
-    min(pointSegmentDistance(it, first, corner), pointSegmentDistance(it, corner, last)).toDouble()
+    min(pointSegmentDistance(point, first, corner), pointSegmentDistance(point, corner, last)).toDouble()
   } / points.size / diagonal).toFloat()
   if (residual > 0.018f) return null
 
