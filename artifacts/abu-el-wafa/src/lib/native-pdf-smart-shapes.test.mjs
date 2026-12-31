@@ -28,3 +28,13 @@ test('native annotations and the temporary preview use PDF page points', () => {
   assert.match(nativeReader, /recognizeNativePdfSmartShape\(flatPoints, smartShapeSensitivity\)/);
   assert.match(nativeReader, /visibleObjects\.add\(preview\)/);
 });
+
+test('recognized arrows and shape kinds keep their native geometry fields', () => {
+  const conversion = nativeReader.slice(
+    nativeReader.indexOf('private fun recognizedSmartShapeAnnotation'),
+    nativeReader.indexOf('private fun cancelSmartShapeRecognition'),
+  );
+  assert.match(conversion, /"line", "arrow", "rect", "ellipse", "circle"/);
+  assert.match(conversion, /recognized\.shapeKind\?\.let \{ shape\.put\("shapeKind", it\) \}/);
+  assert.match(conversion, /if \(recognized\.chevronHead\) shape\.put\("chevronHead", true\)/);
+});

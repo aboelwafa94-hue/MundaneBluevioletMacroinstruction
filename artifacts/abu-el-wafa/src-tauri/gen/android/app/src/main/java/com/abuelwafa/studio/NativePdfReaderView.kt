@@ -4116,7 +4116,7 @@ internal class NativePdfReaderView(
       )
       .put("opacity", stroke.optDouble("opacity", 1.0))
     if (stroke.optString("type") == "highlight") shape.put("highlightInk", true)
-    if (recognized.type in setOf("line", "rect", "ellipse", "circle")) {
+    if (recognized.type in setOf("line", "arrow", "rect", "ellipse", "circle")) {
       shape.put("x1", recognized.x1.toDouble())
         .put("y1", recognized.y1.toDouble())
         .put("x2", recognized.x2.toDouble())
@@ -4128,6 +4128,8 @@ internal class NativePdfReaderView(
       if (recognized.closed) shape.put("closed", true)
       if (recognized.straightSegments) shape.put("straightSegments", true)
     }
+    recognized.shapeKind?.let { shape.put("shapeKind", it) }
+    if (recognized.chevronHead) shape.put("chevronHead", true)
     return shape
   }
 

@@ -1,6 +1,7 @@
 package com.abuelwafa.studio
 
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -18,6 +19,8 @@ internal data class NativePdfRecognizedShape(
   val points: List<Float> = emptyList(),
   val closed: Boolean = false,
   val straightSegments: Boolean = false,
+  val shapeKind: String? = null,
+  val chevronHead: Boolean = false,
 )
 
 private data class SmartPoint(val x: Float, val y: Float)
@@ -64,6 +67,9 @@ internal fun recognizeNativePdfSmartShape(
   val diagonal = hypot(bounds.width, bounds.height)
   if (!diagonal.isFinite() || diagonal < MIN_SHAPE_DIAGONAL) return null
 
+  val arrow = arrowCandidate(points, diagonal)
+  if (arrow != null && arrow.confidence >= profile.minConfidence) return arrow
+
   val line = lineCandidate(points)
   if (line != null && line.confidence >= profile.minConfidence) return line
 
@@ -84,6 +90,8 @@ internal fun recognizeNativePdfSmartShape(
   val closed = points.toMutableList()
   if (distance(closed.first(), closed.last()) > 0.01f) closed.add(closed.first())
   val vertices = simplifyClosed(closed, max(1.6f, diagonal * 0.045f))
+  val star = starCandidate(vertices, diagonal)
+  if (star != null && star.confidence >= profile.minConfidence) return star
   if (vertices.size == 3) {
     val triangle = triangleCandidate(points, vertices, diagonal)
     if (triangle != null && triangle.confidence >= profile.minConfidence) return triangle
@@ -138,6 +146,97 @@ private fun lineCandidate(points: List<SmartPoint>): NativePdfRecognizedShape? {
     x2 = end.x,
     y2 = end.y,
   )
+}
+
+private fun arrowCandidate(points: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? =
+  arrowCandidateForward(points, diagonal) ?: arrowCandidateForward(points.asReversed(), diagonal)
+
+private fun arrowCandidateForward(points: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? {
+  if (points.size < MIN_RECOGNITION_POINTS ||
+    distance(points.first(), points.last()) <= max(5f, diagonal * 0.16f)
+  ) return null
+  val samples = if (points.size > MAX_ARROW_SAMPLES) {
+    List(MAX_ARROW_SAMPLES) { index ->
+      points[(index * points.lastIndex / (MAX_ARROW_SAMPLES - 1)).coerceIn(0, points.lastIndex)]
+    }
+  } else {
+    points
+  }
+  val start = samples.first()
+  val total = pathLength(samples)
+  if (total < MIN_ARROW_PATH_LENGTH) return null
+  val tolerance = max(5f, diagonal * 0.09f)
+
+  for (tipIndex in 3 until samples.size - 3) {
+    val tip = samples[tipIndex]
+    val shaftLength = distance(start, tip)
+    if (shaftLength < total * 0.4f) continue
+    for (returnIndex in tipIndex + 2 until samples.lastIndex) {
+      if (distance(tip, samples[returnIndex]) > tolerance) continue
+      val branchA = farthestFrom(tip, samples, tipIndex + 1, returnIndex) ?: continue
+      val branchB = farthestFrom(
+        tip,
+        samples,
+        returnIndex + 1,
+        min(samples.size, returnIndex + MAX_ARROW_BRANCH_SAMPLES),
+      ) ?: continue
+      val branchALength = distance(tip, branchA)
+      val branchBLength = distance(tip, branchB)
+      if (branchALength < diagonal * 0.07f || branchBLength < diagonal * 0.07f ||
+        branchALength > diagonal * 0.32f || branchBLength > diagonal * 0.32f
+      ) continue
+
+      val shaftX = tip.x - start.x
+      val shaftY = tip.y - start.y
+      val branchAX = branchA.x - tip.x
+      val branchAY = branchA.y - tip.y
+      val branchBX = branchB.x - tip.x
+      val branchBY = branchB.y - tip.y
+      val crossA = shaftX * branchAY - shaftY * branchAX
+      val crossB = shaftX * branchBY - shaftY * branchBX
+      if (crossA * crossB >= 0f) continue
+      fun branchAngle(branchX: Float, branchY: Float): Float = acos(
+        ((-shaftX * branchX - shaftY * branchY) /
+          (shaftLength * hypot(branchX, branchY))).coerceIn(-1f, 1f),
+      )
+      val angleA = branchAngle(branchAX, branchAY)
+      val angleB = branchAngle(branchBX, branchBY)
+      if (angleA < 0.25f || angleA > 1.45f || angleB < 0.25f || angleB > 1.45f) continue
+      val shaftErrors = samples.subList(0, tipIndex + 1)
+        .map { pointSegmentDistance(it, start, tip) }
+      if (percentile(shaftErrors, 0.9f) / shaftLength > 0.045f) continue
+      return NativePdfRecognizedShape(
+        type = "arrow",
+        confidence = min(0.99f, 0.965f - max(angleA, angleB) * 0.01f),
+        x1 = start.x,
+        y1 = start.y,
+        x2 = tip.x,
+        y2 = tip.y,
+        chevronHead = true,
+      )
+    }
+  }
+  return null
+}
+
+private fun farthestFrom(
+  origin: SmartPoint,
+  points: List<SmartPoint>,
+  startIndex: Int,
+  endIndex: Int,
+): SmartPoint? {
+  if (startIndex !in points.indices || endIndex <= startIndex) return null
+  val stop = endIndex.coerceAtMost(points.size)
+  var farthest = points[startIndex]
+  var farthestDistance = distance(origin, farthest)
+  for (index in startIndex + 1 until stop) {
+    val candidateDistance = distance(origin, points[index])
+    if (candidateDistance > farthestDistance) {
+      farthest = points[index]
+      farthestDistance = candidateDistance
+    }
+  }
+  return farthest
 }
 
 private fun ellipseCandidate(points: List<SmartPoint>, box: SmartBounds): NativePdfRecognizedShape? {
@@ -238,6 +337,105 @@ private fun polygonCandidate(
     points = vertices.flatMap { listOf(it.x, it.y) },
     closed = true,
     straightSegments = true,
+  )
+}
+
+private fun starCandidate(vertices: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? {
+  if (vertices.size != 5 && vertices.size != 10) return null
+  val center = SmartPoint(
+    vertices.sumOf { it.x.toDouble() }.toFloat() / vertices.size,
+    vertices.sumOf { it.y.toDouble() }.toFloat() / vertices.size,
+  )
+  val radii = vertices.map { distance(it, center) }
+  if (radii.any { it <= 0f }) return null
+  if (vertices.size == 5) {
+    var crossings = 0
+    for (firstIndex in vertices.indices) {
+      for (secondIndex in firstIndex + 1 until vertices.size) {
+        if (secondIndex == firstIndex + 1 ||
+          (firstIndex == 0 && secondIndex == vertices.lastIndex)
+        ) continue
+        if (segmentsCross(
+            vertices[firstIndex],
+            vertices[(firstIndex + 1) % vertices.size],
+            vertices[secondIndex],
+            vertices[(secondIndex + 1) % vertices.size],
+          )
+        ) crossings++
+      }
+    }
+    if (crossings != 5 || radii.maxOrNull()!! / max(1f, radii.minOrNull()!!) > 1.45f) return null
+    return regularStar(vertices, center, 0.95f)
+  }
+
+  val ordered = vertices.sortedBy { atan2(it.y - center.y, it.x - center.x) }
+  val orderedRadii = ordered.map { distance(it, center) }
+  val gaps = ordered.indices.map { index ->
+    val next = ordered[(index + 1) % ordered.size]
+    (atan2(next.y - center.y, next.x - center.x) -
+      atan2(ordered[index].y - center.y, ordered[index].x - center.x) +
+      (Math.PI * 2).toFloat()) % (Math.PI * 2).toFloat()
+  }
+  if (gaps.any { it < 0.30f || it > 0.96f }) return null
+  val bestRatio = (0..1).maxOf { parity ->
+    val outer = orderedRadii.filterIndexed { index, _ -> index % 2 == parity }
+    val inner = orderedRadii.filterIndexed { index, _ -> index % 2 != parity }
+    (outer.minOrNull() ?: 0f) / max(1f, inner.maxOrNull() ?: 0f)
+  }
+  if (bestRatio < 1.22f || (orderedRadii.minOrNull() ?: 0f) < diagonal * 0.09f) return null
+  val confidence = min(0.97f, 0.93f + min(0.04f, (bestRatio - 1.22f) * 0.1f))
+  return regularStar(vertices, center, confidence)
+}
+
+private fun regularStar(
+  vertices: List<SmartPoint>,
+  center: SmartPoint,
+  confidence: Float,
+): NativePdfRecognizedShape {
+  val count = vertices.size
+  val radii = vertices.map { distance(it, center) }
+  val angles = vertices.map { atan2(it.y - center.y, it.x - center.x) }
+  val pentagram = count == 5
+  val direction = if (wrapRadians(angles[1] - angles[0]) >= 0f) 1f else -1f
+  val step = (if (pentagram) 4f * Math.PI.toFloat() / 5f else Math.PI.toFloat() / 5f) * direction
+  var sine = 0f
+  var cosine = 0f
+  angles.forEachIndexed { index, angle ->
+    sine += sin(angle - index * step)
+    cosine += cos(angle - index * step)
+  }
+  val base = atan2(sine, cosine)
+  val outerRadius: Float
+  val innerRadius: Float
+  if (pentagram) {
+    outerRadius = radii.average().toFloat()
+    innerRadius = outerRadius
+  } else {
+    val even = radii.filterIndexed { index, _ -> index % 2 == 0 }
+    val odd = radii.filterIndexed { index, _ -> index % 2 == 1 }
+    val meanEven = even.average().toFloat()
+    val meanOdd = odd.average().toFloat()
+    outerRadius = max(meanEven, meanOdd)
+    innerRadius = min(0.6f * outerRadius, max(0.38f * outerRadius, min(meanEven, meanOdd)))
+  }
+  val evenIsOuter = pentagram ||
+    radii.filterIndexed { index, _ -> index % 2 == 0 }.sum() >=
+    radii.filterIndexed { index, _ -> index % 2 == 1 }.sum()
+  val points = mutableListOf<Float>()
+  for (index in 0 until count) {
+    val angle = base + index * step
+    val outer = pentagram || ((index % 2 == 0) == evenIsOuter)
+    val radius = if (outer) outerRadius else innerRadius
+    points.add(center.x + cos(angle) * radius)
+    points.add(center.y + sin(angle) * radius)
+  }
+  return NativePdfRecognizedShape(
+    type = "polyline",
+    confidence = confidence,
+    points = points,
+    closed = true,
+    straightSegments = true,
+    shapeKind = "star",
   )
 }
 
@@ -403,3 +601,6 @@ private const val MIN_RECOGNITION_POINTS = 8
 private const val MAX_RECOGNITION_POINTS = 320
 private const val MIN_SHAPE_DIAGONAL = 24f
 private const val MIN_PRESSURE_VARIATION = 0.035f
+private const val MAX_ARROW_SAMPLES = 180
+private const val MAX_ARROW_BRANCH_SAMPLES = 40
+private const val MIN_ARROW_PATH_LENGTH = 38f

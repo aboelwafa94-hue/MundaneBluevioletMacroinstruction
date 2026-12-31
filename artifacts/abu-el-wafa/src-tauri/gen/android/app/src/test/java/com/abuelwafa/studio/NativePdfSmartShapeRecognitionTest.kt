@@ -104,6 +104,70 @@ class NativePdfSmartShapeRecognitionTest {
   }
 
   @Test
+  fun recognizesChevronArrowAndKeepsItsShaftEndpointsInPdfCoordinates() {
+    val points = buildList {
+      fun segment(startX: Float, startY: Float, endX: Float, endY: Float, steps: Int) {
+        repeat(steps + 1) { index ->
+          val t = index / steps.toFloat()
+          add(startX + (endX - startX) * t)
+          add(startY + (endY - startY) * t)
+        }
+      }
+      segment(100f, 100f, 340f, 100f, 20)
+      segment(340f, 100f, 300f, 60f, 6)
+      segment(300f, 60f, 340f, 100f, 6)
+      segment(340f, 100f, 300f, 140f, 6)
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("arrow", shape?.type)
+    assertEquals(true, shape?.chevronHead)
+    assertEquals(100f, shape?.x1 ?: 0f, 0.5f)
+    assertEquals(340f, shape?.x2 ?: 0f, 0.5f)
+    assertEquals(100f, shape?.y2 ?: 0f, 0.5f)
+  }
+
+  @Test
+  fun doesNotClassifyAnOrdinaryRightAngleAsAnArrow() {
+    val points = buildList {
+      repeat(15) { step ->
+        val t = step / 14f
+        add(120f + 70f * t)
+        add(200f + 2f * t)
+      }
+      repeat(15) { step ->
+        val t = step / 14f
+        add(190f + 1f * t)
+        add(202f + 80f * t)
+      }
+    }
+
+    assertNotNull(recognizeNativePdfSmartShape(points, "balanced"))
+    assertEquals("polyline", recognizeNativePdfSmartShape(points, "balanced")?.type)
+  }
+
+  @Test
+  fun regularFivePointStarBecomesAClosedEditableStarPolyline() {
+    val points = buildList {
+      repeat(11) { index ->
+        val angle = -PI / 2.0 + PI * index / 5.0
+        val radius = if (index % 2 == 0) 65.0 else 28.0
+        add(300f + (radius * cos(angle)).toFloat())
+        add(400f + (radius * sin(angle)).toFloat())
+      }
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertEquals("star", shape?.shapeKind)
+    assertEquals(20, shape?.points?.size)
+    assertTrue(shape?.closed == true)
+    assertTrue(shape?.straightSegments == true)
+  }
+
+  @Test
   fun correctsRoundedRightAngleWithoutMovingTheCornerOrChangingArmLengths() {
     val points = buildList {
       repeat(15) { step ->
