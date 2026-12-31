@@ -41,6 +41,7 @@ open class MainActivity : TauriActivity() {
   private var mainActivityResumed = false
   private var mainActivityStarted = false
   private var nativePdfWorkspaceOverlay: NativePdfWorkspaceOverlay? = null
+  private var nativePdfTransferBridge: NativePdfTransferBridge? = null
   private var nativeWorkspaceFullscreen = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,7 +80,9 @@ open class MainActivity : TauriActivity() {
     super.onWebViewCreate(webView)
     webView.addJavascriptInterface(SciBrowserBridge(this, webView), "AewSciBrowser")
     webView.addJavascriptInterface(KeepScreenOnBridge(), "AewKeepScreenOn")
-    webView.addJavascriptInterface(NativePdfTransferBridge(this), "AewNativePdfReader")
+    nativePdfTransferBridge?.close()
+    nativePdfTransferBridge = NativePdfTransferBridge(this)
+    webView.addJavascriptInterface(nativePdfTransferBridge, "AewNativePdfReader")
     window.decorView.post {
       val content = findViewById<ViewGroup>(android.R.id.content) ?: return@post
       nativePdfWorkspaceOverlay?.dispose()
@@ -396,6 +399,8 @@ open class MainActivity : TauriActivity() {
   override fun onDestroy() {
     nativePdfWorkspaceOverlay?.dispose()
     nativePdfWorkspaceOverlay = null
+    nativePdfTransferBridge?.close()
+    nativePdfTransferBridge = null
     unregisterPenReceiver()
     sitePanelReceiver?.let { runCatching { unregisterReceiver(it) } }
     sitePanelReceiver = null
@@ -458,6 +463,21 @@ open class MainActivity : TauriActivity() {
     val scripts = pendingSitePanelScripts.toList()
     pendingSitePanelScripts.clear()
     scripts.forEach(::deliverSitePanelScript)
+  }
+
+  internal fun dispatchNativeHandwritingResult(
+    requestId: String,
+    text: String,
+    confidence: Int?,
+    error: String?,
+  ) {
+    val detail = JSONObject()
+      .put("requestId", requestId)
+      .put("text", text)
+      .put("confidence", confidence ?: JSONObject.NULL)
+      .put("error", error ?: JSONObject.NULL)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-handwriting-result',{detail:$detail}));"
+    window.decorView.post { deliverSitePanelScript(script) }
   }
 
   // ---- Pen debug logger (read-only; never consumes or changes any event) ----

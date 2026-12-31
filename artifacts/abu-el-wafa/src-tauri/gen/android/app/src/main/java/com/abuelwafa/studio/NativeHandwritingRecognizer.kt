@@ -15,6 +15,11 @@ internal class NativeHandwritingRecognizer(private val filesDirectory: File) {
     require(imageBytes.isNotEmpty() && imageBytes.size <= MAX_IMAGE_BYTES) {
       "The handwriting preview image is invalid or too large."
     }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size, bounds)
+    check(bounds.outWidth in 1..MAX_IMAGE_EDGE && bounds.outHeight in 1..MAX_IMAGE_EDGE) {
+      "The handwriting preview image has unsupported dimensions."
+    }
     val bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
       ?: throw IllegalArgumentException("Could not read the selected handwriting image.")
     check(bitmap.width > 0 && bitmap.height > 0 && bitmap.width <= MAX_IMAGE_EDGE && bitmap.height <= MAX_IMAGE_EDGE) {

@@ -1,4 +1,5 @@
 import { unionBox, type AnnObj, type Box, type StrokeObj } from '@/lib/annotations';
+import type { AndroidNativePdfBridge } from '@/lib/android-native-pdf';
 
 export const HANDWRITING_OCR_MAX_EDGE = 2048;
 export const HANDWRITING_OCR_MAX_SCALE = 4;
@@ -89,12 +90,153 @@ export interface HandwritingRecognitionResult {
   confidence: number | null;
 }
 
+type NativeHandwritingResultEvent = CustomEvent<{
+  requestId: string;
+  text: string;
+  confidence: number | null;
+  error: string | null;
+}>;
+
+function throwIfRecognitionAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException('Recognition cancelled.', 'AbortError');
+}
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function installNativeHandwritingModels(
+  bridge: AndroidNativePdfBridge,
+  signal?: AbortSignal,
+  onProgress?: (progress: number) => void,
+): Promise<void> {
+  if (!bridge.isHandwritingModelInstalled || !bridge.beginHandwritingModelTransfer
+    || !bridge.appendHandwritingModelTransferChunk || !bridge.finishHandwritingModelTransfer
+  ) {
+    throw new Error('التعرف العربي الأصلي غير متاح في إصدار التطبيق هذا.');
+  }
+  const languages = ['ara', 'eng'] as const;
+  const chunkBytes = 256 * 1024;
+  for (let languageIndex = 0; languageIndex < languages.length; languageIndex += 1) {
+    throwIfRecognitionAborted(signal);
+    const language = languages[languageIndex]!;
+    if (bridge.isHandwritingModelInstalled(language)) continue;
+
+    const modelUrl = `${import.meta.env.BASE_URL}ocr/lang/4.0.0_best_int/${language}.traineddata.gz`;
+    const response = await fetch(modelUrl, { signal, cache: 'force-cache' });
+    if (!response.ok) throw new Error(`تعذر تحميل نموذج التعرف المحلي للغة ${language === 'ara' ? 'العربية' : 'الإنجليزية'}.`);
+    const modelBytes = new Uint8Array(await response.arrayBuffer());
+    if (!modelBytes.length || modelBytes.length > 10 * 1024 * 1024) {
+      throw new Error('حجم نموذج التعرف المحلي غير صالح.');
+    }
+    const transferId = bridge.beginHandwritingModelTransfer(language, modelBytes.length);
+    if (!transferId || transferId.startsWith('ERROR:')) {
+      throw new Error(transferId?.slice('ERROR:'.length) || 'تعذر بدء تجهيز نموذج التعرف المحلي.');
+    }
+    try {
+      for (let offset = 0; offset < modelBytes.length; offset += chunkBytes) {
+        throwIfRecognitionAborted(signal);
+        const end = Math.min(modelBytes.length, offset + chunkBytes);
+        if (!bridge.appendHandwritingModelTransferChunk(transferId, encodeBase64(modelBytes.subarray(offset, end)))) {
+          throw new Error('توقف تجهيز نموذج التعرف المحلي.');
+        }
+        onProgress?.(((languageIndex + end / modelBytes.length) / languages.length) * 0.35);
+        if (offset + chunkBytes < modelBytes.length) {
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+        }
+      }
+      if (!bridge.finishHandwritingModelTransfer(transferId)) {
+        throw new Error('لم يكتمل تثبيت نموذج التعرف المحلي.');
+      }
+    } catch (error) {
+      bridge.cancelHandwritingModelTransfer?.(transferId);
+      throw error;
+    }
+  }
+}
+
+async function recognizeHandwritingWithNativeAndroid(
+  canvas: HTMLCanvasElement,
+  onProgress?: (progress: number) => void,
+  signal?: AbortSignal,
+): Promise<HandwritingRecognitionResult> {
+  const { androidNativePdfBridge } = await import('@/lib/android-native-pdf');
+  const bridge = androidNativePdfBridge();
+  if (!bridge?.recognizeHandwriting) throw new Error('محرك التعرف الأصلي غير متاح.');
+  await installNativeHandwritingModels(bridge, signal, onProgress);
+  throwIfRecognitionAborted(signal);
+
+  const encodedImage = canvas.toDataURL('image/jpeg', 0.92);
+  const base64Jpeg = encodedImage.slice(encodedImage.indexOf(',') + 1);
+  if (!base64Jpeg || base64Jpeg.length > 12 * 1024 * 1024) {
+    throw new Error('صورة الخط المحدد أكبر من الحد المدعوم للتعرف المحلي.');
+  }
+  const requestId = `handwriting-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  onProgress?.(0.4);
+
+  return new Promise<HandwritingRecognitionResult>((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      window.removeEventListener('aew:native-handwriting-result', onResult);
+      signal?.removeEventListener('abort', onAbort);
+      window.clearTimeout(timeout);
+    };
+    const finish = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback();
+    };
+    const onResult = (event: Event) => {
+      const detail = (event as NativeHandwritingResultEvent).detail;
+      if (!detail || detail.requestId !== requestId) return;
+      if (detail.error) {
+        finish(() => reject(new Error(detail.error!)));
+        return;
+      }
+      onProgress?.(1);
+      finish(() => resolve({
+        text: typeof detail.text === 'string' ? detail.text.trim() : '',
+        confidence: typeof detail.confidence === 'number' && Number.isFinite(detail.confidence)
+          ? Math.max(0, Math.min(100, Math.round(detail.confidence)))
+          : null,
+      }));
+    };
+    const onAbort = () => {
+      bridge.cancelHandwritingRecognition?.(requestId);
+      finish(() => reject(new DOMException('Recognition cancelled.', 'AbortError')));
+    };
+    const timeout = window.setTimeout(() => {
+      bridge.cancelHandwritingRecognition?.(requestId);
+      finish(() => reject(new Error('انتهت مهلة التعرف على الخط. حاول تحديد مساحة أصغر.')));
+    }, 120_000);
+
+    window.addEventListener('aew:native-handwriting-result', onResult);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    if (!bridge.recognizeHandwriting!(requestId, base64Jpeg)) {
+      finish(() => reject(new Error('لم يبدأ محرك التعرف الأصلي.')));
+    }
+  });
+}
+
 export async function recognizeHandwritingLocally(
   canvas: HTMLCanvasElement,
   onProgress?: (progress: number) => void,
   signal?: AbortSignal,
 ): Promise<HandwritingRecognitionResult> {
   if (signal?.aborted) throw new DOMException('Recognition cancelled.', 'AbortError');
+  const { isAndroidTauriRuntime } = await import('@/lib/pdf-runtime-diagnostics');
+  if (isAndroidTauriRuntime()) {
+    return recognizeHandwritingWithNativeAndroid(canvas, onProgress, signal);
+  }
 
   const tesseract = await import('tesseract.js');
   const basePath = `${import.meta.env.BASE_URL}ocr/`;

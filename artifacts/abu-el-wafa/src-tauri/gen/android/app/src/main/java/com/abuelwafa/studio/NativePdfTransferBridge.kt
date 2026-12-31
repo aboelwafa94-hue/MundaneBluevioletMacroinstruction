@@ -44,7 +44,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
     if (language != "ara" && language != "eng") return "ERROR:لغة التعرف غير مدعومة."
     if (byteCount !in 1..MAX_HANDWRITING_MODEL_COMPRESSED_BYTES) return "ERROR:حجم نموذج الخط غير صالح."
     if (handwritingModelTransfers.size >= MAX_HANDWRITING_MODEL_TRANSFERS) return "ERROR:اكتمل عدد عمليات نقل النماذج."
-    val directory = File(activity.cacheDir, NativeHandwritingModelStoreCacheDirectory)
+    val directory = File(activity.cacheDir, NATIVE_HANDWRITING_MODEL_CACHE_DIR)
     if (!directory.exists() && !directory.mkdirs()) return "ERROR:تعذر تجهيز نموذج التعرف المحلي."
     if (directory.usableSpace < byteCount + MIN_FREE_BYTES) return "ERROR:المساحة المؤقتة لا تكفي لنموذج التعرف."
     val transferId = UUID.randomUUID().toString()
@@ -94,6 +94,12 @@ class NativePdfTransferBridge(private val activity: Activity) {
       runCatching { transfer.output.close() }
       transfer.file.delete()
     }
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun cancelHandwritingModelTransfer(transferId: String) {
+    cancelHandwritingModelTransferInternal(transferId)
   }
 
   @JavascriptInterface
@@ -832,7 +838,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
 
   private companion object {
     const val NATIVE_PDF_CACHE_DIR = "native-pdf-experiment"
-    const val NativeHandwritingModelStoreCacheDirectory = "native-handwriting-models"
+    const val NATIVE_HANDWRITING_MODEL_CACHE_DIR = "native-handwriting-models"
     const val WORKSPACE_ATTACH_TIMEOUT_SECONDS = 5L
     const val WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS = 3L
     const val WORKSPACE_IMAGE_CACHE_TIMEOUT_SECONDS = 3L
