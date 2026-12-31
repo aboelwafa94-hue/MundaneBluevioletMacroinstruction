@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.util.Base64
 import android.webkit.JavascriptInterface
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
