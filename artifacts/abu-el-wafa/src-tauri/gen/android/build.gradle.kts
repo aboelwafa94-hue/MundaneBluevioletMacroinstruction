@@ -17,6 +17,7 @@ allprojects {
             url = uri("https://jitpack.io")
             content {
                 includeGroup("com.github.T8RIN")
+                includeGroup("cz.adaptech.tesseract4android")
             }
         }
     }

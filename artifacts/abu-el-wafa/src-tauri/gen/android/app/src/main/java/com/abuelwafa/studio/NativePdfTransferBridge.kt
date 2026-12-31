@@ -7,16 +7,147 @@ import android.webkit.JavascriptInterface
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** Streams one local IndexedDB PDF into private cache before opening the native reader. */
 class NativePdfTransferBridge(private val activity: Activity) {
+  private data class HandwritingModelTransfer(
+    val language: String,
+    val file: File,
+    val expectedBytes: Long,
+    val output: FileOutputStream,
+    var writtenBytes: Long = 0,
+  )
+
+  private val handwritingModelTransfers = mutableMapOf<String, HandwritingModelTransfer>()
+  private val handwritingExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+  private val cancelledHandwritingRequests = ConcurrentHashMap.newKeySet<String>()
+
   @JavascriptInterface
   fun setWorkspaceFullscreen(fullscreen: Boolean) {
     val mainActivity = activity as? MainActivity ?: return
     activity.runOnUiThread { mainActivity.setNativeWorkspaceFullscreen(fullscreen) }
+  }
+
+  @JavascriptInterface
+  fun isHandwritingModelInstalled(language: String): Boolean =
+    NativeHandwritingModelStore(activity.filesDir).isInstalled(language)
+
+  @JavascriptInterface
+  @Synchronized
+  fun beginHandwritingModelTransfer(language: String, byteCount: Long): String {
+    if (language != "ara" && language != "eng") return "ERROR:لغة التعرف غير مدعومة."
+    if (byteCount !in 1..MAX_HANDWRITING_MODEL_COMPRESSED_BYTES) return "ERROR:حجم نموذج الخط غير صالح."
+    if (handwritingModelTransfers.size >= MAX_HANDWRITING_MODEL_TRANSFERS) return "ERROR:اكتمل عدد عمليات نقل النماذج."
+    val directory = File(activity.cacheDir, NativeHandwritingModelStoreCacheDirectory)
+    if (!directory.exists() && !directory.mkdirs()) return "ERROR:تعذر تجهيز نموذج التعرف المحلي."
+    if (directory.usableSpace < byteCount + MIN_FREE_BYTES) return "ERROR:المساحة المؤقتة لا تكفي لنموذج التعرف."
+    val transferId = UUID.randomUUID().toString()
+    val file = File(directory, "$transferId.gz")
+    return try {
+      handwritingModelTransfers[transferId] =
+        HandwritingModelTransfer(language, file, byteCount, FileOutputStream(file, false))
+      transferId
+    } catch (_: Exception) {
+      file.delete()
+      "ERROR:تعذر إنشاء نسخة محلية من نموذج التعرف."
+    }
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun appendHandwritingModelTransferChunk(transferId: String, base64Chunk: String): Boolean {
+    val transfer = handwritingModelTransfers[transferId] ?: return false
+    return try {
+      val bytes = Base64.decode(base64Chunk, Base64.DEFAULT)
+      if (bytes.isEmpty() || transfer.writtenBytes + bytes.size > transfer.expectedBytes) {
+        cancelHandwritingModelTransferInternal(transferId)
+        return false
+      }
+      transfer.output.write(bytes)
+      transfer.writtenBytes += bytes.size
+      true
+    } catch (_: Exception) {
+      cancelHandwritingModelTransferInternal(transferId)
+      false
+    }
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun finishHandwritingModelTransfer(transferId: String): Boolean {
+    val transfer = handwritingModelTransfers.remove(transferId) ?: return false
+    return try {
+      transfer.output.close()
+      if (transfer.writtenBytes != transfer.expectedBytes) return false
+      transfer.file.inputStream().use {
+        NativeHandwritingModelStore(activity.filesDir).installCompressed(transfer.language, it)
+      }
+    } catch (_: Exception) {
+      false
+    } finally {
+      runCatching { transfer.output.close() }
+      transfer.file.delete()
+    }
+  }
+
+  @JavascriptInterface
+  fun recognizeHandwriting(requestId: String, base64Jpeg: String): Boolean {
+    if (requestId.isBlank() || requestId.length > MAX_HANDWRITING_REQUEST_ID_LENGTH
+      || base64Jpeg.length !in 1..MAX_HANDWRITING_IMAGE_BASE64_CHARS) return false
+    val imageBytes = try {
+      Base64.decode(base64Jpeg, Base64.DEFAULT)
+    } catch (_: IllegalArgumentException) {
+      return false
+    }
+    if (imageBytes.size > MAX_HANDWRITING_IMAGE_BYTES) return false
+    cancelledHandwritingRequests.remove(requestId)
+    return try {
+      handwritingExecutor.execute {
+        try {
+          val result = NativeHandwritingRecognizer(activity.filesDir).recognizeJpeg(imageBytes)
+          if (!cancelledHandwritingRequests.remove(requestId)) {
+            (activity as? MainActivity)?.dispatchNativeHandwritingResult(
+              requestId,
+              result.text,
+              result.confidence,
+              null,
+            )
+          }
+        } catch (error: Exception) {
+          if (!cancelledHandwritingRequests.remove(requestId)) {
+            (activity as? MainActivity)?.dispatchNativeHandwritingResult(
+              requestId,
+              "",
+              null,
+              error.message ?: "تعذر تشغيل التعرف المحلي.",
+            )
+          }
+        }
+      }
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  @JavascriptInterface
+  fun cancelHandwritingRecognition(requestId: String) {
+    if (requestId.isNotBlank() && requestId.length <= MAX_HANDWRITING_REQUEST_ID_LENGTH) {
+      cancelledHandwritingRequests.add(requestId)
+    }
+  }
+
+  fun close() {
+    synchronized(this) {
+      handwritingModelTransfers.keys.toList().forEach(::cancelHandwritingModelTransferInternal)
+    }
+    handwritingExecutor.shutdownNow()
   }
 
   private data class WorkspaceDestination(
@@ -688,6 +819,12 @@ class NativePdfTransferBridge(private val activity: Activity) {
     transfer.file.delete()
   }
 
+  private fun cancelHandwritingModelTransferInternal(transferId: String) {
+    val transfer = handwritingModelTransfers.remove(transferId) ?: return
+    runCatching { transfer.output.close() }
+    transfer.file.delete()
+  }
+
   private val transferNames = mutableMapOf<String, String>()
   private val transferPages = mutableMapOf<String, Int>()
   private val transferDocIds = mutableMapOf<String, String>()
@@ -695,6 +832,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
 
   private companion object {
     const val NATIVE_PDF_CACHE_DIR = "native-pdf-experiment"
+    const val NativeHandwritingModelStoreCacheDirectory = "native-handwriting-models"
     const val WORKSPACE_ATTACH_TIMEOUT_SECONDS = 5L
     const val WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS = 3L
     const val WORKSPACE_IMAGE_CACHE_TIMEOUT_SECONDS = 3L
@@ -708,5 +846,10 @@ class NativePdfTransferBridge(private val activity: Activity) {
     const val MAX_DOC_ID_LENGTH = 512
     const val MAX_PEN_STYLE_LENGTH = 8 * 1024
     const val MAX_PAGE_ANNOTATIONS_CHARS = 8 * 1024 * 1024
+    const val MAX_HANDWRITING_MODEL_COMPRESSED_BYTES = 10L * 1024L * 1024L
+    const val MAX_HANDWRITING_MODEL_TRANSFERS = 2
+    const val MAX_HANDWRITING_REQUEST_ID_LENGTH = 128
+    const val MAX_HANDWRITING_IMAGE_BASE64_CHARS = 12 * 1024 * 1024
+    const val MAX_HANDWRITING_IMAGE_BYTES = 8 * 1024 * 1024
   }
 }
