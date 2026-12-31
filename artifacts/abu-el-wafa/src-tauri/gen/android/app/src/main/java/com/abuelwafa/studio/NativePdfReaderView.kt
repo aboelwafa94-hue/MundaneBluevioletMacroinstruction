@@ -282,6 +282,7 @@ internal class NativePdfReaderView(
   private var zoomEnabled = true
   private var zoomSettledListener: ((Float) -> Unit)? = null
   private var viewportStateListener: ((Int, Int, Int, Float, Float) -> Unit)? = null
+  private var pageGeometryListener: ((List<Pair<Int, Int>>) -> Unit)? = null
   private var widestPageWidth = 1f
   private var errorListener: ((String) -> Unit)? = null
 
@@ -467,6 +468,11 @@ internal class NativePdfReaderView(
 
   fun setViewportStateListener(listener: (Int, Int, Int, Float, Float) -> Unit) {
     viewportStateListener = listener
+  }
+
+  fun setPageGeometryListener(listener: ((List<Pair<Int, Int>>) -> Unit)?) {
+    pageGeometryListener = listener
+    if (documentReady) pageGeometryListener?.invoke(pageSizes.map { it.width to it.height })
   }
 
   fun setGeometryGuideListener(listener: (String) -> Unit) {
@@ -4756,6 +4762,7 @@ internal class NativePdfReaderView(
         documentReady = true
         activePage = requestedPage.coerceIn(1, pageSizes.size)
         applyInitialPagePosition()
+        pageGeometryListener?.invoke(pageSizes.map { it.width to it.height })
         onPageChanged(activePage, pageSizes.size)
         refreshVisiblePages()
       }

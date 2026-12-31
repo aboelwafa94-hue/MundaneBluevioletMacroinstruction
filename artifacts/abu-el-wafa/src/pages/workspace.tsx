@@ -12575,6 +12575,83 @@ function Workspace({
   }, [docId, nativeViewportId, onNativeScrollAnchor, pane, rememberLayerView]);
 
   useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()
+      || androidNativePdfPreference !== 'native' || layer !== 'page' || meta?.kind !== 'pdf') return;
+    const chunkSize = 500;
+    let pendingGeometry: {
+      key: string;
+      totalPageCount: number;
+      chunkCount: number;
+      chunks: Map<number, Size[]>;
+    } | null = null;
+    const applyNativeGeometry = (resolvedSizes: Size[]) => {
+      known.current = new Uint8Array(resolvedSizes.length).fill(1);
+      measuredSizes.current = new Map(resolvedSizes.map((size, index) => [index, size]));
+      storedSizes.current = resolvedSizes.map((size) => [size.w, size.h] as [number, number]);
+      writeJSON(sizeKey(docId), storedSizes.current);
+      setSizes(resolvedSizes);
+      setMeta((current) => current?.kind === 'pdf'
+        ? {
+          ...current,
+          pageCount: resolvedSizes.length,
+          pageWidth: resolvedSizes[0]!.w,
+          pageHeight: resolvedSizes[0]!.h,
+        }
+        : current);
+      setPage((current) => Math.min(current, resolvedSizes.length));
+      setPageInput((current) => String(Math.min(Number(current) || 1, resolvedSizes.length)));
+    };
+    const onNativePageGeometryChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        totalPageCount?: number;
+        chunkIndex?: number;
+        chunkCount?: number;
+        pageStart?: number;
+        pageSizes?: Array<{ width?: number; height?: number }>;
+      }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || !Number.isInteger(detail.totalPageCount) || (detail.totalPageCount ?? 0) < 1
+        || (detail.totalPageCount ?? 0) > 100_000
+        || !Number.isInteger(detail.chunkIndex) || (detail.chunkIndex ?? -1) < 0
+        || !Number.isInteger(detail.chunkCount) || (detail.chunkCount ?? 0) < 1
+        || !Number.isInteger(detail.pageStart)
+        || !Array.isArray(detail.pageSizes)
+        || detail.chunkCount !== Math.ceil(detail.totalPageCount! / chunkSize)
+        || detail.chunkIndex! >= detail.chunkCount!
+        || detail.pageStart !== detail.chunkIndex! * chunkSize
+        || detail.pageSizes.length !== Math.min(chunkSize, detail.totalPageCount! - detail.pageStart!)) return;
+      const nativeSizes = detail.pageSizes.map(({ width, height }) => (
+        typeof width === 'number' && Number.isFinite(width) && width > 0 && width <= 100_000
+        && typeof height === 'number' && Number.isFinite(height) && height > 0 && height <= 100_000
+          ? roundPageSize(width, height)
+          : null
+      ));
+      if (nativeSizes.some((size) => size === null)) return;
+      const key = `${detail.viewportId}:${detail.docId}:${detail.totalPageCount}:${detail.chunkCount}`;
+      if (!pendingGeometry || pendingGeometry.key !== key) {
+        pendingGeometry = {
+          key,
+          totalPageCount: detail.totalPageCount!,
+          chunkCount: detail.chunkCount!,
+          chunks: new Map(),
+        };
+      }
+      pendingGeometry.chunks.set(detail.chunkIndex!, nativeSizes as Size[]);
+      if (pendingGeometry.chunks.size !== pendingGeometry.chunkCount) return;
+      const resolvedSizes = Array.from(
+        { length: pendingGeometry.chunkCount },
+        (_, index) => pendingGeometry!.chunks.get(index) ?? [],
+      ).flat();
+      if (resolvedSizes.length === pendingGeometry.totalPageCount) applyNativeGeometry(resolvedSizes);
+      pendingGeometry = null;
+    };
+    window.addEventListener('aew:native-pdf-page-geometry-change', onNativePageGeometryChanged);
+    return () => window.removeEventListener('aew:native-pdf-page-geometry-change', onNativePageGeometryChanged);
+  }, [androidNativePdfPreference, docId, layer, meta?.kind, nativeViewportId]);
+
+  useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
     const onNativeZoomChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ viewportId?: string; docId?: string; zoom?: number; preserveFit?: boolean }>).detail;

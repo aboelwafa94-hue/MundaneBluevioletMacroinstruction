@@ -157,6 +157,9 @@ internal class NativePdfWorkspaceOverlay(
     reader.setViewportStateListener { page, count, anchorPage, anchorOffset, zoom ->
       dispatchPageChanged(viewportId, docId, page, count, anchorPage, anchorOffset, zoom)
     }
+    reader.setPageGeometryListener { pageSizes ->
+      dispatchPageGeometryChanged(viewportId, docId, pageSizes)
+    }
     reader.setGeometryGuideListener { guideJson -> dispatchGeometryGuideChanged(viewportId, docId, guideJson) }
     reader.setPageSelectionListener { page, mode, points, pageWidth, pageHeight ->
       dispatchPageRegionSelection(viewportId, docId, page, mode, points, pageWidth, pageHeight)
@@ -555,6 +558,34 @@ internal class NativePdfWorkspaceOverlay(
     webView.post { webView.evaluateJavascript(script, null) }
   }
 
+  private fun dispatchPageGeometryChanged(
+    viewportId: String,
+    docId: String,
+    pageSizes: List<Pair<Int, Int>>,
+  ) {
+    if (pageSizes.isEmpty() || pageSizes.size > MAX_PAGE_COUNT) return
+    val chunkCount = (pageSizes.size + PAGE_GEOMETRY_CHUNK_SIZE - 1) / PAGE_GEOMETRY_CHUNK_SIZE
+    for (chunkIndex in 0 until chunkCount) {
+      val pageStart = chunkIndex * PAGE_GEOMETRY_CHUNK_SIZE
+      val chunk = JSONArray()
+      val pageEnd = (pageStart + PAGE_GEOMETRY_CHUNK_SIZE).coerceAtMost(pageSizes.size)
+      for (pageIndex in pageStart until pageEnd) {
+        val (width, height) = pageSizes[pageIndex]
+        chunk.put(JSONObject().put("width", width).put("height", height))
+      }
+      val detail = JSONObject()
+        .put("viewportId", viewportId)
+        .put("docId", docId)
+        .put("totalPageCount", pageSizes.size)
+        .put("chunkIndex", chunkIndex)
+        .put("chunkCount", chunkCount)
+        .put("pageStart", pageStart)
+        .put("pageSizes", chunk)
+      val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-page-geometry-change',{detail:$detail}));"
+      webView.post { webView.evaluateJavascript(script, null) }
+    }
+  }
+
   private fun dispatchGeometryGuideChanged(viewportId: String, docId: String, guideJson: String) {
     val guide = runCatching { JSONObject(guideJson) }.getOrNull() ?: return
     val detail = JSONObject()
@@ -711,10 +742,12 @@ internal class NativePdfWorkspaceOverlay(
   private companion object {
     const val MAX_VIEWPORT_ID_LENGTH = 240
     const val MAX_VIEWPORT_CSS_SIZE = 12_000f
+    const val MAX_PAGE_COUNT = 100_000
     const val MIN_DEVICE_PIXEL_RATIO = 0.5f
     const val MAX_DEVICE_PIXEL_RATIO = 6f
     const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
     const val MAX_PAGE_ANNOTATIONS_BYTES = 8L * 1024L * 1024L
+    const val PAGE_GEOMETRY_CHUNK_SIZE = 500
     const val MAX_PAGE_DIMENSION = 20_000
     const val MAX_SELECTION_POINTS_JSON_LENGTH = 40_000
   }

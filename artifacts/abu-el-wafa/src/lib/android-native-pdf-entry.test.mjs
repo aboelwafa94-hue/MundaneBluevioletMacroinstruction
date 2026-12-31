@@ -26,6 +26,17 @@ test('Android native view suppresses every hidden React PDF page canvas', () => 
   assert.match(workspaceSource, /autoUseNativeTextSelection=\{isAndroidTauriRuntime\(\) && androidNativePdfPreference === 'native' && androidNativePdfAttached\}/);
 });
 
+test('native Android page geometry drives the React workspace page sizes', () => {
+  assert.match(nativeReaderSource, /setPageGeometryListener/);
+  assert.match(nativeReaderSource, /pageGeometryListener\?\.invoke\(pageSizes\.map \{ it\.width to it\.height \}\)/);
+  assert.match(nativeOverlaySource, /aew:native-pdf-page-geometry-change/);
+  assert.match(nativeOverlaySource, /PAGE_GEOMETRY_CHUNK_SIZE = 500/);
+  assert.match(workspaceSource, /window\.addEventListener\('aew:native-pdf-page-geometry-change'/);
+  assert.match(workspaceSource, /pendingGeometry\.chunks\.set\(detail\.chunkIndex!/);
+  assert.match(workspaceSource, /setSizes\(resolvedSizes\)/);
+  assert.match(workspaceSource, /measuredSizes\.current = new Map\(resolvedSizes\.map/);
+});
+
 test('Android workspace exposes an old-reader switch and flushes annotations before switching', () => {
   assert.match(workspaceSource, /data-testid="button-switch-android-pdf-reader"/);
   assert.match(workspaceSource, /data-testid="button-switch-android-pdf-reader-fullscreen"/);
