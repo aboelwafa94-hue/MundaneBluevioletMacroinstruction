@@ -319,6 +319,7 @@ device.
 | Suppress hidden PDF.js page canvases | `0cb1663d` | Stop React PDF page raster work once the native viewport owns Android rendering | 54 focused tests, full typecheck, Kotlin compilation, JVM tests, and instrumentation-test compilation passed in GitHub Actions run 73; no APK or MatePad performance check |
 | Native page geometry source | `29f75cd1` | Return chunked native page dimensions to the Android workspace instead of relying on PDF.js dimensions for layout | 55 focused tests and full typecheck passed; GitHub Actions run 74 passed Kotlin compilation, JVM tests, and instrumentation-test compilation; no APK or MatePad layout test |
 | Native geometry chunk collection | `04907c0b` | Reassemble page dimensions safely in order for the matching document and pane | 2 collector tests, focused source tests, and full typecheck passed; GitHub Actions run 75 passed Kotlin compilation, JVM tests, and instrumentation-test compilation; no APK or MatePad run |
+| Android immersive fullscreen | `3494f622` | Mirror reader fullscreen into Android's system UI so both system bars hide and can temporarily reappear by swipe | Typecheck and 7 fullscreen tests passed; GitHub Actions run 76 passed Kotlin compilation, JVM tests, and instrumentation-test compilation; no APK or MatePad interaction test |
 
 ## Canonical coordinate contract
 
