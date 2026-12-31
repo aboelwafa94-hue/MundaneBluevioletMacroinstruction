@@ -166,6 +166,8 @@ private fun arrowCandidateForward(points: List<SmartPoint>, diagonal: Float): Na
   val total = pathLength(samples)
   if (total < MIN_ARROW_PATH_LENGTH) return null
   val tolerance = max(5f, diagonal * 0.09f)
+  var bestShape: NativePdfRecognizedShape? = null
+  var bestShaftLength = 0f
 
   for (tipIndex in 3 until samples.size - 3) {
     val tip = samples[tipIndex]
@@ -205,7 +207,9 @@ private fun arrowCandidateForward(points: List<SmartPoint>, diagonal: Float): Na
       val shaftErrors = samples.subList(0, tipIndex + 1)
         .map { pointSegmentDistance(it, start, tip) }
       if (percentile(shaftErrors, 0.9f) / shaftLength > 0.045f) continue
-      return NativePdfRecognizedShape(
+      if (shaftLength <= bestShaftLength) continue
+      bestShaftLength = shaftLength
+      bestShape = NativePdfRecognizedShape(
         type = "arrow",
         confidence = min(0.99f, 0.965f - max(angleA, angleB) * 0.01f),
         x1 = start.x,
@@ -216,7 +220,7 @@ private fun arrowCandidateForward(points: List<SmartPoint>, diagonal: Float): Na
       )
     }
   }
-  return null
+  return bestShape
 }
 
 private fun farthestFrom(
