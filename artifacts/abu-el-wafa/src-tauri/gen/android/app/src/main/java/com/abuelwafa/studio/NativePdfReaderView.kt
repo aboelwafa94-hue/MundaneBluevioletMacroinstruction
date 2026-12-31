@@ -4133,6 +4133,9 @@ internal class NativePdfReaderView(
     if (recognized.smooth) shape.put("smooth", true)
     if (recognized.cloud) shape.put("cloud", true)
     if (recognized.heart) shape.put("heart", true)
+    if (recognized.breaks.isNotEmpty()) {
+      shape.put("breaks", JSONArray().apply { recognized.breaks.forEach { put(it) } })
+    }
     return shape
   }
 

@@ -26,12 +26,13 @@ internal data class NativePdfRecognizedShape(
   val smooth: Boolean = false,
   val cloud: Boolean = false,
   val heart: Boolean = false,
+  val breaks: List<Int> = emptyList(),
 )
 
-private data class SmartPoint(val x: Float, val y: Float)
+internal data class SmartPoint(val x: Float, val y: Float)
 private data class SmartCircle(val centerX: Float, val centerY: Float, val radius: Float, val rms: Float)
 private data class SmartPeak(val index: Int)
-private data class SmartBounds(val minX: Float, val minY: Float, val maxX: Float, val maxY: Float) {
+internal data class SmartBounds(val minX: Float, val minY: Float, val maxX: Float, val maxY: Float) {
   val width: Float get() = maxX - minX
   val height: Float get() = maxY - minY
 }
@@ -90,6 +91,8 @@ internal fun recognizeNativePdfSmartShape(
     if (ellipse != null && ellipse.confidence >= profile.minConfidence) return ellipse
   }
   if (!isClosed) {
+    val template = matchNativePdfOpenTemplate(points, bounds)
+    if (template != null && template.confidence >= profile.minConfidence) return template
     val arc = arcCandidate(points, diagonal)
     if (arc != null && arc.confidence >= profile.minConfidence) return arc
     val axes = axesCandidate(points, diagonal)

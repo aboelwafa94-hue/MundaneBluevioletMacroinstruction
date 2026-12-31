@@ -40,4 +40,6 @@ test('recognized arrows and shape kinds keep their native geometry fields', () =
   assert.match(conversion, /if \(recognized\.smooth\) shape\.put\("smooth", true\)/);
   assert.match(conversion, /if \(recognized\.cloud\) shape\.put\("cloud", true\)/);
   assert.match(conversion, /if \(recognized\.heart\) shape\.put\("heart", true\)/);
+  assert.match(conversion, /recognized\.breaks\.isNotEmpty\(\)/);
+  assert.match(conversion, /shape\.put\("breaks", JSONArray\(\)/);
 });

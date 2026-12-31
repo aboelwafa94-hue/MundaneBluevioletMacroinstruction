@@ -230,6 +230,51 @@ class NativePdfSmartShapeRecognitionTest {
   }
 
   @Test
+  fun recognizesCheckMarkAndKeepsItAsTwoCleanSegments() {
+    val points = buildList {
+      fun segment(startX: Float, startY: Float, endX: Float, endY: Float, steps: Int) {
+        repeat(steps + 1) { index ->
+          val t = index / steps.toFloat()
+          add(startX + (endX - startX) * t)
+          add(startY + (endY - startY) * t)
+        }
+      }
+      segment(100f, 173f, 132f, 230f, 12)
+      segment(132f, 230f, 200f, 100f, 20)
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertEquals("check", shape?.shapeKind)
+    assertTrue(shape?.straightSegments == true)
+    assertEquals(6, shape?.points?.size)
+  }
+
+  @Test
+  fun recognizesXMarkAsTwoSeparateCanonicalStrokes() {
+    val points = buildList {
+      fun segment(startX: Float, startY: Float, endX: Float, endY: Float, steps: Int) {
+        repeat(steps + 1) { index ->
+          val t = index / steps.toFloat()
+          add(startX + (endX - startX) * t)
+          add(startY + (endY - startY) * t)
+        }
+      }
+      segment(100f, 100f, 200f, 200f, 16)
+      segment(200f, 200f, 100f, 200f, 10)
+      segment(100f, 200f, 200f, 100f, 16)
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertEquals("xmark", shape?.shapeKind)
+    assertEquals(listOf(2), shape?.breaks)
+    assertEquals(8, shape?.points?.size)
+  }
+
+  @Test
   fun correctsRoundedRightAngleWithoutMovingTheCornerOrChangingArmLengths() {
     val points = buildList {
       repeat(15) { step ->
