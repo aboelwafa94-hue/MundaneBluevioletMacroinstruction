@@ -1,5 +1,6 @@
 import { isAndroidTauriRuntime } from '@/lib/pdf-runtime-diagnostics';
 import type { PenSpeedPreset, PenStabilizer } from './pen-settings';
+import type { SmartShapeSensitivity } from './smart-shape-settings';
 import {
   annKey,
   applyNativeAnnotationOperations,
@@ -48,6 +49,9 @@ export type NativePdfPenStyle = {
   speedPreset?: PenSpeedPreset;
   lowLatency?: boolean;
   handwritingEnhancement?: boolean;
+  smartShapesEnabled?: boolean;
+  smartShapeHoldDelayMs?: number;
+  smartShapeSensitivity?: SmartShapeSensitivity;
   fitMode?: AndroidNativePdfFitMode;
   fitPageNumber?: number;
   pageRotation?: number;
@@ -120,6 +124,9 @@ export type AndroidNativePdfBridge = {
     speedPreset: PenSpeedPreset,
     lowLatency: boolean,
     handwritingEnhancement: boolean,
+    smartShapesEnabled: boolean,
+    smartShapeHoldDelayMs: number,
+    smartShapeSensitivity: SmartShapeSensitivity,
   ): boolean;
   setWorkspaceGeometryGuide?(
     viewportId: string,
@@ -273,6 +280,9 @@ export function setAndroidNativePdfViewportTool(input: {
   speedPreset: PenSpeedPreset;
   lowLatency: boolean;
   handwritingEnhancement: boolean;
+  smartShapesEnabled: boolean;
+  smartShapeHoldDelayMs: number;
+  smartShapeSensitivity: SmartShapeSensitivity;
   shapeStyle?: NativePdfPenStyle['shapeStyle'];
   highlightBehindInk: boolean;
   zoomEnabled: boolean;
@@ -301,6 +311,9 @@ export function setAndroidNativePdfViewportTool(input: {
     input.speedPreset,
     input.lowLatency,
     input.handwritingEnhancement,
+    input.smartShapesEnabled,
+    input.smartShapeHoldDelayMs,
+    input.smartShapeSensitivity,
   );
 }
 

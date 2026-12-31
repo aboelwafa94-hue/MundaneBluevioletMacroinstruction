@@ -12085,9 +12085,13 @@ function Workspace({
     speedPreset: penSettings.speedPreset,
     lowLatency: penSettings.lowLatency,
     handwritingEnhancement: penSettings.handwritingEnhancement,
+    smartShapesEnabled: smartShapeSettings.enabled,
+    smartShapeHoldDelayMs: smartShapeSettings.holdDelayMs,
+    smartShapeSensitivity: smartShapeSettings.sensitivity,
   }), [
     activeBrushPresetId, drawingToolSettings, effectivePenSettings, penSettings.lowLatency,
     penSettings.handwritingEnhancement, penSettings.pressureMode, penSettings.speedPreset, prefs.brush, prefs.tool,
+    smartShapeSettings.enabled, smartShapeSettings.holdDelayMs, smartShapeSettings.sensitivity,
   ]);
   const activeNativeShapeStyle = useMemo(() => {
     if (!SHAPE_TOOLS.includes(prefs.tool)) return null;
@@ -12145,6 +12149,9 @@ function Workspace({
           speedPreset: activeNativePenStyle.speedPreset,
           lowLatency: activeNativePenStyle.lowLatency,
           handwritingEnhancement: activeNativePenStyle.handwritingEnhancement,
+          smartShapesEnabled: activeNativePenStyle.smartShapesEnabled,
+          smartShapeHoldDelayMs: activeNativePenStyle.smartShapeHoldDelayMs,
+          smartShapeSensitivity: activeNativePenStyle.smartShapeSensitivity,
           highlightBehindInk,
           shapeStyle: activeNativeShapeStyle,
           fitMode: resolveAndroidNativePdfFitMode(fit),
@@ -12242,6 +12249,9 @@ function Workspace({
           speedPreset: activeNativePenStyle.speedPreset,
           lowLatency: activeNativePenStyle.lowLatency,
           handwritingEnhancement: activeNativePenStyle.handwritingEnhancement,
+          smartShapesEnabled: activeNativePenStyle.smartShapesEnabled,
+          smartShapeHoldDelayMs: activeNativePenStyle.smartShapeHoldDelayMs,
+          smartShapeSensitivity: activeNativePenStyle.smartShapeSensitivity,
           shapeStyle: activeNativeShapeStyle,
            highlightBehindInk,
           zoomEnabled: !zoomLocked,

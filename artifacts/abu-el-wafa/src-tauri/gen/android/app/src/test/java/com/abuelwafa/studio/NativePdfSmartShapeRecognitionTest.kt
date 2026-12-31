@@ -1,0 +1,164 @@
+package com.abuelwafa.studio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+class NativePdfSmartShapeRecognitionTest {
+  @Test
+  fun recognizesNoisyLineInCanonicalPdfCoordinates() {
+    val points = (0..32).flatMap { index ->
+      val t = index / 32f
+      listOf(120f + 240f * t, 240f + (index % 3 - 1) * 0.22f)
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertNotNull(shape)
+    assertEquals("line", shape?.type)
+    assertEquals(120f, shape?.x1 ?: 0f, 0.001f)
+    assertEquals(360f, shape?.x2 ?: 0f, 0.001f)
+    assertEquals(240f, shape?.y1 ?: 0f, 0.5f)
+  }
+
+  @Test
+  fun convertsAnUnevenRoundStrokeToACenteredCircle() {
+    val points = (0..63).flatMap { index ->
+      val angle = 2.0 * PI * index / 63
+      val wobble = if (index % 2 == 0) 1.4 else -1.1
+      listOf(
+        420f + ((54.0 + wobble) * cos(angle)).toFloat(),
+        310f + ((53.0 - wobble) * sin(angle)).toFloat(),
+      )
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertNotNull(shape)
+    assertEquals("circle", shape?.type)
+    val circleWidth = (shape?.x2 ?: 0f) - (shape?.x1 ?: 0f)
+    val circleHeight = (shape?.y2 ?: 0f) - (shape?.y1 ?: 0f)
+    assertEquals(
+      1f,
+      circleWidth / circleHeight,
+      0.02f,
+    )
+    assertEquals(420f, ((shape?.x1 ?: 0f) + (shape?.x2 ?: 0f)) / 2f, 1.5f)
+    assertEquals(310f, ((shape?.y1 ?: 0f) + (shape?.y2 ?: 0f)) / 2f, 1.5f)
+  }
+
+  @Test
+  fun recognizesAClosedRectangleWithoutMovingItsPageCoordinates() {
+    val points = buildList {
+      fun edge(x1: Float, y1: Float, x2: Float, y2: Float, count: Int) {
+        repeat(count) { index ->
+          val t = index / (count - 1f)
+          add(230f + x1 + (x2 - x1) * t)
+          add(410f + y1 + (y2 - y1) * t)
+        }
+      }
+      edge(0f, 0f, 100f, 2f, 12)
+      edge(100f, 2f, 102f, 62f, 9)
+      edge(102f, 62f, 1f, 60f, 12)
+      edge(1f, 60f, 0f, 3f, 10)
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertNotNull(shape)
+    assertEquals("rect", shape?.type)
+    assertEquals(230f, shape?.x1 ?: 0f, 1.5f)
+    assertEquals(332f, shape?.x2 ?: 0f, 1.5f)
+    assertEquals(410f, shape?.y1 ?: 0f, 1.5f)
+    assertEquals(472f, shape?.y2 ?: 0f, 1.5f)
+  }
+
+  @Test
+  fun recognizesTriangleAsThreeStraightCanonicalSegments() {
+    val vertices = listOf(80f to 160f, 130f to 70f, 180f to 160f)
+    val points = buildList {
+      vertices.indices.forEach { index ->
+        val start = vertices[index]
+        val end = vertices[(index + 1) % vertices.size]
+        repeat(12) { step ->
+          val t = step / 11f
+          add(150f + start.first + (end.first - start.first) * t)
+          add(220f + start.second + (end.second - start.second) * t)
+        }
+      }
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertNotNull(shape)
+    assertEquals("triangle", shape?.type)
+    assertEquals(6, shape?.points?.size)
+    assertTrue(shape?.closed == true)
+    assertTrue(shape?.straightSegments == true)
+    assertTrue(shape?.points?.all { it > 0f } == true)
+  }
+
+  @Test
+  fun correctsRoundedRightAngleWithoutMovingTheCornerOrChangingArmLengths() {
+    val points = buildList {
+      repeat(15) { step ->
+        val t = step / 14f
+        add(120f + 70f * t)
+        add(200f + 2f * t)
+      }
+      repeat(15) { step ->
+        val t = step / 14f
+        add(190f + 1f * t)
+        add(202f + 80f * t)
+      }
+    }
+
+    val shape = recognizeNativePdfSmartShape(points, "balanced")
+
+    assertNotNull(shape)
+    assertEquals("polyline", shape?.type)
+    assertEquals(6, shape?.points?.size)
+    val values = shape?.points ?: emptyList()
+    val cornerX = values[2]
+    val cornerY = values[3]
+    assertEquals(190.5f, cornerX, 1.5f)
+    assertEquals(201f, cornerY, 1.5f)
+    val firstLength = kotlin.math.hypot(values[0] - cornerX, values[1] - cornerY)
+    val secondLength = kotlin.math.hypot(values[4] - cornerX, values[5] - cornerY)
+    val dot = (values[0] - cornerX) * (values[4] - cornerX) +
+      (values[1] - cornerY) * (values[5] - cornerY)
+    assertEquals(70f, firstLength, 2f)
+    assertEquals(80f, secondLength, 2f)
+    assertEquals(0f, dot, 2f)
+    assertTrue(shape?.straightSegments == true)
+  }
+
+  @Test
+  fun ambiguousScribblesAndShortStrokesRemainFreehand() {
+    val scribble = (0..24).flatMap { index ->
+      listOf(index * 4f, if (index % 2 == 0) 10f else 42f)
+    }
+    val tinyLine = listOf(1f, 1f, 3f, 3f, 5f, 5f, 7f, 7f, 9f, 9f, 11f, 11f, 13f, 13f, 15f, 15f)
+
+    assertNull(recognizeNativePdfSmartShape(scribble, "balanced"))
+    assertNull(recognizeNativePdfSmartShape(tinyLine, "balanced"))
+  }
+
+  @Test
+  fun onlyUsesMedianPressureWhenVariableFactorsAreActuallyPresent() {
+    assertEquals(1f, nativePdfSmartShapePressureWidthFactor(listOf(1f, 1f, 1f)), 0.001f)
+    assertEquals(1.25f, nativePdfSmartShapePressureWidthFactor(listOf(0.8f, 1.2f, 1.3f, 1.7f)), 0.001f)
+  }
+
+  @Test
+  fun recognitionRequiresTheConfiguredHoldAndAStableEndpoint() {
+    assertTrue(!nativePdfSmartShapeHoldIsStable(499L, 500, 30f, 40f, 30f, 40f, 3.5f))
+    assertTrue(nativePdfSmartShapeHoldIsStable(500L, 500, 33f, 40f, 30f, 40f, 3.5f))
+    assertTrue(!nativePdfSmartShapeHoldIsStable(700L, 500, 34f, 40f, 30f, 40f, 3.5f))
+  }
+}

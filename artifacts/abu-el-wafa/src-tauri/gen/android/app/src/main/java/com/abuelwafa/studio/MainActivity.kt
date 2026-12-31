@@ -167,6 +167,9 @@ open class MainActivity : TauriActivity() {
     speedPreset: String,
     lowLatency: Boolean,
     handwritingEnhancement: Boolean,
+    smartShapesEnabled: Boolean,
+    smartShapeHoldDelayMs: Int,
+    smartShapeSensitivity: String,
   ): Boolean = nativePdfWorkspaceOverlay?.setTool(
     viewportId,
     tool,
@@ -189,6 +192,9 @@ open class MainActivity : TauriActivity() {
     speedPreset,
     lowLatency,
     handwritingEnhancement,
+    smartShapesEnabled,
+    smartShapeHoldDelayMs,
+    smartShapeSensitivity,
   ) ?: false
 
   internal fun goToNativePdfWorkspacePage(viewportId: String, pageNumber: Int): Boolean =

@@ -44,8 +44,10 @@ current behavior as native parity.
 2. **Teacher crop on Android:** the user reports the crop is correct on MatePad.
    Confirm the specific inside/outside pixel, alignment, stylus, and finger cases
    before closing the remaining crop checks.
-3. **Smart shape recognition:** port straight-line, circle, rectangle, and
-   geometric-shape recognition; test pen input and undo/redo.
+3. **Smart shape recognition:** the first native recognizer now covers lines,
+   circles/ellipses, axis-aligned rectangles, triangles, closed polygons, and
+   exact right angles. Extend missing recognition types and test pen input,
+   preview, undo, redo, and restoration on MatePad.
 4. **Mini Map:** show the full page, mark the current viewport, and let the
    user jump directly to any page region in the native view.
 5. **Tabs, split panes, and floating PDFs:** test multiple documents, split
@@ -187,7 +189,7 @@ device.
 | Teacher crop and solution-cover region selection | Rectangle or freehand region selection before crop/cover | Android native view captures gestures; `PdfRenderer` rasterizes and masks the canonical PDF-point crop on its background worker, then sends a bounded PNG into the existing React whiteboard workflow | `ناقصة` | User confirmed the crop is correct on MatePad; the exact inside/outside pixel, alignment, stylus/finger, rotation, memory, and saved-image cases were not itemized and remain unverified |
 | Solution cover reveal handle and eye control | Persistent edge handle, quarter-step reveal, separate delete | Finger/stylus drag on the grip stores quarter-step `revealProgress`; eye-area tap toggles full reveal/cover; stylus tap on the cover reveals it | `ناقصة` | Native rendering and persistence compile; target-device drag, eye hit area, and cancellation still need testing |
 | Geometry tools and drawing guides | Ruler/protractor/compass overlays, adjustment handles, and guided drawing | All three guides are rendered and adjusted natively. Locked ruler strokes follow the ruler; protractor creates snapped rays; compass creates circles or pen-traced arcs. Resulting marks use the current canonical annotation journal | `ناقصة` | Source regression coverage is present; Android interaction, snap behavior, guide alignment, and annotation cross-viewer compatibility still need device verification |
-| Smart shape recognition | Optional recognition, reversible, pressure-independent | Not present | `ناقصة` | No native recognition flow |
+| Smart shape recognition | Optional recognition, reversible, pressure-independent | Android reads the existing enabled/hold-delay/sensitivity settings; native recognition previews high-confidence lines, circles/ellipses, axis-aligned rectangles, triangles, closed polygons, and exact right angles in canonical PDF points. Variable pressure affects width only when reported. A single native undo restores the original freehand stroke. | `ناقصة` | Current batch does not yet recognize arrows, stars, axes, arcs, clouds, hearts, or template symbols; no native restore chip or automatic selection yet. Kotlin CI and MatePad pen/undo/redo behavior are pending |
 | Undo/redo and edit recovery | React history and recovery records | Workspace undo/redo actions route to the native view; edits persist through the journal | `ناقصة` | Tool routing and recovery still need device validation |
 | Clear/restore annotations and per-page state | React clear, restore, and recovery UI | React page snapshots are diffed into the native view and journal; sync runs before switching back | `ناقصة` | Large pages can exceed the 8 MiB bridge update cap; device testing required |
 | Stickers and scientific-library images | React sticker and scientific-library dialogs create canonical image annotations backed by local blobs | Existing native image-asset bridge transfers the blob and annotation into the native viewport | `ناقصة` | Source route exists, but selection, placement, save/undo, and cross-viewer rendering need device verification; diagram editing beyond image insertion is not transferred |
@@ -255,6 +257,7 @@ device.
 | Android native-first entry and fallback | Implemented in source; device verification pending | Library PDF auto-attaches to the native viewport; workspace and fullscreen controls switch to the old reader after flushing pane and journal state |
 | Android return-to-library flush | Implemented in source; device verification pending | The workspace back button flushes pane state and native annotation operations before leaving the reader |
 | Native Brush Studio batch | Passed automated checks; device verification pending | `pnpm run typecheck`, 16 focused TypeScript tests, GitHub Actions run 54 passed Kotlin/unit tests, Android test compilation, and APK verification; [run 54](https://github.com/aboelwafa94-hue/MundaneBluevioletMacroinstruction/actions/runs/52908207630); artifact `android-apk-54` (ID `18306838216`) |
+| Native Smart Shapes batch | TypeScript and source regressions passed; Kotlin CI and device verification pending | Recognition consumes canonical PDF-point strokes after the configurable hold, previews the detected geometry, and records the original stroke before the replacement so one undo restores it |
 
 ## Batch history
 

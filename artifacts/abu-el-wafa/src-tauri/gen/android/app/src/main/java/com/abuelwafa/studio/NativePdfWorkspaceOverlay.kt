@@ -143,6 +143,11 @@ internal class NativePdfWorkspaceOverlay(
     )
     reader.setActiveBrush(safeStyle.optString("brush", "pen"))
     reader.setActiveTool(safeStyle.optString("tool", "pen"))
+    reader.setSmartShapeRecognitionSettings(
+      safeStyle.optBoolean("smartShapesEnabled", true),
+      safeStyle.optInt("smartShapeHoldDelayMs", 500),
+      safeStyle.optString("smartShapeSensitivity", "balanced"),
+    )
     reader.setActiveShapeStyle(safeStyle.optJSONObject("shapeStyle")?.toString() ?: "{}")
     reader.setHighlightBehindInk(safeStyle.optBoolean("highlightBehindInk", false))
     reader.setZoomSettledListener { zoom -> dispatchZoomChanged(viewportId, docId, zoom) }
@@ -227,6 +232,9 @@ internal class NativePdfWorkspaceOverlay(
     speedPreset: String,
     lowLatency: Boolean,
     handwritingEnhancement: Boolean,
+    smartShapesEnabled: Boolean,
+    smartShapeHoldDelayMs: Int,
+    smartShapeSensitivity: String,
   ): Boolean {
     val reader = viewports[viewportId]?.view ?: return false
     if (!width.isFinite() || width !in 0.5f..96f || !opacity.isFinite() || opacity !in 0f..1f) return false
@@ -235,6 +243,8 @@ internal class NativePdfWorkspaceOverlay(
     if (brushPresetId.length > 100 || smoothing !in 0..100
       || stabilizer !in setOf("low", "medium", "high")
       || speedPreset !in setOf("fast", "balanced", "precise")
+      || smartShapeHoldDelayMs !in 0..2000
+      || smartShapeSensitivity !in setOf("conservative", "balanced", "sensitive")
     ) return false
     reader.setActiveTool(tool.take(48))
     reader.setAnnotationStyle(color.take(32), width, opacity)
@@ -244,6 +254,9 @@ internal class NativePdfWorkspaceOverlay(
     reader.setPressureStyle(pressureModeEnabled, pressureSensitivity)
     reader.setBrushStudioProfile(
       brushPresetId, smoothing, stabilizer, speedPreset, lowLatency, handwritingEnhancement,
+    )
+    reader.setSmartShapeRecognitionSettings(
+      smartShapesEnabled, smartShapeHoldDelayMs, smartShapeSensitivity,
     )
     reader.setActiveShapeStyle(shapeStyleJson)
     reader.setHighlightBehindInk(highlightBehindInk)

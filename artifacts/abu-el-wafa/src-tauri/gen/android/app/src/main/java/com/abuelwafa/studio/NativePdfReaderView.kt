@@ -15,6 +15,7 @@ import android.graphics.pdf.PdfRenderer
 import android.util.Base64
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.text.InputType
@@ -200,6 +201,15 @@ internal class NativePdfReaderView(
     .takeIf { it in setOf("fast", "balanced", "precise") } ?: "fast"
   private var activeLowLatency = penStyle.optBoolean("lowLatency", true)
   private var activeHandwritingEnhancement = penStyle.optBoolean("handwritingEnhancement", false)
+  private var smartShapesEnabled = penStyle.optBoolean("smartShapesEnabled", true)
+  private var smartShapeHoldDelayMs = penStyle.optInt("smartShapeHoldDelayMs", 500).coerceIn(0, 2000)
+  private var smartShapeSensitivity = penStyle.optString("smartShapeSensitivity", "balanced")
+    .takeIf { it in setOf("conservative", "balanced", "sensitive") } ?: "balanced"
+  private var activeStrokeLastMovementUptime = 0L
+  private var activeSmartShapeHoldAnchor: PagePoint? = null
+  private var activeSmartShapeLastRawPoint: PagePoint? = null
+  private var activeSmartShapePreview: JSONObject? = null
+  private var smartShapeRecognitionTask: Runnable? = null
   private var activeStrokePressureEnabled = false
   private var activeStrokePressureSensitivity = 100
   private var activeStrokeSmoothing = 0
@@ -715,6 +725,21 @@ internal class NativePdfReaderView(
     activeHandwritingEnhancement = handwritingEnhancement
   }
 
+  fun setSmartShapeRecognitionSettings(enabled: Boolean, holdDelayMs: Int, sensitivity: String): Boolean {
+    if (holdDelayMs !in 0..2000 || sensitivity !in setOf("conservative", "balanced", "sensitive")) return false
+    smartShapesEnabled = enabled
+    smartShapeHoldDelayMs = holdDelayMs
+    smartShapeSensitivity = sensitivity
+    if (!enabled) {
+      cancelSmartShapeRecognition(clearPreview = true)
+    } else if (activeStroke != null) {
+      cancelSmartShapeRecognition(clearPreview = true)
+      scheduleSmartShapeRecognition()
+    }
+    invalidate()
+    return true
+  }
+
   fun setActiveShapeStyle(styleJson: String) {
     if (styleJson.length > 4_096) return
     val style = runCatching { JSONObject(styleJson) }.getOrNull() ?: return
@@ -957,7 +982,13 @@ internal class NativePdfReaderView(
     canvas.translate(destination.left, destination.top)
     canvas.concat(Matrix().apply { setValues(transform.canvasMatrixValues()) })
     val visibleObjects = objects.toMutableList()
-    if (activeStrokePageIndex == pageIndex) activeStroke?.let(visibleObjects::add)
+    if (activeStrokePageIndex == pageIndex) {
+      val preview = activeSmartShapePreview?.takeIf {
+        it.optString("id") == activeStroke?.optString("id")
+      }
+      if (preview != null) visibleObjects.add(preview)
+      else activeStroke?.let(visibleObjects::add)
+    }
     if (activeShapePageIndex == pageIndex) activeShapeDraft?.let(visibleObjects::add)
     annotationRenderer.draw(canvas, visibleObjects, highlightBehindInk)
     if (activeTool == "cover-reveal") {
@@ -1575,6 +1606,7 @@ internal class NativePdfReaderView(
               event.getAxisValue(MotionEvent.AXIS_TILT, pointerIndex),
               event.getAxisValue(MotionEvent.AXIS_ORIENTATION, pointerIndex),
             )
+            scheduleSmartShapeRecognition()
             invalidate()
           }
         } else if (activeSelectionLassoPage >= 0) {
@@ -3600,6 +3632,7 @@ internal class NativePdfReaderView(
       .put("brush", brush)
     brushPresetId.takeIf { it.isNotBlank() }?.let { stroke.put("brushPresetId", it) }
     stroke.put("points", points)
+    resetSmartShapeRecognitionState()
     activeStroke = stroke
     activeStrokePoints = points
     activeStrokePressureEnabled = pressureModeEnabled && isStylusPointer(event, pointerIndex)
@@ -3658,6 +3691,7 @@ internal class NativePdfReaderView(
       pdfX = originX + distance * cos(angle).toFloat()
       pdfY = originY + distance * sin(angle).toFloat()
     }
+    updateSmartShapeHoldPoint(PagePoint(pdfX, pdfY), scale)
     if (points.length() >= 2) {
       val lastX = points.optDouble(points.length() - 2, 0.0).toFloat()
       val lastY = points.optDouble(points.length() - 1, 0.0).toFloat()
@@ -3711,6 +3745,118 @@ internal class NativePdfReaderView(
     }
   }
 
+  private fun updateSmartShapeHoldPoint(point: PagePoint, scale: Float) {
+    val tolerance = 3.5f / scale.coerceAtLeast(0.5f)
+    val anchor = activeSmartShapeHoldAnchor
+    if (anchor == null || hypot(point.x - anchor.x, point.y - anchor.y) > tolerance) {
+      activeSmartShapeHoldAnchor = point
+      activeStrokeLastMovementUptime = SystemClock.uptimeMillis()
+      cancelSmartShapeRecognition(clearPreview = true)
+    }
+    activeSmartShapeLastRawPoint = point
+  }
+
+  private fun scheduleSmartShapeRecognition() {
+    val points = activeStrokePoints ?: return
+    val stroke = activeStroke ?: return
+    if (!smartShapesEnabled || activeGestureTool !in setOf("pen", "pencil", "highlight")
+      || points.length() < MIN_SMART_SHAPE_POINTS * 2 || smartShapeRecognitionTask != null
+    ) return
+    val strokeId = stroke.optString("id")
+    val delay = (smartShapeHoldDelayMs - (SystemClock.uptimeMillis() - activeStrokeLastMovementUptime))
+      .coerceAtLeast(0L)
+    val task = object : Runnable {
+      override fun run() {
+        if (smartShapeRecognitionTask !== this) return
+        smartShapeRecognitionTask = null
+        val currentStroke = activeStroke ?: return
+        if (currentStroke.optString("id") != strokeId) return
+        val remaining = smartShapeHoldDelayMs -
+          (SystemClock.uptimeMillis() - activeStrokeLastMovementUptime)
+        if (remaining > 0L) {
+          scheduleSmartShapeRecognition()
+          return
+        }
+        if (!isSmartShapeHoldStable()) return
+        val preview = recognizedSmartShapeAnnotation(currentStroke) ?: return
+        activeSmartShapePreview = preview
+        invalidate()
+      }
+    }
+    smartShapeRecognitionTask = task
+    mainHandler.postDelayed(task, delay)
+  }
+
+  private fun isSmartShapeHoldStable(): Boolean {
+    val anchor = activeSmartShapeHoldAnchor ?: return false
+    val last = activeSmartShapeLastRawPoint ?: return false
+    val tolerance = 3.5f / (baseScale() * zoom).coerceAtLeast(0.5f)
+    return nativePdfSmartShapeHoldIsStable(
+      SystemClock.uptimeMillis() - activeStrokeLastMovementUptime,
+      smartShapeHoldDelayMs,
+      last.x,
+      last.y,
+      anchor.x,
+      anchor.y,
+      tolerance,
+    )
+  }
+
+  private fun recognizedSmartShapeAnnotation(stroke: JSONObject): JSONObject? {
+    if (!smartShapesEnabled || activeGestureTool !in setOf("pen", "pencil", "highlight")
+      || !isSmartShapeHoldStable()
+    ) return null
+    val points = activeStrokePoints ?: return null
+    if (points.length() < MIN_SMART_SHAPE_POINTS * 2) return null
+    val flatPoints = List(points.length()) { index -> points.optDouble(index, Double.NaN).toFloat() }
+    val recognized = recognizeNativePdfSmartShape(flatPoints, smartShapeSensitivity) ?: return null
+    val widthFactors = stroke.optJSONArray("widths")?.let { widths ->
+      List(widths.length()) { index -> widths.optDouble(index, Double.NaN).toFloat() }
+    }
+    val shapeType = if (recognized.type == "circle") "ellipse" else recognized.type
+    val shape = JSONObject()
+      .put("id", stroke.optString("id"))
+      .put("type", shapeType)
+      .put("color", stroke.optString("color", activeColor))
+      .put(
+        "width",
+        stroke.optDouble("width", activeWidth.toDouble()).toFloat() *
+          nativePdfSmartShapePressureWidthFactor(widthFactors),
+      )
+      .put("opacity", stroke.optDouble("opacity", 1.0))
+    if (stroke.optString("type") == "highlight") shape.put("highlightInk", true)
+    if (recognized.type in setOf("line", "rect", "ellipse", "circle")) {
+      shape.put("x1", recognized.x1.toDouble())
+        .put("y1", recognized.y1.toDouble())
+        .put("x2", recognized.x2.toDouble())
+        .put("y2", recognized.y2.toDouble())
+    } else {
+      val shapePoints = JSONArray()
+      recognized.points.forEach { shapePoints.put(it.toDouble()) }
+      shape.put("points", shapePoints)
+      if (recognized.closed) shape.put("closed", true)
+      if (recognized.straightSegments) shape.put("straightSegments", true)
+    }
+    return shape
+  }
+
+  private fun cancelSmartShapeRecognition(clearPreview: Boolean) {
+    smartShapeRecognitionTask?.let(mainHandler::removeCallbacks)
+    smartShapeRecognitionTask = null
+    if (clearPreview && activeSmartShapePreview != null) {
+      activeSmartShapePreview = null
+      invalidate()
+    }
+  }
+
+  private fun resetSmartShapeRecognitionState() {
+    cancelSmartShapeRecognition(clearPreview = false)
+    activeSmartShapePreview = null
+    activeSmartShapeHoldAnchor = null
+    activeSmartShapeLastRawPoint = null
+    activeStrokeLastMovementUptime = 0L
+  }
+
   private fun commitStroke() {
     val stroke = activeStroke
     val points = activeStrokePoints
@@ -3725,9 +3871,17 @@ internal class NativePdfReaderView(
       }
       activeStrokeNibRotations?.let { stroke.put("nibRotations", it) } ?: stroke.remove("nibRotations")
       activeStrokeTilts?.let { stroke.put("tilts", it) } ?: stroke.remove("tilts")
-      annotationsByPage.getOrPut(pageIndex) { mutableListOf() }.add(stroke)
+      val recognizedShape = recognizedSmartShapeAnnotation(stroke)
+      val objects = annotationsByPage.getOrPut(pageIndex) { mutableListOf() }
+      objects.add(stroke)
       emitUpsert(pageIndex, stroke)
+      if (recognizedShape != null) {
+        val strokeIndex = objects.indexOfLast { it.optString("id") == stroke.optString("id") }
+        if (strokeIndex >= 0) objects[strokeIndex] = recognizedShape
+        emitUpsert(pageIndex, recognizedShape)
+      }
     }
+    resetSmartShapeRecognitionState()
     activeStroke = null
     activeStrokePoints = null
     activeStrokePressureEnabled = false
@@ -3743,6 +3897,7 @@ internal class NativePdfReaderView(
   }
 
   private fun cancelStroke() {
+    resetSmartShapeRecognitionState()
     activeStroke = null
     activeStrokePoints = null
     activeStrokePressureEnabled = false
@@ -4421,6 +4576,7 @@ internal class NativePdfReaderView(
     private const val SCALE_END_SETTLE_MS = 80L
     private const val VIEWPORT_STATE_SETTLE_MS = 140L
     private const val MIN_STROKE_POINT_DISTANCE = 0.15f
+    private const val MIN_SMART_SHAPE_POINTS = 8
     private const val MIN_VARIABLE_PRESSURE_DELTA = 0.02f
     private const val MAX_DOCUMENT_PAGES = 100_000
     private val ALLOWED_ANNOTATION_TYPES = setOf(
