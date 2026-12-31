@@ -909,8 +909,6 @@ private fun bounds(points: List<SmartPoint>) = SmartBounds(
 private fun pathLength(points: List<SmartPoint>): Float =
   points.zipWithNext().sumOf { (first, second) -> distance(first, second).toDouble() }.toFloat()
 
-private fun distance(first: SmartPoint, second: SmartPoint): Float = hypot(first.x - second.x, first.y - second.y)
-
 private fun pointSegmentDistance(point: SmartPoint, start: SmartPoint, end: SmartPoint): Float {
   val dx = end.x - start.x
   val dy = end.y - start.y
