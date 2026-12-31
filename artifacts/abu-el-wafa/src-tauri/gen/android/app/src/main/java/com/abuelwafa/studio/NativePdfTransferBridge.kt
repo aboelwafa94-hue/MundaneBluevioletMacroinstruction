@@ -149,6 +149,45 @@ class NativePdfTransferBridge(private val activity: Activity) {
     }
   }
 
+  @JavascriptInterface
+  fun showNativeHandwritingReview(
+    requestId: String,
+    annotationKey: String,
+    objectIdsJson: String,
+    recognizedText: String,
+  ): Boolean {
+    if (requestId.isBlank() || requestId.length > MAX_HANDWRITING_REQUEST_ID_LENGTH
+      || annotationKey.isBlank() || annotationKey.length > MAX_HANDWRITING_ANNOTATION_KEY_LENGTH
+      || objectIdsJson.length !in 2..MAX_HANDWRITING_OBJECT_IDS_JSON_CHARS
+      || recognizedText.length > MAX_HANDWRITING_TEXT_LENGTH
+    ) return false
+    val objectIds = try {
+      JSONArray(objectIdsJson)
+    } catch (_: Exception) {
+      return false
+    }
+    if (objectIds.length() !in 1..MAX_HANDWRITING_OBJECT_IDS) return false
+    val normalizedIds = JSONArray()
+    val seenIds = mutableSetOf<String>()
+    for (index in 0 until objectIds.length()) {
+      val objectId = objectIds.optString(index)
+      if (objectId.isBlank() || objectId.length > MAX_HANDWRITING_OBJECT_ID_LENGTH || !seenIds.add(objectId)) {
+        return false
+      }
+      normalizedIds.put(objectId)
+    }
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread {
+      mainActivity.showNativeHandwritingReview(
+        requestId,
+        annotationKey,
+        normalizedIds.toString(),
+        recognizedText,
+      )
+    }
+    return true
+  }
+
   fun close() {
     synchronized(this) {
       handwritingModelTransfers.keys.toList().forEach(::cancelHandwritingModelTransferInternal)
@@ -857,5 +896,10 @@ class NativePdfTransferBridge(private val activity: Activity) {
     const val MAX_HANDWRITING_REQUEST_ID_LENGTH = 128
     const val MAX_HANDWRITING_IMAGE_BASE64_CHARS = 12 * 1024 * 1024
     const val MAX_HANDWRITING_IMAGE_BYTES = 8 * 1024 * 1024
+    const val MAX_HANDWRITING_ANNOTATION_KEY_LENGTH = 512
+    const val MAX_HANDWRITING_OBJECT_IDS_JSON_CHARS = 120 * 1024
+    const val MAX_HANDWRITING_OBJECT_IDS = 500
+    const val MAX_HANDWRITING_OBJECT_ID_LENGTH = 240
+    const val MAX_HANDWRITING_TEXT_LENGTH = 20_000
   }
 }

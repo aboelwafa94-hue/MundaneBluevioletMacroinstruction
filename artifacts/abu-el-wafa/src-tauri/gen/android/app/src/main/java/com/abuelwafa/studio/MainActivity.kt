@@ -19,7 +19,10 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.text.InputType
 import android.widget.FrameLayout
+import android.widget.EditText
+import android.widget.Toast
 import android.webkit.JavascriptInterface
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowInsetsCompat
@@ -478,6 +481,59 @@ open class MainActivity : TauriActivity() {
       .put("confidence", confidence ?: JSONObject.NULL)
       .put("error", error ?: JSONObject.NULL)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-handwriting-result',{detail:$detail}));"
+    window.decorView.post { deliverSitePanelScript(script) }
+  }
+
+  internal fun showNativeHandwritingReview(
+    requestId: String,
+    annotationKey: String,
+    objectIdsJson: String,
+    recognizedText: String,
+  ) {
+    val input = EditText(this).apply {
+      setText(recognizedText)
+      setSelection(text.length)
+      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+      minLines = 4
+      maxLines = 10
+      setSingleLine(false)
+      textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+      textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+      setPadding(32, 24, 32, 24)
+    }
+    val dialog = android.app.AlertDialog.Builder(this)
+      .setTitle("راجع النص المستخرج")
+      .setView(input)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("استبدال الحبر بنص", null)
+      .create()
+    dialog.setOnShowListener {
+      dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val text = input.text.toString().trim()
+        if (text.isBlank()) {
+          Toast.makeText(this, "أدخل النص أو ألغِ التحويل.", Toast.LENGTH_SHORT).show()
+          return@setOnClickListener
+        }
+        dispatchNativeHandwritingConfirmed(requestId, annotationKey, objectIdsJson, text)
+        dialog.dismiss()
+      }
+    }
+    dialog.show()
+  }
+
+  private fun dispatchNativeHandwritingConfirmed(
+    requestId: String,
+    annotationKey: String,
+    objectIdsJson: String,
+    text: String,
+  ) {
+    val objectIds = runCatching { org.json.JSONArray(objectIdsJson) }.getOrElse { return }
+    val detail = JSONObject()
+      .put("requestId", requestId)
+      .put("annotationKey", annotationKey)
+      .put("objectIds", objectIds)
+      .put("text", text)
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-handwriting-confirmed',{detail:$detail}));"
     window.decorView.post { deliverSitePanelScript(script) }
   }
 

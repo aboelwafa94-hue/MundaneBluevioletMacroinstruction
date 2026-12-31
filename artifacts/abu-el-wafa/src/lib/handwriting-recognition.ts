@@ -4,6 +4,15 @@ import type { AndroidNativePdfBridge } from '@/lib/android-native-pdf';
 export const HANDWRITING_OCR_MAX_EDGE = 2048;
 export const HANDWRITING_OCR_MAX_SCALE = 4;
 
+export function selectedVisibleHandwritingStrokes(objects: AnnObj[], selectedIds: string[]): StrokeObj[] {
+  const selected = new Set(selectedIds);
+  return objects.filter((object): object is StrokeObj =>
+    selected.has(object.id)
+    && !object.hidden
+    && (object.type === 'pen' || object.type === 'highlight'),
+  );
+}
+
 export function handwritingRasterDimensions(
   box: Box,
   maxEdge = HANDWRITING_OCR_MAX_EDGE,

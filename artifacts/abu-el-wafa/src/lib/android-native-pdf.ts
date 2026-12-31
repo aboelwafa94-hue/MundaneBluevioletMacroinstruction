@@ -81,6 +81,12 @@ export type AndroidNativePdfBridge = {
   cancelHandwritingModelTransfer?(transferId: string): void;
   recognizeHandwriting?(requestId: string, base64Jpeg: string): boolean;
   cancelHandwritingRecognition?(requestId: string): void;
+  showNativeHandwritingReview?(
+    requestId: string,
+    annotationKey: string,
+    objectIdsJson: string,
+    recognizedText: string,
+  ): boolean;
   beginTransfer(fileName: string, pageNumber: number, byteCount: number, docId: string, penStyleJson: string): string;
   appendTransferChunk(transferId: string, base64Chunk: string): boolean;
   beginAnnotationSnapshot(transferId: string): boolean;

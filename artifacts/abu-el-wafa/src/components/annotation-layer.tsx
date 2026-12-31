@@ -1198,8 +1198,8 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     (object): object is StrokeObj => object.type === 'pen' || object.type === 'highlight',
   );
   const handwritingSelectionBox = unionBox(selectedHandwritingStrokes);
-  const confirmHandwritingConversion = (text: string) => {
-    const sourceIds = new Set(handwritingDialogStrokes.map((stroke) => stroke.id));
+  const confirmHandwritingConversion = (text: string, sourceObjectIds?: string[]) => {
+    const sourceIds = new Set(sourceObjectIds ?? handwritingDialogStrokes.map((stroke) => stroke.id));
     const sourceStrokes = objectsRef.current.filter((object): object is StrokeObj =>
       sourceIds.has(object.id) && !object.hidden && (object.type === 'pen' || object.type === 'highlight'),
     );
@@ -1225,6 +1225,33 @@ const makeRecognizedAnnotation = (stroke: StrokeObj, shape: RecognizedShape, pre
     onSelect([converted.id]);
     return true;
   };
+  useEffect(() => {
+    const onNativeHandwritingConfirmed = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        requestId?: unknown;
+        annotationKey?: unknown;
+        objectIds?: unknown;
+        text?: unknown;
+      }>).detail;
+      if (detail?.annotationKey !== annotationKey
+        || typeof detail.requestId !== 'string' || !detail.requestId
+        || !Array.isArray(detail.objectIds)
+        || typeof detail.text !== 'string' || !detail.text.trim()
+      ) return;
+      const objectIds = detail.objectIds.filter((id): id is string =>
+        typeof id === 'string' && id.length > 0 && id.length <= 240,
+      );
+      if (!objectIds.length || objectIds.length !== detail.objectIds.length
+        || new Set(objectIds).size !== objectIds.length
+        || objectIds.length > 500 || detail.text.length > 20_000
+      ) return;
+      if (!confirmHandwritingConversion(detail.text.trim(), objectIds)) {
+        window.dispatchEvent(new CustomEvent('aew:native-handwriting-confirmation-rejected'));
+      }
+    };
+    window.addEventListener('aew:native-handwriting-confirmed', onNativeHandwritingConfirmed);
+    return () => window.removeEventListener('aew:native-handwriting-confirmed', onNativeHandwritingConfirmed);
+  }, [annotationKey, confirmHandwritingConversion]);
   const restoreHandwritingInk = (textObject: TextObj) => {
     const sourceIds = new Set(textObject.handwritingSourceIds ?? []);
     const restorableIds = objectsRef.current

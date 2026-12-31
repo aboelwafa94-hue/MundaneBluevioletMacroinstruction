@@ -41,11 +41,11 @@ current behavior as native parity.
 1. **Fullscreen and auto-hide:** native immersive system-bar behavior is now
    wired to the Android fullscreen state; verify the transient-bar swipe,
    fullscreen controls, and return behavior on MatePad 12X.
-2. **Handwriting to text:** a native Android Tesseract engine and private,
-   offline Arabic/English model store now exist. Connect native ink selection,
-   review, canonical annotation save, and source-stroke restoration; keep
-   Arabic, English, and mixed handwriting accuracy explicitly unverified until
-   real samples are checked.
+2. **Handwriting to text:** Android now exposes a toolbar action for selected
+   native ink, runs local recognition, and opens a native review dialog before
+   writing the existing canonical text annotation while keeping source strokes
+   restorable. Verify the end-to-end route and real Arabic/English/mixed samples
+   on MatePad 12X before closing this item.
 3. **Whiteboard tools:** the current tools, pages, and settings remain React
    features, not native PDF-viewer tools. Check native viewport visibility,
    pointer routing, and mini-board interactions on Android; port only behavior
@@ -198,7 +198,7 @@ device.
 | Angles and measured labels | Geometry handles, measurement labels, right-angle display | Native rays, degree label, arc for non-right angles, and square marker for right angles | `ناقصة` | Kotlin compilation and React geometry reference tests pass; visual parity, opacity, and angle edge cases need device testing |
 | 3D solids and seven crystal systems | Parametric controls, rotation, labels, stored vertices | Native paths render stored wireframes and now draw saved crystal axis/angle labels, including angles derived from older vertex-only records | `ناقصة` | Parameter editing, 3D rotation controls, and label appearance need Android device testing |
 | Shape opacity, fills, dashed/dotted lines, and arrow variants | React controls and complete render model | Native renderer applies saved stroke/fill opacity, line style, filled/open single/double arrow heads, and the live highlight-behind-ink preference | `ناقصة` | Automated source checks pass; rendered arrow proportions, fill edge cases, and live style changes need device verification |
-| Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap opens a native multiline editor; native offline Tesseract engine accepts bounded local image input and uses locally stored Arabic/English models; selection/review/save/restore flow is not connected yet | `ناقصة` | Model-store unit tests and Kotlin compile are pending CI; handwriting selection, Android-visible review, canonical save/restore, accuracy, and MatePad behavior remain unverified |
+| Editable text and handwriting conversion | Text editor and review-only offline conversion | Double-tap opens a native multiline editor; selected ink can run the local native Tesseract engine, then open an Android review dialog; confirmation writes the canonical text object with `handwritingSourceIds` and hides, rather than deletes, source strokes | `ناقصة` | Selection-filter and model-store tests pass; Kotlin compile/unit test passes in [run 530119](https://github.com/aboelwafa94-hue/MundaneBluevioletMacroinstruction/actions/runs/53011960285). The new toolbar/review/save path, undo/restore, Arabic word order, mixed handwriting accuracy, and MatePad behavior remain unverified |
 | Images, crop, rotation, and placement layers | Non-destructive crop/transform and front/behind placement | Double-tap crop stores canonical fractions; images rotate/resize and honor front/behind; local asset-ID images transfer in bounded chunks to temporary files without changing annotation records; closing the viewport or removing the last page reference invalidates transfer state so undo/re-add can transfer again | `ناقصة` | Image data is capped at 30 MiB per asset and downsampled for the bounded bitmap cache; crop, layering, transfer, and cleanup require Android device validation |
 | Exam question creation, choice, and answer reveal | Teacher tools and selection UI | Double-tap editing for question/options/correct index/reveal state; answer selection and reveal paths are available | `ناقصة` | Dialog keyboard, answer hit areas, creation flow, and export parity need device validation |
 | Teacher crop and solution-cover region selection | Rectangle or freehand region selection before crop/cover | Android native view captures gestures; `PdfRenderer` rasterizes and masks the canonical PDF-point crop on its background worker, then sends a bounded PNG into the existing React whiteboard workflow | `ناقصة` | User confirmed the crop is correct on MatePad; the exact inside/outside pixel, alignment, stylus/finger, rotation, memory, and saved-image cases were not itemized and remain unverified |

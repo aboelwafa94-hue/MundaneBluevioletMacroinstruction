@@ -82,6 +82,7 @@ import { friendlyPdfError, getPdfRuntimeInfo, renderPdfFirstPageThumbnail, type 
 import { acquirePdfDocument, type PdfDocumentLease } from '@/lib/pdf-document-cache';
 import { isNativePdfSelectionTilted } from '@/lib/pdf-page-ocr';
 import {
+  androidNativePdfBridge,
   closeAndroidNativePdfViewport,
   extractAndroidNativePdfTextRegion,
   goToAndroidNativePdfViewportPage,
@@ -103,6 +104,7 @@ import {
   updateAndroidNativePdfViewportPageAnnotations,
   zoomAndroidNativePdfViewport,
 } from '@/lib/android-native-pdf';
+import { rasterizeHandwritingStrokes, recognizeHandwritingLocally, selectedVisibleHandwritingStrokes } from '@/lib/handwriting-recognition';
 import { createNativePdfPageGeometryCollector } from '@/lib/native-pdf-page-geometry';
 import {
   ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT,
@@ -134,7 +136,7 @@ import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLib
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
-  BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, SIZE_LEVELS, drawingToolForBrush, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageCropInsets, type ImageObj, type ShapeTool, type SolutionCoverObj, type Tool,
+  BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, SIZE_LEVELS, drawingToolForBrush, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageCropInsets, type ImageObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type Tool,
 } from '@/lib/annotations';
 import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
@@ -5773,6 +5775,7 @@ function Workspace({
   const pagePad = isFullscreenPptx || fullViewportPptxSlide ? 0 : 12;
   const bottomPad = isFullscreenPptx || fullViewportPptxSlide ? 0 : 24;
   const [sel, setSel] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
+  const [nativeHandwritingBusy, setNativeHandwritingBusy] = useState(false);
   const [persistentSelectionMode, setPersistentSelectionMode] = useState(false);
   const [temporarySelectionReturnStyle, setTemporarySelectionReturnStyle] = useState<TemporarySelectionReturnStyle | null>(null);
   const [hasAnnotationClipboard, setHasAnnotationClipboard] = useState(false);
@@ -8899,6 +8902,50 @@ function Workspace({
 
   /* ---------- annotations: per-page records, history, durable autosave ---------- */
   const cache = useRef(new Map<string, AnnObj[]>());
+  const nativeHandwritingBusyRef = useRef(false);
+  const selectedHandwritingStrokes = useMemo(
+    () => selectedVisibleHandwritingStrokes(cache.current.get(sel.key) ?? [], sel.ids),
+    [annTick, sel.ids, sel.key],
+  );
+  const startNativeHandwritingConversion = useCallback(async () => {
+    if (nativeHandwritingBusyRef.current) return;
+    const strokes = selectedVisibleHandwritingStrokes(cache.current.get(sel.key) ?? [], sel.ids);
+    if (!strokes.length) {
+      toast({ title: t('حدد كتابة بالقلم أولًا', 'Select handwriting first') });
+      return;
+    }
+    const bridge = androidNativePdfBridge();
+    if (!bridge?.showNativeHandwritingReview) {
+      toast({
+        title: t('المراجعة الأصلية غير متاحة', 'Native review is unavailable'),
+        description: t('حدّث التطبيق إلى آخر نسخة من العارض الأصلي.', 'Update the app to the latest native reader build.'),
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    nativeHandwritingBusyRef.current = true;
+    setNativeHandwritingBusy(true);
+    const annotationKey = sel.key;
+    const objectIds = strokes.map((stroke) => stroke.id);
+    try {
+      const { canvas } = rasterizeHandwritingStrokes(strokes);
+      const result = await recognizeHandwritingLocally(canvas);
+      if (!bridge.showNativeHandwritingReview(uid(), annotationKey, JSON.stringify(objectIds), result.text)) {
+        throw new Error(t('تعذر فتح شاشة مراجعة النص الأصلية.', 'Could not open the native text review.'));
+      }
+    } catch (error) {
+      toast({
+        title: t('تعذر تحويل الكتابة', 'Could not convert handwriting'),
+        description: error instanceof Error ? error.message : t('حدث خطأ أثناء التعرف المحلي.', 'The local recognizer failed.'),
+        variant: 'destructive',
+      });
+    } finally {
+      nativeHandwritingBusyRef.current = false;
+      setNativeHandwritingBusy(false);
+    }
+  }, [sel.ids, sel.key, t, toast]);
+
   const loading = useRef(new Set<string>());
   const loadingPromises = useRef(new Map<string, Promise<void>>());
   const undoStack = useRef<HistEntry[]>([]);
@@ -12668,6 +12715,16 @@ function Workspace({
   }, [annotationKeyFor, docId, meta, nativeViewportId]);
 
   useEffect(() => {
+    const onNativeHandwritingRejected = () => toast({
+      title: t('تغيرت الكتابة المحددة قبل حفظ التحويل', 'The selected handwriting changed before saving'),
+      description: t('حدد الحبر مرة أخرى ثم أعد التحويل.', 'Select the ink again and retry the conversion.'),
+      variant: 'destructive',
+    });
+    window.addEventListener('aew:native-handwriting-confirmation-rejected', onNativeHandwritingRejected);
+    return () => window.removeEventListener('aew:native-handwriting-confirmation-rejected', onNativeHandwritingRejected);
+  }, [t, toast]);
+
+  useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()
       || androidNativePdfPreference !== 'native' || layer !== 'page') return;
     const onNativeToolChanged = (event: Event) => {
@@ -12888,6 +12945,22 @@ function Workspace({
               className="min-h-8 rounded-md px-2 text-[10px] font-semibold text-destructive hover:bg-destructive/10">
               {t('إلغاء', 'Cancel')}
             </button>
+          </div>
+        )}
+        {isAndroidTauriRuntime() && androidNativePdfPreference === 'native' && androidNativePdfAttached
+          && selectedHandwritingStrokes.length > 0 && (
+          <div className="shrink-0" data-testid="native-handwriting-conversion-control">
+            <IconBtn
+              testId="button-native-handwriting-to-text"
+              label={t('مراجعة تحويل الكتابة المحددة إلى نص', 'Review conversion of selected handwriting to text')}
+              onClick={() => { void startNativeHandwritingConversion(); }}
+              disabled={nativeHandwritingBusy}
+              active={nativeHandwritingBusy}
+            >
+              {nativeHandwritingBusy
+                ? <Loader2 className="size-4 animate-spin" />
+                : <FileText className="size-4" />}
+            </IconBtn>
           </div>
         )}
         {visibleMainToolbarItems.includes('zoom-controls') && !floatingViewControlsEnabled && <div style={{ order: visibleMainToolbarItems.indexOf('zoom-controls') + 1 }} className="main-toolbar-control-group flex shrink-0 items-center gap-0.5 rounded-lg border border-border/80 bg-secondary/35 p-0.5">
@@ -13640,6 +13713,18 @@ function Workspace({
                 className="theme-chrome inline-flex h-10 shrink-0 touch-manipulation items-center gap-1 rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] px-2 text-xs text-foreground shadow-md backdrop-blur-md hover:bg-secondary disabled:opacity-50">
                 {androidReaderSwitchBusy ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <FileText aria-hidden="true" className="size-3.5" />}
                 <span>{androidReaderPreference === 'native' ? t('العارض القديم', 'Old reader') : t('العارض الأصلي', 'Native reader')}</span>
+              </button>
+            )}
+            {isAndroidTauriRuntime() && androidNativePdfPreference === 'native' && androidNativePdfAttached
+              && selectedHandwritingStrokes.length > 0 && (
+              <button type="button" data-testid="button-native-handwriting-to-text-fullscreen"
+                onClick={() => { void startNativeHandwritingConversion(); }}
+                disabled={nativeHandwritingBusy}
+                aria-label={t('مراجعة تحويل الكتابة المحددة إلى نص', 'Review conversion of selected handwriting to text')}
+                title={t('تحويل الكتابة إلى نص', 'Convert handwriting to text')}
+                className="theme-chrome inline-flex h-10 shrink-0 touch-manipulation items-center gap-1 rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] px-2 text-xs text-foreground shadow-md backdrop-blur-md hover:bg-secondary disabled:opacity-50">
+                {nativeHandwritingBusy ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <FileText aria-hidden="true" className="size-3.5" />}
+                <span>{t('تحويل النص', 'To text')}</span>
               </button>
             )}
             {!hidePinnedFullscreenExit && fullscreenToggleButton}
