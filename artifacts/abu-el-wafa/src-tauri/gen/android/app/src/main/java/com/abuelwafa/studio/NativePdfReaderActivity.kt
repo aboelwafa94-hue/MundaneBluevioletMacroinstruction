@@ -236,6 +236,19 @@ class NativePdfReaderActivity : Activity() {
     historyStrip.addView(nativeButton("إعادة") {
       if (reader?.redoLastEdit() != true) Toast.makeText(this, "لا توجد خطوة للإعادة.", Toast.LENGTH_SHORT).show()
     }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+    val restoreSmartShapeButton = nativeButton("استعادة الخط") {
+      if (reader?.restoreLastRecognizedShape() != true) {
+        Toast.makeText(this, "انتهت مهلة استعادة الخط أو تغيّر الشكل.", Toast.LENGTH_SHORT).show()
+      }
+    }.apply {
+      visibility = View.GONE
+      textSize = 11f
+      contentDescription = "استعادة الخط الأصلي قبل التعرف على الشكل"
+    }
+    historyStrip.addView(
+      restoreSmartShapeButton,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)),
+    )
     historyStrip.addView(nativeButton("القارئ المعتاد") {
       chooseLegacyReader()
     }.apply { textSize = 11f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
@@ -254,6 +267,9 @@ class NativePdfReaderActivity : Activity() {
     ) { page, count ->
       currentPage = page
       pageLabel.text = "$page / $count"
+    }
+    surface.onSmartShapeRestoreAvailabilityChanged = { available ->
+      restoreSmartShapeButton.visibility = if (available) View.VISIBLE else View.GONE
     }
     surface.setErrorListener { message ->
       runOnUiThread {

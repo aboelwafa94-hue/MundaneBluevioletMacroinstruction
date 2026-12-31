@@ -221,6 +221,9 @@ internal class NativePdfReaderView(
   private var activeSmartShapeHoldAnchor: PagePoint? = null
   private var activeSmartShapeLastRawPoint: PagePoint? = null
   private var activeSmartShapePreview: JSONObject? = null
+  private var lastSmartShapeRestore: NativePdfSmartShapeRestore? = null
+  private var smartShapeRestoreExpiryTask: Runnable? = null
+  var onSmartShapeRestoreAvailabilityChanged: ((Boolean) -> Unit)? = null
   private var smartShapeRecognitionTask: Runnable? = null
   private var activeStrokePressureEnabled = false
   private var activeStrokePressureSensitivity = 100
@@ -1193,6 +1196,7 @@ internal class NativePdfReaderView(
     historyBytes -= editBytes(edit)
     if (edit.batchChanges != null) applyBatchHistory(edit, undo = true)
     else applyHistoryValue(edit.pageIndex, edit.objectId, edit.before)
+    if (edit.objectId == lastSmartShapeRestore?.objectId) clearSmartShapeRestore()
     redoHistory.addLast(edit)
     selectedAnnotationId = null
     selectedAnnotationIds.clear()
@@ -1206,6 +1210,7 @@ internal class NativePdfReaderView(
     val edit = redoHistory.pollLast() ?: return false
     if (edit.batchChanges != null) applyBatchHistory(edit, undo = false)
     else applyHistoryValue(edit.pageIndex, edit.objectId, edit.after)
+    if (edit.objectId == lastSmartShapeRestore?.objectId) clearSmartShapeRestore()
     addHistory(edit)
     selectedAnnotationId = null
     selectedAnnotationIds.clear()
@@ -4158,6 +4163,56 @@ internal class NativePdfReaderView(
     activeStrokeLastMovementUptime = 0L
   }
 
+  fun restoreLastRecognizedShape(): Boolean {
+    val candidate = lastSmartShapeRestore ?: return false
+    val key = annotationKey(candidate.pageIndex, candidate.objectId)
+    if (!canRestoreNativePdfSmartShape(candidate, persistedAnnotations[key], SystemClock.uptimeMillis())) {
+      clearSmartShapeRestore()
+      return false
+    }
+    val objects = annotationsByPage[candidate.pageIndex] ?: run {
+      clearSmartShapeRestore()
+      return false
+    }
+    val index = objects.indexOfFirst { it.optString("id") == candidate.objectId }
+    if (index < 0) {
+      clearSmartShapeRestore()
+      return false
+    }
+    val original = JSONObject(candidate.original.toString())
+    objects[index] = original
+    emitUpsert(candidate.pageIndex, original)
+    clearSmartShapeRestore()
+    invalidate()
+    return true
+  }
+
+  private fun rememberSmartShapeRestore(original: JSONObject, recognized: JSONObject, pageIndex: Int) {
+    clearSmartShapeRestore()
+    val candidate = NativePdfSmartShapeRestore(
+      pageIndex = pageIndex,
+      objectId = recognized.optString("id"),
+      original = JSONObject(original.toString()),
+      recognized = JSONObject(recognized.toString()),
+      expiresAtUptimeMillis = SystemClock.uptimeMillis() + SMART_SHAPE_RESTORE_WINDOW_MS,
+    )
+    lastSmartShapeRestore = candidate
+    onSmartShapeRestoreAvailabilityChanged?.invoke(true)
+    val task = Runnable {
+      if (lastSmartShapeRestore === candidate) clearSmartShapeRestore()
+    }
+    smartShapeRestoreExpiryTask = task
+    mainHandler.postDelayed(task, SMART_SHAPE_RESTORE_WINDOW_MS)
+  }
+
+  private fun clearSmartShapeRestore() {
+    smartShapeRestoreExpiryTask?.let(mainHandler::removeCallbacks)
+    smartShapeRestoreExpiryTask = null
+    val wasAvailable = lastSmartShapeRestore != null
+    lastSmartShapeRestore = null
+    if (wasAvailable) onSmartShapeRestoreAvailabilityChanged?.invoke(false)
+  }
+
   private fun commitStroke() {
     val stroke = activeStroke
     val points = activeStrokePoints
@@ -4178,7 +4233,10 @@ internal class NativePdfReaderView(
       emitUpsert(pageIndex, stroke)
       if (recognizedShape != null) {
         val strokeIndex = objects.indexOfLast { it.optString("id") == stroke.optString("id") }
-        if (strokeIndex >= 0) objects[strokeIndex] = recognizedShape
+        if (strokeIndex >= 0) {
+          objects[strokeIndex] = recognizedShape
+          rememberSmartShapeRestore(stroke, recognizedShape, pageIndex)
+        }
         emitUpsert(pageIndex, recognizedShape)
       }
     }
@@ -4801,6 +4859,7 @@ internal class NativePdfReaderView(
     if (released) return
     cancelEraserGesture()
     released = true
+    clearSmartShapeRestore()
     cancelStroke()
     fling.forceFinished(true)
     removeCallbacks(flingFrame)
@@ -4878,6 +4937,7 @@ internal class NativePdfReaderView(
     private const val VIEWPORT_STATE_SETTLE_MS = 140L
     private const val MIN_STROKE_POINT_DISTANCE = 0.15f
     private const val MIN_SMART_SHAPE_POINTS = 8
+    private const val SMART_SHAPE_RESTORE_WINDOW_MS = 5_000L
     private const val MIN_VARIABLE_PRESSURE_DELTA = 0.02f
     private const val MAX_DOCUMENT_PAGES = 100_000
     private val ALLOWED_ANNOTATION_TYPES = setOf(

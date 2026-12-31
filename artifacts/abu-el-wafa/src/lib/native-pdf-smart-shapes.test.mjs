@@ -14,7 +14,10 @@ test('native shape conversion keeps the freehand stroke as the one-step undo val
     nativeReader.indexOf('private fun cancelStroke()'),
   );
   assert.match(commit, /objects\.add\(stroke\)\s*emitUpsert\(pageIndex, stroke\)/);
-  assert.match(commit, /objects\[strokeIndex\] = recognizedShape\s*emitUpsert\(pageIndex, recognizedShape\)/);
+  assert.match(
+    commit,
+    /objects\[strokeIndex\] = recognizedShape\s*rememberSmartShapeRestore\(stroke, recognizedShape, pageIndex\)\s*}\s*emitUpsert\(pageIndex, recognizedShape\)/,
+  );
 
   const history = nativeReader.slice(
     nativeReader.indexOf('private fun emitUpsert(pageIndex: Int, annotation: JSONObject, trackHistory: Boolean)'),
