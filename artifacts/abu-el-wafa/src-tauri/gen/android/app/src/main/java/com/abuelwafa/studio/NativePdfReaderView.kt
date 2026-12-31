@@ -4544,8 +4544,21 @@ internal class NativePdfReaderView(
     val top = (region.top.coerceIn(0f, 1f) * size.height).roundToInt().coerceIn(0, size.height - 1)
     val right = (region.right.coerceIn(0f, 1f) * size.width).roundToInt().coerceIn(left + 1, size.width)
     val bottom = (region.bottom.coerceIn(0f, 1f) * size.height).roundToInt().coerceIn(top + 1, size.height)
-    val regionWidth = right - left
-    val regionHeight = bottom - top
+    val quad = region.quadPoints?.takeIf { it.size == 8 }?.mapIndexed { index, value ->
+      value * if (index % 2 == 0) size.width else size.height
+    }
+    val regionWidth = if (quad == null) {
+      (right - left).toFloat()
+    } else {
+      (distance(quad[0], quad[1], quad[2], quad[3]) +
+        distance(quad[6], quad[7], quad[4], quad[5])) / 2f
+    }
+    val regionHeight = if (quad == null) {
+      (bottom - top).toFloat()
+    } else {
+      (distance(quad[0], quad[1], quad[6], quad[7]) +
+        distance(quad[2], quad[3], quad[4], quad[5])) / 2f
+    }
     val pixelScale = sqrt(MAX_OCR_IMAGE_PIXELS.toFloat() / (regionWidth.toFloat() * regionHeight))
     val edgeScale = MAX_OCR_IMAGE_EDGE.toFloat() / max(regionWidth, regionHeight)
     val scale = min(MAX_OCR_IMAGE_SCALE, min(pixelScale, edgeScale)).coerceAtLeast(0.1f)
@@ -4555,9 +4568,24 @@ internal class NativePdfReaderView(
     val output = ByteArrayOutputStream()
     try {
       bitmap.eraseColor(Color.WHITE)
-      val transform = Matrix().apply {
-        setScale(scale, scale)
-        postTranslate(-left * scale, -top * scale)
+      val transform = if (quad == null) {
+        Matrix().apply {
+          setScale(scale, scale)
+          postTranslate(-left * scale, -top * scale)
+        }
+      } else {
+        val source = FloatArray(8) { quad[it] }
+        val destination = floatArrayOf(
+          0f, 0f,
+          outputWidth.toFloat(), 0f,
+          outputWidth.toFloat(), outputHeight.toFloat(),
+          0f, outputHeight.toFloat(),
+        )
+        Matrix().apply {
+          check(setPolyToPoly(source, 0, destination, 0, 4)) {
+            "Selected PDF quadrilateral cannot be rectified."
+          }
+        }
       }
       val page = pdf.openPage(pageIndex)
       try {
@@ -4580,6 +4608,9 @@ internal class NativePdfReaderView(
       output.close()
     }
   }
+
+  private fun distance(x1: Float, y1: Float, x2: Float, y2: Float): Float =
+    hypot((x2 - x1).toDouble(), (y2 - y1).toDouble()).toFloat()
 
   private fun renderTeacherCropRegion(
     pageIndex: Int,

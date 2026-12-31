@@ -12,6 +12,7 @@ internal data class NativePdfTextRegion(
   val top: Float,
   val right: Float,
   val bottom: Float,
+  val quadPoints: List<Float>? = null,
 )
 
 internal object NativePdfTextExtractor {
@@ -38,6 +39,52 @@ internal object NativePdfTextExtractor {
       right = right / pageWidth,
       bottom = bottom / pageHeight,
     )
+  }
+
+  fun normalizeOcrRegion(
+    points: List<Float>,
+    pageWidth: Int,
+    pageHeight: Int,
+  ): NativePdfTextRegion? {
+    val bounds = normalizeRegion(points, pageWidth, pageHeight) ?: return null
+    if (points.size != 8) return bounds
+
+    val normalizedQuad = points.mapIndexed { index, value ->
+      val limit = if (index % 2 == 0) pageWidth.toFloat() else pageHeight.toFloat()
+      value.coerceIn(0f, limit) / limit
+    }
+    if (!isValidOcrQuadrilateral(normalizedQuad, pageWidth, pageHeight)) return null
+    return bounds.copy(quadPoints = normalizedQuad)
+  }
+
+  private fun isValidOcrQuadrilateral(points: List<Float>, pageWidth: Int, pageHeight: Int): Boolean {
+    if (points.size != 8) return false
+    val coordinates = points.mapIndexed { index, value ->
+      value * if (index % 2 == 0) pageWidth else pageHeight
+    }
+    val crossProducts = (0 until 4).map { index ->
+      val current = index * 2
+      val next = ((index + 1) % 4) * 2
+      val afterNext = ((index + 2) % 4) * 2
+      val firstX = coordinates[next] - coordinates[current]
+      val firstY = coordinates[next + 1] - coordinates[current + 1]
+      val secondX = coordinates[afterNext] - coordinates[next]
+      val secondY = coordinates[afterNext + 1] - coordinates[next + 1]
+      firstX * secondY - firstY * secondX
+    }
+    if (crossProducts.any { !it.isFinite() || kotlin.math.abs(it) < 1f }) return false
+    val allPositive = crossProducts.all { it > 0f }
+    val allNegative = crossProducts.all { it < 0f }
+    if (!allPositive && !allNegative) return false
+
+    var twiceArea = 0f
+    for (index in 0 until 4) {
+      val current = index * 2
+      val next = ((index + 1) % 4) * 2
+      twiceArea += coordinates[current] * coordinates[next + 1] -
+        coordinates[next] * coordinates[current + 1]
+    }
+    return kotlin.math.abs(twiceArea) >= 2f
   }
 
   fun extract(

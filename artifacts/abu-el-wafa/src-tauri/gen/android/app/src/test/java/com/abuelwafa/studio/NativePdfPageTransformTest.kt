@@ -151,4 +151,23 @@ class NativePdfPageTransformTest {
     val normalizedBounds = NativePdfTextExtractor.normalizeRegion(points, 1000, 1000)
     assertNotNull(normalizedBounds)
   }
+
+  @Test
+  fun nativeOcrRegionRetainsTiltedCornersAndRejectsCrossingQuads() {
+    val tilted = listOf(0.2f, 0.3f, 0.8f, 0.45f, 0.7f, 0.8f, 0.1f, 0.65f)
+    val region = NativePdfTextExtractor.normalizeOcrRegion(tilted, 1000, 1000)
+
+    assertNotNull(region)
+    assertEquals(tilted, region!!.quadPoints)
+    assertTrue(region.left <= tilted.filterIndexed { index, _ -> index % 2 == 0 }.min())
+    assertTrue(region.right >= tilted.filterIndexed { index, _ -> index % 2 == 0 }.max())
+    assertEquals(
+      null,
+      NativePdfTextExtractor.normalizeOcrRegion(
+        listOf(0.2f, 0.2f, 0.8f, 0.8f, 0.8f, 0.2f, 0.2f, 0.8f),
+        1000,
+        1000,
+      ),
+    )
+  }
 }
