@@ -73,6 +73,7 @@ export type NativePdfPenStyle = {
 };
 
 export type AndroidNativePdfBridge = {
+  setWorkspaceFullscreen?(fullscreen: boolean): void;
   beginTransfer(fileName: string, pageNumber: number, byteCount: number, docId: string, penStyleJson: string): string;
   appendTransferChunk(transferId: string, base64Chunk: string): boolean;
   beginAnnotationSnapshot(transferId: string): boolean;

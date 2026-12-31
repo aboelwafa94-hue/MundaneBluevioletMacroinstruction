@@ -29,7 +29,7 @@ test('android app detection needs the android user agent and the tauri runtime',
 test('the workspace uses the soft mode on the android app and still exits it everywhere', () => {
   const src = readFileSync(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   assert.match(src, /const isFullscreen = domFullscreen \|\| softFullscreen;/);
-  assert.match(src, /if \(isAndroidAppRuntime\(isTauri\(\)\)\) setSoftFullscreen\(true\);/);
+  assert.match(src, /if \(isAndroidAppRuntime\(isTauri\(\)\)\) \{\s*setSoftFullscreen\(true\);\s*syncNativeWindowFullscreen\(true\);/);
   assert.match(src, /if \(getSoftFullscreen\(\)\) \{\s*setSoftFullscreen\(false\);\s*syncNativeWindowFullscreen\(false\);\s*return;/);
   assert.match(src, /setSoftFullscreen\(false\);\s*syncNativeWindowFullscreen\(false\);\s*if \(document\.fullscreenElement\) void document\.exitFullscreen\(\)\.catch\(\(\) => undefined\);\s*navigate\('\/'\);/);
 });

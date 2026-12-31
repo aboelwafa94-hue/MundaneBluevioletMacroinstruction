@@ -41,6 +41,7 @@ open class MainActivity : TauriActivity() {
   private var mainActivityResumed = false
   private var mainActivityStarted = false
   private var nativePdfWorkspaceOverlay: NativePdfWorkspaceOverlay? = null
+  private var nativeWorkspaceFullscreen = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -48,8 +49,8 @@ open class MainActivity : TauriActivity() {
     requestPeakRefreshRate()
     restoreKeepScreenOnPreference()
     registerSitePanelReceiver()
-    hideStatusBarUntilSwiped()
-    window.decorView.post { hideStatusBarUntilSwiped() }
+    applySystemBarsVisibility()
+    window.decorView.post { applySystemBarsVisibility() }
     startPenDebug()
     if (isDebugBuild()) {
       Log.i(
@@ -314,8 +315,15 @@ open class MainActivity : TauriActivity() {
     super.onResume()
     mainActivityResumed = true
     requestPeakRefreshRate()
-    hideStatusBarUntilSwiped()
+    applySystemBarsVisibility()
     flushPendingSitePanelScripts()
+  }
+
+  internal fun setNativeWorkspaceFullscreen(fullscreen: Boolean) {
+    runOnUiThread {
+      nativeWorkspaceFullscreen = fullscreen
+      applySystemBarsVisibility()
+    }
   }
 
   /**
@@ -378,7 +386,7 @@ open class MainActivity : TauriActivity() {
   override fun onWindowFocusChanged(hasFocus: Boolean) {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) {
-      hideStatusBarUntilSwiped()
+      applySystemBarsVisibility()
       registerPenReceiver()
     } else {
       unregisterPenReceiver()
@@ -829,10 +837,16 @@ open class MainActivity : TauriActivity() {
   private fun isDebugBuild(): Boolean =
     applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
 
-  private fun hideStatusBarUntilSwiped() {
-    WindowInsetsControllerCompat(window, window.decorView).apply {
+  private fun applySystemBarsVisibility() {
+    val controller = WindowInsetsControllerCompat(window, window.decorView)
+    controller.apply {
       systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-      hide(WindowInsetsCompat.Type.statusBars())
+      if (nativeWorkspaceFullscreen) {
+        hide(WindowInsetsCompat.Type.systemBars())
+      } else {
+        hide(WindowInsetsCompat.Type.statusBars())
+        show(WindowInsetsCompat.Type.navigationBars())
+      }
     }
   }
 

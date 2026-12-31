@@ -13,6 +13,12 @@ import java.util.concurrent.TimeUnit
 
 /** Streams one local IndexedDB PDF into private cache before opening the native reader. */
 class NativePdfTransferBridge(private val activity: Activity) {
+  @JavascriptInterface
+  fun setWorkspaceFullscreen(fullscreen: Boolean) {
+    val mainActivity = activity as? MainActivity ?: return
+    activity.runOnUiThread { mainActivity.setNativeWorkspaceFullscreen(fullscreen) }
+  }
+
   private data class WorkspaceDestination(
     val viewportId: String,
     val zIndex: Int,

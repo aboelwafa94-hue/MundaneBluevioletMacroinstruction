@@ -4552,7 +4552,10 @@ function Workspace({
         };
       }
       // The Android app's WebView refuses the Fullscreen API (see soft-fullscreen.ts), so use the soft mode there.
-      if (isAndroidAppRuntime(isTauri())) setSoftFullscreen(true);
+      if (isAndroidAppRuntime(isTauri())) {
+        setSoftFullscreen(true);
+        syncNativeWindowFullscreen(true);
+      }
       else document.documentElement.requestFullscreen?.().catch(() => undefined);
     }
   }, []);
