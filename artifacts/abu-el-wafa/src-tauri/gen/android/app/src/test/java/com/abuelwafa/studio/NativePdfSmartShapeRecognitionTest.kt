@@ -186,6 +186,7 @@ class NativePdfSmartShapeRecognitionTest {
 
     assertNotNull(shape)
     assertEquals("polyline", shape?.type)
+    assertEquals("axes", shape?.shapeKind)
     assertEquals(6, shape?.points?.size)
     val values = shape?.points ?: emptyList()
     val cornerX = values[2]

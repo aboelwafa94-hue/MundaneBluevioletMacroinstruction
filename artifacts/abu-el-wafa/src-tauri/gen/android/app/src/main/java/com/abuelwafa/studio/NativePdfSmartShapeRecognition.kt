@@ -83,6 +83,8 @@ internal fun recognizeNativePdfSmartShape(
     if (ellipse != null && ellipse.confidence >= profile.minConfidence) return ellipse
   }
   if (!isClosed) {
+    val axes = axesCandidate(points, diagonal)
+    if (axes != null && axes.confidence >= profile.minConfidence) return axes
     val rightAngle = rightAngleCandidate(points, diagonal)
     return rightAngle?.takeIf { it.confidence >= profile.minConfidence }
   }
@@ -453,6 +455,81 @@ private fun hasSelfIntersection(vertices: List<SmartPoint>): Boolean {
     }
   }
   return false
+}
+
+private fun axesCandidate(points: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? {
+  if (pathLength(points) / diagonal > 2.8f) return null
+  val vertices = simplifyOpen(points, max(1.5f, diagonal * 0.1f))
+  if (vertices.size !in 3..7) return null
+  var best: NativePdfRecognizedShape? = null
+  var bestScore = Float.POSITIVE_INFINITY
+  for (cornerIndex in 1 until vertices.lastIndex) {
+    val start = vertices.first()
+    val corner = vertices[cornerIndex]
+    val end = vertices.last()
+    val residual = (points.sumOf { point ->
+      min(
+        pointSegmentDistance(point, start, corner),
+        pointSegmentDistance(point, corner, end),
+      ).toDouble()
+    } / points.size / diagonal).toFloat()
+    if (residual > 0.03f) continue
+    val shape = exactRightAngleAxes(start, corner, end, residual, diagonal) ?: continue
+    val firstX = start.x - corner.x
+    val firstY = start.y - corner.y
+    val secondX = end.x - corner.x
+    val secondY = end.y - corner.y
+    val firstLength = hypot(firstX, firstY)
+    val secondLength = hypot(secondX, secondY)
+    val perpendicularity = abs(firstX * secondX + firstY * secondY) /
+      (firstLength * secondLength)
+    val score = residual + perpendicularity * 0.04f
+    if (score < bestScore) {
+      best = shape
+      bestScore = score
+    }
+  }
+  return best
+}
+
+private fun exactRightAngleAxes(
+  start: SmartPoint,
+  corner: SmartPoint,
+  end: SmartPoint,
+  residual: Float,
+  diagonal: Float,
+): NativePdfRecognizedShape? {
+  val firstX = start.x - corner.x
+  val firstY = start.y - corner.y
+  val secondX = end.x - corner.x
+  val secondY = end.y - corner.y
+  val firstLength = hypot(firstX, firstY)
+  val secondLength = hypot(secondX, secondY)
+  if (min(firstLength, secondLength) < max(16f, diagonal * 0.2f)) return null
+  val perpendicularity = abs(firstX * secondX + firstY * secondY) /
+    (firstLength * secondLength)
+  if (perpendicularity > 0.2f) return null
+  val sweep = atan2(firstX * secondY - firstY * secondX, firstX * secondX + firstY * secondY)
+  val targetSweep = if (sweep >= 0f) (Math.PI / 2).toFloat() else (-Math.PI / 2).toFloat()
+  val correction = (targetSweep - sweep) / 2f
+  val correctedFirstX = firstX * cos(-correction) - firstY * sin(-correction)
+  val correctedFirstY = firstX * sin(-correction) + firstY * cos(-correction)
+  val correctedSecondX = secondX * cos(correction) - secondY * sin(correction)
+  val correctedSecondY = secondX * sin(correction) + secondY * cos(correction)
+  return NativePdfRecognizedShape(
+    type = "polyline",
+    confidence = min(0.99f, 0.98f - residual * 0.25f - perpendicularity * 0.02f),
+    points = listOf(
+      corner.x + correctedFirstX,
+      corner.y + correctedFirstY,
+      corner.x,
+      corner.y,
+      corner.x + correctedSecondX,
+      corner.y + correctedSecondY,
+    ),
+    straightSegments = true,
+    shapeKind = "axes",
+  )
 }
 
 private fun rightAngleCandidate(points: List<SmartPoint>, diagonal: Float): NativePdfRecognizedShape? {
