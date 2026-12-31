@@ -81,8 +81,9 @@ open class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(SciBrowserBridge(this, webView), "AewSciBrowser")
     webView.addJavascriptInterface(KeepScreenOnBridge(), "AewKeepScreenOn")
     nativePdfTransferBridge?.close()
-    nativePdfTransferBridge = NativePdfTransferBridge(this)
-    webView.addJavascriptInterface(nativePdfTransferBridge, "AewNativePdfReader")
+    val transferBridge = NativePdfTransferBridge(this)
+    nativePdfTransferBridge = transferBridge
+    webView.addJavascriptInterface(transferBridge, "AewNativePdfReader")
     window.decorView.post {
       val content = findViewById<ViewGroup>(android.R.id.content) ?: return@post
       nativePdfWorkspaceOverlay?.dispose()
