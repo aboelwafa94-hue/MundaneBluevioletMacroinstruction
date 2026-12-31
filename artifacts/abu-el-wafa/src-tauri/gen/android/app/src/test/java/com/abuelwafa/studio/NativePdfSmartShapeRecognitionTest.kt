@@ -275,6 +275,34 @@ class NativePdfSmartShapeRecognitionTest {
   }
 
   @Test
+  fun recognizesAClosedPlusTemplateInCanonicalPdfPoints() {
+    val polygon = listOf(
+      193f to 100f, 227f to 100f, 227f to 133f, 260f to 133f,
+      260f to 167f, 227f to 167f, 227f to 200f, 193f to 200f,
+      193f to 167f, 160f to 167f, 160f to 133f, 193f to 133f,
+    )
+    val shape = recognizeNativePdfSmartShape(sampleClosedPolygon(polygon), "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertEquals("plus", shape?.shapeKind)
+    assertTrue(shape?.closed == true)
+    assertTrue((shape?.templateScore ?: 1f) <= 0.028f)
+  }
+
+  @Test
+  fun recognizesTheClosedBlockArrowTemplate() {
+    val polygon = listOf(
+      250f to 100f, 330f to 136f, 282f to 136f,
+      282f to 180f, 218f to 180f, 218f to 136f, 170f to 136f,
+    )
+    val shape = recognizeNativePdfSmartShape(sampleClosedPolygon(polygon), "balanced")
+
+    assertEquals("polyline", shape?.type)
+    assertEquals("blockarrow", shape?.shapeKind)
+    assertTrue(shape?.closed == true)
+  }
+
+  @Test
   fun correctsRoundedRightAngleWithoutMovingTheCornerOrChangingArmLengths() {
     val points = buildList {
       repeat(15) { step ->
@@ -332,5 +360,20 @@ class NativePdfSmartShapeRecognitionTest {
     assertTrue(!nativePdfSmartShapeHoldIsStable(499L, 500, 30f, 40f, 30f, 40f, 3.5f))
     assertTrue(nativePdfSmartShapeHoldIsStable(500L, 500, 33f, 40f, 30f, 40f, 3.5f))
     assertTrue(!nativePdfSmartShapeHoldIsStable(700L, 500, 34f, 40f, 30f, 40f, 3.5f))
+  }
+
+  private fun sampleClosedPolygon(vertices: List<Pair<Float, Float>>): List<Float> = buildList {
+    val steps = 12
+    vertices.indices.forEach { index ->
+      val start = vertices[index]
+      val end = vertices[(index + 1) % vertices.size]
+      repeat(steps) { sample ->
+        val t = sample / steps.toFloat()
+        add(start.first + (end.first - start.first) * t)
+        add(start.second + (end.second - start.second) * t)
+      }
+    }
+    add(vertices.first().first)
+    add(vertices.first().second)
   }
 }

@@ -15,7 +15,7 @@ private data class NativeOpenTemplate(
   val xmark: Boolean = false,
 )
 
-private data class ChamferScore(val mean: Float, val worst: Float)
+internal data class ChamferScore(val mean: Float, val worst: Float)
 
 internal fun matchNativePdfOpenTemplate(
   points: List<SmartPoint>,
@@ -232,7 +232,7 @@ private fun catmull(points: List<SmartPoint>, perSegment: Int = 8): List<SmartPo
   return result
 }
 
-private fun resample(points: List<SmartPoint>, count: Int, closed: Boolean): List<SmartPoint>? {
+internal fun resample(points: List<SmartPoint>, count: Int, closed: Boolean): List<SmartPoint>? {
   if (points.size < 2 || count < 2) return null
   val source = if (closed) points + points.first() else points
   val cumulative = FloatArray(source.size)
@@ -256,7 +256,7 @@ private fun resample(points: List<SmartPoint>, count: Int, closed: Boolean): Lis
   return result
 }
 
-private fun chamfer(from: List<SmartPoint>, to: List<SmartPoint>): ChamferScore {
+internal fun chamfer(from: List<SmartPoint>, to: List<SmartPoint>): ChamferScore {
   var sum = 0f
   var worst = 0f
   for (point in from) {
@@ -268,5 +268,5 @@ private fun chamfer(from: List<SmartPoint>, to: List<SmartPoint>): ChamferScore 
   return ChamferScore(sum / from.size, worst)
 }
 
-private fun distance(first: SmartPoint, second: SmartPoint): Float =
+internal fun distance(first: SmartPoint, second: SmartPoint): Float =
   hypot(first.x - second.x, first.y - second.y)

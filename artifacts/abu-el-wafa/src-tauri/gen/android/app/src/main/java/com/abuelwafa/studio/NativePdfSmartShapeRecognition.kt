@@ -27,6 +27,7 @@ internal data class NativePdfRecognizedShape(
   val cloud: Boolean = false,
   val heart: Boolean = false,
   val breaks: List<Int> = emptyList(),
+  val templateScore: Float? = null,
 )
 
 internal data class SmartPoint(val x: Float, val y: Float)
@@ -109,6 +110,10 @@ internal fun recognizeNativePdfSmartShape(
   val heart = heartCandidate(points, bounds)
   if (heart != null && heart.confidence >= profile.minConfidence) return heart
   val cloud = cloudCandidate(closed, bounds, diagonal)
+  val template = matchNativePdfClosedTemplate(points, bounds)
+  if (template != null && template.confidence >= profile.minConfidence &&
+    (cloud == null || (template.templateScore ?: Float.POSITIVE_INFINITY) <= 0.02f)
+  ) return template
   if (cloud != null && cloud.confidence >= profile.minConfidence) return cloud
   if (vertices.size == 3) {
     val triangle = triangleCandidate(points, vertices, diagonal)
