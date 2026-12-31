@@ -80,6 +80,28 @@ class NativePdfPageTransformTest {
   }
 
   @Test
+  fun miniMapKeepsTheWholeRotatedPageInsideItsBoundsAndReturnsCanonicalPoints() {
+    val original = NativePdfPagePoint(183.25f, 624.5f)
+    for (rotation in listOf(0f, 90f, 180f, 270f)) {
+      val transform = nativePdfMiniMapTransform(612f, 792f, rotation, 128f, 156f)
+      assertNotNull(transform)
+      val map = transform!!
+      assertTrue(map.displayBounds.width * map.scaleX <= 128f + 0.001f)
+      assertTrue(map.displayBounds.height * map.scaleY <= 156f + 0.001f)
+      val screen = map.pdfToViewport(original.x, original.y, 3f, 5f, 0f, 0f)
+      val restored = map.viewportToPdf(screen.x, screen.y, 3f, 5f, 0f, 0f)
+      assertEquals(original.x, restored.x, 0.002f)
+      assertEquals(original.y, restored.y, 0.002f)
+    }
+  }
+
+  @Test
+  fun miniMapRejectsEmptyBoundsRatherThanProducingAnInvalidTransform() {
+    assertEquals(null, nativePdfMiniMapTransform(612f, 792f, 0f, 0f, 100f))
+    assertEquals(null, nativePdfMiniMapTransform(612f, 792f, 0f, 100f, Float.NaN))
+  }
+
+  @Test
   fun quarterTurnOcrSelectionMapsBackToTheSelectedPdfCrop() {
     val transform = NativePdfPageTransform(612f, 792f, 90f, 1f, 1f)
     val viewCorners = listOf(

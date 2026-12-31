@@ -94,6 +94,13 @@ internal class NativePdfReaderView(
     val viewportY: Float,
   )
   private data class CachedPage(val bitmap: Bitmap, val scale: Float)
+  private data class MiniMapLayout(
+    val pageIndex: Int,
+    val panelRect: RectF,
+    val toggleRect: RectF,
+    val mapRect: RectF,
+    val transform: NativePdfPageTransform,
+  )
   private data class CoverRevealDrag(
     val pageIndex: Int,
     val objectId: String,
@@ -286,6 +293,10 @@ internal class NativePdfReaderView(
   private var fitReferencePage = penStyle.optInt("fitPageNumber", initialPageRequested).coerceAtLeast(1)
   private var frameWidth = 0
   private var frameHeight = 0
+  private var miniMapExpanded = false
+  private var miniMapPointerId = MotionEvent.INVALID_POINTER_ID
+  private var miniMapPageIndex = -1
+  private var miniMapGestureConsumed = false
   private var lastTouchX = 0f
   private var lastTouchY = 0f
   private var scrollDirection = 0
@@ -302,6 +313,36 @@ internal class NativePdfReaderView(
   private val fling = OverScroller(context)
   private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+  private val miniMapPanelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.argb(244, 11, 18, 31)
+  }
+  private val miniMapPanelBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(40, 190, 178)
+    style = Paint.Style.STROKE
+    strokeWidth = 1.4f
+  }
+  private val miniMapTogglePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.argb(248, 17, 28, 43)
+  }
+  private val miniMapToggleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(232, 195, 91)
+    style = Paint.Style.STROKE
+    strokeWidth = 1.6f
+  }
+  private val miniMapTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(232, 238, 246)
+    textAlign = Paint.Align.CENTER
+    typeface = android.graphics.Typeface.DEFAULT_BOLD
+  }
+  private val miniMapViewportFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.argb(76, 40, 190, 178)
+    style = Paint.Style.FILL
+  }
+  private val miniMapViewportStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(232, 195, 91)
+    style = Paint.Style.STROKE
+    strokeWidth = 1.8f
+  }
   private val selectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(232, 195, 91)
     style = Paint.Style.STROKE
@@ -468,6 +509,218 @@ internal class NativePdfReaderView(
       drawPage(canvas, pageIndex, scaleX, scaleY, visibleTop, visibleBottom)
       pageIndex++
     }
+    drawMiniMap(canvas)
+  }
+
+  private fun miniMapLayout(): MiniMapLayout? {
+    if (!documentReady || pageSizes.isEmpty() || frameWidth <= 0 || frameHeight <= 0) return null
+    val pageIndex = miniMapPageIndex.takeIf {
+      miniMapPointerId != MotionEvent.INVALID_POINTER_ID && it in pageSizes.indices
+    } ?: pageAt(scrollYpx + frameHeight / 2f).coerceIn(0, pageSizes.lastIndex)
+    val size = pageSizes[pageIndex]
+    val margin = dp(12).toFloat()
+    val maxToggleSize = min(frameWidth.toFloat(), frameHeight.toFloat()).coerceAtLeast(1f)
+    val minToggleSize = min(dp(36).toFloat(), maxToggleSize)
+    val toggleSize = min(
+      dp(48).toFloat(),
+      min(frameWidth - margin * 2f, frameHeight - margin * 2f),
+    ).coerceIn(minToggleSize, maxToggleSize)
+    val toggleLeft = (frameWidth - margin - toggleSize).coerceAtLeast(0f)
+    val toggleTop = (frameHeight - margin - toggleSize).coerceAtLeast(0f)
+    val toggleRect = RectF(
+      toggleLeft,
+      toggleTop,
+      (toggleLeft + toggleSize).coerceAtMost(frameWidth.toFloat()),
+      (toggleTop + toggleSize).coerceAtMost(frameHeight.toFloat()),
+    )
+    val panelRight = (frameWidth - margin).coerceAtLeast(0f)
+    val panelWidth = min(dp(156).toFloat(), (panelRight - margin).coerceAtLeast(0f))
+    val panelBottom = (toggleRect.top - dp(8)).coerceAtLeast(0f)
+    val panelHeight = min(dp(214).toFloat(), (panelBottom - margin).coerceAtLeast(0f))
+    if (panelWidth < dp(80) || panelHeight < dp(80)) return null
+    val panelRect = RectF(
+      panelRight - panelWidth,
+      panelBottom - panelHeight,
+      panelRight,
+      panelBottom,
+    )
+    val availableWidth = (panelRect.width() - dp(20)).coerceAtLeast(1f)
+    val availableHeight = (panelRect.height() - dp(44)).coerceAtLeast(1f)
+    val transform = nativePdfMiniMapTransform(
+      size.width.toFloat(),
+      size.height.toFloat(),
+      pageRotation(pageIndex),
+      availableWidth,
+      availableHeight,
+    ) ?: return null
+    val mapWidth = transform.displayBounds.width * transform.scaleX
+    val mapHeight = transform.displayBounds.height * transform.scaleY
+    val mapCenterX = panelRect.centerX()
+    val mapCenterY = panelRect.top + dp(34) + availableHeight / 2f
+    val mapRect = RectF(
+      mapCenterX - mapWidth / 2f,
+      mapCenterY - mapHeight / 2f,
+      mapCenterX + mapWidth / 2f,
+      mapCenterY + mapHeight / 2f,
+    )
+    return MiniMapLayout(pageIndex, panelRect, toggleRect, mapRect, transform)
+  }
+
+  private fun drawMiniMap(canvas: Canvas) {
+    val layout = miniMapLayout() ?: return
+    if (miniMapExpanded) {
+      canvas.drawRoundRect(layout.panelRect, dp(12).toFloat(), dp(12).toFloat(), miniMapPanelPaint)
+      canvas.drawRoundRect(layout.panelRect, dp(12).toFloat(), dp(12).toFloat(), miniMapPanelBorderPaint)
+      miniMapTextPaint.textSize = dp(11).toFloat()
+      canvas.drawText(
+        "خريطة الصفحة",
+        layout.panelRect.centerX(),
+        layout.panelRect.top + dp(23),
+        miniMapTextPaint,
+      )
+      canvas.drawRect(layout.mapRect, pagePaint)
+      val page = cache[layout.pageIndex]
+      val size = pageSizes[layout.pageIndex]
+      if (page != null) {
+        canvas.save()
+        canvas.translate(layout.mapRect.left, layout.mapRect.top)
+        canvas.concat(Matrix().apply { setValues(layout.transform.canvasMatrixValues()) })
+        canvas.drawBitmap(
+          page.bitmap,
+          null,
+          RectF(0f, 0f, size.width.toFloat(), size.height.toFloat()),
+          bitmapPaint,
+        )
+        canvas.restore()
+      } else {
+        miniMapTextPaint.textSize = dp(9).toFloat()
+        canvas.drawText("…", layout.mapRect.centerX(), layout.mapRect.centerY(), miniMapTextPaint)
+      }
+      drawMiniMapViewport(canvas, layout)
+      canvas.drawRect(layout.mapRect, miniMapPanelBorderPaint)
+    }
+
+    canvas.drawRoundRect(layout.toggleRect, dp(10).toFloat(), dp(10).toFloat(), miniMapTogglePaint)
+    canvas.drawRoundRect(layout.toggleRect, dp(10).toFloat(), dp(10).toFloat(), miniMapToggleBorderPaint)
+    miniMapTextPaint.textSize = dp(10).toFloat()
+    canvas.drawText("خريطة", layout.toggleRect.centerX(), layout.toggleRect.centerY() + dp(3), miniMapTextPaint)
+  }
+
+  private fun drawMiniMapViewport(canvas: Canvas, layout: MiniMapLayout) {
+    if (layout.mapRect.width() <= 0f || layout.mapRect.height() <= 0f) return
+    val pageTransform = pageTransform(
+      layout.pageIndex,
+      baseScaleX() * zoom,
+      baseScaleY() * zoom,
+    )
+    val pageLeft = (frameWidth - pageTransform.displayBounds.width * pageTransform.scaleX) / 2f
+    val points = pageTransform.viewportRectangleToPdf(
+      0f,
+      0f,
+      frameWidth.toFloat(),
+      frameHeight.toFloat(),
+      pageLeft,
+      pageTop(layout.pageIndex),
+      scrollXpx,
+      scrollYpx,
+    )
+    if (points.size != 4) return
+    val path = Path()
+    points.forEachIndexed { index, point ->
+      val mapped = layout.transform.pdfToViewport(
+        point.x,
+        point.y,
+        layout.mapRect.left,
+        layout.mapRect.top,
+        0f,
+        0f,
+      )
+      if (index == 0) path.moveTo(mapped.x, mapped.y) else path.lineTo(mapped.x, mapped.y)
+    }
+    path.close()
+    canvas.save()
+    canvas.clipRect(layout.mapRect)
+    canvas.drawPath(path, miniMapViewportFillPaint)
+    canvas.drawPath(path, miniMapViewportStrokePaint)
+    canvas.restore()
+  }
+
+  private fun handleMiniMapTouch(event: MotionEvent): Boolean {
+    if (miniMapPointerId != MotionEvent.INVALID_POINTER_ID) {
+      when (event.actionMasked) {
+        MotionEvent.ACTION_MOVE -> {
+          val pointerIndex = event.findPointerIndex(miniMapPointerId)
+          if (pointerIndex >= 0) navigateFromMiniMap(event.getX(pointerIndex), event.getY(pointerIndex))
+          return true
+        }
+        MotionEvent.ACTION_POINTER_DOWN -> return true
+        MotionEvent.ACTION_POINTER_UP -> {
+          if (event.getPointerId(event.actionIndex) == miniMapPointerId) {
+            miniMapPointerId = MotionEvent.INVALID_POINTER_ID
+            miniMapPageIndex = -1
+          }
+          return true
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          if (event.actionMasked == MotionEvent.ACTION_UP) {
+            val pointerIndex = event.findPointerIndex(miniMapPointerId)
+            if (pointerIndex >= 0) navigateFromMiniMap(event.getX(pointerIndex), event.getY(pointerIndex))
+          }
+          miniMapPointerId = MotionEvent.INVALID_POINTER_ID
+          miniMapPageIndex = -1
+          miniMapGestureConsumed = false
+          return true
+        }
+      }
+    }
+    if (miniMapGestureConsumed) {
+      if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+        miniMapGestureConsumed = false
+      }
+      return true
+    }
+    if (event.actionMasked != MotionEvent.ACTION_DOWN) return false
+    val layout = miniMapLayout() ?: return false
+    if (layout.toggleRect.contains(event.x, event.y)) {
+      miniMapExpanded = !miniMapExpanded
+      miniMapGestureConsumed = true
+      invalidate()
+      return true
+    }
+    if (miniMapExpanded && layout.panelRect.contains(event.x, event.y)) {
+      miniMapGestureConsumed = true
+      if (layout.mapRect.contains(event.x, event.y)) {
+        miniMapPointerId = event.getPointerId(event.actionIndex)
+        miniMapPageIndex = layout.pageIndex
+        navigateFromMiniMap(event.x, event.y)
+      }
+      return true
+    }
+    return false
+  }
+
+  private fun navigateFromMiniMap(viewX: Float, viewY: Float) {
+    val layout = miniMapLayout() ?: return
+    val target = layout.transform.viewportToPdf(
+      viewX,
+      viewY,
+      layout.mapRect.left,
+      layout.mapRect.top,
+      0f,
+      0f,
+    )
+    val oldScrollY = scrollYpx
+    restoreViewportPageAnchor(
+      ViewportPageAnchor(
+        layout.pageIndex,
+        PagePoint(target.x, target.y),
+        frameWidth / 2f,
+        frameHeight / 2f,
+      ),
+    )
+    updateScrollDirection(oldScrollY)
+    refreshVisiblePages()
+    invalidate()
   }
 
   fun zoomBy(factor: Float) {
@@ -1502,6 +1755,7 @@ internal class NativePdfReaderView(
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (handleMiniMapTouch(event)) return true
     val stylusEvent = containsStylusPointer(event)
     if (!stylusEvent && activeStroke == null && geometryGuideGesture == null && pageSelectionGesture == null) {
       scaleDetector.onTouchEvent(event)
