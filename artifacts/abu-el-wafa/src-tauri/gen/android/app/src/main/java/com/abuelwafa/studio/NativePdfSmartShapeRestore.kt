@@ -5,19 +5,19 @@ import org.json.JSONObject
 internal data class NativePdfSmartShapeRestore(
   val pageIndex: Int,
   val objectId: String,
-  val original: JSONObject,
-  val recognized: JSONObject,
+  val originalJson: String,
+  val recognizedJson: String,
   val expiresAtUptimeMillis: Long,
 )
 
 internal fun canRestoreNativePdfSmartShape(
   candidate: NativePdfSmartShapeRestore?,
-  currentAnnotation: JSONObject?,
+  currentObjectId: String?,
+  currentAnnotationJson: String?,
   nowUptimeMillis: Long,
 ): Boolean {
-  if (candidate == null || currentAnnotation == null ||
+  if (candidate == null || currentObjectId == null || currentAnnotationJson == null ||
     nowUptimeMillis >= candidate.expiresAtUptimeMillis
   ) return false
-  return currentAnnotation.optString("id") == candidate.objectId &&
-    currentAnnotation.toString() == candidate.recognized.toString()
+  return currentObjectId == candidate.objectId && currentAnnotationJson == candidate.recognizedJson
 }

@@ -4166,7 +4166,14 @@ internal class NativePdfReaderView(
   fun restoreLastRecognizedShape(): Boolean {
     val candidate = lastSmartShapeRestore ?: return false
     val key = annotationKey(candidate.pageIndex, candidate.objectId)
-    if (!canRestoreNativePdfSmartShape(candidate, persistedAnnotations[key], SystemClock.uptimeMillis())) {
+    val current = persistedAnnotations[key]
+    if (!canRestoreNativePdfSmartShape(
+        candidate,
+        current?.optString("id"),
+        current?.toString(),
+        SystemClock.uptimeMillis(),
+      )
+    ) {
       clearSmartShapeRestore()
       return false
     }
@@ -4179,7 +4186,7 @@ internal class NativePdfReaderView(
       clearSmartShapeRestore()
       return false
     }
-    val original = JSONObject(candidate.original.toString())
+    val original = JSONObject(candidate.originalJson)
     objects[index] = original
     emitUpsert(candidate.pageIndex, original)
     clearSmartShapeRestore()
@@ -4192,8 +4199,8 @@ internal class NativePdfReaderView(
     val candidate = NativePdfSmartShapeRestore(
       pageIndex = pageIndex,
       objectId = recognized.optString("id"),
-      original = JSONObject(original.toString()),
-      recognized = JSONObject(recognized.toString()),
+      originalJson = original.toString(),
+      recognizedJson = recognized.toString(),
       expiresAtUptimeMillis = SystemClock.uptimeMillis() + SMART_SHAPE_RESTORE_WINDOW_MS,
     )
     lastSmartShapeRestore = candidate
