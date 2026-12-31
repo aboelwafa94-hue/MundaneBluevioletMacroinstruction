@@ -12233,6 +12233,7 @@ function Workspace({
         setAndroidNativePdfViewportTool({
           viewportId: nativeViewportId,
           tool: prefs.tool,
+          temporarySelection: prefs.tool === 'select' && temporarySelectionReturnStyle !== null,
           color: activeNativePenStyle.color,
           width: activeNativePenStyle.width,
           brush: activeNativePenStyle.brush,
@@ -12297,7 +12298,7 @@ function Workspace({
     pageSettings.rotation, pageSettings.rotationByPage,
     miniWhiteboardPlacementActive, miniWhiteboardResizeActive, nativeViewportLayoutRevision, nativeViewportZIndex,
     presenterOn, prefs.eraserMode, prefs.eraserSensitivity, teacherSelectionShape,
-    prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked,
+    prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked, temporarySelectionReturnStyle,
     remote.presenter.visible, teacherSelectionMode, translatorForceOcr, translatorSelectionActive,
   ]);
 
@@ -12612,6 +12613,34 @@ function Workspace({
     window.addEventListener('aew:native-pdf-selection-change', onNativeSelectionChanged);
     return () => window.removeEventListener('aew:native-pdf-selection-change', onNativeSelectionChanged);
   }, [annotationKeyFor, docId, meta, nativeViewportId]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime()
+      || androidNativePdfPreference !== 'native' || layer !== 'page') return;
+    const onNativeToolChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string;
+        docId?: string;
+        tool?: string;
+        returnStyle?: TemporarySelectionReturnStyle;
+      }>).detail;
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId) return;
+      if (detail.tool === 'select') {
+        const style = detail.returnStyle;
+        if (style && (style.type === 'pen' || style.type === 'highlight')
+          && typeof style.color === 'string' && Number.isFinite(style.width)
+          && Number.isFinite(style.pressureSensitivity)) {
+          setTemporarySelectionReturnStyle(style);
+        } else setTemporarySelectionReturnStyle(null);
+        setAnnotationTool('select');
+      } else if (detail.tool === 'pen' || detail.tool === 'pencil' || detail.tool === 'highlight') {
+        setTemporarySelectionReturnStyle(null);
+        setAnnotationTool(detail.tool);
+      }
+    };
+    window.addEventListener('aew:native-pdf-tool-change', onNativeToolChanged);
+    return () => window.removeEventListener('aew:native-pdf-tool-change', onNativeToolChanged);
+  }, [androidNativePdfPreference, docId, layer, nativeViewportId, setAnnotationTool]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()

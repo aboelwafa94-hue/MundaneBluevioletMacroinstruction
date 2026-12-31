@@ -7,6 +7,11 @@ const nativeReader = readFileSync(fileURLToPath(new URL(
   '../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfReaderView.kt',
   import.meta.url,
 )), 'utf8');
+const nativeWorkspaceOverlay = readFileSync(fileURLToPath(new URL(
+  '../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfWorkspaceOverlay.kt',
+  import.meta.url,
+)), 'utf8');
+const workspace = readFileSync(fileURLToPath(new URL('../pages/workspace.tsx', import.meta.url)), 'utf8');
 
 test('native shape conversion keeps the freehand stroke as the one-step undo value', () => {
   const commit = nativeReader.slice(
@@ -14,10 +19,9 @@ test('native shape conversion keeps the freehand stroke as the one-step undo val
     nativeReader.indexOf('private fun cancelStroke()'),
   );
   assert.match(commit, /objects\.add\(stroke\)\s*emitUpsert\(pageIndex, stroke\)/);
-  assert.match(
-    commit,
-    /objects\[strokeIndex\] = recognizedShape\s*rememberSmartShapeRestore\(stroke, recognizedShape, pageIndex\)\s*}\s*emitUpsert\(pageIndex, recognizedShape\)/,
-  );
+  assert.match(commit, /objects\[strokeIndex\] = recognizedShape\s*rememberSmartShapeRestore\(stroke, recognizedShape, pageIndex\)/);
+  assert.match(commit, /autoSelectedShapeId = recognizedShape\.optString\("id"\)/);
+  assert.match(commit, /emitUpsert\(pageIndex, recognizedShape\)/);
 
   const history = nativeReader.slice(
     nativeReader.indexOf('private fun emitUpsert(pageIndex: Int, annotation: JSONObject, trackHistory: Boolean)'),
@@ -30,6 +34,26 @@ test('native annotations and the temporary preview use PDF page points', () => {
   assert.match(nativeReader, /pagePoint\(pageIndex, viewX, viewY\)/);
   assert.match(nativeReader, /recognizeNativePdfSmartShape\(flatPoints, smartShapeSensitivity\)/);
   assert.match(nativeReader, /visibleObjects\.add\(preview\)/);
+});
+
+test('native shape conversion selects the result through Android workspace state', () => {
+  const commit = nativeReader.slice(
+    nativeReader.indexOf('private fun commitStroke()'),
+    nativeReader.indexOf('private fun cancelStroke()'),
+  );
+  assert.match(commit, /activeTool = "select"/);
+  assert.match(commit, /selectedAnnotationId = objectId/);
+  assert.match(commit, /onActiveToolChanged\?\.invoke\("select", smartShapeSelectionReturnStyle\)/);
+  assert.match(nativeReader, /smartShapeSelectionReturnStyle\?\.let \{ returnStyle ->/);
+  assert.match(nativeReader, /onActiveToolChanged\?\.invoke\(returnStyle\.tool, null\)/);
+  assert.match(nativeReader, /activeSelectionLassoPage = -1/);
+  assert.match(nativeReader, /activeTool = returnStyle\.tool/);
+  assert.match(nativeWorkspaceOverlay, /aew:native-pdf-tool-change/);
+  assert.match(nativeWorkspaceOverlay, /returnStyle/);
+  assert.match(workspace, /window\.addEventListener\('aew:native-pdf-tool-change'/);
+  assert.match(workspace, /setAnnotationTool\('select'\)/);
+  assert.match(workspace, /setTemporarySelectionReturnStyle\(style\)/);
+  assert.match(workspace, /temporarySelection: prefs\.tool === 'select' && temporarySelectionReturnStyle !== null/);
 });
 
 test('recognized arrows and shape kinds keep their native geometry fields', () => {

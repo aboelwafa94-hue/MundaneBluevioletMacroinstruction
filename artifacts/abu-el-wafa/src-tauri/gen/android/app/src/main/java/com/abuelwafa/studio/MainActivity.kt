@@ -148,6 +148,7 @@ open class MainActivity : TauriActivity() {
   internal fun setNativePdfWorkspaceTool(
     viewportId: String,
     tool: String,
+    temporarySelection: Boolean,
     color: String,
     width: Float,
     brush: String,
@@ -173,6 +174,7 @@ open class MainActivity : TauriActivity() {
   ): Boolean = nativePdfWorkspaceOverlay?.setTool(
     viewportId,
     tool,
+    temporarySelection,
     color,
     width,
     brush,

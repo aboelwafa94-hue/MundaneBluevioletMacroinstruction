@@ -223,7 +223,9 @@ internal class NativePdfReaderView(
   private var activeSmartShapePreview: JSONObject? = null
   private var lastSmartShapeRestore: NativePdfSmartShapeRestore? = null
   private var smartShapeRestoreExpiryTask: Runnable? = null
+  private var smartShapeSelectionReturnStyle: NativePdfSmartShapeInkStyle? = null
   var onSmartShapeRestoreAvailabilityChanged: ((Boolean) -> Unit)? = null
+  var onActiveToolChanged: ((String, NativePdfSmartShapeInkStyle?) -> Unit)? = null
   private var smartShapeRecognitionTask: Runnable? = null
   private var activeStrokePressureEnabled = false
   private var activeStrokePressureSensitivity = 100
@@ -821,8 +823,9 @@ internal class NativePdfReaderView(
 
   fun currentZoom(): Float = zoom
 
-  fun setActiveTool(tool: String) {
+  fun setActiveTool(tool: String, temporarySelection: Boolean = false) {
     cancelEraserGesture()
+    if (tool != "select" || !temporarySelection) smartShapeSelectionReturnStyle = null
     activeTool = tool
     activeGestureTool = tool
     cancelStroke()
@@ -2662,6 +2665,29 @@ internal class NativePdfReaderView(
           return
         }
         if (hit == null) {
+          smartShapeSelectionReturnStyle?.let { returnStyle ->
+            selectedAnnotationId = null
+            selectedAnnotationPage = -1
+            selectedAnnotationIds.clear()
+            activeSelectionLassoPage = -1
+            activeSelectionLasso.clear()
+            movingAnnotationId = null
+            movingAnnotationIds = emptySet()
+            movingAnnotationOriginals = emptyMap()
+            notifySelectionChanged(pageIndex)
+            activeTool = returnStyle.tool
+            activeGestureTool = returnStyle.tool
+            activeColor = returnStyle.color
+            activeWidth = returnStyle.width
+            activeBrush = returnStyle.brush
+            activeBrushPresetId = returnStyle.brushPresetId.orEmpty()
+            activeOpacity = returnStyle.opacity
+            pressureSensitivity = returnStyle.pressureSensitivity
+            smartShapeSelectionReturnStyle = null
+            onActiveToolChanged?.invoke(returnStyle.tool, null)
+            invalidate()
+            return
+          }
           selectedAnnotationId = null
           selectedAnnotationPage = -1
           selectedAnnotationIds.clear()
@@ -4224,6 +4250,7 @@ internal class NativePdfReaderView(
     val stroke = activeStroke
     val points = activeStrokePoints
     val pageIndex = activeStrokePageIndex
+    var autoSelectedShapeId: String? = null
     if (stroke != null && points != null && points.length() >= 2 && pageIndex in pageSizes.indices) {
       if (activeStrokeWidths != null &&
         activeStrokePressureMax - activeStrokePressureMin >= MIN_VARIABLE_PRESSURE_DELTA
@@ -4243,6 +4270,19 @@ internal class NativePdfReaderView(
         if (strokeIndex >= 0) {
           objects[strokeIndex] = recognizedShape
           rememberSmartShapeRestore(stroke, recognizedShape, pageIndex)
+          autoSelectedShapeId = recognizedShape.optString("id")
+          val brush = stroke.optString("brush", activeBrush)
+          val annotationType = stroke.optString("type", "pen")
+          smartShapeSelectionReturnStyle = NativePdfSmartShapeInkStyle(
+            tool = nativePdfSmartShapeResumeTool(annotationType, brush),
+            annotationType = annotationType,
+            color = stroke.optString("color", activeColor),
+            width = stroke.optDouble("width", activeWidth.toDouble()).toFloat(),
+            brush = brush,
+            brushPresetId = stroke.optString("brushPresetId").takeIf { it.isNotBlank() },
+            opacity = stroke.optDouble("opacity", activeOpacity.toDouble()).toFloat(),
+            pressureSensitivity = activeStrokePressureSensitivity,
+          )
         }
         emitUpsert(pageIndex, recognizedShape)
       }
@@ -4259,6 +4299,16 @@ internal class NativePdfReaderView(
     activeStrokePressureMax = Float.NEGATIVE_INFINITY
     activeStrokePageIndex = -1
     activeStrokePointerId = MotionEvent.INVALID_POINTER_ID
+    autoSelectedShapeId?.let { objectId ->
+      activeTool = "select"
+      activeGestureTool = "select"
+      selectedAnnotationId = objectId
+      selectedAnnotationIds.clear()
+      selectedAnnotationIds.add(objectId)
+      selectedAnnotationPage = pageIndex
+      notifySelectionChanged(pageIndex)
+      onActiveToolChanged?.invoke("select", smartShapeSelectionReturnStyle)
+    }
     invalidate()
   }
 

@@ -271,6 +271,14 @@ class NativePdfReaderActivity : Activity() {
     surface.onSmartShapeRestoreAvailabilityChanged = { available ->
       restoreSmartShapeButton.visibility = if (available) View.VISIBLE else View.GONE
     }
+    surface.onActiveToolChanged = { tool, _ ->
+      if (tool == "select") {
+        selectedTool = tool
+        toolButtons.forEach { (toolId, button) ->
+          button.setBackgroundColor(if (toolId == tool) Color.rgb(41, 74, 84) else Color.TRANSPARENT)
+        }
+      }
+    }
     surface.setErrorListener { message ->
       runOnUiThread {
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()

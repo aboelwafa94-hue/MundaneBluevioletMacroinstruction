@@ -151,6 +151,9 @@ internal class NativePdfWorkspaceOverlay(
     reader.setActiveShapeStyle(safeStyle.optJSONObject("shapeStyle")?.toString() ?: "{}")
     reader.setHighlightBehindInk(safeStyle.optBoolean("highlightBehindInk", false))
     reader.setZoomSettledListener { zoom -> dispatchZoomChanged(viewportId, docId, zoom) }
+    reader.onActiveToolChanged = { tool, returnStyle ->
+      dispatchActiveToolChanged(viewportId, docId, tool, returnStyle)
+    }
     reader.setViewportStateListener { page, count, anchorPage, anchorOffset, zoom ->
       dispatchPageChanged(viewportId, docId, page, count, anchorPage, anchorOffset, zoom)
     }
@@ -213,6 +216,7 @@ internal class NativePdfWorkspaceOverlay(
   fun setTool(
     viewportId: String,
     tool: String,
+    temporarySelection: Boolean,
     color: String,
     width: Float,
     brush: String,
@@ -246,7 +250,7 @@ internal class NativePdfWorkspaceOverlay(
       || smartShapeHoldDelayMs !in 0..2000
       || smartShapeSensitivity !in setOf("conservative", "balanced", "sensitive")
     ) return false
-    reader.setActiveTool(tool.take(48))
+    reader.setActiveTool(tool.take(48), temporarySelection)
     reader.setAnnotationStyle(color.take(32), width, opacity)
     reader.setActiveBrush(brush.take(32))
     reader.setEraserMode(eraserMode.take(16))
@@ -665,6 +669,34 @@ internal class NativePdfWorkspaceOverlay(
       .put("page", page)
       .put("objectIds", JSONArray(objectIds))
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-selection-change',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
+  private fun dispatchActiveToolChanged(
+    viewportId: String,
+    docId: String,
+    tool: String,
+    returnStyle: NativePdfSmartShapeInkStyle?,
+  ) {
+    if (tool !in setOf("select", "pen", "pencil", "highlight")) return
+    val detail = JSONObject()
+      .put("viewportId", viewportId)
+      .put("docId", docId)
+      .put("tool", tool)
+    returnStyle?.let {
+      detail.put(
+        "returnStyle",
+        JSONObject()
+          .put("type", it.annotationType)
+          .put("color", it.color)
+          .put("width", it.width)
+          .put("brush", it.brush)
+          .put("brushPresetId", it.brushPresetId)
+          .put("opacity", it.opacity)
+          .put("pressureSensitivity", it.pressureSensitivity),
+      )
+    }
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-tool-change',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }
 

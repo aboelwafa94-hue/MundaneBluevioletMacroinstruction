@@ -105,6 +105,7 @@ export type AndroidNativePdfBridge = {
   setWorkspaceTool?(
     viewportId: string,
     tool: string,
+    temporarySelection: boolean,
     color: string,
     width: number,
     brush: string,
@@ -264,6 +265,7 @@ export function updateAndroidNativePdfViewport(
 export function setAndroidNativePdfViewportTool(input: {
   viewportId: string;
   tool: string;
+  temporarySelection: boolean;
   color: string;
   width: number;
   brush: string;
@@ -292,6 +294,7 @@ export function setAndroidNativePdfViewportTool(input: {
   return bridge.setWorkspaceTool(
     input.viewportId,
     input.tool,
+    input.temporarySelection,
     input.color,
     input.width,
     input.brush,
