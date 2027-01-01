@@ -1079,16 +1079,20 @@ internal class NativePdfWorkspaceOverlay(
     mini.controls.bringToFront()
   }
 
-  private fun miniWhiteboardAppearanceSignature(spec: JSONObject): String = listOf(
-    spec.optString("backgroundColor"),
-    spec.optString("lineColor"),
-    spec.optString("template"),
-    spec.optDouble("lineSpacing", 28.0),
-    spec.optDouble("lineOpacity", 46.0),
-    spec.optString("backgroundImageDataUrl"),
-    spec.optString("backgroundImageFit"),
-    spec.optString("watermarkText"),
-  ).joinToString("|")
+  private fun miniWhiteboardAppearanceSignature(spec: JSONObject): String {
+    val imageData = spec.optString("backgroundImageDataUrl")
+    val imageIdentity = if (imageData.isBlank()) "" else "${imageData.length}:${imageData.hashCode()}"
+    return listOf(
+      spec.optString("backgroundColor"),
+      spec.optString("lineColor"),
+      spec.optString("template"),
+      spec.optDouble("lineSpacing", 28.0),
+      spec.optDouble("lineOpacity", 46.0),
+      imageIdentity,
+      spec.optString("backgroundImageFit"),
+      spec.optString("watermarkText"),
+    ).joinToString("|")
+  }
 
   private fun findMiniWhiteboardSpec(viewport: Viewport, id: String): JSONObject? {
     for (index in 0 until viewport.miniWhiteboardSpecs.length()) {
