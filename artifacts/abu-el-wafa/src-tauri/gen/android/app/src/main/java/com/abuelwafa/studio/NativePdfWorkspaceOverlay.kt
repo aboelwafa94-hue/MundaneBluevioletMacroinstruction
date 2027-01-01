@@ -171,6 +171,7 @@ internal class NativePdfWorkspaceOverlay(
       reader,
       LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT),
     )
+    updateViewportCacheBudgets()
     return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true, zIndex)
   }
 
@@ -436,6 +437,7 @@ internal class NativePdfWorkspaceOverlay(
     viewports.remove(viewportId)?.let { viewport ->
       viewport.view.flushViewportState()
       removeViewport(viewport)
+      updateViewportCacheBudgets()
     }
   }
 
@@ -457,6 +459,16 @@ internal class NativePdfWorkspaceOverlay(
   private fun reorderViewports() {
     viewports.values.sortedBy { it.zIndex }.forEach { viewport ->
       if (viewport.view.visibility == View.VISIBLE) viewport.view.bringToFront()
+    }
+  }
+
+  private fun updateViewportCacheBudgets() {
+    val budget = nativePdfViewportMemoryBudget(viewports.size)
+    viewports.values.forEach { viewport ->
+      viewport.view.setViewportCacheBudget(
+        budget.pageBitmapsBytes,
+        budget.annotationBitmapsBytes,
+      )
     }
   }
 

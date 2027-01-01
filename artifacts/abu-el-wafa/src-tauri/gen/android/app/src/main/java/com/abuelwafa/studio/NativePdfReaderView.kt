@@ -186,6 +186,8 @@ internal class NativePdfReaderView(
   private val annotationBitmapRequests = mutableSetOf<String>()
   private val annotationAssetFiles = mutableMapOf<String, File>()
   private var annotationBitmapBytes = 0L
+  private var pageBitmapCacheBudgetBytes = DEFAULT_PAGE_BITMAP_CACHE_BYTES
+  private var annotationBitmapCacheBudgetBytes = DEFAULT_ANNOTATION_BITMAP_CACHE_BYTES
   private val annotationRenderer = NativePdfAnnotationRenderer(::annotationBitmapFor)
   private var activeStroke: JSONObject? = null
   private var activeStrokePoints: JSONArray? = null
@@ -946,6 +948,14 @@ internal class NativePdfReaderView(
       }
       true
     }.getOrDefault(false)
+  }
+
+  fun setViewportCacheBudget(pageBytes: Long, annotationBytes: Long) {
+    pageBitmapCacheBudgetBytes = pageBytes.coerceAtLeast(1L)
+    annotationBitmapCacheBudgetBytes = annotationBytes.coerceAtLeast(1L)
+    trimCache()
+    trimAnnotationBitmapCache()
+    invalidate()
   }
 
   fun setAnnotationStyle(color: String = activeColor, width: Float = activeWidth, opacity: Float = activeOpacity) {
@@ -1788,14 +1798,10 @@ internal class NativePdfReaderView(
             annotationBitmapRequests.remove(src)
             if (released || bitmap == null) return@post
             val bytes = bitmap.allocationByteCount.toLong()
-            if (bytes <= MAX_ANNOTATION_BITMAP_CACHE_BYTES) {
+            if (bytes <= annotationBitmapCacheBudgetBytes) {
               annotationBitmapCache[src] = bitmap
               annotationBitmapBytes += bytes
-              while (annotationBitmapBytes > MAX_ANNOTATION_BITMAP_CACHE_BYTES && annotationBitmapCache.isNotEmpty()) {
-                val oldest = annotationBitmapCache.entries.iterator().next()
-                annotationBitmapBytes -= oldest.value.allocationByteCount.toLong()
-                annotationBitmapCache.remove(oldest.key)
-              }
+              trimAnnotationBitmapCache()
             }
             invalidate()
           }
@@ -1803,6 +1809,14 @@ internal class NativePdfReaderView(
       }.onFailure { annotationBitmapRequests.remove(src) }
     }
     return null
+  }
+
+  private fun trimAnnotationBitmapCache() {
+    while (annotationBitmapBytes > annotationBitmapCacheBudgetBytes && annotationBitmapCache.isNotEmpty()) {
+      val oldest = annotationBitmapCache.entries.iterator().next()
+      annotationBitmapBytes -= oldest.value.allocationByteCount.toLong()
+      annotationBitmapCache.remove(oldest.key)
+    }
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -4738,7 +4752,7 @@ internal class NativePdfReaderView(
   }
 
   private fun trimCache() {
-    while (cache.size > MAX_CACHED_PAGES || bitmapBytes > MAX_BITMAP_CACHE_BYTES) {
+    while (cache.size > MAX_CACHED_PAGES || bitmapBytes > pageBitmapCacheBudgetBytes) {
       // Never evict a page the current render plan still wants: it would be requested again at once,
       // and large landscape pages would then re-render forever.
       val candidate = cache.entries.firstOrNull {
@@ -5006,7 +5020,7 @@ internal class NativePdfReaderView(
     private const val ROTATION_HANDLE_HIT_DP = 24
     private const val TEXT_EDIT_DOUBLE_TAP_MS = 350L
     private const val MAX_CACHED_PAGES = 6
-    private const val MAX_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
+    private const val DEFAULT_PAGE_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_OCR_IMAGE_EDGE = 2_048
     private const val MAX_OCR_IMAGE_PIXELS = 2_000_000
     private const val MAX_OCR_IMAGE_SCALE = 4f
@@ -5016,7 +5030,7 @@ internal class NativePdfReaderView(
     private const val MAX_TEACHER_CROP_PIXELS = 3_000_000
     private const val MAX_TEACHER_CROP_SCALE = 1.5f
     private const val MAX_TEACHER_CROP_BYTES = 8_000_000
-    private const val MAX_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
+    private const val DEFAULT_ANNOTATION_BITMAP_CACHE_BYTES = 24L * 1024L * 1024L
     private const val MAX_ANNOTATION_ASSET_BYTES = 30L * 1024L * 1024L
     private const val TEXT_LINE_HEIGHT = 1.4f
     private const val MAX_UNDO_HISTORY_COUNT = 100
