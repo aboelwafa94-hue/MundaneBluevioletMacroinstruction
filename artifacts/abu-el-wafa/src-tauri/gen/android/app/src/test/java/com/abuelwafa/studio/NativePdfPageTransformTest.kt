@@ -154,17 +154,18 @@ class NativePdfPageTransformTest {
 
   @Test
   fun nativeOcrRegionRetainsTiltedCornersAndRejectsCrossingQuads() {
-    val tilted = listOf(0.2f, 0.3f, 0.8f, 0.45f, 0.7f, 0.8f, 0.1f, 0.65f)
-    val region = NativePdfTextExtractor.normalizeOcrRegion(tilted, 1000, 1000)
+    val pagePoints = listOf(200f, 300f, 800f, 450f, 700f, 800f, 100f, 650f)
+    val expectedQuad = pagePoints.map { it / 1000f }
+    val region = NativePdfTextExtractor.normalizeOcrRegion(pagePoints, 1000, 1000)
 
     assertNotNull(region)
-    assertEquals(tilted, region!!.quadPoints)
-    assertTrue(region.left <= tilted.filterIndexed { index, _ -> index % 2 == 0 }.min())
-    assertTrue(region.right >= tilted.filterIndexed { index, _ -> index % 2 == 0 }.max())
+    assertEquals(expectedQuad, region!!.quadPoints)
+    assertTrue(region.left <= expectedQuad.filterIndexed { index, _ -> index % 2 == 0 }.min())
+    assertTrue(region.right >= expectedQuad.filterIndexed { index, _ -> index % 2 == 0 }.max())
     assertEquals(
       null,
       NativePdfTextExtractor.normalizeOcrRegion(
-        listOf(0.2f, 0.2f, 0.8f, 0.8f, 0.8f, 0.2f, 0.2f, 0.8f),
+        listOf(200f, 200f, 800f, 800f, 800f, 200f, 200f, 800f),
         1000,
         1000,
       ),
