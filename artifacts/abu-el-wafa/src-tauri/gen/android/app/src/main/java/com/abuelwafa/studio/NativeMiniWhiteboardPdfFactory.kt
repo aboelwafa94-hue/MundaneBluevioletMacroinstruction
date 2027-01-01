@@ -32,7 +32,11 @@ internal object NativeMiniWhiteboardPdfFactory {
     var image: Bitmap? = null
     val file = File(context.cacheDir, "mini-whiteboard-${java.util.UUID.randomUUID()}.pdf")
     try {
-      image = decodeImage(extension.optString("backgroundImageDataUrl"))
+      val imageData = extension.optString("backgroundImageDataUrl")
+      if (imageData.isNotBlank()) {
+        image = decodeImage(imageData)
+          ?: throw IllegalArgumentException("Mini Whiteboard background image is invalid or exceeds its local size limit.")
+      }
       val pageInfo = PdfDocument.PageInfo.Builder(width, height, 1).create()
       val page = document.startPage(pageInfo)
       drawPaper(page.canvas, extension, width, height, image)

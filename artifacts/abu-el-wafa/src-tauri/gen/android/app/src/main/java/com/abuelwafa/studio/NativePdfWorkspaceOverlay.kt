@@ -722,15 +722,18 @@ internal class NativePdfWorkspaceOverlay(
     val copy = JSONObject(spec.toString())
     runCatching {
       miniWhiteboardWorker.execute {
-        val file = runCatching {
+        val generated = runCatching {
           NativeMiniWhiteboardPdfFactory.create(activity, copy, pageSize.first, height)
-        }.getOrNull()
+        }
         activity.runOnUiThread {
           viewport.pendingMiniWhiteboardIds.remove(id)
-          if (file == null || disposed || viewports[viewport.id] !== viewport
-            || findMiniWhiteboardSpec(viewport, id) == null
-          ) {
+          val file = generated.getOrNull()
+          if (disposed || viewports[viewport.id] !== viewport || findMiniWhiteboardSpec(viewport, id) == null) {
             file?.delete()
+            return@runOnUiThread
+          }
+          if (file == null) {
+            showError("تعذر تجهيز السبورة المصغرة: ${generated.exceptionOrNull()?.message ?: "صورة الخلفية أو قالبها غير صالح."}")
             return@runOnUiThread
           }
           val latest = findMiniWhiteboardSpec(viewport, id) ?: run {
