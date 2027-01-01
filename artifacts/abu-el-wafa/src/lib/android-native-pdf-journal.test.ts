@@ -270,7 +270,22 @@ test('native board snapshot reads from the shared board id rather than the PDF p
   await db.createDoc(metadata(pdfDocId), new Blob(['pdf']));
   await db.createDoc(metadata(sharedBoardId), new Blob(['shared']));
   const sharedStroke = { id: 'shared-board-ink', type: 'pen', color: '#223344', width: 2, points: [1, 2, 3, 4] };
-  await db.saveAnnotationBatch(sharedBoardId, [[db.annKey(sharedBoardId, 'board', 1), [sharedStroke as never]]]);
+  const sharedImage = {
+    id: 'shared-board-image',
+    type: 'image',
+    color: '#13213a',
+    assetId: 'shared-board-photo',
+    src: '',
+    x: 5,
+    y: 8,
+    width: 40,
+    height: 30,
+  };
+  await db.putBlob('shared-board-photo', new Blob(['board-image'], { type: 'image/png' }));
+  await db.saveAnnotationBatch(sharedBoardId, [[
+    db.annKey(sharedBoardId, 'board', 1),
+    [sharedStroke as never, sharedImage as never],
+  ]]);
   const penStyles: string[] = [];
   const annotationChunks: string[] = [];
   const bridge = {
@@ -330,7 +345,13 @@ test('native board snapshot reads from the shared board id rather than the PDF p
     }
     assert.deepEqual(
       JSON.parse(new TextDecoder().decode(snapshotBytes).trim()),
-      { page: 1, objects: [sharedStroke] },
+      {
+        page: 1,
+        objects: [
+          sharedStroke,
+          { ...sharedImage, src: `data:image/png;base64,${btoa('board-image')}` },
+        ],
+      },
     );
   } finally {
     if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
