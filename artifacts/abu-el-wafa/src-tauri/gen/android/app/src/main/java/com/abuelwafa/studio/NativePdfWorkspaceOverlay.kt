@@ -368,7 +368,7 @@ internal class NativePdfWorkspaceOverlay(
     val viewport = viewports[viewportId] ?: return false
     val region = runCatching {
       val pointArray = JSONArray(pointsJson)
-      NativePdfTextExtractor.normalizeRegion(
+      NativePdfTextExtractor.normalizeOcrRegion(
         List(pointArray.length()) { index -> pointArray.getDouble(index).toFloat() },
         pageWidth,
         pageHeight,

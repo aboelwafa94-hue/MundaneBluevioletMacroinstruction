@@ -127,5 +127,7 @@ test('Android text and OCR regions start from native gestures and hand results t
   assert.match(textSelectionSource, /onUseDictionary\(text, 'pdf-text'\)/);
   assert.match(textSelectionSource, /onUseDictionary\(text, 'ocr'\)/);
   assert.match(nativeReaderSource, /"translator-text", "translator-ocr"/);
+  assert.match(nativeOverlaySource, /fun renderTextRegionForOcr\([\s\S]*?normalizeOcrRegion\(/);
+  assert.match(nativeReaderSource, /val quad = region\.quadPoints\?\.takeIf \{ it\.size == 8 \}/);
   assert.match(workspaceSource, /navigationPageRef\.current = detail\.page!;\s*setPage\(detail\.page!\)/);
 });
