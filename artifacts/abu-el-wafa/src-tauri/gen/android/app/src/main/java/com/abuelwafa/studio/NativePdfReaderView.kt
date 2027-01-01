@@ -181,6 +181,7 @@ internal class NativePdfReaderView(
   private val pageSizes = mutableListOf<PageSize>()
   private val prefixPageHeights = mutableListOf<Float>()
   private val annotationsByPage = initialAnnotations.mapValues { it.value.toMutableList() }.toMutableMap()
+  private val penStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
   private var miniWhiteboardSpecs = parseMiniWhiteboardSpecs(penStyle.optJSONArray("miniWhiteboards"))
   private var miniWhiteboardLayoutListener: ((List<NativeMiniWhiteboardScreenBounds>) -> Unit)? = null
   private val persistedAnnotations = mutableMapOf<String, JSONObject>()
@@ -188,7 +189,6 @@ internal class NativePdfReaderView(
   private val redoHistory = ArrayDeque<AnnotationEdit>()
   private val eraserOriginalsByPage = mutableMapOf<Int, EraserPageSnapshot>()
   private var historyBytes = 0L
-  private val penStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
   private var defaultPageRotation = normalizeNativePdfRotation(penStyle.optDouble("pageRotation", 0.0).toFloat())
   private var pageRotationOverrides = penStyle.optJSONObject("rotationByPage")
     ?.let { JSONObject(it.toString()) } ?: JSONObject()
