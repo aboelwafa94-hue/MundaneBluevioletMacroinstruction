@@ -56,6 +56,7 @@
 - [Android PDF book mode](android-pdf-book-mode.md) — keep book view separate from shared turn settings; provide a current-page image snapshot because cloned PDF canvases are blank.
 - [Android external PDF sessions](android-external-pdf-sessions.md) — opening a PDF from Telegram must not replace the user's already-open app workspace; keep both Android tasks independently resumable.
 - [Android Presenter input scope](android-presenter-input-scope.md) — in Pen + Finger mode, laser follows only the input that enabled it; the other source keeps its own tool.
+- [Android native whiteboard surface](android-native-whiteboard-surface.md) — reuse the native PDF viewport for board pages, but keep shared-board annotation ownership separate from the PDF pane ID.
 - [Per-tool drawing settings](ink-nib-selection.md) — preserve ink and pencil tips, custom presets, and each tool’s own style across switches.
 - [Floating Bar tool customization](floating-bar-tool-customization.md) — keep tool shortcuts configurable and show the collapsed active tip, color, and width at a glance.
 - [Active PDF page outline](active-pdf-page-outline.md) — keep the active page’s colored frame transparent while preserving its subtle depth shadow.
