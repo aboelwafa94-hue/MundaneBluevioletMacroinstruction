@@ -171,6 +171,8 @@ internal class NativePdfReaderView(
   private val pageSizes = mutableListOf<PageSize>()
   private val prefixPageHeights = mutableListOf<Float>()
   private val annotationsByPage = initialAnnotations.mapValues { it.value.toMutableList() }.toMutableMap()
+  private var miniWhiteboardSpecs = parseMiniWhiteboardSpecs(penStyle.optJSONArray("miniWhiteboards"))
+  private var miniWhiteboardLayoutListener: ((List<NativeMiniWhiteboardScreenBounds>) -> Unit)? = null
   private val persistedAnnotations = mutableMapOf<String, JSONObject>()
   private val undoHistory = ArrayDeque<AnnotationEdit>()
   private val redoHistory = ArrayDeque<AnnotationEdit>()
@@ -312,6 +314,8 @@ internal class NativePdfReaderView(
   private var miniMapGestureConsumed = false
   private var miniMapGestureLayout: MiniMapLayout? = null
   private var cachedMiniMapLayout: MiniMapLayout? = null
+  private var miniWhiteboardFingerPassthrough = false
+  private var miniWhiteboardResizeHandleHeightPx = 0
   private var lastTouchX = 0f
   private var lastTouchY = 0f
   private var scrollDirection = 0
@@ -477,6 +481,43 @@ internal class NativePdfReaderView(
     if (documentReady) pageGeometryListener?.invoke(pageSizes.map { it.width to it.height })
   }
 
+  fun setMiniWhiteboardLayoutListener(listener: ((List<NativeMiniWhiteboardScreenBounds>) -> Unit)?) {
+    miniWhiteboardLayoutListener = listener
+    dispatchMiniWhiteboardLayout()
+  }
+
+  fun setMiniWhiteboardTouchMode(fingerPassthrough: Boolean, resizeHandleHeightPx: Int) {
+    miniWhiteboardFingerPassthrough = fingerPassthrough
+    miniWhiteboardResizeHandleHeightPx = resizeHandleHeightPx.coerceAtLeast(0)
+  }
+
+  fun pageSize(pageNumber: Int): Pair<Int, Int>? {
+    val size = pageSizes.getOrNull(pageNumber - 1) ?: return null
+    return size.width to size.height
+  }
+
+  fun pageAnnotations(pageNumber: Int): List<JSONObject> =
+    annotationsByPage[pageNumber - 1].orEmpty().map { JSONObject(it.toString()) }
+
+  fun setMiniWhiteboards(serialized: String): Boolean {
+    if (serialized.length > MAX_MINI_WHITEBOARD_JSON_CHARS) return false
+    val parsed = runCatching { JSONArray(serialized) }.getOrNull() ?: return false
+    if (parsed.length() > MAX_MINI_WHITEBOARDS) return false
+    val next = parseMiniWhiteboardSpecs(parsed)
+    if (next.size != parsed.length()) return false
+    val anchor = if (documentReady && pageSizes.isNotEmpty() && frameWidth > 0 && frameHeight > 0) {
+      captureViewportPageAnchor(frameWidth / 2f, frameHeight / 2f)
+    } else null
+    miniWhiteboardSpecs = next
+    rebuildDisplayPageGeometry()
+    restoreViewportPageAnchor(anchor)
+    clampScroll()
+    refreshVisiblePages()
+    dispatchMiniWhiteboardLayout()
+    invalidate()
+    return true
+  }
+
   fun setGeometryGuideListener(listener: (String) -> Unit) {
     geometryGuideListener = listener
   }
@@ -530,6 +571,7 @@ internal class NativePdfReaderView(
       pageIndex++
     }
     drawMiniMap(canvas)
+    dispatchMiniWhiteboardLayout()
   }
 
   private fun miniMapLayout(): MiniMapLayout? {
@@ -1820,6 +1862,12 @@ internal class NativePdfReaderView(
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (miniWhiteboardFingerPassthrough && event.actionMasked == MotionEvent.ACTION_DOWN) {
+      val pointerIndex = event.actionIndex.coerceIn(0, event.pointerCount - 1)
+      val toolType = event.getToolType(pointerIndex)
+      val stylus = toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
+      if (!stylus || event.getY(pointerIndex) >= height - miniWhiteboardResizeHandleHeightPx) return false
+    }
     if (handleMiniMapTouch(event)) return true
     val stylusEvent = containsStylusPointer(event)
     if (!stylusEvent && activeStroke == null && geometryGuideGesture == null && pageSelectionGesture == null) {
@@ -4848,7 +4896,7 @@ internal class NativePdfReaderView(
     val size = pageSizes[pageIndex]
     return NativePdfPageTransform(
       size.width.toFloat(),
-      size.height.toFloat(),
+      pageContentHeight(pageIndex),
       pageRotation(pageIndex),
       scaleX,
       scaleY,
@@ -4857,6 +4905,86 @@ internal class NativePdfReaderView(
 
   private fun displayPageBounds(pageIndex: Int): NativePdfPageBounds =
     pageTransform(pageIndex, 1f, 1f).displayBounds
+
+  private fun pageContentHeight(pageIndex: Int): Float {
+    val size = pageSizes.getOrNull(pageIndex) ?: return 1f
+    return NativeMiniWhiteboardLayout.flow(
+      size.height.toFloat(),
+      miniWhiteboardSpecs.filter { it.page == pageIndex + 1 },
+    ).height
+  }
+
+  private fun miniWhiteboardPlacements(pageIndex: Int): List<NativeMiniWhiteboardPlacement> {
+    val size = pageSizes.getOrNull(pageIndex) ?: return emptyList()
+    return NativeMiniWhiteboardLayout.flow(
+      size.height.toFloat(),
+      miniWhiteboardSpecs.filter { it.page == pageIndex + 1 },
+    ).extensions
+  }
+
+  private fun dispatchMiniWhiteboardLayout() {
+    val listener = miniWhiteboardLayoutListener ?: return
+    if (!documentReady || frameWidth <= 0 || frameHeight <= 0) {
+      listener(emptyList())
+      return
+    }
+    val scaleX = baseScaleX() * zoom
+    val scaleY = baseScaleY() * zoom
+    val visibleTop = scrollYpx - dp(4096)
+    val visibleBottom = scrollYpx + frameHeight + dp(4096)
+    val bounds = mutableListOf<NativeMiniWhiteboardScreenBounds>()
+    pageSizes.indices.forEach { pageIndex ->
+      val top = pageTop(pageIndex)
+      if (top > visibleBottom || top + displayPageBounds(pageIndex).height * scaleY < visibleTop) return@forEach
+      val transform = pageTransform(pageIndex, scaleX, scaleY)
+      val pageLeft = (frameWidth - transform.displayBounds.width * scaleX) / 2f - scrollXpx
+      miniWhiteboardPlacements(pageIndex).forEach { placement ->
+        val corners = listOf(
+          transform.pdfToDisplay(0f, placement.displayTop),
+          transform.pdfToDisplay(pageSizes[pageIndex].width.toFloat(), placement.displayTop),
+          transform.pdfToDisplay(0f, placement.displayTop + placement.displayHeight),
+          transform.pdfToDisplay(pageSizes[pageIndex].width.toFloat(), placement.displayTop + placement.displayHeight),
+        )
+        val left = pageLeft + corners.minOf { it.x } * scaleX
+        val right = pageLeft + corners.maxOf { it.x } * scaleX
+        val itemTop = top - scrollYpx + corners.minOf { it.y } * scaleY
+        val itemBottom = top - scrollYpx + corners.maxOf { it.y } * scaleY
+        bounds.add(
+          NativeMiniWhiteboardScreenBounds(
+            id = placement.spec.id,
+            page = pageIndex + 1,
+            rect = RectF(left, itemTop, right.coerceAtLeast(left + 1f), itemBottom.coerceAtLeast(itemTop + 1f)),
+            rotation = pageRotation(pageIndex),
+            pageWidth = pageSizes[pageIndex].width,
+            pageHeight = placement.displayHeight.toInt().coerceAtLeast(1),
+          ),
+        )
+      }
+    }
+    listener(bounds)
+  }
+
+  private fun parseMiniWhiteboardSpecs(json: JSONArray?): List<NativeMiniWhiteboardSpec> {
+    if (json == null) return emptyList()
+    return (0 until json.length()).mapNotNull { index ->
+      val item = json.optJSONObject(index) ?: return@mapNotNull null
+      val id = item.optString("id").takeIf { it.isNotBlank() && it.length <= 120 } ?: return@mapNotNull null
+      val page = item.optInt("page", 0).takeIf { it in 1..MAX_DOCUMENT_PAGES } ?: return@mapNotNull null
+      val height = item.optDouble("height", Double.NaN).toFloat()
+        .takeIf { it.isFinite() && it in 24f..4096f } ?: return@mapNotNull null
+      val anchorY = item.optDouble("anchorY", 0.0).toFloat()
+      val ratioValue = item.optDouble("anchorRatio", Double.NaN).toFloat()
+      NativeMiniWhiteboardSpec(
+        id = id,
+        page = page,
+        anchorY = anchorY,
+        anchorRatio = ratioValue.takeIf { it.isFinite() }?.coerceIn(0f, 1f),
+        height = height,
+        collapsed = item.optBoolean("collapsed", false),
+        order = item.optInt("order", index).coerceAtLeast(0),
+      )
+    }
+  }
 
   private fun baseScaleX(): Float {
     val referenceIndex = (fitReferencePage - 1).coerceIn(0, pageSizes.lastIndex.coerceAtLeast(0))
@@ -5011,6 +5139,8 @@ internal class NativePdfReaderView(
     private const val PAGE_GAP_DP = 10
     private const val PAGE_HORIZONTAL_INSET_DP = 24
     private const val PAGE_VERTICAL_INSET_DP = 24
+    private const val MAX_MINI_WHITEBOARDS = 128
+    private const val MAX_MINI_WHITEBOARD_JSON_CHARS = 8 * 1024 * 1024
     private const val COVER_HANDLE_WIDTH_DP = 68
     private const val COVER_HANDLE_HEIGHT_DP = 36
     private const val SELECTION_HANDLE_SIZE_DP = 12

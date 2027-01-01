@@ -1,8 +1,12 @@
 package com.abuelwafa.studio
 
 import android.app.AlertDialog
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebView
 import android.widget.EditText
@@ -34,6 +38,24 @@ internal class NativePdfWorkspaceOverlay(
     val view: NativePdfReaderView,
     val annotationLayer: String,
     var zIndex: Int,
+    val miniWhiteboards: MutableMap<String, MiniWhiteboardViewport> = linkedMapOf(),
+    val pendingMiniWhiteboardIds: MutableSet<String> = mutableSetOf(),
+    var miniWhiteboardSpecs: JSONArray = JSONArray(),
+    var focusedMiniWhiteboardId: String? = null,
+    var penStyle: JSONObject = JSONObject(),
+  )
+
+  private data class MiniWhiteboardViewport(
+    val id: String,
+    val pdfFile: File,
+    val view: NativePdfReaderView,
+    val resizeHandle: View,
+    var appearanceSignature: String,
+    var rotation: Float,
+    var left: Int = Int.MIN_VALUE,
+    var top: Int = Int.MIN_VALUE,
+    var width: Int = 0,
+    var height: Int = 0,
   )
 
   private val viewports = linkedMapOf<String, Viewport>()
@@ -42,6 +64,9 @@ internal class NativePdfWorkspaceOverlay(
   }
   private val textExtractionWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "NativePdfTextExtraction").apply { isDaemon = true }
+  }
+  private val miniWhiteboardWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "NativeMiniWhiteboardPaper").apply { isDaemon = true }
   }
   private var disposed = false
 
@@ -81,6 +106,7 @@ internal class NativePdfWorkspaceOverlay(
       && previous.annotationLayer == annotationLayer && previous.annotationDocId == annotationDocId) {
       File(annotationsPath.orEmpty()).delete()
       previous.zIndex = zIndex
+      previous.penStyle = JSONObject(safeStyle.toString())
       return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true, zIndex)
     }
     previous?.let(::removeViewport)
@@ -174,7 +200,11 @@ internal class NativePdfWorkspaceOverlay(
     }
 
     val viewport = Viewport(viewportId, docId, annotationDocId, pdfFile, reader, annotationLayer, zIndex)
+    viewport.penStyle = JSONObject(safeStyle.toString())
     viewports[viewportId] = viewport
+    reader.setMiniWhiteboardLayoutListener { bounds ->
+      updateMiniWhiteboardBounds(viewport, bounds)
+    }
     addView(
       reader,
       LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT),
