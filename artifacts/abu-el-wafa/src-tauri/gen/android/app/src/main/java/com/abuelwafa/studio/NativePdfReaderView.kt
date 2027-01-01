@@ -66,6 +66,7 @@ internal class NativePdfReaderView(
   private val onSelectionChanged: (pageNumber: Int, objectId: String?) -> Unit = { _, _ -> },
   private val onSelectionIdsChanged: (pageNumber: Int, objectIds: List<String>) -> Unit = { _, _ -> },
   private val onPageChanged: (page: Int, count: Int) -> Unit,
+  private val sourceReferencePdfFile: File? = null,
 ) : View(context) {
   private data class PagePoint(val x: Float, val y: Float)
   private data class AnnotationEdit(
@@ -132,6 +133,12 @@ internal class NativePdfReaderView(
     val pageIndex: Int,
     val scale: Float,
     val priority: Int,
+    val distance: Int,
+  )
+  private data class SourceReferenceRequest(
+    val boardPageIndex: Int,
+    val sourcePageIndex: Int,
+    val scale: Float,
     val distance: Int,
   )
   private data class GeometryGuideGesture(
@@ -288,6 +295,16 @@ internal class NativePdfReaderView(
   private var eraserLastPoint: PagePoint? = null
   private var eraserLastPageIndex = -1
   private val cache = LinkedHashMap<Int, CachedPage>(6, 0.75f, true)
+  private val sourceReferenceCache = LinkedHashMap<Int, CachedPage>(3, 0.75f, true)
+  private val sourceReferencePageSizes = mutableListOf<PageSize>()
+  private val sourcePageByBoardPage = mutableMapOf<Int, Int>()
+  private val sourceReferenceLock = Any()
+  private val desiredSourceReferenceRequests = mutableMapOf<Int, SourceReferenceRequest>()
+  private val pendingSourceReferenceRequests = mutableMapOf<Int, SourceReferenceRequest>()
+  private val inFlightSourceReferenceRequests = mutableMapOf<Int, SourceReferenceRequest>()
+  private var sourceReferenceDrainQueued = false
+  private var sourceReferenceBitmapBytes = 0L
+  private var sourceReferenceOverlayEnabled = penStyle.optBoolean("sourcePageOverlay", false)
   private val visiblePages = mutableSetOf<Int>()
   private val failedRenderScales = mutableMapOf<Int, Float>()
   private val renderRetryAttempts = mutableMapOf<Int, Int>()
@@ -301,10 +318,13 @@ internal class NativePdfReaderView(
   private var widestPageWidth = 1f
   private var errorListener: ((String) -> Unit)? = null
 
-  // PdfRenderer, its descriptor, and workerPageSizes are only accessed by renderWorker.
+  // PdfRenderer, its descriptors, and worker page sizes are only accessed by renderWorker.
   private var workerRenderer: PdfRenderer? = null
   private var workerDescriptor: ParcelFileDescriptor? = null
   private var workerPageSizes: List<PageSize> = emptyList()
+  private var workerSourceReferenceRenderer: PdfRenderer? = null
+  private var workerSourceReferenceDescriptor: ParcelFileDescriptor? = null
+  private var workerSourceReferencePageSizes: List<PageSize> = emptyList()
 
   @Volatile private var released = false
   private val initialPageRequested = initialPage.coerceAtLeast(1)
@@ -347,6 +367,9 @@ internal class NativePdfReaderView(
 
   private val fling = OverScroller(context)
   private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+  private val sourceReferencePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+    alpha = SOURCE_REFERENCE_ALPHA
+  }
   private val pagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
   private val miniMapPanelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.argb(244, 11, 18, 31)
@@ -1427,7 +1450,14 @@ internal class NativePdfReaderView(
       val message = if (failedRenderScales.containsKey(index)) "تعذر رسم الصفحة" else "جارٍ تجهيز الصفحة"
       canvas.drawText(message, destination.centerX(), destination.centerY(), placeholderPaint)
     }
+    drawSourcePageReference(canvas, index, destination)
     drawPageAnnotations(canvas, index, destination, transform)
+  }
+
+  private fun drawSourcePageReference(canvas: Canvas, boardPageIndex: Int, destination: RectF) {
+    if (!sourceReferenceOverlayEnabled) return
+    val source = sourceReferenceCache[boardPageIndex] ?: return
+    canvas.drawBitmap(source.bitmap, null, destination, sourceReferencePaint)
   }
 
   private fun drawPageAnnotations(
@@ -4668,6 +4698,7 @@ internal class NativePdfReaderView(
         }
       }
     }
+    refreshSourceReferenceRequests()
     removeCallbacks(viewportStateSettler)
     postDelayed(viewportStateSettler, VIEWPORT_STATE_SETTLE_MS)
   }
@@ -4710,6 +4741,187 @@ internal class NativePdfReaderView(
         .thenBy { it.distance }
         .thenBy { it.pageIndex },
     )
+  }
+
+  private fun refreshSourceReferenceRequests() {
+    if (!sourceReferenceOverlayEnabled || sourceReferencePageSizes.isEmpty() || sourcePageByBoardPage.isEmpty()) {
+      synchronized(sourceReferenceLock) {
+        desiredSourceReferenceRequests.clear()
+        pendingSourceReferenceRequests.clear()
+      }
+      return
+    }
+
+    val desired = visiblePages.mapNotNull { boardPageIndex ->
+      val sourcePageIndex = sourcePageByBoardPage[boardPageIndex] ?: return@mapNotNull null
+      val sourceSize = sourceReferencePageSizes.getOrNull(sourcePageIndex) ?: return@mapNotNull null
+      val boardSize = pageSizes.getOrNull(boardPageIndex) ?: return@mapNotNull null
+      val requestedScale = max(
+        boardSize.width * baseScaleX() * zoom / sourceSize.width,
+        boardSize.height * baseScaleY() * zoom / sourceSize.height,
+      )
+      SourceReferenceRequest(
+        boardPageIndex = boardPageIndex,
+        sourcePageIndex = sourcePageIndex,
+        scale = effectiveSourceReferenceScale(sourceSize, requestedScale),
+        distance = abs(boardPageIndex - pageAt(scrollYpx + frameHeight / 2f)),
+      )
+    }.sortedWith(compareBy<SourceReferenceRequest> { it.distance }.thenBy { it.boardPageIndex })
+
+    synchronized(sourceReferenceLock) {
+      desiredSourceReferenceRequests.clear()
+      desired.forEach { desiredSourceReferenceRequests[it.boardPageIndex] = it }
+      pendingSourceReferenceRequests.keys.removeAll { it !in desiredSourceReferenceRequests }
+      for (request in desired) {
+        val cached = sourceReferenceCache[request.boardPageIndex]
+        if (cached != null && cached.scale >= request.scale * CACHE_QUALITY_RATIO) {
+          pendingSourceReferenceRequests.remove(request.boardPageIndex)
+          continue
+        }
+        val inFlight = inFlightSourceReferenceRequests[request.boardPageIndex]
+        if (inFlight != null && inFlight.sourcePageIndex == request.sourcePageIndex
+          && inFlight.scale >= request.scale * CACHE_QUALITY_RATIO
+        ) continue
+        pendingSourceReferenceRequests[request.boardPageIndex] = request
+      }
+      if (pendingSourceReferenceRequests.isNotEmpty() && !sourceReferenceDrainQueued) {
+        sourceReferenceDrainQueued = true
+        try {
+          renderWorker.execute { drainSourceReferenceRequests() }
+        } catch (_: Exception) {
+          sourceReferenceDrainQueued = false
+        }
+      }
+    }
+  }
+
+  private fun drainSourceReferenceRequests() {
+    while (!released) {
+      val request = synchronized(sourceReferenceLock) {
+        val next = pendingSourceReferenceRequests.values.minWithOrNull(
+          compareBy<SourceReferenceRequest> { it.distance }.thenBy { it.boardPageIndex },
+        )
+        if (next == null) {
+          sourceReferenceDrainQueued = false
+          return
+        }
+        pendingSourceReferenceRequests.remove(next.boardPageIndex)
+        inFlightSourceReferenceRequests[next.boardPageIndex] = next
+        next
+      }
+
+      val bitmap = renderSourceReference(request)
+      if (bitmap == null) {
+        synchronized(sourceReferenceLock) {
+          if (inFlightSourceReferenceRequests[request.boardPageIndex] == request) {
+            inFlightSourceReferenceRequests.remove(request.boardPageIndex)
+          }
+        }
+        continue
+      }
+
+      val stillDesired = synchronized(sourceReferenceLock) {
+        desiredSourceReferenceRequests[request.boardPageIndex]?.sourcePageIndex == request.sourcePageIndex
+      }
+      if (stillDesired && !released) {
+        mainHandler.post {
+          synchronized(sourceReferenceLock) {
+            if (inFlightSourceReferenceRequests[request.boardPageIndex] == request) {
+              inFlightSourceReferenceRequests.remove(request.boardPageIndex)
+            }
+          }
+          acceptSourceReference(request, bitmap)
+        }
+      } else {
+        bitmap.recycle()
+        synchronized(sourceReferenceLock) {
+          if (inFlightSourceReferenceRequests[request.boardPageIndex] == request) {
+            inFlightSourceReferenceRequests.remove(request.boardPageIndex)
+          }
+        }
+      }
+    }
+    synchronized(sourceReferenceLock) {
+      sourceReferenceDrainQueued = false
+    }
+  }
+
+  private fun renderSourceReference(request: SourceReferenceRequest): Bitmap? {
+    if (released) return null
+    val renderer = workerSourceReferenceRenderer ?: return null
+    val size = workerSourceReferencePageSizes.getOrNull(request.sourcePageIndex) ?: return null
+    var bitmap: Bitmap? = null
+    try {
+      val scale = effectiveSourceReferenceScale(size, request.scale)
+      val rendered = Bitmap.createBitmap(
+        max(1, (size.width * scale).roundToInt()),
+        max(1, (size.height * scale).roundToInt()),
+        Bitmap.Config.ARGB_8888,
+      )
+      bitmap = rendered
+      rendered.eraseColor(Color.WHITE)
+      val page = renderer.openPage(request.sourcePageIndex)
+      try {
+        page.render(rendered, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+      } finally {
+        page.close()
+      }
+      val stillDesired = synchronized(sourceReferenceLock) {
+        desiredSourceReferenceRequests[request.boardPageIndex]?.sourcePageIndex == request.sourcePageIndex
+      }
+      if (!stillDesired || released) {
+        rendered.recycle()
+        return null
+      }
+      return rendered
+    } catch (error: Exception) {
+      bitmap?.recycle()
+      Log.w(TAG, "Failed to render source page ${request.sourcePageIndex + 1}", error)
+      return null
+    } catch (error: OutOfMemoryError) {
+      bitmap?.recycle()
+      Log.w(TAG, "Source-page reference exceeded the available bitmap memory", error)
+      return null
+    }
+  }
+
+  private fun acceptSourceReference(request: SourceReferenceRequest, bitmap: Bitmap) {
+    val currentDesired = synchronized(sourceReferenceLock) {
+      desiredSourceReferenceRequests[request.boardPageIndex]?.sourcePageIndex == request.sourcePageIndex
+    }
+    if (released || !currentDesired) {
+      bitmap.recycle()
+      return
+    }
+    val resultScale = bitmap.width.toFloat() /
+      sourceReferencePageSizes.getOrNull(request.sourcePageIndex)?.width?.toFloat().orZero()
+    val current = sourceReferenceCache[request.boardPageIndex]
+    if (current != null && current.scale >= resultScale * CACHE_QUALITY_RATIO) {
+      bitmap.recycle()
+      refreshSourceReferenceRequests()
+      return
+    }
+    sourceReferenceCache[request.boardPageIndex] = CachedPage(bitmap, resultScale)
+    sourceReferenceBitmapBytes += bitmap.allocationByteCount
+    if (current != null) sourceReferenceBitmapBytes -= current.bitmap.allocationByteCount
+    trimSourceReferenceCache()
+    invalidate()
+    refreshSourceReferenceRequests()
+  }
+
+  private fun trimSourceReferenceCache() {
+    while (sourceReferenceCache.size > MAX_SOURCE_REFERENCE_PAGES
+      || sourceReferenceBitmapBytes > MAX_SOURCE_REFERENCE_BITMAP_BYTES
+    ) {
+      val candidate = sourceReferenceCache.entries.firstOrNull {
+        it.key !in visiblePages && synchronized(sourceReferenceLock) {
+          it.key !in desiredSourceReferenceRequests
+        }
+      } ?: return
+      sourceReferenceCache.remove(candidate.key)
+      sourceReferenceBitmapBytes -= candidate.value.bitmap.allocationByteCount
+      // Do not recycle: Android may still reference the bitmap in a submitted frame.
+    }
   }
 
   private fun drainRenderRequests() {
