@@ -111,13 +111,6 @@ import { localImageBlobAsDataUrl } from '@/lib/local-image-assets';
 import { createAndroidNativeWhiteboardPdf } from '@/lib/android-native-whiteboard-pdf';
 import { rasterizeHandwritingStrokes, recognizeHandwritingLocally, selectedVisibleHandwritingStrokes } from '@/lib/handwriting-recognition';
 import { createNativePdfPageGeometryCollector } from '@/lib/native-pdf-page-geometry';
-import {
-  ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT,
-  getAndroidNativePdfReaderPreference,
-  installAndroidNativePdfReaderPreferenceSync,
-  setAndroidNativePdfReaderPreference,
-  type AndroidNativePdfReaderPreference,
-} from '@/lib/android-native-pdf-preference';
 import { friendlyPptxError, openPptxRenderer, pptxPageDimensions } from '@/lib/pptx';
 import {
   canStartPptxSwipe,
@@ -815,8 +808,6 @@ export default function WorkspaceRoute() {
   const remote = useRemote();
   const routeInputEnvironment = useMemo(() => detectRuntimeInputEnvironment(undefined, isTauri()), []);
   const androidEdgeGestures = routeInputEnvironment.platform === 'android' && routeInputEnvironment.runtime === 'tauri';
-  const [androidNativeReaderPreference, setAndroidNativeReaderPreferenceState] = useState<AndroidNativePdfReaderPreference>('native');
-  const [androidNativeReaderSwitchBusy, setAndroidNativeReaderSwitchBusy] = useState(false);
   const calculator = useCalculator();
   const [domFullscreen, setIsFullscreen] = useState(() => !!document.fullscreenElement);
   const softFullscreen = useSyncExternalStore(subscribeSoftFullscreen, getSoftFullscreen, getSoftFullscreen);
@@ -825,13 +816,6 @@ export default function WorkspaceRoute() {
   useEffect(() => {
     installAndroidNativePdfAnnotationJournalSync();
   }, []);
-  useEffect(() => {
-    if (!androidEdgeGestures) return;
-    const syncPreference = () => setAndroidNativeReaderPreferenceState(getAndroidNativePdfReaderPreference());
-    syncPreference();
-    window.addEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, syncPreference);
-    return () => window.removeEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, syncPreference);
-  }, [androidEdgeGestures]);
   useEffect(() => {
     const onFullscreenChange = () => {
       const on = !!document.fullscreenElement;
@@ -1153,28 +1137,6 @@ export default function WorkspaceRoute() {
       });
     }
   }, [androidEdgeGestures, flushWorkspacePanes, navigate, t, toast]);
-  const switchAndroidReader = useCallback(async () => {
-    if (!androidEdgeGestures || androidNativeReaderSwitchBusy) return;
-    const nextPreference = androidNativeReaderPreference === 'native' ? 'legacy' : 'native';
-    setAndroidNativeReaderSwitchBusy(true);
-    try {
-      await flushWorkspacePanes();
-      await syncAndroidNativePdfAnnotationJournal();
-      setAndroidNativePdfReaderPreference(nextPreference);
-      setAndroidNativeReaderPreferenceState(nextPreference);
-    } catch (error) {
-      toast({
-        title: t('تعذر تغيير عارض PDF', 'Could not switch the PDF reader'),
-        description: (error as Error).message,
-        variant: 'destructive',
-      });
-    } finally {
-      setAndroidNativeReaderSwitchBusy(false);
-    }
-  }, [
-    androidEdgeGestures, androidNativeReaderPreference, androidNativeReaderSwitchBusy,
-    flushWorkspacePanes, t, toast,
-  ]);
   const syncGuard = useRef(false);
   const paneZooms = useRef<Partial<Record<WorkspacePane, number>>>({});
   const pendingSyncedZooms = useRef<Partial<Record<WorkspacePane, number>>>({});
@@ -2729,9 +2691,6 @@ export default function WorkspaceRoute() {
         mainToolbarPortalHost={sharedFloatingMainToolbarHost}
         mainToolbarPortalEnabled={floatingMainToolbarOwner}
         hideMainToolbarInline={layout.mode === 'floating'}
-        androidReaderPreference={androidEdgeGestures ? androidNativeReaderPreference : undefined}
-        androidReaderSwitchBusy={androidNativeReaderSwitchBusy}
-        onAndroidReaderToggle={canSwitchAndroidReader ? switchAndroidReader : undefined}
         sharedPaneLayout={!isFloatingWindow && (layout.mode === 'split' || layout.mode === 'compare')}
         edgeHandleAvoidance={{
           left: !isSharedWhiteboardPane && fileDrawerSettings.mode === 'handle' && fileDrawerSettings.leftAction !== 'none',
@@ -2875,13 +2834,6 @@ export default function WorkspaceRoute() {
   );
   const showWorkspaceFullscreenToggle = !workspacePickerMode
     && !(layout.mode === 'floating' && layout.floatingWindows.some((item) => item.hidden) && layout.activePane === 'primary');
-  const activeWorkspaceDocumentId = layout.mode === 'floating' && layout.activeFloatingWindowId
-    ? layout.floatingWindows.find((item) => item.id === layout.activeFloatingWindowId)?.docId ?? layout.primaryId
-    : layout.activePane === 'secondary' && layout.secondaryId
-      ? layout.secondaryId
-      : layout.primaryId;
-  const canSwitchAndroidReader = androidEdgeGestures
-    && docsById.get(activeWorkspaceDocumentId)?.kind === 'pdf';
   const workspaceFullscreenToggle = (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -2907,15 +2859,6 @@ export default function WorkspaceRoute() {
         className="grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground">
         <ArrowLeft className="size-4 rtl:rotate-180" />
       </button>
-      {canSwitchAndroidReader && <button type="button" data-testid="button-switch-android-pdf-reader"
-        onClick={() => { void switchAndroidReader(); }}
-        disabled={androidNativeReaderSwitchBusy}
-        aria-label={androidNativeReaderPreference === 'native' ? t('العارض القديم', 'Legacy PDF reader') : t('العارض الأصلي', 'Native PDF reader')}
-        title={androidNativeReaderPreference === 'native' ? t('العارض القديم', 'Legacy PDF reader') : t('العارض الأصلي', 'Native PDF reader')}
-        className="inline-flex h-8 min-w-8 shrink-0 touch-manipulation items-center gap-1 rounded-md border border-border/80 px-2 text-[10px] text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50">
-        {androidNativeReaderSwitchBusy ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <FileText aria-hidden="true" className="size-3.5" />}
-        <span>{androidNativeReaderPreference === 'native' ? t('العارض القديم', 'Old reader') : t('العارض الأصلي', 'Native reader')}</span>
-      </button>}
       {showCircuitLabShortcut && (
         <div data-testid="workspace-circuit-lab-shortcut" className="inline-flex h-10 shrink-0 items-center rounded-md border border-primary/30 bg-primary/10">
           <button type="button" data-testid="button-workspace-open-circuit-simulator"
@@ -3426,7 +3369,6 @@ function Workspace({
   docId, embedded = false, shortcutOwner = true, pane = 'primary', viewStateScope = null, isFullscreen, onScrollContainer, onSyncScroll, preserveZoomOnResize = false,
   nativeViewportId, nativeViewportZIndex = 0, nativeViewportLayoutRevision = '',
   hidePinnedFullscreenExit = false, fullscreenBackOffset = false, fullscreenModeMenu,
-  androidReaderPreference, androidReaderSwitchBusy = false, onAndroidReaderToggle,
   hideBottomQuickInputMode = false,
   fitOnResizeRevision = 0,
   splitResizeRevision = 0,
@@ -3447,9 +3389,6 @@ function Workspace({
   fullscreenBackOffset?: boolean;
   hideBottomQuickInputMode?: boolean;
   fullscreenModeMenu: ReactNode;
-  androidReaderPreference?: AndroidNativePdfReaderPreference;
-  androidReaderSwitchBusy?: boolean;
-  onAndroidReaderToggle?: () => void | Promise<void>;
   fitOnResizeRevision?: number;
   splitResizeRevision?: number;
   splitPaneShare?: number;
@@ -4730,7 +4669,7 @@ function Workspace({
   const nativeBoardSourceSignatureRef = useRef('');
   const pendingNativeViewportAnnotationsRef = useRef(new Map<string, AnnObj[]>());
   const nativeViewportAnnotationWarningRef = useRef(false);
-  const [androidNativePdfPreference, setAndroidNativePdfPreference] = useState<AndroidNativePdfReaderPreference>('native');
+  const androidNativePdfPreference = 'native' as const;
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime() || !miniWhiteboardState.hydrated
       || miniWhiteboardState.docId !== docId || androidNativePdfPreference !== 'native'
@@ -11526,9 +11465,6 @@ function Workspace({
     ? Math.max(1, ...bookWindow.pageNumbers.map((pageNumber) => layout.hs[pageNumber - 1] ?? 1))
     : 1;
   const nativePdfOwnsRendering = isAndroidTauriRuntime()
-    && androidNativePdfPreference === 'native'
-    && androidNativePdfAttached
-    && androidNativePdfLayer === layer
     && !!nativeViewportId
     && (layer === 'page' || layer === 'board')
     && meta?.kind === 'pdf';
@@ -12443,16 +12379,11 @@ function Workspace({
 
   useLayoutEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
-    const reactPageGestureNeedsPdfJs = meta?.kind === 'pdf' && layer === 'page' && (
-      (presenterOn && !androidSourceScopedPresenter)
-      || remote.presenter.visible
-    );
     const active = androidNativePdfPreference === 'native'
       && meta?.kind === 'pdf'
       && (layer === 'page' || layer === 'board')
       && androidNativePdfAttached
-      && androidNativePdfLayer === layer
-      && !reactPageGestureNeedsPdfJs;
+      && androidNativePdfLayer === layer;
     const updateViewport = () => {
       const element = containerRef.current;
       if (!element) return;
@@ -12542,15 +12473,15 @@ function Workspace({
       document.removeEventListener('scroll', updateViewport, true);
     };
   }, [
-    activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, androidSourceScopedPresenter, box.h, box.w,
+    activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, box.h, box.w,
     androidAutoInputRouting, androidFingerWritingEnabled, geometryTools, inputMode,
     highlightBehindInk,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
     pageSettings.rotation, pageSettings.rotationByPage,
     miniWhiteboardPlacementActive, miniWhiteboardResizeActive, nativeViewportLayoutRevision, nativeViewportZIndex,
-    presenterOn, prefs.eraserMode, prefs.eraserSensitivity, teacherSelectionShape,
+    prefs.eraserMode, prefs.eraserSensitivity, teacherSelectionShape,
     prefs.eraserOnlyHighlighter, prefs.eraserPressureEnabled, prefs.tool, zoomLocked, temporarySelectionReturnStyle,
-    remote.presenter.visible, teacherSelectionMode, translatorForceOcr, translatorSelectionActive,
+    teacherSelectionMode, translatorForceOcr, translatorSelectionActive,
   ]);
 
   useEffect(() => {
@@ -13023,38 +12954,13 @@ function Workspace({
   }, [docId, nativeViewportId]);
 
   useEffect(() => {
-    if (!nativeViewportId || !isAndroidTauriRuntime()) return;
-    installAndroidNativePdfReaderPreferenceSync();
-    const applyNativeReaderPreference = (event: Event) => {
-      const preference = (event as CustomEvent<{ preference?: unknown }>).detail?.preference;
-      if (preference !== 'native' && preference !== 'legacy') return;
-      setAndroidNativePdfPreference(preference);
-      if (!nativeViewportId) return;
-      const viewportKey = `${nativeViewportId}:${docId}:${layer}`;
-      if (preference === 'legacy') {
-        autoLaunchedAndroidNativePdfDocs.delete(viewportKey);
-        setAndroidNativePdfAttached(false);
-        setAndroidNativePdfLayer(null);
-        pendingNativeViewportAnnotationsRef.current.clear();
-        closeAndroidNativePdfViewport(nativeViewportId);
-      } else {
-        autoLaunchedAndroidNativePdfDocs.delete(viewportKey);
-      }
-    };
-    window.addEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, applyNativeReaderPreference);
-    return () => window.removeEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, applyNativeReaderPreference);
-  }, [docId, layer, nativeViewportId]);
-
-  useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || !pdf) return;
-    const preference = getAndroidNativePdfReaderPreference();
-    setAndroidNativePdfPreference(preference);
     const viewportKey = `${nativeViewportId}:${docId}:${layer}`;
-    if (preference !== 'native' || androidNativePdfLayer === layer || androidNativePdfBusy
+    if (androidNativePdfLayer === layer || androidNativePdfBusy
       || autoLaunchedAndroidNativePdfDocs.has(viewportKey)) return;
     autoLaunchedAndroidNativePdfDocs.add(viewportKey);
     void launchAndroidNativePdf();
-  }, [androidNativePdfAttached, androidNativePdfBusy, androidNativePdfLayer, androidNativePdfPreference, docId, layer, launchAndroidNativePdf, meta?.kind, nativeViewportId, pdf]);
+  }, [androidNativePdfAttached, androidNativePdfBusy, androidNativePdfLayer, docId, layer, launchAndroidNativePdf, meta?.kind, nativeViewportId, pdf]);
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || !pdf
@@ -13943,17 +13849,6 @@ function Workspace({
              className="pointer-events-auto absolute left-3 top-3 z-[45] flex max-w-[calc(100vw-8rem)] flex-wrap items-center gap-2"
              style={{ top: 'max(0.75rem, env(safe-area-inset-top, 0px))' }}>
             {fullscreenModeMenu}
-            {onAndroidReaderToggle && androidReaderPreference && meta?.kind === 'pdf' && layer === 'page' && (
-              <button type="button" data-testid="button-switch-android-pdf-reader-fullscreen"
-                onClick={() => { void onAndroidReaderToggle(); }}
-                disabled={androidReaderSwitchBusy}
-                aria-label={androidReaderPreference === 'native' ? t('العارض القديم', 'Legacy PDF reader') : t('العارض الأصلي', 'Native PDF reader')}
-                title={androidReaderPreference === 'native' ? t('العارض القديم', 'Legacy PDF reader') : t('العارض الأصلي', 'Native PDF reader')}
-                className="theme-chrome inline-flex h-10 shrink-0 touch-manipulation items-center gap-1 rounded-xl border border-border/70 bg-[hsl(221_46%_7%/0.82)] px-2 text-xs text-foreground shadow-md backdrop-blur-md hover:bg-secondary disabled:opacity-50">
-                {androidReaderSwitchBusy ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <FileText aria-hidden="true" className="size-3.5" />}
-                <span>{androidReaderPreference === 'native' ? t('العارض القديم', 'Old reader') : t('العارض الأصلي', 'Native reader')}</span>
-              </button>
-            )}
             {isAndroidTauriRuntime() && androidNativePdfPreference === 'native' && androidNativePdfAttached
               && selectedHandwritingStrokes.length > 0 && (
               <button type="button" data-testid="button-native-handwriting-to-text-fullscreen"

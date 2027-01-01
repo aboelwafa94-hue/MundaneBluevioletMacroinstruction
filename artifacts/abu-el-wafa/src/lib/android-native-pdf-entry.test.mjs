@@ -27,7 +27,11 @@ test('Android whiteboard pages use the native viewport and preserve the shared b
 });
 
 test('Android native view suppresses every hidden React PDF page canvas', () => {
-  assert.match(workspaceSource, /const nativePdfOwnsRendering = isAndroidTauriRuntime\(\)[\s\S]*?androidNativePdfPreference === 'native'[\s\S]*?androidNativePdfAttached/);
+  const ownershipStart = workspaceSource.indexOf('const nativePdfOwnsRendering =');
+  const ownershipEnd = workspaceSource.indexOf('const renderPageSlot =', ownershipStart);
+  const ownership = workspaceSource.slice(ownershipStart, ownershipEnd);
+  assert.match(ownership, /isAndroidTauriRuntime\(\)[\s\S]*?!!nativeViewportId[\s\S]*?meta\?\.kind === 'pdf'/);
+  assert.doesNotMatch(ownership, /androidNativePdfAttached|androidNativePdfLayer/);
   assert.equal(
     (workspaceSource.match(/nativePdfOwnsRendering=\{nativePdfOwnsRendering\}/g) ?? []).length,
     2,
@@ -47,13 +51,19 @@ test('native Android page geometry drives the React workspace page sizes', () =>
   assert.match(workspaceSource, /measuredSizes\.current = new Map\(resolvedSizes\.map/);
 });
 
-test('Android workspace exposes an old-reader switch and flushes annotations before switching', () => {
-  assert.match(workspaceSource, /data-testid="button-switch-android-pdf-reader"/);
-  assert.match(workspaceSource, /data-testid="button-switch-android-pdf-reader-fullscreen"/);
-  assert.match(workspaceSource, /onAndroidReaderToggle=\{canSwitchAndroidReader \? switchAndroidReader : undefined\}/);
-  assert.match(workspaceSource, /t\('العارض القديم', 'Old reader'\)/);
-  assert.match(workspaceSource, /await syncAndroidNativePdfAnnotationJournal\(\);\s*setAndroidNativePdfReaderPreference\(nextPreference\)/);
-  assert.match(workspaceSource, /preference === 'legacy'[\s\S]*?closeAndroidNativePdfViewport\(nativeViewportId\)/);
+test('Android workspace exposes only the native reader and keeps the legacy implementation out of its controls', () => {
+  assert.doesNotMatch(workspaceSource, /button-switch-android-pdf-reader|onAndroidReaderToggle|androidReaderPreference/);
+  assert.match(workspaceSource, /const androidNativePdfPreference = 'native' as const/);
+  assert.match(workspaceSource, /const viewportKey = `\$\{nativeViewportId\}:\$\{docId\}:\$\{layer\}`;[\s\S]*?void launchAndroidNativePdf\(\)/);
+  assert.match(workspaceSource, /closeAndroidNativePdfViewport\(nativeViewportId\)/);
+});
+
+test('native page rendering retains cached detail during zoom and retries failed visible rasters', () => {
+  assert.match(nativeReaderSource, /val page = cache\[index\][\s\S]*?canvas\.drawBitmap\(\s*page\.bitmap/);
+  assert.match(nativeReaderSource, /MAX_VISIBLE_RENDER_RETRIES = 2/);
+  assert.match(nativeReaderSource, /VISIBLE_RENDER_RETRY_DELAY_MS = 350L/);
+  assert.match(nativeReaderSource, /failedRenderScales\.keys\.removeAll \{ it !in desired \}/);
+  assert.match(nativeReaderSource, /if \(request\.pageIndex in visiblePages && attempts < MAX_VISIBLE_RENDER_RETRIES\)/);
 });
 
 test('Android back-to-library control flushes pane state and the native annotation journal', () => {
@@ -63,16 +73,13 @@ test('Android back-to-library control flushes pane state and the native annotati
   assert.match(workspaceSource, /const back = async \(\) => \{[\s\S]*?await flush\(\);[\s\S]*?await syncAndroidNativePdfAnnotationJournal\(\)/);
 });
 
-test('Android routes only remaining React page overlays through the migration compatibility path', () => {
-  const compatibilityStart = workspaceSource.indexOf('const reactPageGestureNeedsPdfJs');
-  const compatibilityEnd = workspaceSource.indexOf('const active = androidNativePdfPreference', compatibilityStart);
-  const compatibilityExpression = workspaceSource.slice(compatibilityStart, compatibilityEnd);
-  assert.match(workspaceSource, /if \(!nativeViewportId \|\| !isAndroidTauriRuntime\(\)\) return;[\s\S]*?const reactPageGestureNeedsPdfJs = meta\?\.kind === 'pdf' && layer === 'page' && \(/);
-  assert.doesNotMatch(compatibilityExpression, /geometryTools|teacherSelectionMode|translatorSelectionActive/);
-  assert.match(compatibilityExpression, /miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn/);
-  assert.match(workspaceSource, /miniWhiteboardPlacementActive[\s\S]*?miniWhiteboardResizeActive[\s\S]*?presenterOn && !androidSourceScopedPresenter[\s\S]*?remote\.presenter\.visible/);
-  assert.match(workspaceSource, /&& !reactPageGestureNeedsPdfJs;/);
-  assert.match(workspaceSource, /remote\.presenter\.visible, teacherSelectionMode, translatorForceOcr, translatorSelectionActive/);
+test('Android presenter controls do not route the PDF surface back to PDF.js', () => {
+  assert.doesNotMatch(workspaceSource, /reactPageGestureNeedsPdfJs/);
+  const viewportOwnerStart = workspaceSource.indexOf('const active = androidNativePdfPreference');
+  const viewportOwnerEnd = workspaceSource.indexOf('const updateViewport =', viewportOwnerStart);
+  const viewportOwner = workspaceSource.slice(viewportOwnerStart, viewportOwnerEnd);
+  assert.match(viewportOwner, /meta\?\.kind === 'pdf'[\s\S]*?androidNativePdfAttached[\s\S]*?androidNativePdfLayer === layer/);
+  assert.doesNotMatch(viewportOwner, /presenterOn|remote\.presenter\.visible/);
   assert.match(workspaceSource, /<GeometryToolOverlay[\s\S]*?onCommit=\{p\.onGeometryCommit\}/);
   assert.match(workspaceSource, /<TeacherSelectionOverlay[\s\S]*?onComplete=\{\(points\) => p\.onTeacherSelectionComplete/);
   assert.match(workspaceSource, /translatorSelectionActive && p\.pdf/);

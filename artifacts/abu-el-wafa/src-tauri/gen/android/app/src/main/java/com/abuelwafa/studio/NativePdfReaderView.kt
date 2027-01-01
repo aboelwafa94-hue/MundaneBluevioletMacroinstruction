@@ -290,6 +290,7 @@ internal class NativePdfReaderView(
   private val cache = LinkedHashMap<Int, CachedPage>(6, 0.75f, true)
   private val visiblePages = mutableSetOf<Int>()
   private val failedRenderScales = mutableMapOf<Int, Float>()
+  private val renderRetryAttempts = mutableMapOf<Int, Int>()
   private var bitmapBytes = 0L
   private var documentReady = false
   private var initialPositionApplied = false
@@ -4625,6 +4626,8 @@ internal class NativePdfReaderView(
     updatePageLabel()
 
     val desired = plan.associate { it.pageIndex to it.scale }
+    failedRenderScales.keys.removeAll { it !in desired }
+    renderRetryAttempts.keys.removeAll { it !in desired }
     synchronized(renderLock) {
       desiredScales.clear()
       desiredScales.putAll(desired)
@@ -4637,7 +4640,7 @@ internal class NativePdfReaderView(
           continue
         }
         val failedScale = failedRenderScales[request.pageIndex]
-        if (failedScale != null && failedScale >= request.scale * CACHE_QUALITY_RATIO) {
+        if (failedScale != null && abs(failedScale - request.scale) < FAILED_SCALE_MATCH_EPSILON) {
           pendingRequests.remove(request.pageIndex)
           continue
         }
@@ -4968,6 +4971,7 @@ internal class NativePdfReaderView(
       // Drop our reference and let GC reclaim it after that display-list reference is released.
     }
     failedRenderScales.remove(request.pageIndex)
+    renderRetryAttempts.remove(request.pageIndex)
     trimCache()
     invalidate()
     refreshVisiblePages()
@@ -4986,6 +4990,15 @@ internal class NativePdfReaderView(
         }
       }
       invalidate()
+      val attempts = renderRetryAttempts[request.pageIndex] ?: 0
+      if (request.pageIndex in visiblePages && attempts < MAX_VISIBLE_RENDER_RETRIES) {
+        renderRetryAttempts[request.pageIndex] = attempts + 1
+        postDelayed({
+          if (released || request.pageIndex !in visiblePages) return@postDelayed
+          failedRenderScales.remove(request.pageIndex)
+          refreshVisiblePages()
+        }, VISIBLE_RENDER_RETRY_DELAY_MS * (attempts + 1L))
+      }
     }
   }
 
@@ -5002,6 +5015,8 @@ internal class NativePdfReaderView(
       } ?: return
       cache.remove(candidate.key)
       bitmapBytes -= candidate.value.bitmap.allocationByteCount
+      failedRenderScales.remove(candidate.key)
+      renderRetryAttempts.remove(candidate.key)
       // Do not recycle cached bitmaps here: a submitted hardware frame may still reference them.
     }
   }
@@ -5351,6 +5366,9 @@ internal class NativePdfReaderView(
     private const val ROTATION_HANDLE_HIT_DP = 24
     private const val TEXT_EDIT_DOUBLE_TAP_MS = 350L
     private const val MAX_CACHED_PAGES = 6
+    private const val MAX_VISIBLE_RENDER_RETRIES = 2
+    private const val VISIBLE_RENDER_RETRY_DELAY_MS = 350L
+    private const val FAILED_SCALE_MATCH_EPSILON = 0.025f
     private const val DEFAULT_PAGE_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
     private const val MAX_OCR_IMAGE_EDGE = 2_048
     private const val MAX_OCR_IMAGE_PIXELS = 2_000_000

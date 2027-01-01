@@ -29,12 +29,12 @@ Keep a feature `ناقصة` if any check is missing. Compilation is not a substi
 for behavioral tests. Record each level's evidence separately before changing
 the status.
 
-When native mode is active, do not silently expose the React/PDF.js page to
-perform a tool or gesture that belongs to the native viewer. Keep the explicit
-whole-reader switch to the old reader only while migration is incomplete. The
-existing mini-board and presenter compatibility path is a known migration gap;
-port those gestures natively before removing that path, and do not count its
-current behavior as native parity.
+Android PDF workspaces now expose the native reader only. The legacy reader's
+implementation remains in the project as a recovery path, but its switch is
+hidden while parity is incomplete; it has not been deleted. When an Android
+native viewport owns a PDF pane, do not render a React/PDF.js page underneath
+it or use PDF.js as a fallback. React presenter controls may still overlay the
+native page; their complete native interaction parity remains unverified.
 
 ## Next implementation order
 
@@ -230,7 +230,7 @@ device.
 | Existing native transfer/journal unit tests | Passed: 9/9 | `android-native-pdf`, annotation storage, journal, and preference tests |
 | Native whiteboard PDF and layer-aware annotation tests | Passed: 23 focused tests after the board-surface batch | `android-native-whiteboard-pdf.test.ts`, `android-native-pdf-journal.test.ts`, `android-native-pdf-entry.test.mjs`, transfer and preference tests |
 | Mini Whiteboard placement, persistence, and journal tests | Passed: 35/35 focused tests | Mini Whiteboard geometry/storage/export tests and the native journal test that merges into the existing extension ink key; Android Kotlin/JVM and Android test-source compilation passed in run 93; physical testing is pending |
-| Native-first library entry and old-reader switch | Passed: 3 focused source regression tests and preference persistence test | `android-native-pdf-entry.test.mjs`; old/new reader control, automatic opening, annotation flush, and library return paths |
+| Native-only Android entry and hidden legacy reader | Passed: focused source regression tests; physical-device behavior pending | Android opens and renders through its native viewport, hides the old-reader control, and retains legacy source code without exposing it |
 | Android native teacher-crop pipeline | User reports the crop is correct on MatePad; exact subcases were not itemized | Canonical PDF-point crop mapping and native handoff are covered; do not mark complete until inside/outside pixels, alignment, stylus/finger, and saved-image behavior are recorded |
 | React typecheck | Passed | `pnpm run typecheck` |
 | Android Kotlin compile | Passed on GitHub Actions for the native text/OCR, whiteboard, and Mini Whiteboard batches | Runs `52699554566`, `52700789733`, `53134131948`, and [53145737458](https://github.com/aboelwafa94-hue/MundaneBluevioletMacroinstruction/actions/runs/53145737458); run 93 passed Kotlin compilation, JVM tests, and Android test-source compilation; APK steps were skipped |
@@ -272,7 +272,7 @@ device.
 | Native crystal lattice labels | Implemented in source; device verification pending | Renders axis and lattice-angle labels from saved cell geometry and keeps them clamped inside the cell frame |
 | Native geometry rotation | Implemented in source; device verification pending | Adds a rotation grip and rotates editable 2D geometry and curve control handles around their shared geometry center |
 | Native eraser undo grouping | Implemented in source; device verification pending | Treats all affected objects and split records on one page as one undo/redo history entry |
-| Android native-first entry and fallback | Implemented in source; device verification pending | Library PDF auto-attaches to the native viewport; workspace and fullscreen controls switch to the old reader after flushing pane and journal state |
+| Android native-only entry | Implemented in source; device verification pending | Library PDFs auto-attach to the native viewport; the old reader remains in source but is not selectable in the Android UI |
 | Android return-to-library flush | Implemented in source; device verification pending | The workspace back button flushes pane state and native annotation operations before leaving the reader |
 | Native Brush Studio batch | Passed automated checks; device verification pending | `pnpm run typecheck`, 16 focused TypeScript tests, GitHub Actions run 54 passed Kotlin/unit tests, Android test compilation, and APK verification; [run 54](https://github.com/aboelwafa94-hue/MundaneBluevioletMacroinstruction/actions/runs/52908207630); artifact `android-apk-54` (ID `18306838216`) |
 | Native Smart Shapes batch | Curved-arrow Kotlin CI passed; device verification pending | Recognition consumes canonical PDF-point strokes after the configurable hold, previews the detected geometry, and records the original stroke before the replacement so one undo restores it |
@@ -321,9 +321,9 @@ device.
 | Native open-polyline area eraser | `4524712` | Split unfilled open multi-point paths while leaving closed or arrowed paths untouched | Typecheck, Kotlin compile, and 8 eraser unit tests passed; on-device precision, undo, and persistence remain untested |
 | Android native-first entry and fallback | `fbf9329` | Open library PDFs directly in the native view, expose the old reader in the workspace header, and flush before switching or returning to the library | Typecheck and 11 focused tests passed; current Android Kotlin compile passes; device checks remain pending |
 | Android reader exit flush | `1d33be8` | Flush React annotation saves and the native journal before using the fullscreen or inner-toolbar back controls | Typecheck and 11 focused tests passed; Android return flow still needs device verification |
-| Fullscreen legacy-reader switch | `ea5e180` | Keep the Android old/native reader switch available when the workspace header is hidden in fullscreen | Typecheck and 11 focused tests passed; Android fullscreen interaction still needs device verification |
+| Fullscreen legacy-reader switch | `ea5e180` | Added the Android old/native reader switch for fullscreen; the native-only batch later hid it without deleting the legacy implementation | Historical behavior; Android now presents the native reader only |
 | Native geometry guides | `78cf428` | Render and operate ruler, protractor, and compass directly over Android native PDF pages | Typecheck, Kotlin compilation, and 18 source/unit tests passed; device gestures remain unverified |
-| Android React page-overlay compatibility path | `ae1231c` | Reveal the existing React PDF page only while mini-board placement or presenter overlays need page input | Geometry, teacher selection, and text-region gestures now stay in the native viewport; remaining overlays are temporary and are not parity |
+| Android React page-overlay compatibility path | `ae1231c` | Previously revealed the React PDF page for presenter input; the native-only batch removed that PDF.js surface fallback | React presenter controls may overlay the native page; full native interaction parity remains unverified |
 | Native digital-text extraction | `69d4c8e` + `69a7597` | Extract selected PDF text locally with the native Android parser | GitHub Actions run `52699554566` built `android-apk-34`; typecheck and focused tests passed; no Android device verification |
 | Android native OCR raster source | `0b7634e` | Render selected regions with native `PdfRenderer` and feed the bundled local Tesseract engine without a PDF.js raster request | GitHub Actions run `52700789733` built `android-apk-35`; typecheck and focused tests passed; Android OCR accuracy not device-tested |
 | Android native fit/rotation/selection transform | this batch | Support Fit, Fill, Stretch, and per-page rotation with one reversible PDF-point transform; preserve tilted selection corners and rectify its local OCR crop | Earlier TypeScript and geometry checks passed; GitHub check and Android device verification pending |

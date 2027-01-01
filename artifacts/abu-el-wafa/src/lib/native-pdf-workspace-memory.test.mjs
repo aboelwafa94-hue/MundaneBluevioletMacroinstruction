@@ -8,9 +8,9 @@ const reader = await readFile(new URL('NativePdfReaderView.kt', androidRoot), 'u
 const budget = await readFile(new URL('NativePdfViewportMemoryBudget.kt', androidRoot), 'utf8');
 
 test('native workspace recalculates per-pane cache targets when panes open or close', () => {
-  assert.match(overlay, /viewports\[viewportId\]\s*=\s*viewport[\s\S]{0,220}updateViewportCacheBudgets\(\)/);
-  assert.match(overlay, /viewports\.remove\(viewportId\)[\s\S]{0,220}updateViewportCacheBudgets\(\)/);
-  assert.match(overlay, /nativePdfViewportMemoryBudget\(viewports\.size\)/);
+  assert.match(overlay, /viewports\[viewportId\]\s*=\s*viewport[\s\S]*?updateViewportCacheBudgets\(\)/);
+  assert.match(overlay, /viewports\.remove\(viewportId\)[\s\S]*?updateViewportCacheBudgets\(\)/);
+  assert.match(overlay, /val viewportCount = viewports\.values\.sumOf \{ 1 \+ it\.miniWhiteboards\.size \}\s*val budget = nativePdfViewportMemoryBudget\(viewportCount\.coerceAtLeast\(1\)\)/);
   assert.match(overlay, /setViewportCacheBudget\(\s*budget\.pageBitmapsBytes,\s*budget\.annotationBitmapsBytes/);
 });
 
