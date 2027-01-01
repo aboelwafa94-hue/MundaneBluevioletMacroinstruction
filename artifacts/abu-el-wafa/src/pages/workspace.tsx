@@ -104,6 +104,7 @@ import {
   updateAndroidNativePdfViewportPageAnnotations,
   zoomAndroidNativePdfViewport,
 } from '@/lib/android-native-pdf';
+import { createAndroidNativeWhiteboardPdf } from '@/lib/android-native-whiteboard-pdf';
 import { rasterizeHandwritingStrokes, recognizeHandwritingLocally, selectedVisibleHandwritingStrokes } from '@/lib/handwriting-recognition';
 import { createNativePdfPageGeometryCollector } from '@/lib/native-pdf-page-geometry';
 import {
@@ -4686,7 +4687,8 @@ function Workspace({
   const [pdfAnnotationExportProgress, setPdfAnnotationExportProgress] = useState({ done: 0, total: 0 });
   const [androidNativePdfBusy, setAndroidNativePdfBusy] = useState(false);
   const [androidNativePdfAttached, setAndroidNativePdfAttached] = useState(false);
-  const pendingNativeViewportAnnotationsRef = useRef(new Map<number, AnnObj[]>());
+  const [androidNativePdfLayer, setAndroidNativePdfLayer] = useState<Layer | null>(null);
+  const pendingNativeViewportAnnotationsRef = useRef(new Map<string, AnnObj[]>());
   const nativeViewportAnnotationWarningRef = useRef(false);
   const [androidNativePdfPreference, setAndroidNativePdfPreference] = useState<AndroidNativePdfReaderPreference>('native');
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
@@ -7309,7 +7311,8 @@ function Workspace({
   }, [isPdfFullscreen, page]);
   const zoomBy = useCallback((f: number, point?: { clientX: number; clientY: number }) => {
     if (zoomLockedRef.current) { pingZoomPill(); return; }
-    if (androidNativePdfAttached && androidNativePdfPreference === 'native' && nativeViewportId && meta?.kind === 'pdf' && layer === 'page'
+    if (androidNativePdfAttached && androidNativePdfLayer === layer
+      && androidNativePdfPreference === 'native' && nativeViewportId && meta?.kind === 'pdf'
       && isAndroidTauriRuntime()) {
       zoomAndroidNativePdfViewport(nativeViewportId, f);
       return;
@@ -7317,7 +7320,7 @@ function Workspace({
     queueZoomAnchor(point);
     setFit(null);
     setZoom((z) => scaleZoomByFactor(z, f, 0.25, isPdfFullscreen ? 12 : 4));
-  }, [androidNativePdfAttached, androidNativePdfPreference, isPdfFullscreen, layer, meta?.kind, nativeViewportId, queueZoomAnchor, pingZoomPill]);
+  }, [androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, isPdfFullscreen, layer, meta?.kind, nativeViewportId, queueZoomAnchor, pingZoomPill]);
   useEffect(() => {
     onZoomChange(pane, zoom);
   }, [onZoomChange, pane, zoom]);
@@ -7326,8 +7329,9 @@ function Workspace({
       || zoomSyncRequest.revision === lastAppliedZoomSyncRevision.current) return;
     lastAppliedZoomSyncRevision.current = zoomSyncRequest.revision;
     if (zoomLockedRef.current) return;
-    const nativeZoomTarget = androidNativePdfAttached && androidNativePdfPreference === 'native'
-      && !!nativeViewportId && meta?.kind === 'pdf' && layer === 'page' && isAndroidTauriRuntime();
+    const nativeZoomTarget = androidNativePdfAttached && androidNativePdfLayer === layer
+      && androidNativePdfPreference === 'native'
+      && !!nativeViewportId && meta?.kind === 'pdf' && isAndroidTauriRuntime();
     const target = Math.max(nativeZoomTarget ? 0.6 : 0.25, Math.min(
       nativeZoomTarget ? 5 : isPdfFullscreen ? 12 : 4,
       zoomSyncRequest.zoom,
@@ -7346,7 +7350,7 @@ function Workspace({
     setFit(null);
     setZoom(target);
   }, [
-    androidNativePdfAttached, androidNativePdfPreference, docId, isPdfFullscreen,
+    androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, docId, isPdfFullscreen,
     layer, meta?.kind, nativeViewportId, onZoomChange, pane, queueZoomAnchor, zoom,
     zoomSyncEnabled, zoomSyncRequest,
   ]);
@@ -7355,7 +7359,8 @@ function Workspace({
       || nativeScrollSyncRequest.targetDocId !== docId
       || nativeScrollSyncRequest.revision === lastAppliedNativeScrollSyncRevision.current
       || !androidNativePdfAttached || androidNativePdfPreference !== 'native'
-      || !nativeViewportId || meta?.kind !== 'pdf' || layer !== 'page' || !isAndroidTauriRuntime()) return;
+      || androidNativePdfLayer !== layer || !nativeViewportId || meta?.kind !== 'pdf'
+      || (layer !== 'page' && layer !== 'board') || !isAndroidTauriRuntime()) return;
     lastAppliedNativeScrollSyncRevision.current = nativeScrollSyncRequest.revision;
     scrollAndroidNativePdfViewportToAnchor(
       nativeViewportId,
@@ -7363,7 +7368,7 @@ function Workspace({
       nativeScrollSyncRequest.anchorOffset,
     );
   }, [
-    androidNativePdfAttached, androidNativePdfPreference, docId, layer, meta?.kind,
+    androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, docId, layer, meta?.kind,
     nativeScrollSyncRequest, nativeViewportId, pane, sharedPaneLayout,
   ]);
   const recenterPdfPage = useCallback(() => {
@@ -8567,7 +8572,8 @@ function Workspace({
   const goPage = useCallback((n: number) => {
     const el = containerRef.current, Lo = layoutRef.current;
     const next = Math.min(Math.max(1, Math.floor(n)), Lo?.tops.length ?? pageCount);
-    if (androidNativePdfAttached && androidNativePdfPreference === 'native' && nativeViewportId && meta?.kind === 'pdf' && layer === 'page'
+    if (androidNativePdfAttached && androidNativePdfLayer === layer
+      && androidNativePdfPreference === 'native' && nativeViewportId && meta?.kind === 'pdf'
       && isAndroidTauriRuntime()) {
       goToAndroidNativePdfViewportPage(nativeViewportId, next);
       navigationPageRef.current = next;
@@ -8755,7 +8761,7 @@ function Workspace({
       const canvas = document.querySelector<HTMLCanvasElement>(`[data-testid="page-slot-${next}"] canvas`);
       if (canvas && canvas.width > 0 && canvas.height > 0) finishPdfTiming('pageJump', docId, next);
     });
-  }, [androidAutoInputRouting, androidNativePdfAttached, androidNativePdfPreference, applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfBookMode, isPdfFullscreen, layer, measure, meta?.kind, nativeViewportId, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
+  }, [androidAutoInputRouting, androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, applySizes, cancelWheelMotion, docId, isFullscreenPptx, isPdfBookMode, isPdfFullscreen, layer, measure, meta?.kind, nativeViewportId, page, pageCount, pdf, rememberLayerView, reportSize, requestPptxTransition, t, toast]);
   const switchLayer = useCallback((nextLayer: Layer) => {
     if (nextLayer === layer) return;
     onWorkspaceWhiteboardChange?.(pane, nextLayer === 'board');
@@ -9272,7 +9278,8 @@ function Workspace({
     if (lyr === layer && (n - 1 < range.vf || n - 1 > range.vl)) goPage(n);
   }, [layer, range, goPage]);
   const undo = useCallback(() => {
-    if (androidNativePdfAttached && androidNativePdfPreference === 'native' && nativeViewportId
+    if (androidNativePdfAttached && androidNativePdfLayer === layer
+      && androidNativePdfPreference === 'native' && nativeViewportId
       && isAndroidTauriRuntime() && undoAndroidNativePdfViewport(nativeViewportId)) return;
     const e = undoStack.current.pop();
     if (!e) return;
@@ -9280,9 +9287,10 @@ function Workspace({
     for (const change of historyChanges(e, 'undo')) apply(change.key, change.objects);
     setSel({ key: '', ids: [] });
     if (!e.grouped) revealKey(e.key);
-  }, [androidNativePdfAttached, androidNativePdfPreference, apply, nativeViewportId, revealKey]);
+  }, [androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, apply, layer, nativeViewportId, revealKey]);
   const redo = useCallback(() => {
-    if (androidNativePdfAttached && androidNativePdfPreference === 'native' && nativeViewportId
+    if (androidNativePdfAttached && androidNativePdfLayer === layer
+      && androidNativePdfPreference === 'native' && nativeViewportId
       && isAndroidTauriRuntime() && redoAndroidNativePdfViewport(nativeViewportId)) return;
     const e = redoStack.current.pop();
     if (!e) return;
@@ -9290,7 +9298,7 @@ function Workspace({
     for (const change of historyChanges(e, 'redo')) apply(change.key, change.objects);
     setSel({ key: '', ids: [] });
     if (!e.grouped) revealKey(e.key);
-  }, [androidNativePdfAttached, androidNativePdfPreference, apply, nativeViewportId, revealKey]);
+  }, [androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, apply, layer, nativeViewportId, revealKey]);
 
   const loadAnnotationRecord = useCallback(async (key: string) => {
     if (cache.current.has(key)) return cache.current.get(key) ?? [];
@@ -11354,8 +11362,9 @@ function Workspace({
   const nativePdfOwnsRendering = isAndroidTauriRuntime()
     && androidNativePdfPreference === 'native'
     && androidNativePdfAttached
+    && androidNativePdfLayer === layer
     && !!nativeViewportId
-    && layer === 'page'
+    && (layer === 'page' || layer === 'board')
     && meta?.kind === 'pdf';
   const renderPageSlot = (i: number, inBookMode = false) => {
     if (!layout || !meta) return null;
@@ -12170,7 +12179,13 @@ function Workspace({
     if (!pdf || !meta || meta.kind !== 'pdf') return;
     setAndroidNativePdfBusy(true);
     try {
-      const blob = await getBlob(docId);
+      const annotationLayer = layer;
+      const blob = annotationLayer === 'board'
+        ? await createAndroidNativeWhiteboardPdf(whiteboardPages.map((info) => ({
+          ...info,
+          appearance: resolveWhiteboardPageAppearance(defaultBoardAppearance, info),
+        })))
+        : await getBlob(docId);
       if (!blob) throw new Error('بيانات PDF غير موجودة في المكتبة المحلية.');
       const readerElement = containerRef.current;
       const rect = readerElement?.getBoundingClientRect();
@@ -12184,9 +12199,11 @@ function Workspace({
       } : undefined;
       await openAndroidNativePdfPreview({
         blob,
-        fileName: meta.title,
-        pageNumber: page,
+        fileName: annotationLayer === 'board' ? `${meta.title}-whiteboard.pdf` : meta.title,
+        pageNumber: Math.min(page, annotationLayer === 'board' ? whiteboardPages.length : page),
         docId,
+        annotationLayer,
+        annotationDocId: annotationLayer === 'board' ? sharedWhiteboardIdRef.current ?? docId : docId,
         viewportId: nativeViewportId,
         viewportBounds,
         penStyle: {
@@ -12224,6 +12241,7 @@ function Workspace({
         },
       });
       setAndroidNativePdfAttached(true);
+      setAndroidNativePdfLayer(annotationLayer);
       toast({
         title: t('فتح العارض الأصلي داخل مساحة العمل', 'Opened the native viewer in the workspace'),
         description: t(
@@ -12233,7 +12251,8 @@ function Workspace({
       });
     } catch (error) {
       setAndroidNativePdfAttached(false);
-      if (nativeViewportId) autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}`);
+      setAndroidNativePdfLayer(null);
+      if (nativeViewportId) autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}:${layer}`);
       toast({
         title: t('تعذر فتح العارض الأصلي', 'Could not open the native viewer'),
         description: (error as Error)?.message ?? String(error),
@@ -12243,9 +12262,9 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, docId, fit,
+    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, layer,
     initialLayerView.anchorOffset, initialLayerView.anchorPage, meta, nativeViewportId,
-    nativeViewportZIndex, page, pageSettings.rotation, pageSettings.rotationByPage, pdf, t, toast, zoom,
+    nativeViewportZIndex, page, pageSettings.rotation, pageSettings.rotationByPage, pdf, t, toast, whiteboardPages, zoom,
   ]);
 
   useLayoutEffect(() => {
@@ -12258,7 +12277,9 @@ function Workspace({
     );
     const active = androidNativePdfPreference === 'native'
       && meta?.kind === 'pdf'
-      && layer === 'page'
+      && (layer === 'page' || layer === 'board')
+      && androidNativePdfAttached
+      && androidNativePdfLayer === layer
       && !reactPageGestureNeedsPdfJs;
     const updateViewport = () => {
       const element = containerRef.current;
@@ -12279,9 +12300,9 @@ function Workspace({
       );
       setAndroidNativePdfPageSelection({
         viewportId: nativeViewportId,
-        mode: active && teacherSelectionMode
+        mode: active && layer === 'page' && teacherSelectionMode
           ? teacherSelectionMode === 'crop' ? 'teacher-crop' : 'teacher-cover'
-          : active && translatorSelectionActive
+          : active && layer === 'page' && translatorSelectionActive
             ? translatorForceOcr ? 'translator-ocr' : 'translator-text'
             : 'none',
         shape: teacherSelectionMode ? teacherSelectionShape : 'rectangle',
@@ -12324,8 +12345,8 @@ function Workspace({
         if (androidNativePdfAttached) {
           setAndroidNativePdfViewportPageRotations(
             nativeViewportId,
-            pageSettings.rotation,
-            pageSettings.rotationByPage,
+            layer === 'board' ? 0 : pageSettings.rotation,
+            layer === 'board' ? {} : pageSettings.rotationByPage,
           );
           setAndroidNativePdfViewportFitMode(
             nativeViewportId,
@@ -12349,7 +12370,7 @@ function Workspace({
       document.removeEventListener('scroll', updateViewport, true);
     };
   }, [
-    activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfPreference, androidSourceScopedPresenter, box.h, box.w,
+    activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, androidSourceScopedPresenter, box.h, box.w,
     androidAutoInputRouting, androidFingerWritingEnabled, geometryTools, inputMode,
     highlightBehindInk,
     fit, fitRequest, layer, meta?.kind, nativeViewportId,
@@ -12385,6 +12406,7 @@ function Workspace({
       const detail = (event as CustomEvent<{
         viewportId?: string;
         docId?: string;
+        layer?: Layer;
         page?: number;
         mode?: string;
         points?: unknown;
@@ -12693,26 +12715,30 @@ function Workspace({
       const detail = (event as CustomEvent<{
         viewportId?: string;
         docId?: string;
+        layer?: Layer;
         page?: number;
         objectId?: unknown;
         objectIds?: unknown;
       }>).detail;
       if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
+        || (detail.layer ?? 'page') !== layer
         || !Number.isInteger(detail.page) || (detail.page ?? 0) < 1
-        || (meta && (detail.page ?? 0) > meta.pageCount)) return;
+        || (layer === 'board'
+          ? (detail.page ?? 0) > whiteboardPages.length
+          : meta && (detail.page ?? 0) > meta.pageCount)) return;
       if (Array.isArray(detail.objectIds)) {
         const ids = detail.objectIds.filter((id): id is string =>
           typeof id === 'string' && id.length > 0 && id.length <= 240);
-        setSel({ key: ids.length ? annotationKeyFor('page', detail.page!) : '', ids });
+        setSel({ key: ids.length ? annotationKeyFor(layer, detail.page!) : '', ids });
       } else if (typeof detail.objectId === 'string' && detail.objectId.length > 0 && detail.objectId.length <= 240) {
-        setSel({ key: annotationKeyFor('page', detail.page!), ids: [detail.objectId] });
+        setSel({ key: annotationKeyFor(layer, detail.page!), ids: [detail.objectId] });
       } else if (detail.objectId === null) {
         setSel({ key: '', ids: [] });
       }
     };
     window.addEventListener('aew:native-pdf-selection-change', onNativeSelectionChanged);
     return () => window.removeEventListener('aew:native-pdf-selection-change', onNativeSelectionChanged);
-  }, [annotationKeyFor, docId, meta, nativeViewportId]);
+  }, [annotationKeyFor, docId, layer, meta, nativeViewportId, whiteboardPages.length]);
 
   useEffect(() => {
     const onNativeHandwritingRejected = () => toast({
@@ -12726,7 +12752,8 @@ function Workspace({
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()
-      || androidNativePdfPreference !== 'native' || layer !== 'page') return;
+      || androidNativePdfPreference !== 'native' || (layer !== 'page' && layer !== 'board')
+      || androidNativePdfLayer !== layer) return;
     const onNativeToolChanged = (event: Event) => {
       const detail = (event as CustomEvent<{
         viewportId?: string;
@@ -12754,7 +12781,8 @@ function Workspace({
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()
-      || androidNativePdfPreference !== 'native' || layer !== 'page') return;
+      || androidNativePdfPreference !== 'native' || (layer !== 'page' && layer !== 'board')
+      || androidNativePdfLayer !== layer) return;
     const sendPage = (pageNumber: number, objects: AnnObj[]) => {
       if (updateAndroidNativePdfViewportPageAnnotations(nativeViewportId, pageNumber, objects)) return;
       if (nativeViewportAnnotationWarningRef.current) return;
@@ -12769,29 +12797,41 @@ function Workspace({
       });
     };
     if (androidNativePdfAttached) {
-      for (const [pageNumber, objects] of pendingNativeViewportAnnotationsRef.current) sendPage(pageNumber, objects);
-      pendingNativeViewportAnnotationsRef.current.clear();
+      const prefix = `${layer}:`;
+      for (const [key, objects] of pendingNativeViewportAnnotationsRef.current) {
+        if (!key.startsWith(prefix)) continue;
+        const pageNumber = Number(key.slice(prefix.length));
+        if (Number.isInteger(pageNumber) && pageNumber > 0) sendPage(pageNumber, objects);
+        pendingNativeViewportAnnotationsRef.current.delete(key);
+      }
     }
     const onAnnotationsUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ docId?: string; key?: string; objects?: AnnObj[]; origin?: string }>).detail;
-      const prefix = `${docId}::page::`;
-      if (detail?.docId !== docId || detail.origin !== 'react' || !detail.key?.startsWith(prefix)
+      const sharedBoardPrefix = sharedWhiteboardIdRef.current
+        ? `${sharedWhiteboardIdRef.current}::board::`
+        : null;
+      const prefix = `${layer === 'board' ? sharedWhiteboardIdRef.current ?? docId : docId}::${layer}::`;
+      if ((detail?.docId !== docId
+          && !(layer === 'board' && sharedBoardPrefix && detail?.key?.startsWith(sharedBoardPrefix)))
+        || !detail.key?.startsWith(prefix)
         || !Array.isArray(detail.objects)) return;
       const pageNumber = Number(detail.key.slice(prefix.length));
       if (!Number.isInteger(pageNumber) || pageNumber < 1) return;
       if (androidNativePdfAttached) sendPage(pageNumber, detail.objects);
-      else pendingNativeViewportAnnotationsRef.current.set(pageNumber, detail.objects);
+      else pendingNativeViewportAnnotationsRef.current.set(`${layer}:${pageNumber}`, detail.objects);
     };
     window.addEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
     return () => window.removeEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
   }, [
-    androidNativePdfAttached, androidNativePdfPreference, docId, layer, nativeViewportId,
+    androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, docId, layer, nativeViewportId,
     t, toast,
   ]);
 
   useEffect(() => () => {
     if (nativeViewportId) {
       autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}`);
+      autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}:page`);
+      autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}:board`);
       pendingNativeViewportAnnotationsRef.current.clear();
       closeAndroidNativePdfViewport(nativeViewportId);
     }
@@ -12805,10 +12845,11 @@ function Workspace({
       if (preference !== 'native' && preference !== 'legacy') return;
       setAndroidNativePdfPreference(preference);
       if (!nativeViewportId) return;
-      const viewportKey = `${nativeViewportId}:${docId}`;
+      const viewportKey = `${nativeViewportId}:${docId}:${layer}`;
       if (preference === 'legacy') {
         autoLaunchedAndroidNativePdfDocs.delete(viewportKey);
         setAndroidNativePdfAttached(false);
+        setAndroidNativePdfLayer(null);
         pendingNativeViewportAnnotationsRef.current.clear();
         closeAndroidNativePdfViewport(nativeViewportId);
       } else {
@@ -12817,17 +12858,18 @@ function Workspace({
     };
     window.addEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, applyNativeReaderPreference);
     return () => window.removeEventListener(ANDROID_NATIVE_PDF_READER_PREFERENCE_EVENT, applyNativeReaderPreference);
-  }, [docId, nativeViewportId]);
+  }, [docId, layer, nativeViewportId]);
 
   useEffect(() => {
-    if (!nativeViewportId || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || layer !== 'page' || !pdf) return;
+    if (!nativeViewportId || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || !pdf) return;
     const preference = getAndroidNativePdfReaderPreference();
     setAndroidNativePdfPreference(preference);
-    const viewportKey = `${nativeViewportId}:${docId}`;
-    if (preference !== 'native' || autoLaunchedAndroidNativePdfDocs.has(viewportKey)) return;
+    const viewportKey = `${nativeViewportId}:${docId}:${layer}`;
+    if (preference !== 'native' || androidNativePdfLayer === layer || androidNativePdfBusy
+      || autoLaunchedAndroidNativePdfDocs.has(viewportKey)) return;
     autoLaunchedAndroidNativePdfDocs.add(viewportKey);
     void launchAndroidNativePdf();
-  }, [androidNativePdfPreference, docId, layer, launchAndroidNativePdf, meta?.kind, nativeViewportId, pdf]);
+  }, [androidNativePdfAttached, androidNativePdfBusy, androidNativePdfLayer, androidNativePdfPreference, docId, layer, launchAndroidNativePdf, meta?.kind, nativeViewportId, pdf]);
 
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#e8eaed]', embedded ? 'h-full' : 'h-[100dvh]')}>

@@ -181,3 +181,163 @@ test('native edit and delete journal records update the standard reader atomical
     else Reflect.deleteProperty(globalThis, 'navigator');
   }
 });
+
+test('native board journal saves into the existing board layer without touching PDF page ink', async () => {
+  const db = await import('./db');
+  const { syncAndroidNativePdfAnnotationJournal } = await import('./android-native-pdf');
+  const docId = 'native-board-journal';
+  await db.createDoc({
+    id: docId,
+    kind: 'pdf',
+    title: 'Native board journal test',
+    createdAt: 1,
+    updatedAt: 1,
+    openedAt: 1,
+    favorite: false,
+    folderId: null,
+    pageCount: 1,
+    size: 8,
+    thumbnail: null,
+    lastPage: 1,
+  }, new Blob(['untouched']));
+  const boardInk = { id: 'board-pen-1', type: 'pen', color: '#112233', width: 3, points: [10, 20, 30, 40] };
+  const pending = [{
+    id: 'board-operation-1',
+    docId,
+    layer: 'board',
+    page: 1,
+    operation: 'upsert',
+    objectId: boardInk.id,
+    object: boardInk,
+  }];
+  let acknowledged: string[] = [];
+  const fakeBridge = {
+    beginTransfer() { return ''; },
+    appendTransferChunk() { return false; },
+    beginAnnotationSnapshot() { return false; },
+    appendAnnotationSnapshotChunk() { return false; },
+    finishAnnotationSnapshot() { return false; },
+    finishTransfer() { return ''; },
+    cancelTransfer() {},
+    getPendingAnnotationJournal() { return JSON.stringify(pending); },
+    acknowledgeAnnotationJournal(idsJson: string) {
+      acknowledged = JSON.parse(idsJson) as string[];
+      return true;
+    },
+  } satisfies AndroidNativePdfBridge;
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const target = new EventTarget() as EventTarget & { AewNativePdfReader?: AndroidNativePdfBridge };
+  target.AewNativePdfReader = fakeBridge;
+  Object.defineProperty(target, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+  Object.defineProperty(target, 'dispatchEvent', { configurable: true, value: () => true });
+  Object.defineProperty(globalThis, 'window', { value: target, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'Android' }, configurable: true, writable: true,
+  });
+  try {
+    assert.equal(await syncAndroidNativePdfAnnotationJournal(), 1);
+    assert.deepEqual(acknowledged, ['board-operation-1']);
+    assert.deepEqual(await db.getAnnotations(db.annKey(docId, 'board', 1)), [boardInk]);
+    assert.deepEqual(await db.getAnnotations(db.annKey(docId, 'page', 1)), []);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});
+
+test('native board snapshot reads from the shared board id rather than the PDF pane id', async () => {
+  const db = await import('./db');
+  const { openAndroidNativePdfPreview } = await import('./android-native-pdf');
+  const pdfDocId = 'native-board-pane';
+  const sharedBoardId = 'native-shared-board';
+  const metadata = (id: string) => ({
+    id,
+    kind: 'pdf' as const,
+    title: id,
+    createdAt: 1,
+    updatedAt: 1,
+    openedAt: 1,
+    favorite: false,
+    folderId: null,
+    pageCount: 1,
+    size: 8,
+    thumbnail: null,
+    lastPage: 1,
+  });
+  await db.createDoc(metadata(pdfDocId), new Blob(['pdf']));
+  await db.createDoc(metadata(sharedBoardId), new Blob(['shared']));
+  const sharedStroke = { id: 'shared-board-ink', type: 'pen', color: '#223344', width: 2, points: [1, 2, 3, 4] };
+  await db.saveAnnotationBatch(sharedBoardId, [[db.annKey(sharedBoardId, 'board', 1), [sharedStroke as never]]]);
+  const penStyles: string[] = [];
+  const annotationChunks: string[] = [];
+  const bridge = {
+    beginTransfer(_name: string, _page: number, _size: number, _id: string, style: string) {
+      penStyles.push(style);
+      return 'shared-board-transfer';
+    },
+    appendTransferChunk() { return true; },
+    beginAnnotationSnapshot() { return true; },
+    appendAnnotationSnapshotChunk(_id: string, chunk: string) { annotationChunks.push(chunk); return true; },
+    finishAnnotationSnapshot() { return true; },
+    finishTransfer() { return 'OK'; },
+    cancelTransfer() {},
+    getPendingAnnotationJournal() { return '[]'; },
+    acknowledgeAnnotationJournal() { return true; },
+  } satisfies AndroidNativePdfBridge;
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const oldDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const target = new EventTarget() as EventTarget & { AewNativePdfReader?: AndroidNativePdfBridge };
+  target.AewNativePdfReader = bridge;
+  Object.defineProperty(target, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+  Object.defineProperty(target, 'setTimeout', { value: () => 0, configurable: true });
+  Object.defineProperty(globalThis, 'window', { value: target, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'Android' }, configurable: true, writable: true,
+  });
+  Object.defineProperty(globalThis, 'document', {
+    value: { visibilityState: 'visible', addEventListener() {} },
+    configurable: true,
+    writable: true,
+  });
+  try {
+    await openAndroidNativePdfPreview({
+      blob: new Blob(['generated board pdf'], { type: 'application/pdf' }),
+      fileName: 'board.pdf',
+      pageNumber: 1,
+      docId: pdfDocId,
+      annotationLayer: 'board',
+      annotationDocId: sharedBoardId,
+      penStyle: { color: '#112233', width: 2, opacity: 1 },
+    });
+    assert.deepEqual(JSON.parse(penStyles[0]!), {
+      color: '#112233',
+      width: 2,
+      opacity: 1,
+      annotationLayer: 'board',
+      annotationDocId: sharedBoardId,
+    });
+    const decodedChunks = annotationChunks.map((chunk) =>
+      Uint8Array.from(atob(chunk), (character) => character.charCodeAt(0)));
+    const snapshotBytes = new Uint8Array(decodedChunks.reduce((total, chunk) => total + chunk.length, 0));
+    let offset = 0;
+    for (const chunk of decodedChunks) {
+      snapshotBytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    assert.deepEqual(
+      JSON.parse(new TextDecoder().decode(snapshotBytes).trim()),
+      { page: 1, objects: [sharedStroke] },
+    );
+  } finally {
+    if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (oldNavigator) Object.defineProperty(globalThis, 'navigator', oldNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+    if (oldDocument) Object.defineProperty(globalThis, 'document', oldDocument);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+});

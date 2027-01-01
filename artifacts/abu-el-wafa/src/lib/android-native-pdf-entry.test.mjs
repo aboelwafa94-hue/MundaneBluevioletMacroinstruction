@@ -11,9 +11,17 @@ const nativeActivitySource = readFileSync(new URL('../../src-tauri/gen/android/a
 
 test('library PDFs route directly into the workspace and Android auto-attaches native rendering', () => {
   assert.match(librarySource, /navigate\(`\/document\/\$\{encodeURIComponent\(docId\)\}`\)/);
-  assert.match(workspaceSource, /preference !== 'native' \|\| autoLaunchedAndroidNativePdfDocs\.has\(viewportKey\)/);
+  assert.match(workspaceSource, /const viewportKey = `\$\{nativeViewportId\}:\$\{docId\}:\$\{layer\}`/);
+  assert.match(workspaceSource, /autoLaunchedAndroidNativePdfDocs\.has\(viewportKey\)/);
   assert.match(workspaceSource, /void launchAndroidNativePdf\(\)/);
   assert.doesNotMatch(workspaceSource, /button-open-android-native-pdf-preview/);
+});
+
+test('Android whiteboard pages use the native viewport and preserve the shared board annotation store', () => {
+  assert.match(workspaceSource, /createAndroidNativeWhiteboardPdf\(whiteboardPages\.map/);
+  assert.match(workspaceSource, /annotationLayer,\s*annotationDocId: annotationLayer === 'board' \? sharedWhiteboardIdRef\.current \?\? docId : docId/);
+  assert.match(nativeOverlaySource, /annotationDocId,\s*page,\s*java\.util\.UUID\.randomUUID\(\)\.toString\(\)/);
+  assert.match(nativeOverlaySource, /dispatchAnnotationSelection\(viewportId, docId, annotationLayer/);
 });
 
 test('Android native view suppresses every hidden React PDF page canvas', () => {

@@ -25,8 +25,10 @@ internal object NativePdfAnnotationJournal {
     operation: String,
     objectId: String,
     annotation: JSONObject?,
+    layer: String = "page",
   ) {
     require(docId.isNotBlank()) { "Document ID is missing." }
+    require(layer == "page" || layer == "board") { "Annotation layer is invalid." }
     require(pageNumber > 0) { "Page number is invalid." }
     require(operationId.isNotBlank()) { "Operation ID is missing." }
     require(objectId.isNotBlank()) { "Annotation ID is missing." }
@@ -40,6 +42,7 @@ internal object NativePdfAnnotationJournal {
     val row = JSONObject()
       .put("id", operationId)
       .put("docId", docId)
+      .put("layer", layer)
       .put("page", pageNumber)
       .put("operation", operation)
       .put("objectId", objectId)

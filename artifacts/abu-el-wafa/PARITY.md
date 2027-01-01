@@ -213,14 +213,14 @@ device.
 
 | Feature | Existing React workspace | Current Android native path | Status | Evidence / missing verification |
 | --- | --- | --- | --- | --- |
-| Switch between PDF and board layers | Per-document page/board layer state | React continues rendering the board; the native PDF viewport is hidden when the board is active | `ناقصة` | Board visibility, touch ownership, and returning to the same PDF anchor need device tests |
+| Switch between PDF and board layers | Per-document page/board layer state | Android creates a local, vector-only PDF surface for the board and attaches it to the same `PdfRenderer` native viewport; changing layers replaces the viewport source while keeping the PDF pane separate | `ناقصة` | Generated board pages and native-layer routing have automated coverage; visibility, touch ownership, page anchor, and switching on MatePad still need device tests |
 | Multi-page whiteboard creation, reorder, and delete | Whiteboard page manager | Existing React manager remains in the mounted WebView | `ناقصة` | Native overlay bounds and page-state continuity need device tests |
-| Paper size, orientation, templates, split guides, and backgrounds | Whiteboard settings and persisted page appearance | Existing React settings remain; board content stays Web-rendered | `ناقصة` | Orientation, guide visibility, and overlay bounds need device tests |
-| Draw and annotate on board pages | Shared React annotation layer | Existing React drawing layer remains active instead of native PDF input | `ناقصة` | Verify native viewport is hidden and React pen/touch gestures remain interactive |
+| Paper size, orientation, templates, split guides, and backgrounds | Whiteboard settings and persisted page appearance | React settings remain; the native board PDF preserves page dimensions, light/dark/custom paper color, ruled/grid lines, and supported split guides; photo backgrounds are not yet included | `ناقصة` | Local PDF generation tests pass; actual colors, line placement, page rotation, photo backgrounds, and overlay bounds need device tests |
+| Draw and annotate on board pages | Shared React annotation format | Android's native PDF view owns board-page input and drawing; native journal operations retain the existing `board` layer and shared-board document ID, so saved objects stay in the current IndexedDB annotation store | `ناقصة` | Native board snapshot and journal tests pass, including shared-board storage isolation; stylus/finger input, undo/redo, and Android/Web/Windows compatibility need MatePad verification |
 | Whiteboard images, source-page references, and photo/template libraries | React local asset and reference flows | Existing React local flows remain available in the workspace shell | `ناقصة` | Asset insertion and reference links need device testing while native PDF panes are open |
 | Mini whiteboard and resize/scroll gestures | React mini-board extension | Existing React mini-board remains the renderer and gesture owner | `ناقصة` | Verify its hit targets and scrolling are not blocked by native overlay bounds |
 | Whiteboard PDF/image export | React export dialogs and rendering | Existing React export workflow remains in the mounted shell | `ناقصة` | Verify export keeps annotations and does not export native viewport artifacts |
-| Shared board across split/compare panes | React shared workspace state | React owns shared board state; native views attach only to PDF panes | `ناقصة` | Split transitions and shared-board synchronization need device testing |
+| Shared board across split/compare panes | React shared workspace state | Native panes can load the shared board's existing annotation snapshot and append changes under its shared board ID | `ناقصة` | Snapshot and journal owner routing pass automated tests; simultaneous split-pane updates and device behavior remain unverified |
 
 ## Verification ledger
 
@@ -228,6 +228,7 @@ device.
 | --- | --- | --- |
 | Code inventory | Done for the React workspace, library, annotation model, current native Activity/View, transfer bridge, and native journal | Source review on the current experiment branch |
 | Existing native transfer/journal unit tests | Passed: 9/9 | `android-native-pdf`, annotation storage, journal, and preference tests |
+| Native whiteboard PDF and layer-aware annotation tests | Passed: 23 focused tests after the board-surface batch | `android-native-whiteboard-pdf.test.ts`, `android-native-pdf-journal.test.ts`, `android-native-pdf-entry.test.mjs`, transfer and preference tests |
 | Native-first library entry and old-reader switch | Passed: 3 focused source regression tests and preference persistence test | `android-native-pdf-entry.test.mjs`; old/new reader control, automatic opening, annotation flush, and library return paths |
 | Android native teacher-crop pipeline | User reports the crop is correct on MatePad; exact subcases were not itemized | Canonical PDF-point crop mapping and native handoff are covered; do not mark complete until inside/outside pixels, alignment, stylus/finger, and saved-image behavior are recorded |
 | React typecheck | Passed | `pnpm run typecheck` |

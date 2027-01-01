@@ -29,8 +29,10 @@ internal class NativePdfWorkspaceOverlay(
   private data class Viewport(
     val id: String,
     val docId: String,
+    val annotationDocId: String,
     val pdfFile: File,
     val view: NativePdfReaderView,
+    val annotationLayer: String,
     var zIndex: Int,
   )
 
@@ -70,7 +72,13 @@ internal class NativePdfWorkspaceOverlay(
     if (!pdfFile.isFile || !pdfFile.canRead()) return false
 
     val previous = viewports[viewportId]
-    if (previous?.docId == docId && previous.pdfFile.absolutePath == pdfFile.absolutePath) {
+    val safeStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
+    val annotationLayer = safeStyle.optString("annotationLayer", "page")
+      .takeIf { it == "page" || it == "board" } ?: return false
+    val annotationDocId = safeStyle.optString("annotationDocId", docId)
+      .takeIf { it.isNotBlank() && it.length <= MAX_ANNOTATION_DOC_ID_LENGTH } ?: return false
+    if (previous?.docId == docId && previous.pdfFile.absolutePath == pdfFile.absolutePath
+      && previous.annotationLayer == annotationLayer && previous.annotationDocId == annotationDocId) {
       File(annotationsPath.orEmpty()).delete()
       previous.zIndex = zIndex
       return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true, zIndex)
@@ -86,7 +94,6 @@ internal class NativePdfWorkspaceOverlay(
     }
     File(annotationsPath.orEmpty()).delete()
 
-    val safeStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
     lateinit var reader: NativePdfReaderView
     reader = NativePdfReaderView(
       activity,
@@ -99,12 +106,13 @@ internal class NativePdfWorkspaceOverlay(
           runCatching {
             NativePdfAnnotationJournal.appendOperation(
               activity,
-              docId,
+              annotationDocId,
               page,
               java.util.UUID.randomUUID().toString(),
               kind,
               objectId,
               annotation?.let { JSONObject(it.toString()) },
+              annotationLayer,
             )
           }.onFailure { error ->
             activity.runOnUiThread {
@@ -120,10 +128,10 @@ internal class NativePdfWorkspaceOverlay(
       { page, x, y -> showTextDialog(reader, page, x, y) },
       { page, x, y -> showQuestionDialog(reader, page, x, y) },
       onSelectionChanged = { page, objectId ->
-        dispatchAnnotationSelection(viewportId, docId, page, objectId)
+        dispatchAnnotationSelection(viewportId, docId, annotationLayer, page, objectId)
       },
       onSelectionIdsChanged = { page, objectIds ->
-        dispatchAnnotationSelections(viewportId, docId, page, objectIds)
+        dispatchAnnotationSelections(viewportId, docId, annotationLayer, page, objectIds)
       },
     ) { page, count ->
       val anchor = reader.currentViewportAnchor()
@@ -165,7 +173,7 @@ internal class NativePdfWorkspaceOverlay(
       dispatchPageRegionSelection(viewportId, docId, page, mode, points, pageWidth, pageHeight)
     }
 
-    val viewport = Viewport(viewportId, docId, pdfFile, reader, zIndex)
+    val viewport = Viewport(viewportId, docId, annotationDocId, pdfFile, reader, annotationLayer, zIndex)
     viewports[viewportId] = viewport
     addView(
       reader,
@@ -693,22 +701,24 @@ internal class NativePdfWorkspaceOverlay(
     webView.post { webView.evaluateJavascript(script, null) }
   }
 
-  private fun dispatchAnnotationSelection(viewportId: String, docId: String, page: Int, objectId: String?) {
+  private fun dispatchAnnotationSelection(viewportId: String, docId: String, layer: String, page: Int, objectId: String?) {
     if (page < 1 || objectId != null && (objectId.isBlank() || objectId.length > 240)) return
     val detail = JSONObject()
       .put("viewportId", viewportId)
       .put("docId", docId)
+      .put("layer", layer)
       .put("page", page)
       .put("objectId", objectId ?: JSONObject.NULL)
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-selection-change',{detail:$detail}));"
     webView.post { webView.evaluateJavascript(script, null) }
   }
 
-  private fun dispatchAnnotationSelections(viewportId: String, docId: String, page: Int, objectIds: List<String>) {
+  private fun dispatchAnnotationSelections(viewportId: String, docId: String, layer: String, page: Int, objectIds: List<String>) {
     if (page < 1 || objectIds.size < 2 || objectIds.any { it.isBlank() || it.length > 240 }) return
     val detail = JSONObject()
       .put("viewportId", viewportId)
       .put("docId", docId)
+      .put("layer", layer)
       .put("page", page)
       .put("objectIds", JSONArray(objectIds))
     val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-selection-change',{detail:$detail}));"
@@ -753,6 +763,7 @@ internal class NativePdfWorkspaceOverlay(
 
   private companion object {
     const val MAX_VIEWPORT_ID_LENGTH = 240
+    const val MAX_ANNOTATION_DOC_ID_LENGTH = 240
     const val MAX_VIEWPORT_CSS_SIZE = 12_000f
     const val MAX_PAGE_COUNT = 100_000
     const val MIN_DEVICE_PIXEL_RATIO = 0.5f

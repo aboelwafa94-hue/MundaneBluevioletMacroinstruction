@@ -32,6 +32,8 @@ export function resolveAndroidNativePdfFitMode(
 }
 
 export type NativePdfPenStyle = {
+  annotationLayer?: 'page' | 'board';
+  annotationDocId?: string;
   tool?: 'pen' | 'pencil' | 'highlight';
   color: string;
   width: number;
@@ -243,6 +245,8 @@ export async function openAndroidNativePdfPreview(input: {
   fileName: string;
   pageNumber: number;
   docId: string;
+  annotationLayer?: 'page' | 'board';
+  annotationDocId?: string;
   penStyle: NativePdfPenStyle;
   viewportId?: string;
   viewportBounds?: AndroidNativePdfViewportBounds;
@@ -251,9 +255,12 @@ export async function openAndroidNativePdfPreview(input: {
   if (!bridge) throw new Error('عارض PDF الأصلي غير متاح في هذا الإصدار.');
   installAndroidNativePdfAnnotationJournalSync();
   await syncAndroidNativePdfAnnotationJournal();
+  const annotationLayer = input.annotationLayer ?? 'page';
+  const annotationDocId = input.annotationDocId ?? input.docId;
   return streamAndroidNativePdf({
     ...input,
-    annotationPages: readPdfAnnotationPages(input.docId),
+    penStyle: { ...input.penStyle, annotationLayer, annotationDocId },
+    annotationPages: readAnnotationPages(annotationDocId, annotationLayer),
   }, bridge);
 }
 
@@ -618,16 +625,20 @@ type StreamInput = {
   fileName: string;
   pageNumber: number;
   docId?: string;
+  annotationLayer?: 'page' | 'board';
   penStyle?: NativePdfPenStyle;
   viewportId?: string;
   viewportBounds?: AndroidNativePdfViewportBounds;
   annotationPages?: AsyncIterable<AnnotationPageSnapshot>;
 };
 
-async function* readPdfAnnotationPages(docId: string): AsyncGenerator<AnnotationPageSnapshot> {
-  const pageNumbers = await listAnnotationPageNumbers(docId, 'page');
+async function* readAnnotationPages(
+  docId: string,
+  layer: 'page' | 'board',
+): AsyncGenerator<AnnotationPageSnapshot> {
+  const pageNumbers = await listAnnotationPageNumbers(docId, layer);
   for (const pageNumber of pageNumbers) {
-    const objects = await getAnnotations(annKey(docId, 'page', pageNumber));
+    const objects = await getAnnotations(annKey(docId, layer, pageNumber));
     if (!objects.length) continue;
     const displayObjects = await Promise.all(objects.map(async (object): Promise<AnnObj> => {
       if (object.type !== 'image' || !object.assetId || object.src) return object;
@@ -749,6 +760,7 @@ type NativeAnnotationJournalEntry = {
   id: string;
   docId: string;
   page: number;
+  layer?: 'page' | 'board';
   operation?: 'upsert' | 'delete';
   objectId?: string;
   object?: AnnObj;
@@ -770,9 +782,11 @@ export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
     const entries = parsed.filter(isNativeAnnotationJournalEntry);
     if (entries.length !== parsed.length) throw new Error('سجل الكتابة الأصلي يحتوي بيانات غير صالحة.');
 
-    const grouped = new Map<string, Map<number, NativeAnnotationOperation[]>>();
+    const grouped = new Map<string, Map<'page' | 'board', Map<number, NativeAnnotationOperation[]>>>();
     for (const entry of entries) {
-      const pages = grouped.get(entry.docId) ?? new Map<number, NativeAnnotationOperation[]>();
+      const layers = grouped.get(entry.docId) ?? new Map<'page' | 'board', Map<number, NativeAnnotationOperation[]>>();
+      const layer = entry.layer ?? 'page';
+      const pages = layers.get(layer) ?? new Map<number, NativeAnnotationOperation[]>();
       const operations = pages.get(entry.page) ?? [];
       if (!entry.operation) {
         const object = entry.object!;
@@ -784,20 +798,23 @@ export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
         operations.push({ operationId: entry.id, kind: 'upsert', objectId: object.id, object });
       }
       pages.set(entry.page, operations);
-      grouped.set(entry.docId, pages);
+      layers.set(layer, pages);
+      grouped.set(entry.docId, layers);
     }
 
     const acknowledgedIds: string[] = [];
-    for (const [docId, pages] of grouped) {
-      const batch = [...pages.entries()].map(([page, operations]) => ({
-        key: annKey(docId, 'page', page),
-        operations,
-      }));
-      const saved = await applyNativeAnnotationOperations(docId, batch);
-      for (const [key, objects] of saved) {
-        window.dispatchEvent(new CustomEvent('aew:workspace-annotations-updated', {
-          detail: { docId, key, objects, origin: 'native' },
+    for (const [docId, layers] of grouped) {
+      for (const [layer, pages] of layers) {
+        const batch = [...pages.entries()].map(([page, operations]) => ({
+          key: annKey(docId, layer, page),
+          operations,
         }));
+        const saved = await applyNativeAnnotationOperations(docId, batch);
+        for (const [key, objects] of saved) {
+          window.dispatchEvent(new CustomEvent('aew:workspace-annotations-updated', {
+            detail: { docId, key, objects, origin: 'native' },
+          }));
+        }
       }
       for (const entry of entries) if (entry.docId === docId) acknowledgedIds.push(entry.id);
     }
@@ -817,6 +834,7 @@ function isNativeAnnotationJournalEntry(value: unknown): value is NativeAnnotati
   if (!(typeof entry.id === 'string' && entry.id.length > 0
     && typeof entry.docId === 'string' && entry.docId.length > 0
     && Number.isInteger(entry.page) && (entry.page ?? 0) > 0)) return false;
+  if (entry.layer !== undefined && entry.layer !== 'page' && entry.layer !== 'board') return false;
   // Accept Stage-2 stroke entries already waiting in the durable journal.
   if (!entry.operation) {
     const stroke = entry.object as (AnnObj & { points?: unknown }) | undefined;
