@@ -20,6 +20,8 @@ test('library PDFs route directly into the workspace and Android auto-attaches n
 test('Android whiteboard pages use the native viewport and preserve the shared board annotation store', () => {
   assert.match(workspaceSource, /createAndroidNativeWhiteboardPdf\(whiteboardPages\.map/);
   assert.match(workspaceSource, /annotationLayer,\s*annotationDocId: annotationLayer === 'board' \? sharedWhiteboardIdRef\.current \?\? docId : docId/);
+  assert.match(workspaceSource, /if \(!androidNativePdfAttached \|\| androidNativePdfLayer !== layer\)[\s\S]*?pendingNativeViewportAnnotationsRef\.current\.set\(`\$\{layer\}:\$\{pageNumber\}`/);
+  assert.match(workspaceSource, /nativeBoardSourceSignatureRef\.current === nativeBoardSourceSignature[\s\S]*?void launchAndroidNativePdf\(\)/);
   assert.match(nativeOverlaySource, /annotationDocId,\s*page,\s*java\.util\.UUID\.randomUUID\(\)\.toString\(\)/);
   assert.match(nativeOverlaySource, /dispatchAnnotationSelection\(viewportId, docId, annotationLayer/);
 });

@@ -4688,6 +4688,7 @@ function Workspace({
   const [androidNativePdfBusy, setAndroidNativePdfBusy] = useState(false);
   const [androidNativePdfAttached, setAndroidNativePdfAttached] = useState(false);
   const [androidNativePdfLayer, setAndroidNativePdfLayer] = useState<Layer | null>(null);
+  const nativeBoardSourceSignatureRef = useRef('');
   const pendingNativeViewportAnnotationsRef = useRef(new Map<string, AnnObj[]>());
   const nativeViewportAnnotationWarningRef = useRef(false);
   const [androidNativePdfPreference, setAndroidNativePdfPreference] = useState<AndroidNativePdfReaderPreference>('native');
@@ -6849,6 +6850,11 @@ function Workspace({
     whiteboardDisplay.paperSize, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.template,
     whiteboardLineColor, whiteboardLineOpacity, whiteboardLineSpacing,
   ]);
+  const nativeBoardSourceSignature = useMemo(() => JSON.stringify(whiteboardPages.map((info) => ({
+    width: info.width,
+    height: info.height,
+    appearance: resolveWhiteboardPageAppearance(defaultBoardAppearance, info),
+  }))), [defaultBoardAppearance, whiteboardPages]);
   const currentBoardAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, currentBoardInfo);
   const boardPageDimensions = whiteboardPageSize(currentBoardAppearance.orientation, {
     width: currentSourceSize.w, height: currentSourceSize.h,
@@ -12180,6 +12186,7 @@ function Workspace({
     setAndroidNativePdfBusy(true);
     try {
       const annotationLayer = layer;
+      const boardSourceSignature = nativeBoardSourceSignature;
       const blob = annotationLayer === 'board'
         ? await createAndroidNativeWhiteboardPdf(whiteboardPages.map((info) => ({
           ...info,
@@ -12242,6 +12249,7 @@ function Workspace({
       });
       setAndroidNativePdfAttached(true);
       setAndroidNativePdfLayer(annotationLayer);
+      if (annotationLayer === 'board') nativeBoardSourceSignatureRef.current = boardSourceSignature;
       toast({
         title: t('فتح العارض الأصلي داخل مساحة العمل', 'Opened the native viewer in the workspace'),
         description: t(
@@ -12252,7 +12260,6 @@ function Workspace({
     } catch (error) {
       setAndroidNativePdfAttached(false);
       setAndroidNativePdfLayer(null);
-      if (nativeViewportId) autoLaunchedAndroidNativePdfDocs.delete(`${nativeViewportId}:${docId}:${layer}`);
       toast({
         title: t('تعذر فتح العارض الأصلي', 'Could not open the native viewer'),
         description: (error as Error)?.message ?? String(error),
@@ -12262,7 +12269,7 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, layer,
+    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, layer, nativeBoardSourceSignature,
     initialLayerView.anchorOffset, initialLayerView.anchorPage, meta, nativeViewportId,
     nativeViewportZIndex, page, pageSettings.rotation, pageSettings.rotationByPage, pdf, t, toast, whiteboardPages, zoom,
   ]);
@@ -12781,9 +12788,12 @@ function Workspace({
 
   useEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()
-      || androidNativePdfPreference !== 'native' || (layer !== 'page' && layer !== 'board')
-      || androidNativePdfLayer !== layer) return;
+      || androidNativePdfPreference !== 'native' || (layer !== 'page' && layer !== 'board')) return;
     const sendPage = (pageNumber: number, objects: AnnObj[]) => {
+      if (!androidNativePdfAttached || androidNativePdfLayer !== layer) {
+        pendingNativeViewportAnnotationsRef.current.set(`${layer}:${pageNumber}`, objects);
+        return;
+      }
       if (updateAndroidNativePdfViewportPageAnnotations(nativeViewportId, pageNumber, objects)) return;
       if (nativeViewportAnnotationWarningRef.current) return;
       nativeViewportAnnotationWarningRef.current = true;
@@ -12796,7 +12806,7 @@ function Workspace({
         variant: 'destructive',
       });
     };
-    if (androidNativePdfAttached) {
+    if (androidNativePdfAttached && androidNativePdfLayer === layer) {
       const prefix = `${layer}:`;
       for (const [key, objects] of pendingNativeViewportAnnotationsRef.current) {
         if (!key.startsWith(prefix)) continue;
@@ -12817,8 +12827,7 @@ function Workspace({
         || !Array.isArray(detail.objects)) return;
       const pageNumber = Number(detail.key.slice(prefix.length));
       if (!Number.isInteger(pageNumber) || pageNumber < 1) return;
-      if (androidNativePdfAttached) sendPage(pageNumber, detail.objects);
-      else pendingNativeViewportAnnotationsRef.current.set(`${layer}:${pageNumber}`, detail.objects);
+      sendPage(pageNumber, detail.objects);
     };
     window.addEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
     return () => window.removeEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
@@ -12870,6 +12879,18 @@ function Workspace({
     autoLaunchedAndroidNativePdfDocs.add(viewportKey);
     void launchAndroidNativePdf();
   }, [androidNativePdfAttached, androidNativePdfBusy, androidNativePdfLayer, androidNativePdfPreference, docId, layer, launchAndroidNativePdf, meta?.kind, nativeViewportId, pdf]);
+
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime() || meta?.kind !== 'pdf' || !pdf
+      || layer !== 'board' || androidNativePdfPreference !== 'native'
+      || !androidNativePdfAttached || androidNativePdfLayer !== 'board' || androidNativePdfBusy
+      || nativeBoardSourceSignatureRef.current === nativeBoardSourceSignature) return;
+    nativeBoardSourceSignatureRef.current = nativeBoardSourceSignature;
+    void launchAndroidNativePdf();
+  }, [
+    androidNativePdfAttached, androidNativePdfBusy, androidNativePdfLayer, androidNativePdfPreference,
+    layer, launchAndroidNativePdf, meta?.kind, nativeBoardSourceSignature, nativeViewportId, pdf,
+  ]);
 
   return (
       <div className={cn('relative flex min-h-0 flex-col bg-background', isPdfFullscreen && 'bg-[#e8eaed]', embedded ? 'h-full' : 'h-[100dvh]')}>
