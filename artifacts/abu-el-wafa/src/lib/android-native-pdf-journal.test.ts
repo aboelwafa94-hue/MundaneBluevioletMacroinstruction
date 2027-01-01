@@ -248,6 +248,91 @@ test('native board journal saves into the existing board layer without touching 
   }
 });
 
+test('native Mini Whiteboard journal merges into its existing extension ink key', async () => {
+  const db = await import('./db');
+  const { miniWhiteboardInkStorageKey } = await import('./mini-whiteboard-storage');
+  const { syncAndroidNativePdfAnnotationJournal } = await import('./android-native-pdf');
+  const docId = 'native-mini-whiteboard-journal';
+  await db.createDoc({
+    id: docId,
+    kind: 'pdf',
+    title: 'Mini Whiteboard journal test',
+    createdAt: 1,
+    updatedAt: 1,
+    openedAt: 1,
+    favorite: false,
+    folderId: null,
+    pageCount: 1,
+    size: 8,
+    thumbnail: null,
+    lastPage: 1,
+  }, new Blob(['unchanged']));
+  const extensionId = 'mini-board-a';
+  const existing = {
+    id: 'existing-mini-stroke',
+    type: 'pen',
+    color: '#334455',
+    width: 2,
+    points: [1, 2, 3, 4],
+    preservedData: { revision: 3 },
+  };
+  const key = miniWhiteboardInkStorageKey(docId, extensionId);
+  await db.saveAnnotationBatch(docId, [[key, [existing as never]]]);
+  const next = {
+    id: 'native-mini-stroke',
+    type: 'pen',
+    color: '#176d70',
+    width: 3,
+    points: [10, 20, 30, 40],
+  };
+  const pending = [{
+    id: 'mini-upsert-operation',
+    docId,
+    layer: 'mini-whiteboard',
+    extensionId,
+    page: 1,
+    operation: 'upsert',
+    objectId: next.id,
+    object: next,
+  }];
+  let acknowledged: string[] = [];
+  const bridge = {
+    beginTransfer() { return ''; },
+    appendTransferChunk() { return false; },
+    beginAnnotationSnapshot() { return false; },
+    appendAnnotationSnapshotChunk() { return false; },
+    finishAnnotationSnapshot() { return false; },
+    finishTransfer() { return ''; },
+    cancelTransfer() {},
+    getPendingAnnotationJournal() { return JSON.stringify(pending); },
+    acknowledgeAnnotationJournal(idsJson: string) {
+      acknowledged = JSON.parse(idsJson) as string[];
+      return true;
+    },
+  } satisfies AndroidNativePdfBridge;
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const target = new EventTarget() as EventTarget & { AewNativePdfReader?: AndroidNativePdfBridge };
+  target.AewNativePdfReader = bridge;
+  Object.defineProperty(target, '__TAURI_INTERNALS__', { value: {}, configurable: true });
+  Object.defineProperty(target, 'dispatchEvent', { configurable: true, value: () => true });
+  Object.defineProperty(globalThis, 'window', { value: target, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { userAgent: 'Android' }, configurable: true, writable: true,
+  });
+  try {
+    assert.equal(await syncAndroidNativePdfAnnotationJournal(), 1);
+    assert.deepEqual(acknowledged, ['mini-upsert-operation']);
+    assert.deepEqual(await db.getAnnotations(key), [existing, next]);
+    assert.deepEqual(await db.getAnnotations(db.annKey(docId, 'page', 1)), []);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+    if (previousNavigator) Object.defineProperty(globalThis, 'navigator', previousNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  }
+});
+
 test('native board snapshot reads from the shared board id rather than the PDF pane id', async () => {
   const db = await import('./db');
   const { openAndroidNativePdfPreview } = await import('./android-native-pdf');

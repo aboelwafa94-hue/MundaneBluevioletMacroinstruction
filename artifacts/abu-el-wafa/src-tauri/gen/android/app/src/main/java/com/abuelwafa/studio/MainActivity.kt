@@ -296,6 +296,22 @@ open class MainActivity : TauriActivity() {
     annotationsJson: String,
   ): Boolean = nativePdfWorkspaceOverlay?.replacePageAnnotations(viewportId, pageNumber, annotationsJson) ?: false
 
+  internal fun setNativePdfWorkspaceMiniWhiteboards(viewportId: String, serialized: String): Boolean =
+    nativePdfWorkspaceOverlay?.setMiniWhiteboards(viewportId, serialized) ?: false
+
+  internal fun setNativePdfWorkspaceMiniWhiteboardPlacementMode(viewportId: String, active: Boolean): Boolean =
+    nativePdfWorkspaceOverlay?.setMiniWhiteboardPlacementMode(viewportId, active) ?: false
+
+  internal fun replaceNativePdfWorkspaceMiniWhiteboardAnnotations(
+    viewportId: String,
+    extensionId: String,
+    annotationsJson: String,
+  ): Boolean = nativePdfWorkspaceOverlay?.replaceMiniWhiteboardAnnotations(
+    viewportId,
+    extensionId,
+    annotationsJson,
+  ) ?: false
+
   internal fun cacheNativePdfWorkspaceAnnotationImage(
     viewportId: String,
     assetId: String,

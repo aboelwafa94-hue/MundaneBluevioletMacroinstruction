@@ -732,6 +732,69 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun setWorkspaceMiniWhiteboards(viewportId: String, serialized: String): Boolean {
+    if (serialized.length > MAX_MINI_WHITEBOARD_JSON_CHARS) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    val latch = CountDownLatch(1)
+    var accepted = false
+    activity.runOnUiThread {
+      accepted = mainActivity.setNativePdfWorkspaceMiniWhiteboards(viewportId, serialized)
+      latch.countDown()
+    }
+    return try {
+      latch.await(WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS) && accepted
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
+  }
+
+  @JavascriptInterface
+  fun setWorkspaceMiniWhiteboardPlacementMode(viewportId: String, active: Boolean): Boolean {
+    val mainActivity = activity as? MainActivity ?: return false
+    val latch = CountDownLatch(1)
+    var accepted = false
+    activity.runOnUiThread {
+      accepted = mainActivity.setNativePdfWorkspaceMiniWhiteboardPlacementMode(viewportId, active)
+      latch.countDown()
+    }
+    return try {
+      latch.await(WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS) && accepted
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
+  }
+
+  @JavascriptInterface
+  fun updateWorkspaceMiniWhiteboardAnnotations(
+    viewportId: String,
+    extensionId: String,
+    annotationsJson: String,
+  ): Boolean {
+    if (extensionId.isBlank() || extensionId.length > MAX_MINI_WHITEBOARD_ID_LENGTH
+      || annotationsJson.length > MAX_PAGE_ANNOTATIONS_CHARS
+    ) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    val latch = CountDownLatch(1)
+    var accepted = false
+    activity.runOnUiThread {
+      accepted = mainActivity.replaceNativePdfWorkspaceMiniWhiteboardAnnotations(
+        viewportId,
+        extensionId,
+        annotationsJson,
+      )
+      latch.countDown()
+    }
+    return try {
+      latch.await(WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS, TimeUnit.SECONDS) && accepted
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
+  }
+
+  @JavascriptInterface
   @Synchronized
   fun beginWorkspaceImageTransfer(viewportId: String, assetId: String, byteCount: Long): String {
     if (viewportId.isBlank() || viewportId.length > 240 || assetId.isBlank() || assetId.length > 240 ||
@@ -892,6 +955,8 @@ class NativePdfTransferBridge(private val activity: Activity) {
     const val MAX_DOC_ID_LENGTH = 512
     const val MAX_PEN_STYLE_LENGTH = 8 * 1024
     const val MAX_PAGE_ANNOTATIONS_CHARS = 8 * 1024 * 1024
+    const val MAX_MINI_WHITEBOARD_JSON_CHARS = 8 * 1024 * 1024
+    const val MAX_MINI_WHITEBOARD_ID_LENGTH = 120
     const val MAX_HANDWRITING_MODEL_COMPRESSED_BYTES = 10L * 1024L * 1024L
     const val MAX_HANDWRITING_MODEL_TRANSFERS = 2
     const val MAX_HANDWRITING_REQUEST_ID_LENGTH = 128

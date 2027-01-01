@@ -117,7 +117,8 @@ internal object NativeMiniWhiteboardPdfFactory {
     val target = if (scale < 0f) RectF(0f, 0f, width.toFloat(), height.toFloat()) else {
       val targetWidth = sourceWidth * scale
       val targetHeight = sourceHeight * scale
-      RectF((width - targetWidth) / 2f, 0f, (width + targetWidth) / 2f, targetHeight)
+      val targetTop = if (fit == "contain") (height - targetHeight) / 2f else 0f
+      RectF((width - targetWidth) / 2f, targetTop, (width + targetWidth) / 2f, targetTop + targetHeight)
     }
     canvas.save()
     canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
@@ -131,7 +132,28 @@ internal object NativeMiniWhiteboardPdfFactory {
     if (separator < 0) return null
     val bytes = runCatching { Base64.decode(dataUrl.substring(separator + 1), Base64.DEFAULT) }.getOrNull() ?: return null
     if (bytes.isEmpty() || bytes.size > MAX_BACKGROUND_IMAGE_BYTES) return null
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight)
+    return BitmapFactory.decodeByteArray(
+      bytes,
+      0,
+      bytes.size,
+      BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+      },
+    )
+  }
+
+  private fun calculateInSampleSize(width: Int, height: Int): Int {
+    var sample = 1
+    while (sample < MAX_BITMAP_SAMPLE && (
+      width / sample > MAX_DECODED_IMAGE_EDGE || height / sample > MAX_DECODED_IMAGE_EDGE ||
+      width.toLong() / sample * (height.toLong() / sample) > MAX_DECODED_IMAGE_PIXELS
+    )) sample *= 2
+    return sample
   }
 
   private fun safeColor(value: String, fallback: Int): Int =
@@ -139,4 +161,7 @@ internal object NativeMiniWhiteboardPdfFactory {
 
   private const val MAX_BACKGROUND_IMAGE_BYTES = 2 * 1024 * 1024
   private const val MAX_BACKGROUND_IMAGE_BASE64_CHARS = MAX_BACKGROUND_IMAGE_BYTES * 4 / 3 + 16
+  private const val MAX_DECODED_IMAGE_EDGE = 4096
+  private const val MAX_DECODED_IMAGE_PIXELS = 4L * 1024L * 1024L
+  private const val MAX_BITMAP_SAMPLE = 1 shl 29
 }

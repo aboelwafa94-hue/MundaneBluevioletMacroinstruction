@@ -98,12 +98,16 @@ import {
   setAndroidNativePdfPageSelection,
   setAndroidNativePdfViewportPageRotations,
   setAndroidNativePdfViewportTool,
+  setAndroidNativePdfMiniWhiteboards,
+  setAndroidNativePdfMiniWhiteboardPlacementMode,
   syncAndroidNativePdfAnnotationJournal,
   undoAndroidNativePdfViewport,
   updateAndroidNativePdfViewport,
   updateAndroidNativePdfViewportPageAnnotations,
+  updateAndroidNativePdfMiniWhiteboardAnnotations,
   zoomAndroidNativePdfViewport,
 } from '@/lib/android-native-pdf';
+import { localImageBlobAsDataUrl } from '@/lib/local-image-assets';
 import { createAndroidNativeWhiteboardPdf } from '@/lib/android-native-whiteboard-pdf';
 import { rasterizeHandwritingStrokes, recognizeHandwritingLocally, selectedVisibleHandwritingStrokes } from '@/lib/handwriting-recognition';
 import { createNativePdfPageGeometryCollector } from '@/lib/native-pdf-page-geometry';
@@ -347,6 +351,29 @@ import {
 
 const NOTE_SIZE = { w: 595, h: 842 };
 const DEFAULT_BOARD_INFO = { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
+const MINI_WHITEBOARD_NATIVE_BACKGROUND_MAX_BYTES = 2 * 1024 * 1024;
+
+async function resolveNativeMiniWhiteboardBackgrounds(
+  extensions: MiniWhiteboardExtension[],
+): Promise<MiniWhiteboardExtension[]> {
+  return Promise.all(extensions.map(async (extension) => {
+    if (extension.backgroundImageDataUrl) {
+      if (extension.backgroundImageDataUrl.length > 2_800_000) {
+        throw new Error('صورة خلفية السبورة المصغرة أكبر من الحد الذي يقبله العارض الأصلي.');
+      }
+      return extension;
+    }
+    if (!extension.backgroundAssetId) return extension;
+    const blob = await getBlob(extension.backgroundAssetId);
+    if (!blob || !blob.type.startsWith('image/')) {
+      throw new Error('تعذر العثور على صورة خلفية السبورة المصغرة في التخزين المحلي.');
+    }
+    if (blob.size > MINI_WHITEBOARD_NATIVE_BACKGROUND_MAX_BYTES) {
+      throw new Error('صورة خلفية السبورة المصغرة تتجاوز حد الذاكرة الآمن للعارض الأصلي.');
+    }
+    return { ...extension, backgroundImageDataUrl: await localImageBlobAsDataUrl(blob) };
+  }));
+}
 
 function currentPdfRenderPressure(): PdfRenderPressure {
   const frameSample = readFrameTiming();
@@ -3740,6 +3767,18 @@ function Workspace({
     }, 180);
     return () => window.clearTimeout(timer);
   }, [docId, miniWhiteboardState, t, toast]);
+  useEffect(() => {
+    const prefix = `${docId}::mini-whiteboard::ink::`;
+    const onAnnotationsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ docId?: string; key?: string; objects?: AnnObj[] }>).detail;
+      if (detail?.docId !== docId || !detail.key?.startsWith(prefix) || !Array.isArray(detail.objects)) return;
+      const extensionId = detail.key.slice(prefix.length);
+      if (!extensionId) return;
+      setMiniExtensionInkById((current) => ({ ...current, [extensionId]: detail.objects! }));
+    };
+    window.addEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
+    return () => window.removeEventListener('aew:workspace-annotations-updated', onAnnotationsUpdated);
+  }, [docId]);
   const [whiteboardPageState, setWhiteboardPageState] = useState(() => ({
     scopeId: whiteboardScopeId,
     value: normalizeWhiteboardPageState(
@@ -4692,6 +4731,64 @@ function Workspace({
   const pendingNativeViewportAnnotationsRef = useRef(new Map<string, AnnObj[]>());
   const nativeViewportAnnotationWarningRef = useRef(false);
   const [androidNativePdfPreference, setAndroidNativePdfPreference] = useState<AndroidNativePdfReaderPreference>('native');
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime() || !miniWhiteboardState.hydrated
+      || miniWhiteboardState.docId !== docId || androidNativePdfPreference !== 'native'
+      || !androidNativePdfAttached || androidNativePdfLayer !== 'page' || layer !== 'page'
+    ) return;
+    let active = true;
+    void resolveNativeMiniWhiteboardBackgrounds(miniWhiteboardExtensions).then((extensions) => {
+      if (!active) return;
+      if (!setAndroidNativePdfMiniWhiteboards(nativeViewportId, extensions)) {
+        throw new Error('العارض الأصلي لم يقبل إعدادات السبورات المصغرة.');
+      }
+    }).catch((error: unknown) => {
+      if (!active) return;
+      toast({
+        title: t('تعذر تجهيز السبورة المصغرة في العارض الأصلي', 'Could not prepare Mini Whiteboard in native viewer'),
+        description: error instanceof Error ? error.message : undefined,
+        variant: 'destructive',
+      });
+    });
+    return () => { active = false; };
+  }, [
+    androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, docId, layer,
+    miniWhiteboardExtensions, miniWhiteboardState.docId, miniWhiteboardState.hydrated, nativeViewportId, t, toast,
+  ]);
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime() || androidNativePdfPreference !== 'native'
+      || !androidNativePdfAttached || androidNativePdfLayer !== 'page' || layer !== 'page'
+    ) return;
+    for (const extension of miniWhiteboardExtensions) {
+      if (!updateAndroidNativePdfMiniWhiteboardAnnotations(
+        nativeViewportId,
+        extension.id,
+        miniExtensionInkById[extension.id] ?? [],
+      )) {
+        console.warn('Native Mini Whiteboard annotation snapshot was not accepted:', extension.id);
+      }
+    }
+  }, [
+    androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, docId, layer,
+    miniExtensionInkById, miniWhiteboardExtensions, nativeViewportId,
+  ]);
+  useEffect(() => {
+    if (!nativeViewportId || !isAndroidTauriRuntime() || androidNativePdfPreference !== 'native'
+      || !androidNativePdfAttached || androidNativePdfLayer !== 'page' || layer !== 'page'
+    ) return;
+    if (!setAndroidNativePdfMiniWhiteboardPlacementMode(nativeViewportId, miniWhiteboardPlacementActive)) {
+      if (miniWhiteboardPlacementActive) {
+        toast({
+          title: t('تعذر تفعيل وضع إضافة السبورة المصغرة', 'Could not activate Mini Whiteboard placement'),
+          description: t('أعد المحاولة بعد اكتمال فتح العارض الأصلي.', 'Try again after the native viewer finishes opening.'),
+          variant: 'destructive',
+        });
+      }
+    }
+  }, [
+    androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, layer, miniWhiteboardPlacementActive,
+    nativeViewportId, t, toast,
+  ]);
   const [annotationClearPrompt, setAnnotationClearPrompt] = useState<'page' | 'pdf' | 'document' | null>(null);
   const initialPage = initialLayerView.page;
   const [page, setPage] = useState(initialPage);
@@ -9148,10 +9245,16 @@ function Workspace({
       el.scrollLeft,
     );
   }, [layer, meta?.kind, miniWhiteboardResizeActive]);
-  const createMiniWhiteboard = useCallback((pageNumber: number, anchorRatio: number, height: number) => {
+  const createMiniWhiteboard = useCallback((
+    pageNumber: number,
+    anchorRatio: number,
+    height: number,
+    nativePageHeight?: number,
+  ) => {
     if (meta?.kind !== 'pdf' || !miniWhiteboardState.hydrated || miniWhiteboardState.docId !== docId) return;
+    const pageHeight = nativePageHeight ?? sizes?.[pageNumber - 1]?.h ?? meta.pageHeight ?? 1;
+    if (!Number.isFinite(pageHeight) || pageHeight <= 0) return;
     captureMiniWhiteboardFlowAnchor();
-    const pageHeight = sizes?.[pageNumber - 1]?.h ?? meta.pageHeight ?? 1;
     const extension = createMiniWhiteboardExtension({
       page: pageNumber,
       anchorY: Math.max(0, Math.min(1, anchorRatio)) * pageHeight,
@@ -9227,6 +9330,63 @@ function Workspace({
   const clearMiniWhiteboardInk = useCallback((id: string) => {
     commit(miniWhiteboardInkStorageKey(docId, id), []);
   }, [commit, docId]);
+  useEffect(() => {
+    if (!isAndroidTauriRuntime() || !nativeViewportId || layer !== 'page' || meta?.kind !== 'pdf') return;
+    const matches = (detail: { viewportId?: string; docId?: string }) =>
+      detail.viewportId === nativeViewportId && detail.docId === docId;
+    const onPlacement = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string; docId?: string; page?: number; anchorRatio?: number; height?: number; pageHeight?: number;
+      }>).detail;
+      if (!detail || !matches(detail) || !Number.isInteger(detail.page) || !Number.isFinite(detail.anchorRatio)
+        || !Number.isFinite(detail.height) || !Number.isFinite(detail.pageHeight)
+        || (detail.page ?? 0) < 1 || (detail.pageHeight ?? 0) <= 0
+      ) return;
+      createMiniWhiteboard(detail.page!, detail.anchorRatio!, detail.height!, detail.pageHeight!);
+    };
+    const onResize = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string; docId?: string; extensionId?: string; height?: number;
+      }>).detail;
+      if (!detail || !matches(detail) || !detail.extensionId || !Number.isFinite(detail.height)) return;
+      resizeMiniWhiteboard(detail.extensionId, detail.height!);
+    };
+    const onCollapse = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        viewportId?: string; docId?: string; extensionId?: string; collapsed?: boolean;
+      }>).detail;
+      if (!detail || !matches(detail) || !detail.extensionId || typeof detail.collapsed !== 'boolean') return;
+      updateMiniWhiteboardState((items) => items.map((item) => item.id === detail.extensionId
+        ? { ...item, collapsed: detail.collapsed }
+        : item));
+    };
+    const onDelete = (event: Event) => {
+      const detail = (event as CustomEvent<{ viewportId?: string; docId?: string; extensionId?: string }>).detail;
+      if (!detail || !matches(detail) || !detail.extensionId) return;
+      void syncAndroidNativePdfAnnotationJournal().then(() => {
+        if (matches(detail)) deleteMiniWhiteboard(detail.extensionId!);
+      }).catch((error: unknown) => {
+        toast({
+          title: t('تعذر حفظ كتابة السبورة قبل حذفها', 'Could not save Mini Whiteboard ink before deletion'),
+          description: error instanceof Error ? error.message : undefined,
+          variant: 'destructive',
+        });
+      });
+    };
+    window.addEventListener('aew:native-pdf-mini-whiteboard-place', onPlacement);
+    window.addEventListener('aew:native-pdf-mini-whiteboard-resize', onResize);
+    window.addEventListener('aew:native-pdf-mini-whiteboard-collapse', onCollapse);
+    window.addEventListener('aew:native-pdf-mini-whiteboard-delete', onDelete);
+    return () => {
+      window.removeEventListener('aew:native-pdf-mini-whiteboard-place', onPlacement);
+      window.removeEventListener('aew:native-pdf-mini-whiteboard-resize', onResize);
+      window.removeEventListener('aew:native-pdf-mini-whiteboard-collapse', onCollapse);
+      window.removeEventListener('aew:native-pdf-mini-whiteboard-delete', onDelete);
+    };
+  }, [
+    createMiniWhiteboard, deleteMiniWhiteboard, docId, layer, meta?.kind, nativeViewportId,
+    resizeMiniWhiteboard, t, toast, updateMiniWhiteboardState,
+  ]);
 
   const exportScientificDiagramCopy = useCallback(async () => {
     if (!meta?.imageNote || !meta.scientificDiagramEditor) return;
@@ -12182,11 +12342,14 @@ function Workspace({
   }, [prefs.shapeOpacity, prefs.tool, shapeToolSettings]);
 
   const launchAndroidNativePdf = useCallback(async () => {
-    if (!pdf || !meta || meta.kind !== 'pdf') return;
+    if (!pdf || !meta || meta.kind !== 'pdf' || !nativeViewportId) return;
     setAndroidNativePdfBusy(true);
     try {
       const annotationLayer = layer;
       const boardSourceSignature = nativeBoardSourceSignature;
+      const nativeMiniWhiteboards = annotationLayer === 'page'
+        ? await resolveNativeMiniWhiteboardBackgrounds(miniWhiteboardExtensions)
+        : [];
       const blob = annotationLayer === 'board'
         ? await createAndroidNativeWhiteboardPdf(whiteboardPages.map((info) => ({
           ...info,
@@ -12247,6 +12410,9 @@ function Workspace({
           zoom: fit ? 1 : zoom,
         },
       });
+      if (annotationLayer === 'page' && !setAndroidNativePdfMiniWhiteboards(nativeViewportId, nativeMiniWhiteboards)) {
+        throw new Error('العارض الأصلي لم يقبل إعدادات السبورات المصغرة.');
+      }
       setAndroidNativePdfAttached(true);
       setAndroidNativePdfLayer(annotationLayer);
       if (annotationLayer === 'board') nativeBoardSourceSignatureRef.current = boardSourceSignature;
@@ -12269,7 +12435,8 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, layer, nativeBoardSourceSignature,
+    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, layer,
+    miniWhiteboardExtensions, nativeBoardSourceSignature,
     initialLayerView.anchorOffset, initialLayerView.anchorPage, meta, nativeViewportId,
     nativeViewportZIndex, page, pageSettings.rotation, pageSettings.rotationByPage, pdf, t, toast, whiteboardPages, zoom,
   ]);
@@ -12277,9 +12444,7 @@ function Workspace({
   useLayoutEffect(() => {
     if (!nativeViewportId || !isAndroidTauriRuntime()) return;
     const reactPageGestureNeedsPdfJs = meta?.kind === 'pdf' && layer === 'page' && (
-      miniWhiteboardPlacementActive
-      || miniWhiteboardResizeActive
-      || (presenterOn && !androidSourceScopedPresenter)
+      (presenterOn && !androidSourceScopedPresenter)
       || remote.presenter.visible
     );
     const active = androidNativePdfPreference === 'native'
@@ -12722,13 +12887,24 @@ function Workspace({
       const detail = (event as CustomEvent<{
         viewportId?: string;
         docId?: string;
-        layer?: Layer;
+        layer?: Layer | 'mini-whiteboard';
         page?: number;
         objectId?: unknown;
         objectIds?: unknown;
+        extensionId?: string;
       }>).detail;
-      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId
-        || (detail.layer ?? 'page') !== layer
+      if (detail?.viewportId !== nativeViewportId || detail.docId !== docId) return;
+      if (detail.layer === 'mini-whiteboard' && layer === 'page'
+        && typeof detail.extensionId === 'string' && detail.extensionId.length > 0
+      ) {
+        const key = miniWhiteboardInkStorageKey(docId, detail.extensionId);
+        const ids = Array.isArray(detail.objectIds)
+          ? detail.objectIds.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 240)
+          : [];
+        setSel({ key: ids.length ? key : '', ids });
+        return;
+      }
+      if ((detail.layer ?? 'page') !== layer
         || !Number.isInteger(detail.page) || (detail.page ?? 0) < 1
         || (layer === 'board'
           ? (detail.page ?? 0) > whiteboardPages.length

@@ -26,9 +26,19 @@ internal object NativePdfAnnotationJournal {
     objectId: String,
     annotation: JSONObject?,
     layer: String = "page",
+    extensionId: String? = null,
   ) {
     require(docId.isNotBlank()) { "Document ID is missing." }
-    require(layer == "page" || layer == "board") { "Annotation layer is invalid." }
+    require(layer == "page" || layer == "board" || layer == "mini-whiteboard") {
+      "Annotation layer is invalid."
+    }
+    if (layer == "mini-whiteboard") {
+      require(!extensionId.isNullOrBlank() && extensionId.length <= MAX_EXTENSION_ID_LENGTH) {
+        "Mini Whiteboard ID is invalid."
+      }
+    } else {
+      require(extensionId == null) { "Unexpected Mini Whiteboard ID." }
+    }
     require(pageNumber > 0) { "Page number is invalid." }
     require(operationId.isNotBlank()) { "Operation ID is missing." }
     require(objectId.isNotBlank()) { "Annotation ID is missing." }
@@ -46,6 +56,7 @@ internal object NativePdfAnnotationJournal {
       .put("page", pageNumber)
       .put("operation", operation)
       .put("objectId", objectId)
+    if (extensionId != null) row.put("extensionId", extensionId)
     if (annotation != null) row.put("object", annotation)
     val line = row.toString() + "\n"
     val file = journalFile(context)
@@ -106,6 +117,8 @@ internal object NativePdfAnnotationJournal {
   }
 
   private fun journalFile(context: Context): File = File(context.filesDir, FILE_NAME)
+
+  private const val MAX_EXTENSION_ID_LENGTH = 120
 
   private val ALLOWED_ANNOTATION_TYPES = setOf(
     "pen", "highlight", "line", "arrow", "rect", "ellipse", "triangle", "polyline",

@@ -11,6 +11,8 @@ import {
 } from '@/lib/db';
 import type { AnnObj, Brush } from '@/lib/annotations';
 import { localImageBlobAsDataUrl } from '@/lib/local-image-assets';
+import { miniWhiteboardInkStorageKey } from '@/lib/mini-whiteboard-storage';
+import type { MiniWhiteboardExtension } from '@/lib/mini-whiteboard';
 
 const TRANSFER_CHUNK_BYTES = 256 * 1024;
 const MAX_ANNOTATION_OBJECT_JSON_BYTES = 8 * 1024 * 1024;
@@ -20,6 +22,7 @@ const nativeImageTransfers = new Map<string, Promise<void>>();
 const nativeImageTransferKeys = new Set<string>();
 const nativeViewportGenerations = new Map<string, number>();
 const nativeViewportPageAssets = new Map<string, Map<number, Set<string>>>();
+const nativeViewportMiniAssets = new Map<string, Map<string, Set<string>>>();
 const nativeAssetTransferGenerations = new Map<string, number>();
 const nativeImageActiveTransfers = new Map<string, { bridge: AndroidNativePdfBridge; transferId: string }>();
 
@@ -72,6 +75,7 @@ export type NativePdfPenStyle = {
     fillColor: string;
     fillOpacity: number;
   } | null;
+  miniWhiteboards?: MiniWhiteboardExtension[];
 };
 
 export type AndroidNativePdfBridge = {
@@ -189,6 +193,13 @@ export type AndroidNativePdfBridge = {
   undoWorkspace?(viewportId: string): boolean;
   redoWorkspace?(viewportId: string): boolean;
   updateWorkspacePageAnnotations?(viewportId: string, pageNumber: number, annotationsJson: string): boolean;
+  setWorkspaceMiniWhiteboards?(viewportId: string, serialized: string): boolean;
+  setWorkspaceMiniWhiteboardPlacementMode?(viewportId: string, active: boolean): boolean;
+  updateWorkspaceMiniWhiteboardAnnotations?(
+    viewportId: string,
+    extensionId: string,
+    annotationsJson: string,
+  ): boolean;
   beginWorkspaceImageTransfer?(viewportId: string, assetId: string, byteCount: number): string;
   appendWorkspaceImageChunk?(transferId: string, base64Chunk: string): boolean;
   finishWorkspaceImageTransfer?(transferId: string, viewportId: string, assetId: string): boolean;
@@ -513,6 +524,9 @@ export function updateAndroidNativePdfViewportPageAnnotations(
     )));
     nativeViewportPageAssets.set(viewportId, pages);
     const activeAssets = new Set([...pages.values()].flatMap((assets) => [...assets]));
+    for (const assets of nativeViewportMiniAssets.get(viewportId)?.values() ?? []) {
+      assets.forEach((assetId) => activeAssets.add(assetId));
+    }
     const prefix = `${viewportId}\u0000`;
     for (const key of nativeImageTransferKeys) {
       if (!key.startsWith(prefix) || activeAssets.has(key.slice(prefix.length))) continue;
@@ -531,11 +545,69 @@ export function updateAndroidNativePdfViewportPageAnnotations(
   return accepted;
 }
 
+export function setAndroidNativePdfMiniWhiteboards(
+  viewportId: string,
+  extensions: MiniWhiteboardExtension[],
+): boolean {
+  const bridge = androidNativePdfBridge();
+  if (!bridge?.setWorkspaceMiniWhiteboards) return false;
+  const serialized = JSON.stringify(extensions);
+  if (new TextEncoder().encode(serialized).byteLength > MAX_ANNOTATION_SNAPSHOT_BYTES_PER_PAGE) return false;
+  return bridge.setWorkspaceMiniWhiteboards(viewportId, serialized);
+}
+
+export function setAndroidNativePdfMiniWhiteboardPlacementMode(
+  viewportId: string,
+  active: boolean,
+): boolean {
+  return androidNativePdfBridge()?.setWorkspaceMiniWhiteboardPlacementMode?.(viewportId, active) ?? false;
+}
+
+export function updateAndroidNativePdfMiniWhiteboardAnnotations(
+  viewportId: string,
+  extensionId: string,
+  annotations: AnnObj[],
+): boolean {
+  const bridge = androidNativePdfBridge();
+  if (!bridge?.updateWorkspaceMiniWhiteboardAnnotations || !extensionId) return false;
+  const serialized = JSON.stringify(annotations);
+  if (new TextEncoder().encode(serialized).byteLength > MAX_ANNOTATION_SNAPSHOT_BYTES_PER_PAGE) return false;
+  if (!bridge.updateWorkspaceMiniWhiteboardAnnotations(viewportId, extensionId, serialized)) return false;
+  const byExtension = nativeViewportMiniAssets.get(viewportId) ?? new Map<string, Set<string>>();
+  const assets = new Set(annotations.flatMap((annotation) =>
+    annotation.type === 'image' && annotation.assetId && !annotation.src.startsWith('data:image/')
+      ? [annotation.assetId]
+      : [],
+  ));
+  byExtension.set(extensionId, assets);
+  nativeViewportMiniAssets.set(viewportId, byExtension);
+  const activeAssets = new Set([...byExtension.values()].flatMap((set) => [...set]));
+  for (const pageAssets of nativeViewportPageAssets.get(viewportId)?.values() ?? []) {
+    pageAssets.forEach((assetId) => activeAssets.add(assetId));
+  }
+  const prefix = `${viewportId}\u0000`;
+  for (const key of nativeImageTransferKeys) {
+    if (!key.startsWith(prefix) || activeAssets.has(key.slice(prefix.length))) continue;
+    nativeAssetTransferGenerations.set(key, (nativeAssetTransferGenerations.get(key) ?? 0) + 1);
+    const active = nativeImageActiveTransfers.get(key);
+    active?.bridge.cancelWorkspaceImageTransfer?.(active.transferId);
+    nativeImageActiveTransfers.delete(key);
+    nativeImageTransferKeys.delete(key);
+  }
+  annotations.forEach((annotation) => {
+    if (annotation.type === 'image' && annotation.assetId && !annotation.src.startsWith('data:image/')) {
+      queueNativeAnnotationImage(viewportId, annotation.assetId, bridge);
+    }
+  });
+  return true;
+}
+
 export function closeAndroidNativePdfViewport(viewportId: string): void {
   androidNativePdfBridge()?.closeWorkspaceViewport?.(viewportId);
   const prefix = `${viewportId}\u0000`;
   nativeViewportGenerations.set(viewportId, (nativeViewportGenerations.get(viewportId) ?? 0) + 1);
   nativeViewportPageAssets.delete(viewportId);
+  nativeViewportMiniAssets.delete(viewportId);
   for (const key of nativeImageTransferKeys) {
     if (!key.startsWith(prefix)) continue;
     nativeAssetTransferGenerations.set(key, (nativeAssetTransferGenerations.get(key) ?? 0) + 1);
@@ -760,7 +832,8 @@ type NativeAnnotationJournalEntry = {
   id: string;
   docId: string;
   page: number;
-  layer?: 'page' | 'board';
+  layer?: 'page' | 'board' | 'mini-whiteboard';
+  extensionId?: string;
   operation?: 'upsert' | 'delete';
   objectId?: string;
   object?: AnnObj;
@@ -782,12 +855,14 @@ export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
     const entries = parsed.filter(isNativeAnnotationJournalEntry);
     if (entries.length !== parsed.length) throw new Error('سجل الكتابة الأصلي يحتوي بيانات غير صالحة.');
 
-    const grouped = new Map<string, Map<'page' | 'board', Map<number, NativeAnnotationOperation[]>>>();
+    const grouped = new Map<string, Map<string, NativeAnnotationOperation[]>>();
     for (const entry of entries) {
-      const layers = grouped.get(entry.docId) ?? new Map<'page' | 'board', Map<number, NativeAnnotationOperation[]>>();
+      const pages = grouped.get(entry.docId) ?? new Map<string, NativeAnnotationOperation[]>();
       const layer = entry.layer ?? 'page';
-      const pages = layers.get(layer) ?? new Map<number, NativeAnnotationOperation[]>();
-      const operations = pages.get(entry.page) ?? [];
+      const key = layer === 'mini-whiteboard'
+        ? miniWhiteboardInkStorageKey(entry.docId, entry.extensionId!)
+        : annKey(entry.docId, layer, entry.page);
+      const operations = pages.get(key) ?? [];
       if (!entry.operation) {
         const object = entry.object!;
         operations.push({ operationId: entry.id, kind: 'upsert', objectId: object.id, object });
@@ -797,18 +872,14 @@ export function syncAndroidNativePdfAnnotationJournal(): Promise<number> {
         const object = entry.object!;
         operations.push({ operationId: entry.id, kind: 'upsert', objectId: object.id, object });
       }
-      pages.set(entry.page, operations);
-      layers.set(layer, pages);
-      grouped.set(entry.docId, layers);
+      pages.set(key, operations);
+      grouped.set(entry.docId, pages);
     }
 
     const acknowledgedIds: string[] = [];
-    for (const [docId, layers] of grouped) {
-      for (const [layer, pages] of layers) {
-        const batch = [...pages.entries()].map(([page, operations]) => ({
-          key: annKey(docId, layer, page),
-          operations,
-        }));
+    for (const [docId, pages] of grouped) {
+      for (const [key, operations] of pages) {
+        const batch = [{ key, operations }];
         const saved = await applyNativeAnnotationOperations(docId, batch);
         for (const [key, objects] of saved) {
           window.dispatchEvent(new CustomEvent('aew:workspace-annotations-updated', {
@@ -834,7 +905,11 @@ function isNativeAnnotationJournalEntry(value: unknown): value is NativeAnnotati
   if (!(typeof entry.id === 'string' && entry.id.length > 0
     && typeof entry.docId === 'string' && entry.docId.length > 0
     && Number.isInteger(entry.page) && (entry.page ?? 0) > 0)) return false;
-  if (entry.layer !== undefined && entry.layer !== 'page' && entry.layer !== 'board') return false;
+   if (entry.layer !== undefined
+     && entry.layer !== 'page' && entry.layer !== 'board' && entry.layer !== 'mini-whiteboard') return false;
+   if (entry.layer === 'mini-whiteboard'
+     && !(typeof entry.extensionId === 'string' && entry.extensionId.length > 0 && entry.extensionId.length <= 120)) return false;
+   if (entry.layer !== 'mini-whiteboard' && entry.extensionId !== undefined) return false;
   // Accept Stage-2 stroke entries already waiting in the durable journal.
   if (!entry.operation) {
     const stroke = entry.object as (AnnObj & { points?: unknown }) | undefined;
@@ -866,5 +941,6 @@ export function installAndroidNativePdfAnnotationJournalSync(): void {
   };
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('focus', sync);
+  window.addEventListener('aew:native-pdf-annotation-journal-updated', sync);
   window.setTimeout(sync, 0);
 }

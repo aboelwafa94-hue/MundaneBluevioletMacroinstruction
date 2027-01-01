@@ -11,6 +11,8 @@ import android.view.View
 import android.webkit.WebView
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,7 +42,9 @@ internal class NativePdfWorkspaceOverlay(
     var zIndex: Int,
     val miniWhiteboards: MutableMap<String, MiniWhiteboardViewport> = linkedMapOf(),
     val pendingMiniWhiteboardIds: MutableSet<String> = mutableSetOf(),
+    val pendingMiniWhiteboardAnnotations: MutableMap<String, List<JSONObject>> = mutableMapOf(),
     var miniWhiteboardSpecs: JSONArray = JSONArray(),
+    var latestMiniWhiteboardBounds: List<NativeMiniWhiteboardScreenBounds> = emptyList(),
     var focusedMiniWhiteboardId: String? = null,
     var penStyle: JSONObject = JSONObject(),
   )
@@ -50,6 +54,8 @@ internal class NativePdfWorkspaceOverlay(
     val pdfFile: File,
     val view: NativePdfReaderView,
     val resizeHandle: View,
+    val collapsedStrip: TextView,
+    val controls: LinearLayout,
     var appearanceSignature: String,
     var rotation: Float,
     var left: Int = Int.MIN_VALUE,
@@ -107,6 +113,9 @@ internal class NativePdfWorkspaceOverlay(
       File(annotationsPath.orEmpty()).delete()
       previous.zIndex = zIndex
       previous.penStyle = JSONObject(safeStyle.toString())
+      previous.miniWhiteboardSpecs = safeStyle.optJSONArray("miniWhiteboards")
+        ?.let { JSONArray(it.toString()) } ?: JSONArray()
+      previous.view.setMiniWhiteboards(previous.miniWhiteboardSpecs.toString())
       return updateBounds(viewportId, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio, true, zIndex)
     }
     previous?.let(::removeViewport)
@@ -201,8 +210,14 @@ internal class NativePdfWorkspaceOverlay(
 
     val viewport = Viewport(viewportId, docId, annotationDocId, pdfFile, reader, annotationLayer, zIndex)
     viewport.penStyle = JSONObject(safeStyle.toString())
+    viewport.miniWhiteboardSpecs = safeStyle.optJSONArray("miniWhiteboards")
+      ?.let { JSONArray(it.toString()) } ?: JSONArray()
+    reader.onMiniWhiteboardPlacement = { page, anchorRatio, height, pageHeight ->
+      dispatchMiniWhiteboardPlacement(viewport, page, anchorRatio, height, pageHeight)
+    }
     viewports[viewportId] = viewport
     reader.setMiniWhiteboardLayoutListener { bounds ->
+      viewport.latestMiniWhiteboardBounds = bounds
       updateMiniWhiteboardBounds(viewport, bounds)
     }
     addView(
@@ -227,6 +242,12 @@ internal class NativePdfWorkspaceOverlay(
     viewport.zIndex = zIndex
     if (!visible || widthCssPx <= 0f || heightCssPx <= 0f) {
       viewport.view.visibility = View.GONE
+      viewport.miniWhiteboards.values.forEach { mini ->
+        mini.view.visibility = View.GONE
+        mini.resizeHandle.visibility = View.GONE
+        mini.collapsedStrip.visibility = View.GONE
+        mini.controls.visibility = View.GONE
+      }
       return true
     }
     if (!leftCssPx.isFinite() || !topCssPx.isFinite()
@@ -282,7 +303,8 @@ internal class NativePdfWorkspaceOverlay(
     smartShapeHoldDelayMs: Int,
     smartShapeSensitivity: String,
   ): Boolean {
-    val reader = viewports[viewportId]?.view ?: return false
+    val viewport = viewports[viewportId] ?: return false
+    val reader = viewport.view
     if (!width.isFinite() || width !in 0.5f..96f || !opacity.isFinite() || opacity !in 0f..1f) return false
     if (eraserSensitivity !in 0..200) return false
     if (pressureSensitivity !in 0..200) return false
@@ -307,6 +329,31 @@ internal class NativePdfWorkspaceOverlay(
     reader.setActiveShapeStyle(shapeStyleJson)
     reader.setHighlightBehindInk(highlightBehindInk)
     reader.setZoomEnabled(zoomEnabled)
+    viewport.penStyle
+      .put("tool", tool.take(48))
+      .put("color", color.take(32))
+      .put("width", width.toDouble())
+      .put("opacity", opacity.toDouble())
+      .put("brush", brush.take(32))
+      .put("eraserMode", eraserMode.take(16))
+      .put("eraserSensitivity", eraserSensitivity)
+      .put("eraserOnlyHighlighter", eraserOnlyHighlighter)
+      .put("eraserPressureEnabled", eraserPressureEnabled)
+      .put("pressureModeEnabled", pressureModeEnabled)
+      .put("pressureSensitivity", pressureSensitivity)
+      .put("brushPresetId", brushPresetId)
+      .put("smoothing", smoothing)
+      .put("stabilizer", stabilizer)
+      .put("speedPreset", speedPreset)
+      .put("lowLatency", lowLatency)
+      .put("handwritingEnhancement", handwritingEnhancement)
+      .put("smartShapesEnabled", smartShapesEnabled)
+      .put("smartShapeHoldDelayMs", smartShapeHoldDelayMs)
+      .put("smartShapeSensitivity", smartShapeSensitivity)
+      .put("shapeStyle", runCatching { JSONObject(shapeStyleJson) }.getOrDefault(JSONObject()))
+      .put("highlightBehindInk", highlightBehindInk)
+      .put("zoomEnabled", zoomEnabled)
+    viewport.miniWhiteboards.values.forEach { mini -> applyMiniWhiteboardTool(viewport, mini.view) }
     return true
   }
 
@@ -314,6 +361,93 @@ internal class NativePdfWorkspaceOverlay(
     if (pageNumber < 1) return false
     val reader = viewports[viewportId]?.view ?: return false
     reader.goToPage(pageNumber)
+    return true
+  }
+
+  fun setMiniWhiteboards(viewportId: String, serialized: String): Boolean {
+    if (serialized.length > MAX_MINI_WHITEBOARD_JSON_CHARS) return false
+    val viewport = viewports[viewportId] ?: return false
+    val next = runCatching { JSONArray(serialized) }.getOrNull() ?: return false
+    if (next.length() > MAX_MINI_WHITEBOARDS) return false
+    val copy = JSONArray(next.toString())
+    val previous = viewport.miniWhiteboardSpecs
+    viewport.miniWhiteboardSpecs = copy
+    if (!viewport.view.setMiniWhiteboards(copy.toString())) {
+      viewport.miniWhiteboardSpecs = previous
+      return false
+    }
+    val activeIds = (0 until copy.length()).mapNotNull { copy.optJSONObject(it)?.optString("id") }.toSet()
+    (viewport.miniWhiteboards.keys - activeIds).toList().forEach { removeMiniWhiteboard(viewport, it) }
+    viewport.pendingMiniWhiteboardAnnotations.keys.retainAll(activeIds)
+    return true
+  }
+
+  fun setMiniWhiteboardPlacementMode(viewportId: String, active: Boolean): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    if (viewport.annotationLayer != "page") return false
+    viewport.view.setMiniWhiteboardPlacementMode(active)
+    return true
+  }
+
+  fun replaceMiniWhiteboardAnnotations(viewportId: String, extensionId: String, annotationsJson: String): Boolean {
+    if (extensionId.isBlank() || extensionId.length > MAX_MINI_WHITEBOARD_ID_LENGTH
+      || annotationsJson.toByteArray(Charsets.UTF_8).size > MAX_PAGE_ANNOTATIONS_BYTES
+    ) return false
+    val objects = runCatching {
+      val array = JSONArray(annotationsJson)
+      List(array.length()) { index ->
+        array.optJSONObject(index)?.let { JSONObject(it.toString()) }
+          ?: throw IllegalArgumentException("تعليق السبورة المصغرة غير صالح.")
+      }
+    }.getOrElse { return false }
+    val viewport = viewports[viewportId] ?: return false
+    if (findMiniWhiteboardSpecIndex(viewport, extensionId) < 0) return false
+    viewport.pendingMiniWhiteboardAnnotations[extensionId] = objects
+    val child = viewport.miniWhiteboards[extensionId]?.view ?: return true
+    return child.replacePageAnnotationsFromWorkspace(1, objects)
+  }
+
+  fun resizeMiniWhiteboard(viewportId: String, extensionId: String, height: Float): Boolean {
+    if (!height.isFinite() || height !in 24f..4096f) return false
+    val viewport = viewports[viewportId] ?: return false
+    if (!viewport.view.setMiniWhiteboardHeight(extensionId, height)) return false
+    updateMiniWhiteboardSpec(viewport, extensionId) {
+      it.put("height", height.toDouble()).put("collapsed", false)
+    }
+    return true
+  }
+
+  fun finishMiniWhiteboardResize(viewportId: String, extensionId: String, height: Float): Boolean {
+    if (!height.isFinite() || height !in 24f..4096f) return false
+    val viewport = viewports[viewportId] ?: return false
+    if (!viewport.view.setMiniWhiteboardHeight(extensionId, height)) return false
+    updateMiniWhiteboardSpec(viewport, extensionId) {
+      it.put("height", height.toDouble()).put("collapsed", false)
+    }
+    viewport.miniWhiteboards[extensionId]?.appearanceSignature = ""
+    viewport.view.setMiniWhiteboards(viewport.miniWhiteboardSpecs.toString())
+    dispatchMiniWhiteboardResized(viewport, extensionId, height)
+    return true
+  }
+
+  fun toggleMiniWhiteboardCollapsed(viewportId: String, extensionId: String): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    val index = findMiniWhiteboardSpecIndex(viewport, extensionId)
+    if (index < 0) return false
+    val collapsed = !viewport.miniWhiteboardSpecs.optJSONObject(index).optBoolean("collapsed", false)
+    updateMiniWhiteboardSpec(viewport, extensionId) { it.put("collapsed", collapsed) }
+    if (!viewport.view.setMiniWhiteboardCollapsed(extensionId, collapsed)) {
+      updateMiniWhiteboardSpec(viewport, extensionId) { it.put("collapsed", !collapsed) }
+      return false
+    }
+    dispatchMiniWhiteboardCollapsed(viewport, extensionId, collapsed)
+    return true
+  }
+
+  fun deleteMiniWhiteboard(viewportId: String, extensionId: String): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    if (findMiniWhiteboardSpecIndex(viewport, extensionId) < 0) return false
+    dispatchMiniWhiteboardDeleted(viewport, extensionId)
     return true
   }
 
@@ -452,9 +586,17 @@ internal class NativePdfWorkspaceOverlay(
     }
   }
 
-  fun undo(viewportId: String): Boolean = viewports[viewportId]?.view?.undoLastEdit() ?: false
+  fun undo(viewportId: String): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    val mini = viewport.focusedMiniWhiteboardId?.let { viewport.miniWhiteboards[it]?.view }
+    return mini?.undoLastEdit() ?: viewport.view.undoLastEdit()
+  }
 
-  fun redo(viewportId: String): Boolean = viewports[viewportId]?.view?.redoLastEdit() ?: false
+  fun redo(viewportId: String): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    val mini = viewport.focusedMiniWhiteboardId?.let { viewport.miniWhiteboards[it]?.view }
+    return mini?.redoLastEdit() ?: viewport.view.redoLastEdit()
+  }
 
   fun replacePageAnnotations(viewportId: String, pageNumber: Int, annotationsJson: String): Boolean {
     if (pageNumber < 1 || annotationsJson.toByteArray(Charsets.UTF_8).size > MAX_PAGE_ANNOTATIONS_BYTES) return false
@@ -468,8 +610,14 @@ internal class NativePdfWorkspaceOverlay(
     return viewports[viewportId]?.view?.replacePageAnnotationsFromWorkspace(pageNumber, objects) ?: false
   }
 
-  fun cacheAnnotationImage(viewportId: String, assetId: String, filePath: String): Boolean =
-    viewports[viewportId]?.view?.cacheAnnotationAsset(assetId, filePath) ?: false
+  fun cacheAnnotationImage(viewportId: String, assetId: String, filePath: String): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    var cached = viewport.view.cacheAnnotationAsset(assetId, filePath)
+    viewport.miniWhiteboards.values.forEach { mini ->
+      cached = mini.view.cacheAnnotationAsset(assetId, filePath) || cached
+    }
+    return cached
+  }
 
   fun closeViewport(viewportId: String) {
     viewports.remove(viewportId)?.let { viewport ->
@@ -486,9 +634,11 @@ internal class NativePdfWorkspaceOverlay(
     viewports.clear()
     journalWorker.shutdown()
     textExtractionWorker.shutdownNow()
+    miniWhiteboardWorker.shutdownNow()
   }
 
   private fun removeViewport(viewport: Viewport) {
+    viewport.miniWhiteboards.keys.toList().forEach { removeMiniWhiteboard(viewport, it) }
     removeView(viewport.view)
     viewport.view.release()
     viewport.pdfFile.delete()
@@ -496,16 +646,554 @@ internal class NativePdfWorkspaceOverlay(
 
   private fun reorderViewports() {
     viewports.values.sortedBy { it.zIndex }.forEach { viewport ->
-      if (viewport.view.visibility == View.VISIBLE) viewport.view.bringToFront()
+      if (viewport.view.visibility == View.VISIBLE) {
+        viewport.view.bringToFront()
+        viewport.miniWhiteboards.values.forEach { mini ->
+          if (mini.view.visibility == View.VISIBLE) mini.view.bringToFront()
+          if (mini.collapsedStrip.visibility == View.VISIBLE) mini.collapsedStrip.bringToFront()
+          if (mini.resizeHandle.visibility == View.VISIBLE) mini.resizeHandle.bringToFront()
+          if (mini.controls.visibility == View.VISIBLE) mini.controls.bringToFront()
+        }
+      }
     }
   }
 
   private fun updateViewportCacheBudgets() {
-    val budget = nativePdfViewportMemoryBudget(viewports.size)
+    val viewportCount = viewports.values.sumOf { 1 + it.miniWhiteboards.size }
+    val budget = nativePdfViewportMemoryBudget(viewportCount.coerceAtLeast(1))
     viewports.values.forEach { viewport ->
       viewport.view.setViewportCacheBudget(
         budget.pageBitmapsBytes,
         budget.annotationBitmapsBytes,
+      )
+      viewport.miniWhiteboards.values.forEach { mini ->
+        mini.view.setViewportCacheBudget(
+          budget.pageBitmapsBytes,
+          budget.annotationBitmapsBytes,
+        )
+      }
+    }
+  }
+
+  private fun updateMiniWhiteboardBounds(viewport: Viewport, bounds: List<NativeMiniWhiteboardScreenBounds>) {
+    if (disposed || viewports[viewport.id] !== viewport) return
+    val parentParams = viewport.view.layoutParams as? LayoutParams ?: return
+    val visibleIds = bounds.mapTo(mutableSetOf()) { it.id }
+    viewport.miniWhiteboards.filterKeys { it !in visibleIds }.values.forEach { mini ->
+      mini.view.visibility = View.GONE
+      mini.resizeHandle.visibility = View.GONE
+      mini.collapsedStrip.visibility = View.GONE
+      mini.controls.visibility = View.GONE
+    }
+    bounds.forEach { item ->
+      val spec = findMiniWhiteboardSpec(viewport, item.id) ?: return@forEach
+      val signature = miniWhiteboardAppearanceSignature(spec)
+      val existing = viewport.miniWhiteboards[item.id]
+      if (existing == null || existing.appearanceSignature != signature) {
+        prepareMiniWhiteboard(viewport, spec, signature, item.rotation)
+        return@forEach
+      }
+      if (existing.rotation != item.rotation) {
+        existing.rotation = item.rotation
+        existing.view.setPageRotations(
+          JSONObject().put("default", item.rotation.toDouble())
+            .put("byPage", JSONObject().put("1", item.rotation.toDouble())).toString(),
+        )
+      }
+      layoutMiniWhiteboard(viewport, existing, item.rect, parentParams)
+    }
+  }
+
+  private fun prepareMiniWhiteboard(
+    viewport: Viewport,
+    spec: JSONObject,
+    signature: String,
+    rotation: Float,
+  ) {
+    val id = spec.optString("id")
+    if (id.isBlank() || !viewport.pendingMiniWhiteboardIds.add(id)) return
+    val pageNumber = spec.optInt("page", 1)
+    val pageSize = viewport.view.pageSize(pageNumber) ?: run {
+      viewport.pendingMiniWhiteboardIds.remove(id)
+      return
+    }
+    val height = if (spec.optBoolean("collapsed", false)) NativeMiniWhiteboardLayout.COLLAPSED_HEIGHT
+      else spec.optDouble("height", 240.0).toFloat().coerceIn(24f, 4096f)
+    val copy = JSONObject(spec.toString())
+    runCatching {
+      miniWhiteboardWorker.execute {
+        val file = runCatching {
+          NativeMiniWhiteboardPdfFactory.create(activity, copy, pageSize.first, height)
+        }.getOrNull()
+        activity.runOnUiThread {
+          viewport.pendingMiniWhiteboardIds.remove(id)
+          if (file == null || disposed || viewports[viewport.id] !== viewport
+            || findMiniWhiteboardSpec(viewport, id) == null
+          ) {
+            file?.delete()
+            return@runOnUiThread
+          }
+          val latest = findMiniWhiteboardSpec(viewport, id) ?: run {
+            file.delete()
+            return@runOnUiThread
+          }
+          val currentSignature = miniWhiteboardAppearanceSignature(latest)
+          if (currentSignature != signature) {
+            file.delete()
+            prepareMiniWhiteboard(viewport, latest, currentSignature, rotation)
+            return@runOnUiThread
+          }
+          val prior = viewport.miniWhiteboards.remove(id)
+          val savedAnnotations = prior?.view?.pageAnnotations(1)
+            ?: viewport.pendingMiniWhiteboardAnnotations[id].orEmpty()
+          prior?.let(::removeMiniWhiteboardViews)
+          val child = createMiniWhiteboardReader(viewport, id, file, savedAnnotations, rotation)
+          val handle = createMiniWhiteboardResizeHandle(viewport, id)
+          val strip = TextView(activity).apply {
+            text = "إظهار السبورة المصغرة"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(25, 49, 58))
+            setBackgroundColor(Color.rgb(241, 244, 244))
+            isClickable = true
+            setOnClickListener { toggleMiniWhiteboardCollapsed(viewport.id, id) }
+          }
+          val controls = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.START
+          }
+          controls.addView(miniControl("طي") { toggleMiniWhiteboardCollapsed(viewport.id, id) })
+          controls.addView(miniControl("حذف") { deleteMiniWhiteboard(viewport.id, id) })
+          val mini = MiniWhiteboardViewport(
+            id = id,
+            pdfFile = file,
+            view = child,
+            resizeHandle = handle,
+            collapsedStrip = strip,
+            controls = controls,
+            appearanceSignature = signature,
+            rotation = rotation,
+          )
+          viewport.miniWhiteboards[id] = mini
+          addView(child, LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
+          addView(strip, LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
+          addView(handle, LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
+          addView(controls, LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT))
+          updateViewportCacheBudgets()
+          updateMiniWhiteboardBounds(viewport, viewport.latestMiniWhiteboardBounds)
+        }
+      }
+    }.onFailure {
+      viewport.pendingMiniWhiteboardIds.remove(id)
+      showError("تعذر تجهيز السبورة المصغرة: ${it.message ?: "خطأ غير معروف"}")
+    }
+  }
+
+  private fun createMiniWhiteboardReader(
+    viewport: Viewport,
+    extensionId: String,
+    file: File,
+    annotations: List<JSONObject>,
+    rotation: Float,
+  ): NativePdfReaderView {
+    lateinit var reader: NativePdfReaderView
+    val childRotation = normalizeNativePdfRotation(rotation)
+    val childStyle = JSONObject(viewport.penStyle.toString())
+      .put("pageRotation", childRotation.toDouble())
+      .put("rotationByPage", JSONObject().put("1", childRotation.toDouble()))
+      .put("miniWhiteboards", JSONArray())
+    reader = NativePdfReaderView(
+      activity,
+      file,
+      1,
+      mapOf(0 to annotations.map { JSONObject(it.toString()) }),
+      childStyle.toString(),
+      { page, kind, objectId, annotation ->
+        journalWorker.execute {
+          runCatching {
+            NativePdfAnnotationJournal.appendOperation(
+              activity,
+              viewport.annotationDocId,
+              page,
+              java.util.UUID.randomUUID().toString(),
+              kind,
+              objectId,
+              annotation?.let { JSONObject(it.toString()) },
+              "mini-whiteboard",
+              extensionId,
+            )
+            webView.post {
+              webView.evaluateJavascript(
+                "window.dispatchEvent(new Event('aew:native-pdf-annotation-journal-updated'));",
+                null,
+              )
+            }
+          }.onFailure { error ->
+            activity.runOnUiThread {
+              Toast.makeText(
+                activity,
+                "تعذر حفظ كتابة السبورة المصغرة: ${error.message ?: "خطأ في التخزين"}",
+                Toast.LENGTH_LONG,
+              ).show()
+            }
+          }
+        }
+      },
+      { page, x, y -> showTextDialog(reader, page, x, y) },
+      { page, x, y -> showQuestionDialog(reader, page, x, y) },
+      onSelectionChanged = { page, objectId ->
+        dispatchMiniWhiteboardSelection(viewport, extensionId, page, objectId?.let(::listOf).orEmpty())
+      },
+      onSelectionIdsChanged = { page, objectIds ->
+        dispatchMiniWhiteboardSelection(viewport, extensionId, page, objectIds)
+      },
+    ) { _, _ ->
+      val activeRotation = normalizeNativePdfRotation(
+        viewport.miniWhiteboards[extensionId]?.rotation ?: childRotation,
+      )
+      reader.setPageRotations(
+        JSONObject().put("default", activeRotation.toDouble())
+          .put("byPage", JSONObject().put("1", activeRotation.toDouble())).toString(),
+      )
+    }
+    reader.setAnnotationStyle(
+      viewport.penStyle.optString("color", "#176d70"),
+      viewport.penStyle.optDouble("width", 2.0).toFloat(),
+      viewport.penStyle.optDouble("opacity", 1.0).toFloat(),
+    )
+    applyMiniWhiteboardTool(viewport, reader)
+    reader.setFitMode("stretch", 1)
+    reader.setPageRotations(JSONObject()
+      .put("default", rotation.toDouble())
+      .put("byPage", JSONObject().put("1", rotation.toDouble()))
+      .toString())
+    reader.setMiniWhiteboardTouchMode(true, dp(MINI_WHITEBOARD_RESIZE_HANDLE_DP))
+    reader.setOnTouchListener { _, event ->
+      if (event.actionMasked == MotionEvent.ACTION_DOWN) viewport.focusedMiniWhiteboardId = extensionId
+      false
+    }
+    return reader
+  }
+
+  private fun applyMiniWhiteboardTool(viewport: Viewport, reader: NativePdfReaderView) {
+    val style = viewport.penStyle
+    reader.setActiveTool(style.optString("tool", "pen"))
+    reader.setAnnotationStyle(
+      style.optString("color", "#176d70"),
+      style.optDouble("width", 2.0).toFloat(),
+      style.optDouble("opacity", 1.0).toFloat(),
+    )
+    reader.setActiveBrush(style.optString("brush", "pen"))
+    reader.setEraserMode(style.optString("eraserMode", "stroke"))
+    reader.setEraserStyle(
+      style.optInt("eraserSensitivity", 50),
+      style.optBoolean("eraserOnlyHighlighter", false),
+      style.optBoolean("eraserPressureEnabled", false),
+    )
+    reader.setPressureStyle(
+      style.optBoolean("pressureModeEnabled", false),
+      style.optInt("pressureSensitivity", 50),
+    )
+    reader.setBrushStudioProfile(
+      style.optString("brushPresetId", ""),
+      style.optInt("smoothing", 0),
+      style.optString("stabilizer", "medium"),
+      style.optString("speedPreset", "balanced"),
+      style.optBoolean("lowLatency", true),
+      style.optBoolean("handwritingEnhancement", false),
+    )
+    reader.setSmartShapeRecognitionSettings(
+      style.optBoolean("smartShapesEnabled", true),
+      style.optInt("smartShapeHoldDelayMs", 500),
+      style.optString("smartShapeSensitivity", "balanced"),
+    )
+    reader.setActiveShapeStyle(style.optJSONObject("shapeStyle")?.toString() ?: "{}")
+    reader.setHighlightBehindInk(style.optBoolean("highlightBehindInk", false))
+    reader.setZoomEnabled(false)
+  }
+
+  private fun createMiniWhiteboardResizeHandle(viewport: Viewport, extensionId: String): View =
+    object : View(activity) {
+      private val gripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(25, 104, 106)
+        strokeWidth = dp(3).toFloat()
+        strokeCap = Paint.Cap.ROUND
+      }
+      private var pointerId = MotionEvent.INVALID_POINTER_ID
+      private var startX = 0f
+      private var startY = 0f
+      private var startHeight = 0f
+
+      override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val spec = findMiniWhiteboardSpec(viewport, extensionId) ?: return
+        val rotation = normalizeNativePdfRotation(viewport.miniWhiteboards[extensionId]?.rotation ?: 0f)
+        if (rotation == 90f || rotation == 270f) {
+          val x = width / 2f
+          canvas.drawLine(x - dp(6), height / 2f, x + dp(6), height / 2f, gripPaint)
+        } else {
+          val y = height / 2f
+          canvas.drawLine(width / 2f - dp(24), y, width / 2f + dp(24), y, gripPaint)
+        }
+      }
+
+      override fun onTouchEvent(event: MotionEvent): Boolean {
+        val mini = viewport.miniWhiteboards[extensionId] ?: return false
+        val spec = findMiniWhiteboardSpec(viewport, extensionId) ?: return false
+        val rotation = normalizeNativePdfRotation(mini.rotation)
+        val isSideHandle = rotation == 90f || rotation == 270f
+        when (event.actionMasked) {
+          MotionEvent.ACTION_DOWN -> {
+            pointerId = event.getPointerId(event.actionIndex)
+            startX = event.rawX
+            startY = event.rawY
+            startHeight = spec.optDouble("height", 240.0).toFloat()
+            viewport.focusedMiniWhiteboardId = extensionId
+            parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+          }
+          MotionEvent.ACTION_MOVE -> {
+            val index = event.findPointerIndex(pointerId)
+            if (index < 0) return true
+            val dx = event.getRawX(index) - startX
+            val dy = event.getRawY(index) - startY
+            val radians = Math.toRadians(rotation.toDouble())
+            val projected = (-kotlin.math.sin(radians) * dx + kotlin.math.cos(radians) * dy).toFloat()
+            val displayedBoardHeight = if (isSideHandle) mini.width.toFloat() else mini.height.toFloat()
+            val scale = (displayedBoardHeight / startHeight).coerceAtLeast(0.01f)
+            resizeMiniWhiteboard(viewport.id, extensionId, (startHeight + projected / scale).coerceIn(24f, 4096f))
+            return true
+          }
+          MotionEvent.ACTION_UP -> {
+            val index = event.findPointerIndex(pointerId).takeIf { it >= 0 } ?: event.actionIndex
+            val dx = event.getRawX(index) - startX
+            val dy = event.getRawY(index) - startY
+            val radians = Math.toRadians(rotation.toDouble())
+            val projected = (-kotlin.math.sin(radians) * dx + kotlin.math.cos(radians) * dy).toFloat()
+            val displayedBoardHeight = if (isSideHandle) mini.width.toFloat() else mini.height.toFloat()
+            val scale = (displayedBoardHeight / startHeight).coerceAtLeast(0.01f)
+            val nextHeight = (startHeight + projected / scale).coerceIn(24f, 4096f)
+            finishMiniWhiteboardResize(viewport.id, extensionId, nextHeight)
+            pointerId = MotionEvent.INVALID_POINTER_ID
+            parent?.requestDisallowInterceptTouchEvent(false)
+            return true
+          }
+          MotionEvent.ACTION_CANCEL -> {
+            finishMiniWhiteboardResize(viewport.id, extensionId, spec.optDouble("height", startHeight.toDouble()).toFloat())
+            pointerId = MotionEvent.INVALID_POINTER_ID
+            parent?.requestDisallowInterceptTouchEvent(false)
+            return true
+          }
+        }
+        return true
+      }
+    }.apply {
+      setBackgroundColor(Color.TRANSPARENT)
+      isClickable = true
+      contentDescription = "تغيير ارتفاع السبورة المصغرة"
+    }
+
+  private fun miniControl(label: String, onClick: () -> Unit): TextView =
+    TextView(activity).apply {
+      text = label
+      textSize = 11f
+      gravity = Gravity.CENTER
+      setTextColor(Color.WHITE)
+      setBackgroundColor(Color.argb(210, 17, 30, 43))
+      isClickable = true
+      setPadding(dp(10), dp(4), dp(10), dp(4))
+      setOnClickListener { onClick() }
+      layoutParams = LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply {
+        marginEnd = dp(5)
+      }
+    }
+
+  private fun layoutMiniWhiteboard(
+    viewport: Viewport,
+    mini: MiniWhiteboardViewport,
+    rect: RectF,
+    parentParams: LayoutParams,
+  ) {
+    val collapsed = findMiniWhiteboardSpec(viewport, mini.id)?.optBoolean("collapsed", false) == true
+    val left = parentParams.leftMargin + rect.left.roundToInt()
+    val top = parentParams.topMargin + rect.top.roundToInt()
+    val width = rect.width().roundToInt().coerceAtLeast(1)
+    val height = rect.height().roundToInt().coerceAtLeast(1)
+    mini.left = left
+    mini.top = top
+    mini.width = width
+    mini.height = height
+    mini.view.visibility = if (collapsed) View.GONE else View.VISIBLE
+    mini.resizeHandle.visibility = if (collapsed) View.GONE else View.VISIBLE
+    mini.controls.visibility = if (collapsed) View.GONE else View.VISIBLE
+    mini.collapsedStrip.visibility = if (collapsed) View.VISIBLE else View.GONE
+    val viewParams = mini.view.layoutParams as? LayoutParams ?: LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT)
+    if (viewParams.width != width || viewParams.height != height
+      || viewParams.leftMargin != left || viewParams.topMargin != top
+    ) {
+      viewParams.width = width
+      viewParams.height = height
+      viewParams.leftMargin = left
+      viewParams.topMargin = top
+      mini.view.layoutParams = viewParams
+    }
+    if (collapsed) {
+      (mini.collapsedStrip.layoutParams as? LayoutParams ?: LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT)).apply {
+        this.width = width
+        this.height = height
+        leftMargin = left
+        topMargin = top
+        mini.collapsedStrip.layoutParams = this
+      }
+    } else {
+      val rotation = normalizeNativePdfRotation(mini.rotation)
+      val side = rotation == 90f || rotation == 270f
+      val handleParams = mini.resizeHandle.layoutParams as? LayoutParams
+        ?: LayoutParams(0, 0, Gravity.TOP or Gravity.LEFT)
+      handleParams.width = if (side) dp(MINI_WHITEBOARD_RESIZE_HANDLE_DP) else width
+      handleParams.height = if (side) height else dp(MINI_WHITEBOARD_RESIZE_HANDLE_DP)
+      handleParams.leftMargin = when (rotation) {
+        90f -> left + width - handleParams.width
+        270f -> left
+        else -> left
+      }
+      handleParams.topMargin = when (rotation) {
+        180f -> top
+        else -> if (side) top else top + height - handleParams.height
+      }
+      mini.resizeHandle.layoutParams = handleParams
+      val controlsParams = mini.controls.layoutParams as? LayoutParams
+        ?: LayoutParams(LayoutParams.WRAP_CONTENT, dp(28), Gravity.TOP or Gravity.LEFT)
+      controlsParams.width = LayoutParams.WRAP_CONTENT
+      controlsParams.height = dp(28)
+      controlsParams.leftMargin = left + dp(6)
+      controlsParams.topMargin = top + dp(6)
+      mini.controls.layoutParams = controlsParams
+    }
+    mini.view.bringToFront()
+    mini.collapsedStrip.bringToFront()
+    mini.resizeHandle.bringToFront()
+    mini.controls.bringToFront()
+  }
+
+  private fun miniWhiteboardAppearanceSignature(spec: JSONObject): String = listOf(
+    spec.optString("backgroundColor"),
+    spec.optString("lineColor"),
+    spec.optString("template"),
+    spec.optDouble("lineSpacing", 28.0),
+    spec.optDouble("lineOpacity", 46.0),
+    spec.optString("backgroundImageDataUrl"),
+    spec.optString("backgroundImageFit"),
+    spec.optString("watermarkText"),
+  ).joinToString("|")
+
+  private fun findMiniWhiteboardSpec(viewport: Viewport, id: String): JSONObject? {
+    for (index in 0 until viewport.miniWhiteboardSpecs.length()) {
+      val item = viewport.miniWhiteboardSpecs.optJSONObject(index) ?: continue
+      if (item.optString("id") == id) return item
+    }
+    return null
+  }
+
+  private fun findMiniWhiteboardSpecIndex(viewport: Viewport, id: String): Int {
+    for (index in 0 until viewport.miniWhiteboardSpecs.length()) {
+      if (viewport.miniWhiteboardSpecs.optJSONObject(index)?.optString("id") == id) return index
+    }
+    return -1
+  }
+
+  private fun updateMiniWhiteboardSpec(viewport: Viewport, id: String, update: (JSONObject) -> Unit) {
+    val index = findMiniWhiteboardSpecIndex(viewport, id)
+    if (index < 0) return
+    val specs = JSONArray()
+    for (itemIndex in 0 until viewport.miniWhiteboardSpecs.length()) {
+      val item = viewport.miniWhiteboardSpecs.optJSONObject(itemIndex)
+        ?.let { JSONObject(it.toString()) } ?: continue
+      if (itemIndex == index) update(item)
+      specs.put(item)
+    }
+    viewport.miniWhiteboardSpecs = specs
+  }
+
+  private fun removeMiniWhiteboard(viewport: Viewport, id: String) {
+    viewport.miniWhiteboards.remove(id)?.let(::removeMiniWhiteboardViews)
+    viewport.pendingMiniWhiteboardIds.remove(id)
+    viewport.pendingMiniWhiteboardAnnotations.remove(id)
+    if (viewport.focusedMiniWhiteboardId == id) viewport.focusedMiniWhiteboardId = null
+  }
+
+  private fun removeMiniWhiteboardViews(mini: MiniWhiteboardViewport) {
+    removeView(mini.view)
+    removeView(mini.resizeHandle)
+    removeView(mini.collapsedStrip)
+    removeView(mini.controls)
+    mini.view.release()
+    mini.pdfFile.delete()
+  }
+
+  private fun dispatchMiniWhiteboardPlacement(
+    viewport: Viewport,
+    page: Int,
+    anchorRatio: Float,
+    height: Float,
+    pageHeight: Float,
+  ) {
+    val detail = JSONObject()
+      .put("viewportId", viewport.id)
+      .put("docId", viewport.docId)
+      .put("page", page)
+      .put("anchorRatio", anchorRatio.toDouble())
+      .put("height", height.toDouble())
+      .put("pageHeight", pageHeight.toDouble())
+    val script = "window.dispatchEvent(new CustomEvent('aew:native-pdf-mini-whiteboard-place',{detail:$detail}));"
+    webView.post { webView.evaluateJavascript(script, null) }
+  }
+
+  private fun dispatchMiniWhiteboardResized(viewport: Viewport, id: String, height: Float) {
+    val detail = JSONObject().put("viewportId", viewport.id).put("docId", viewport.docId)
+      .put("extensionId", id).put("height", height.toDouble())
+    webView.post {
+      webView.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('aew:native-pdf-mini-whiteboard-resize',{detail:$detail}));",
+        null,
+      )
+    }
+  }
+
+  private fun dispatchMiniWhiteboardCollapsed(viewport: Viewport, id: String, collapsed: Boolean) {
+    val detail = JSONObject().put("viewportId", viewport.id).put("docId", viewport.docId)
+      .put("extensionId", id).put("collapsed", collapsed)
+    webView.post {
+      webView.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('aew:native-pdf-mini-whiteboard-collapse',{detail:$detail}));",
+        null,
+      )
+    }
+  }
+
+  private fun dispatchMiniWhiteboardDeleted(viewport: Viewport, id: String) {
+    val detail = JSONObject().put("viewportId", viewport.id).put("docId", viewport.docId).put("extensionId", id)
+    webView.post {
+      webView.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('aew:native-pdf-mini-whiteboard-delete',{detail:$detail}));",
+        null,
+      )
+    }
+  }
+
+  private fun dispatchMiniWhiteboardSelection(
+    viewport: Viewport,
+    extensionId: String,
+    page: Int,
+    objectIds: List<String>,
+  ) {
+    val detail = JSONObject().put("viewportId", viewport.id).put("docId", viewport.docId)
+      .put("layer", "mini-whiteboard").put("extensionId", extensionId).put("page", page)
+      .put("objectIds", JSONArray(objectIds))
+    webView.post {
+      webView.evaluateJavascript(
+        "window.dispatchEvent(new CustomEvent('aew:native-pdf-selection-change',{detail:$detail}));",
+        null,
       )
     }
   }
@@ -803,5 +1491,9 @@ internal class NativePdfWorkspaceOverlay(
     const val PAGE_GEOMETRY_CHUNK_SIZE = 500
     const val MAX_PAGE_DIMENSION = 20_000
     const val MAX_SELECTION_POINTS_JSON_LENGTH = 40_000
+    const val MAX_MINI_WHITEBOARDS = 128
+    const val MAX_MINI_WHITEBOARD_ID_LENGTH = 120
+    const val MAX_MINI_WHITEBOARD_JSON_CHARS = 8 * 1024 * 1024
+    const val MINI_WHITEBOARD_RESIZE_HANDLE_DP = 44
   }
 }
