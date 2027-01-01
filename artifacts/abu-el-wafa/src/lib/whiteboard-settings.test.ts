@@ -280,6 +280,17 @@ test('whiteboard settings are reachable in the workspace bar and apply to the bo
   assert.ok(backgroundIndex >= 0 && annotationIndex > backgroundIndex, 'template surface is rendered before annotations');
 });
 
+test('Android native whiteboards can fill selected pages with a local photo behind ink', async () => {
+  const [workspace, manager] = await Promise.all([
+    readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8'),
+    readFile(new URL('../components/whiteboard-page-manager.tsx', import.meta.url), 'utf8'),
+  ]);
+  assert.match(workspace, /showPageBackgroundPhotoAction=\{isAndroidTauriRuntime\(\)\}/);
+  assert.match(manager, /showPageBackgroundPhotoAction && \([\s\S]*?button-apply-whiteboard-photo-background/);
+  assert.match(manager, /pageBackground: true/);
+  assert.match(workspace, /options\.pageBackground[\s\S]*?x: 0, y: 0, width: sourceSize\.width, height: sourceSize\.height[\s\S]*?placement: 'behind'[\s\S]*?crop: coverImageCrop/);
+});
+
 test('fullscreen page controls stay edge-attached and expand as compact drawers', async () => {
   const workspace = await readFile(new URL('../pages/workspace.tsx', import.meta.url), 'utf8');
   const appCss = await readFile(new URL('../index.css', import.meta.url), 'utf8');

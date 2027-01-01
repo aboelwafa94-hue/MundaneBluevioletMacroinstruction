@@ -147,6 +147,26 @@ export function normalizeImageCrop(value: unknown): ImageCropInsets {
   return { left, top, right, bottom };
 }
 
+export function coverImageCrop(
+  sourceWidth: number,
+  sourceHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+): ImageCropInsets {
+  if (![sourceWidth, sourceHeight, targetWidth, targetHeight].every(Number.isFinite)
+    || sourceWidth <= 0 || sourceHeight <= 0 || targetWidth <= 0 || targetHeight <= 0) {
+    return { left: 0, top: 0, right: 0, bottom: 0 };
+  }
+  const sourceAspect = sourceWidth / sourceHeight;
+  const targetAspect = targetWidth / targetHeight;
+  if (sourceAspect > targetAspect) {
+    const horizontalCrop = Math.max(0, Math.min(0.9, 1 - targetAspect / sourceAspect)) / 2;
+    return normalizeImageCrop({ left: horizontalCrop, right: horizontalCrop });
+  }
+  const verticalCrop = Math.max(0, Math.min(0.9, 1 - sourceAspect / targetAspect)) / 2;
+  return normalizeImageCrop({ top: verticalCrop, bottom: verticalCrop });
+}
+
 export function imageContentRect(image: ImageObj): Box {
   const crop = normalizeImageCrop(image.crop);
   const sourceWidth = Math.max(0.1, 1 - crop.left - crop.right);

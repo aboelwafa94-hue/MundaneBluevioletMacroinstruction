@@ -134,7 +134,7 @@ import { normalizeWhiteboardPhotoLibrary, parsePageSelection, whiteboardPhotoLib
 import type { PptxRenderer } from 'pptx-browser';
 import { beginPdfTiming, cancelPdfTiming, finishPdfTiming } from '@/lib/pdf-performance';
 import {
-  BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, SIZE_LEVELS, drawingToolForBrush, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageCropInsets, type ImageObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type Tool,
+  BRUSH_WIDTHS, HIGHLIGHT_COLORS, INK_COLORS, PEN_BRUSHES, PENCIL_BRUSHES, SHAPES, SIZE_LEVELS, coverImageCrop, drawingToolForBrush, mapAnnotationBetweenPages, restoreHandwritingSourcesForDeletedText, unionBox, type AnnObj, type Brush, type EraserMode, type ExamQuestionObj, type ImageCropInsets, type ImageObj, type ShapeTool, type SolutionCoverObj, type StrokeObj, type Tool,
 } from '@/lib/annotations';
 import { cropCanvasToPng, selectionBounds } from '@/lib/teacher-tools.mjs';
 import { isTypingTarget, readJSON, useSettings, writeJSON, type BoardBackground } from '@/lib/settings';
@@ -10371,7 +10371,7 @@ function Workspace({
 
   const applyWhiteboardPhoto = useCallback(async (
     asset: WhiteboardPhotoAsset,
-    options: { pages: number[]; opacity: number; placement: 'behind' | 'front' },
+    options: { pages: number[]; opacity: number; placement: 'behind' | 'front'; pageBackground?: boolean },
   ) => {
     const blob = await getBlob(asset.blobKey);
     if (!blob) throw new Error(t('الصورة غير موجودة في المكتبة المحلية.', 'The photo is missing from the local library.'));
@@ -10381,24 +10381,33 @@ function Workspace({
     let selectedImage: { key: string; id: string } | null = null;
     for (const targetPage of targetPages) {
       const sourceSize = whiteboardPages[targetPage - 1] ?? { width: NOTE_SIZE.w, height: NOTE_SIZE.h };
-      const scale = Math.min(
-        (sourceSize.width * 0.82) / Math.max(1, asset.width),
-        (sourceSize.height * 0.82) / Math.max(1, asset.height),
-      );
-      const width = Math.max(1, asset.width * scale);
-      const height = Math.max(1, asset.height * scale);
-      const image: ImageObj = {
-        id: uid(), type: 'image', color: '#13213a', src: '', assetId: asset.blobKey,
-        x: (sourceSize.width - width) / 2, y: (sourceSize.height - height) / 2,
-        width, height, opacity: Math.max(0.05, Math.min(1, options.opacity)),
-        placement: options.placement, lockAspectRatio: true,
-      };
+      const opacity = Math.max(0.05, Math.min(1, options.opacity));
+      const image: ImageObj = options.pageBackground
+        ? {
+            id: uid(), type: 'image', color: '#13213a', src: '', assetId: asset.blobKey,
+            x: 0, y: 0, width: sourceSize.width, height: sourceSize.height, opacity,
+            placement: 'behind', lockAspectRatio: true,
+            crop: coverImageCrop(asset.width, asset.height, sourceSize.width, sourceSize.height),
+          }
+        : (() => {
+            const scale = Math.min(
+              (sourceSize.width * 0.82) / Math.max(1, asset.width),
+              (sourceSize.height * 0.82) / Math.max(1, asset.height),
+            );
+            const width = Math.max(1, asset.width * scale);
+            const height = Math.max(1, asset.height * scale);
+            return {
+              id: uid(), type: 'image' as const, color: '#13213a', src: '', assetId: asset.blobKey,
+              x: (sourceSize.width - width) / 2, y: (sourceSize.height - height) / 2,
+              width, height, opacity, placement: options.placement, lockAspectRatio: true,
+            };
+          })();
       const key = annotationKeyFor('board', targetPage);
       const current = await loadAnnotationRecord(key);
       commit(key, [...current, image]);
       if (!selectedImage || targetPage === page) selectedImage = { key, id: image.id };
     }
-    if (selectedImage) {
+    if (selectedImage && !options.pageBackground) {
       setPrefs((current) => ({ ...current, tool: 'select' }));
       setSel({ key: selectedImage.key, ids: [selectedImage.id] });
     }
@@ -14775,6 +14784,7 @@ function Workspace({
             onImportPdfPages={importPdfPagesToWhiteboard}
             onSavePhoto={saveWhiteboardPhoto}
             onApplyPhoto={applyWhiteboardPhoto}
+            showPageBackgroundPhotoAction={isAndroidTauriRuntime()}
           />
         )}
         <PdfAnnotationExportDialog

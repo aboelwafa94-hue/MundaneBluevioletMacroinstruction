@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AngleObj, ImageObj, ShapeObj } from './annotations';
-import { bbox, hitTest, imageContentRect, mapAnnotationBetweenPages, normalizeImageCrop, translate } from './annotations';
+import { bbox, coverImageCrop, hitTest, imageContentRect, mapAnnotationBetweenPages, normalizeImageCrop, translate } from './annotations';
 import {
   angleFromPolyline, angleMetrics, geometryHandlePositions, resizeGeometryFromHandle, rightAngleMarkerPoints, rotateGeometry, setAngleDegrees,
 } from './annotation-geometry';
@@ -153,6 +153,18 @@ test('local image crop is bounded, preview geometry fills the crop frame, and ro
   assert.ok(content.w > image.width && content.h > image.height);
   assert.deepEqual(normalizeImageCrop({ left: 0.5, right: 0.5, top: -2, bottom: 0.2 }), {
     left: 0.45, right: 0.45, top: 0, bottom: 0.2,
+  });
+});
+
+test('page-background image crop fills the page without changing the source aspect ratio', () => {
+  assert.deepEqual(coverImageCrop(1600, 900, 800, 600), {
+    left: 0.125, top: 0, right: 0.125, bottom: 0,
+  });
+  assert.deepEqual(coverImageCrop(600, 1200, 800, 600), {
+    left: 0, top: 0.3125, right: 0, bottom: 0.3125,
+  });
+  assert.deepEqual(coverImageCrop(0, 1200, 800, 600), {
+    left: 0, top: 0, right: 0, bottom: 0,
   });
 });
 

@@ -11,7 +11,7 @@ import {
 } from '@/lib/whiteboard-state';
 import { readJSON, writeJSON } from '@/lib/settings';
 
-type ImageOptions = { pages: number[]; opacity: number; placement: 'behind' | 'front' };
+type ImageOptions = { pages: number[]; opacity: number; placement: 'behind' | 'front'; pageBackground?: boolean };
 
 function PhotoThumb({ asset }: { asset: WhiteboardPhotoAsset }) {
   const [src, setSrc] = useState('');
@@ -39,6 +39,7 @@ function PhotoThumb({ asset }: { asset: WhiteboardPhotoAsset }) {
 export function WhiteboardPageManager({
   open, onOpenChange, currentPage, pageCount, pdfPageCount, pdfCurrentPage, currentAppearance, pdfBusy,
   selectedImage, onUpdateSelectedImage, onAddPages, onImportPdfPages, onSavePhoto, onApplyPhoto,
+  showPageBackgroundPhotoAction,
 }: {
   open: boolean;
   onOpenChange(open: boolean): void;
@@ -54,6 +55,7 @@ export function WhiteboardPageManager({
   onImportPdfPages(pages: number[]): Promise<void>;
   onSavePhoto(file: File): Promise<WhiteboardPhotoAsset>;
   onApplyPhoto(asset: WhiteboardPhotoAsset, options: ImageOptions): Promise<void>;
+  showPageBackgroundPhotoAction: boolean;
 }) {
   const { t } = useSettings();
   const photoInput = useRef<HTMLInputElement>(null);
@@ -134,6 +136,22 @@ export function WhiteboardPageManager({
       await onApplyPhoto(asset, { pages: imageTargets, opacity: opacity / 100, placement });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('تعذرت إضافة الصورة.', 'Could not add the image.'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const applyPhotoAsPageBackground = async (asset: WhiteboardPhotoAsset) => {
+    if (!imageTargets.length) {
+      setError(t('راجع أرقام الصفحات؛ يجب أن تكون بين 1 وعدد صفحات السبورة.', 'Check the page numbers; they must be within the board page count.'));
+      return;
+    }
+    setError('');
+    setBusy('photo');
+    try {
+      await onApplyPhoto(asset, { pages: imageTargets, opacity: opacity / 100, placement: 'behind', pageBackground: true });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t('تعذر تعيين صورة الخلفية.', 'Could not set the page background photo.'));
     } finally {
       setBusy(null);
     }
@@ -301,6 +319,15 @@ export function WhiteboardPageManager({
             {busy === 'photo' ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
             {t(`إضافة الصورة إلى ${imageTargets.length || '—'} صفحة`, `Add image to ${imageTargets.length || '—'} page${imageTargets.length === 1 ? '' : 's'}`)}
           </button>
+          {showPageBackgroundPhotoAction && (
+            <button type="button" data-testid="button-apply-whiteboard-photo-background"
+              disabled={!chosenPhoto || !!busy}
+              onClick={() => chosenPhoto && void applyPhotoAsPageBackground(chosenPhoto)}
+              className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-[hsl(var(--petrol)/.55)] bg-[hsl(var(--petrol)/.08)] px-3 text-sm disabled:opacity-50">
+              {busy === 'photo' ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+              {t(`ملء ${imageTargets.length || '—'} صفحة بالخلفية`, `Fill ${imageTargets.length || '—'} page${imageTargets.length === 1 ? '' : 's'} with this background`)}
+            </button>
+          )}
         </section>
 
         {selectedImage && (
