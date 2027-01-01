@@ -95,8 +95,13 @@ internal class NativePdfReaderView(
   )
   private data class MiniWhiteboardPlacementGesture(
     val pageIndex: Int,
+    val pointerId: Int,
     val startX: Float,
     val startY: Float,
+  )
+  private data class MiniWhiteboardPlacementPreview(
+    val start: PagePoint,
+    val end: PagePoint,
   )
   private data class CachedPage(val bitmap: Bitmap, val scale: Float)
   private data class MiniMapLayout(
@@ -323,7 +328,7 @@ internal class NativePdfReaderView(
   private var miniWhiteboardResizeHandleHeightPx = 0
   private var miniWhiteboardPlacementActive = false
   private var miniWhiteboardPlacementGesture: MiniWhiteboardPlacementGesture? = null
-  private var miniWhiteboardPlacementPreview: Pair<Float, Float>? = null
+  private var miniWhiteboardPlacementPreview: MiniWhiteboardPlacementPreview? = null
   private var lastMiniWhiteboardBounds: List<NativeMiniWhiteboardScreenBounds> = emptyList()
   var onMiniWhiteboardPlacement: ((Int, Float, Float, Float) -> Unit)? = null
   private var lastTouchX = 0f
@@ -651,14 +656,32 @@ internal class NativePdfReaderView(
     val gesture = miniWhiteboardPlacementGesture ?: return
     val preview = miniWhiteboardPlacementPreview ?: return
     if (gesture.pageIndex !in pageSizes.indices) return
-    val transform = pageTransform(gesture.pageIndex, baseScaleX() * zoom, baseScaleY() * zoom)
+    val index = gesture.pageIndex
+    val transform = pageTransform(index, baseScaleX() * zoom, baseScaleY() * zoom)
     val pageLeft = (frameWidth - transform.displayBounds.width * transform.scaleX) / 2f
-    val pageRight = pageLeft + transform.displayBounds.width * transform.scaleX
-    val top = minOf(preview.first, preview.second)
-    val bottom = maxOf(preview.first, preview.second)
-    canvas.drawRect(pageLeft, top, pageRight, bottom, miniWhiteboardPlacementFillPaint)
-    canvas.drawRect(pageLeft, top, pageRight, bottom, miniWhiteboardPlacementStrokePaint)
-    canvas.drawLine(pageLeft, top, pageRight, top, miniWhiteboardPlacementAnchorPaint)
+    val size = pageSizes[index]
+    val top = minOf(preview.start.y, preview.end.y)
+    val bottom = maxOf(preview.start.y, preview.end.y)
+    val corners = listOf(
+      transform.pdfToViewport(0f, top, pageLeft, pageTop(index), scrollXpx, scrollYpx),
+      transform.pdfToViewport(size.width.toFloat(), top, pageLeft, pageTop(index), scrollXpx, scrollYpx),
+      transform.pdfToViewport(size.width.toFloat(), bottom, pageLeft, pageTop(index), scrollXpx, scrollYpx),
+      transform.pdfToViewport(0f, bottom, pageLeft, pageTop(index), scrollXpx, scrollYpx),
+    )
+    val path = Path().apply {
+      moveTo(corners[0].x, corners[0].y)
+      for (corner in corners.drop(1)) lineTo(corner.x, corner.y)
+      close()
+    }
+    canvas.drawPath(path, miniWhiteboardPlacementFillPaint)
+    canvas.drawPath(path, miniWhiteboardPlacementStrokePaint)
+    canvas.drawLine(
+      corners[0].x,
+      corners[0].y,
+      corners[1].x,
+      corners[1].y,
+      miniWhiteboardPlacementAnchorPaint,
+    )
   }
 
   private fun miniMapLayout(): MiniMapLayout? {
@@ -1955,43 +1978,64 @@ internal class NativePdfReaderView(
           if (!documentReady || pageSizes.isEmpty()) return true
           val pointerIndex = event.actionIndex.coerceIn(0, event.pointerCount - 1)
           val pageIndex = pageAt(scrollYpx + event.getY(pointerIndex)).coerceIn(0, pageSizes.lastIndex)
+          val startX = event.getX(pointerIndex)
+          val startY = event.getY(pointerIndex)
+          val start = pagePoint(pageIndex, startX, startY)
           miniWhiteboardPlacementGesture = MiniWhiteboardPlacementGesture(
             pageIndex,
-            event.getX(pointerIndex),
-            event.getY(pointerIndex),
+            event.getPointerId(pointerIndex),
+            startX,
+            startY,
           )
-          miniWhiteboardPlacementPreview = event.getY(pointerIndex) to event.getY(pointerIndex)
+          miniWhiteboardPlacementPreview = MiniWhiteboardPlacementPreview(start, start)
           parent?.requestDisallowInterceptTouchEvent(true)
           invalidate()
           return true
         }
         MotionEvent.ACTION_MOVE -> {
           val gesture = miniWhiteboardPlacementGesture ?: return true
-          if (event.pointerCount > 0) {
-            miniWhiteboardPlacementPreview = gesture.startY to event.y
+          val pointerIndex = event.findPointerIndex(gesture.pointerId)
+          if (pointerIndex >= 0) {
+            val start = pagePoint(gesture.pageIndex, gesture.startX, gesture.startY)
+            val end = pagePoint(
+              gesture.pageIndex,
+              event.getX(pointerIndex),
+              event.getY(pointerIndex),
+            )
+            miniWhiteboardPlacementPreview = MiniWhiteboardPlacementPreview(start, end)
             invalidate()
           }
           return true
         }
         MotionEvent.ACTION_UP -> {
           val gesture = miniWhiteboardPlacementGesture
-          val preview = miniWhiteboardPlacementPreview
-          if (gesture != null && preview != null && gesture.pageIndex in pageSizes.indices) {
-            val endY = event.getY(event.actionIndex.coerceIn(0, event.pointerCount - 1))
-            val dragPixels = kotlin.math.abs(endY - preview.first)
-            val logicalHeight = dragPixels / (baseScaleY() * zoom).coerceAtLeast(0.01f)
-            if (dragPixels > dp(8) && logicalHeight >= 24f) {
+          if (gesture != null && gesture.pageIndex in pageSizes.indices) {
+            val pointerIndex = event.findPointerIndex(gesture.pointerId)
+              .takeIf { it >= 0 } ?: event.actionIndex.coerceIn(0, event.pointerCount - 1)
+            val start = pagePoint(gesture.pageIndex, gesture.startX, gesture.startY)
+            val end = pagePoint(
+              gesture.pageIndex,
+              event.getX(pointerIndex),
+              event.getY(pointerIndex),
+            )
+            val height = kotlin.math.abs(end.y - start.y)
+            val transform = pageTransform(gesture.pageIndex, baseScaleX() * zoom, baseScaleY() * zoom)
+            val flowScale = if (pageRotation(gesture.pageIndex) == 90f || pageRotation(gesture.pageIndex) == 270f) {
+              transform.scaleX
+            } else {
+              transform.scaleY
+            }
+            if (height * flowScale > dp(8) && height >= 24f) {
               val pageHeight = pageSizes[gesture.pageIndex].height.toFloat()
-              val point = pagePoint(gesture.pageIndex, gesture.startX, gesture.startY)
               val flow = NativeMiniWhiteboardLayout.flow(
                 pageHeight,
                 miniWhiteboardSpecs.filter { it.page == gesture.pageIndex + 1 },
               )
-              val sourceY = NativeMiniWhiteboardLayout.sourceYAtDisplayY(point.y, flow)
+              val sourceY = NativeMiniWhiteboardLayout.sourceYAtDisplayY(minOf(start.y, end.y), flow)
               onMiniWhiteboardPlacement?.invoke(
                 gesture.pageIndex + 1,
                 (sourceY / pageHeight).coerceIn(0f, 1f),
-                logicalHeight.coerceIn(72f, 4096f),
+                height.coerceIn(72f, 4096f),
                 pageHeight,
               )
             }
