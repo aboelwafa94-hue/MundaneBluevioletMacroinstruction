@@ -338,7 +338,7 @@ device.
 | Android immersive fullscreen | `3494f622` | Mirror reader fullscreen into Android's system UI so both system bars hide and can temporarily reappear by swipe | Typecheck and 7 fullscreen tests passed; GitHub Actions run 76 passed Kotlin compilation, JVM tests, and instrumentation-test compilation; no APK or MatePad interaction test |
 | Native tilted OCR region rectification | `e49dba7f` + `f959de2a` | Carry the selected PDF quadrilateral through native rasterization and deskew the selected region before OCR | Run 82 exposed normalized test inputs where PDF page-point coordinates were required; corrected in `f959de2a`. Run 83 passed Kotlin compilation, 54 JVM tests, and instrumentation-test compilation; no APK or MatePad OCR test |
 | Native tilted OCR bridge fix | `80274412` | Preserve tilted corners in the bridge that actually rasterizes the OCR image | 14 focused source tests and full typecheck passed; GitHub Actions run 84 passed Kotlin compilation, JVM tests, and instrumentation-test compilation; no APK or MatePad run |
-| Native multi-viewport cache allocation | this batch | Recalculate page-raster and annotation-image cache targets as native tabs, split panes, and floating PDFs attach or close; target at most 512 MiB across viewport budgets while preserving current single-pane limits | 3 source regressions and full typecheck passed; JVM/GitHub Actions and MatePad memory behavior pending |
+| Native multi-viewport cache allocation | `ea6a88c2` | Recalculate page-raster and annotation-image cache targets as native tabs, split panes, and floating PDFs attach or close; target at most 512 MiB across viewport budgets while preserving current single-pane limits | 3 source regressions, full typecheck, Kotlin compilation, and Android JVM tests passed in [run 85](https://github.com/aboelwafa94-hue/MundaneBluevioletMacroinstruction/actions/runs/53107636742); APK steps were skipped; real multi-pane memory behavior remains untested on MatePad |
 
 ## Canonical coordinate contract
 
@@ -364,7 +364,7 @@ checks, not evidence that pen, OCR text, or selection visuals work on hardware.
 | Rotate by 90°, 180°, and 270° and keep drawing and selection aligned | Unit tests verify bounds and reversible PDF coordinates for each quarter turn; visible pen/selection behavior needs hardware verification | `ناقصة` |
 | Scroll a large PDF while repeating OCR and measure memory | Added an Android instrumentation test for 180 pages, 48 scroll/OCR cycles, OCR image cap, and PSS growth; GitHub compiled the test, but no emulator or tablet executed it | `ناقصة` |
 
-The latest GitHub run compiled Kotlin, ran the Android JVM unit tests, and
-compiled the Android instrumentation tests successfully. It intentionally did
-not build an APK and did not execute instrumentation tests because this run was
-for compile/test validation only.
+GitHub Actions [run 85](https://github.com/aboelwafa94-hue/MundaneBluevioletMacroinstruction/actions/runs/53107636742)
+compiled Kotlin, passed the Android JVM unit tests, and compiled the Android
+instrumentation tests. It intentionally did not build an APK or execute
+instrumentation tests; it was a compile/test validation run only.
