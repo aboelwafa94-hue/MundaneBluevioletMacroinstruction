@@ -17,6 +17,7 @@ internal data class NativeArrowSegment(
 
 internal object NativePdfEraser {
   private data class Point(val x: Double, val y: Double)
+  private data class Cubic(val start: Point, val control1: Point, val control2: Point, val end: Point)
 
   fun sweep(previous: NativeEraserSample?, next: NativeEraserSample, sensitivity: Int = 100): List<NativeEraserSample> {
     if (previous == null) return listOf(next)
@@ -273,6 +274,89 @@ internal object NativePdfEraser {
     }
   }
 
+  /**
+   * Removes only the portions of a Bezier curve touched by an area-eraser sweep.
+   *
+   * Surviving fragments remain ordinary canonical `curve` annotations, so the
+   * existing Android, Web, and Windows readers can render and edit them without
+   * a native-only mask or screen-coordinate data.
+   */
+  fun eraseCurvePartially(
+    curve: JSONObject,
+    samples: List<NativeEraserSample>,
+    createId: () -> String = { UUID.randomUUID().toString() },
+  ): List<JSONObject>? {
+    if (curve.optString("type") != "curve" || samples.isEmpty()) return null
+    val anchors = curve.optJSONArray("anchors") ?: return null
+    if (anchors.length() < 2) return null
+    val strokeRadius = max(0.25, curve.optDouble("width", 1.5).coerceAtLeast(0.1) / 2.0)
+    val fragments = mutableListOf<Cubic>()
+    var changed = false
+
+    for (index in 1 until anchors.length()) {
+      val first = anchors.optJSONObject(index - 1) ?: return null
+      val second = anchors.optJSONObject(index) ?: return null
+      fun point(value: JSONObject?): Point? {
+        value ?: return null
+        val x = value.optDouble("x", Double.NaN)
+        val y = value.optDouble("y", Double.NaN)
+        return if (x.isFinite() && y.isFinite()) Point(x, y) else null
+      }
+      val start = point(first) ?: return null
+      val end = point(second) ?: return null
+      val original = Cubic(
+        start = start,
+        control1 = point(first.optJSONObject("handleOut")) ?: start,
+        control2 = point(second.optJSONObject("handleIn")) ?: end,
+        end = end,
+      )
+      val controlLength = distance(original.start, original.control1) +
+        distance(original.control1, original.control2) +
+        distance(original.control2, original.end)
+      val steps = kotlin.math.ceil(controlLength / 3.0).toInt().coerceIn(32, 512)
+      val visible = mutableListOf<Pair<Double, Double>>()
+      for (step in 0 until steps) {
+        val t0 = step.toDouble() / steps
+        val t1 = (step + 1.0) / steps
+        val a = cubicPoint(original, t0)
+        val b = cubicPoint(original, t1)
+        visibleIntervals(a, b, samples, strokeRadius).forEach { (from, to) ->
+          val interval = (t0 + (t1 - t0) * from) to (t0 + (t1 - t0) * to)
+          val previous = visible.lastOrNull()
+          if (previous != null && interval.first <= previous.second + EPSILON) {
+            visible[visible.lastIndex] = previous.first to max(previous.second, interval.second)
+          } else {
+            visible.add(interval)
+          }
+        }
+      }
+      val segmentChanged = visible.size != 1 ||
+        visible.firstOrNull()?.let { it.first > EPSILON || it.second < 1.0 - EPSILON } != false
+      changed = changed || segmentChanged
+      visible.forEach { (from, to) ->
+        if (to - from > EPSILON) fragments.add(cubicSubcurve(original, from, to))
+      }
+    }
+
+    if (!changed) return null
+    return fragments.mapIndexed { index, fragment ->
+      fun jsonPoint(point: Point) = JSONObject().put("x", point.x).put("y", point.y)
+      val firstAnchor = JSONObject()
+        .put("x", fragment.start.x)
+        .put("y", fragment.start.y)
+        .put("handleIn", jsonPoint(fragment.start))
+        .put("handleOut", jsonPoint(fragment.control1))
+      val secondAnchor = JSONObject()
+        .put("x", fragment.end.x)
+        .put("y", fragment.end.y)
+        .put("handleIn", jsonPoint(fragment.control2))
+        .put("handleOut", jsonPoint(fragment.end))
+      JSONObject(curve.toString())
+        .put("id", if (index == 0) curve.optString("id") else createId())
+        .put("anchors", JSONArray().put(firstAnchor).put(secondAnchor))
+    }
+  }
+
   internal fun erasePolylinePoints(
     sourcePoints: List<Double>,
     width: Double,
@@ -416,6 +500,41 @@ internal object NativePdfEraser {
   private fun interpolate(a: Point, b: Point, t: Double) = Point(
     a.x + (b.x - a.x) * t,
     a.y + (b.y - a.y) * t,
+  )
+
+  private fun cubicPoint(curve: Cubic, t: Double): Point {
+    val inverse = 1.0 - t
+    val a = inverse * inverse * inverse
+    val b = 3.0 * inverse * inverse * t
+    val c = 3.0 * inverse * t * t
+    val d = t * t * t
+    return Point(
+      a * curve.start.x + b * curve.control1.x + c * curve.control2.x + d * curve.end.x,
+      a * curve.start.y + b * curve.control1.y + c * curve.control2.y + d * curve.end.y,
+    )
+  }
+
+  private fun cubicSubcurve(curve: Cubic, from: Double, to: Double): Cubic {
+    val normalizedFrom = from.coerceIn(0.0, 1.0)
+    val normalizedTo = to.coerceIn(normalizedFrom, 1.0)
+    val right = if (normalizedFrom <= EPSILON) curve else splitCubic(curve, normalizedFrom).second
+    val localEnd = if (normalizedFrom >= 1.0 - EPSILON) 1.0 else
+      ((normalizedTo - normalizedFrom) / (1.0 - normalizedFrom)).coerceIn(0.0, 1.0)
+    return if (localEnd >= 1.0 - EPSILON) right else splitCubic(right, localEnd).first
+  }
+
+  private fun splitCubic(curve: Cubic, t: Double): Pair<Cubic, Cubic> {
+    val first = interpolate(curve.start, curve.control1, t)
+    val second = interpolate(curve.control1, curve.control2, t)
+    val third = interpolate(curve.control2, curve.end, t)
+    val fourth = interpolate(first, second, t)
+    val fifth = interpolate(second, third, t)
+    val middle = interpolate(fourth, fifth, t)
+    return Cubic(curve.start, first, fourth, middle) to Cubic(middle, fifth, third, curve.end)
+  }
+
+  private fun distance(a: Point, b: Point): Double = sqrt(
+    (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y),
   )
 
   private fun interpolateValue(values: JSONArray?, start: Int, end: Int, t: Double): Double? {

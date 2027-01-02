@@ -1,6 +1,10 @@
 package com.abuelwafa.studio
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -114,4 +118,62 @@ class NativePdfEraserTest {
 
     assertEquals(null, runs)
   }
+
+  @Test
+  fun areaEraseSplitsBezierCurveIntoCanonicalCurveFragments() {
+    val curve = curveAnnotation()
+    val fragments = NativePdfEraser.eraseCurvePartially(
+      curve,
+      listOf(NativeEraserSample(50f, 0f, 10f)),
+      createId = { "fragment-id" },
+    )
+
+    assertEquals(2, fragments?.size)
+    assertEquals("curve-id", fragments?.get(0)?.optString("id"))
+    assertEquals("fragment-id", fragments?.get(1)?.optString("id"))
+    fragments!!.forEach { fragment ->
+      assertEquals("curve", fragment.optString("type"))
+      assertEquals("bezier", fragment.optString("mode"))
+      val anchors = fragment.getJSONArray("anchors")
+      assertEquals(2, anchors.length())
+      assertTrue(anchors.getJSONObject(0).getJSONObject("handleOut").getDouble("x") >=
+        anchors.getJSONObject(0).getDouble("x"))
+    }
+    assertTrue(fragments[0].getJSONArray("anchors").getJSONObject(1).getDouble("x") < 50.0)
+    assertTrue(fragments[1].getJSONArray("anchors").getJSONObject(0).getDouble("x") > 50.0)
+    assertNotEquals(curve.getJSONArray("anchors").toString(), fragments[0].getJSONArray("anchors").toString())
+  }
+
+  @Test
+  fun areaEraseLeavesUntouchedBezierCurveUnchanged() {
+    assertNull(
+      NativePdfEraser.eraseCurvePartially(
+        curveAnnotation(),
+        listOf(NativeEraserSample(50f, 100f, 5f)),
+      ),
+    )
+  }
+
+  private fun curveAnnotation() = JSONObject()
+    .put("id", "curve-id")
+    .put("type", "curve")
+    .put("mode", "bezier")
+    .put("color", "#176d70")
+    .put("width", 2.0)
+    .put(
+      "anchors",
+      JSONArray()
+        .put(
+          JSONObject()
+            .put("x", 0.0).put("y", 0.0)
+            .put("handleIn", JSONObject().put("x", 0.0).put("y", 0.0))
+            .put("handleOut", JSONObject().put("x", 33.0).put("y", 0.0)),
+        )
+        .put(
+          JSONObject()
+            .put("x", 100.0).put("y", 0.0)
+            .put("handleIn", JSONObject().put("x", 67.0).put("y", 0.0))
+            .put("handleOut", JSONObject().put("x", 100.0).put("y", 0.0)),
+        ),
+    )
 }

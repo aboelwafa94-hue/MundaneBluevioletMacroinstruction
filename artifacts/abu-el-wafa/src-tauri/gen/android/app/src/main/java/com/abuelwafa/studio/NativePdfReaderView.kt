@@ -3747,7 +3747,7 @@ internal class NativePdfReaderView(
           !annotation.optBoolean("chevronHead", false) &&
           annotation.optString("fillColor").let { it.isBlank() || it == "null" }
         if (annotation.optBoolean("hidden", false) ||
-          (type !in setOf("pen", "highlight", "line", "arrow") && !openUnfilledPolyline) ||
+          (type !in setOf("pen", "highlight", "line", "arrow", "curve") && !openUnfilledPolyline) ||
           (eraserOnlyHighlighter && type != "highlight")
         ) {
           next.add(annotation)
@@ -3759,6 +3759,10 @@ internal class NativePdfReaderView(
           val runs = NativePdfEraser.eraseArrowPartially(annotation, samples)
           if (runs.size != 1 || runs.firstOrNull() !== annotation) recordEraserOriginal(pageIndex, annotation)
           next.addAll(runs)
+        } else if (type == "curve") {
+          val runs = NativePdfEraser.eraseCurvePartially(annotation, samples)
+          if (runs != null) recordEraserOriginal(pageIndex, annotation)
+          next.addAll(runs ?: listOf(annotation))
         } else if (openUnfilledPolyline) {
           val runs = NativePdfEraser.erasePolylinePartially(annotation, samples)
           if (runs.size != 1 || runs.firstOrNull() !== annotation) recordEraserOriginal(pageIndex, annotation)
