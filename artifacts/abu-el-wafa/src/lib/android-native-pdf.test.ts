@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import {
   resolveAndroidNativePdfFitMode,
+  setAndroidNativePdfBookMode,
   streamAndroidNativePdf,
   type AndroidNativePdfBridge,
 } from './android-native-pdf';
@@ -25,6 +26,7 @@ function fakeBridge(acceptChunks = true, workspaceFinishResult = 'OK') {
     devicePixelRatio: number;
     sourceReferenceTransferId: string;
   }> = [];
+  const bookModeChanges: Array<{ viewportId: string; enabled: boolean }> = [];
   const calls: Array<{ fileName: string; pageNumber: number; byteCount: number; docId: string; penStyleJson: string }> = [];
   let annotationSnapshotStarted = false;
   const bridge: AndroidNativePdfBridge = {
@@ -58,6 +60,10 @@ function fakeBridge(acceptChunks = true, workspaceFinishResult = 'OK') {
       });
       return workspaceFinishResult;
     },
+    setWorkspaceBookMode(viewportId, enabled) {
+      bookModeChanges.push({ viewportId, enabled });
+      return true;
+    },
     beginWorkspaceReferencePdfTransfer() { return 'reference-1'; },
     appendWorkspaceReferencePdfChunk(id, value) {
       assert.equal(id, 'reference-1');
@@ -86,6 +92,7 @@ function fakeBridge(acceptChunks = true, workspaceFinishResult = 'OK') {
     deletedSourceReferences,
     calls,
     workspaceFinishes,
+    bookModeChanges,
     get annotationSnapshotStarted() { return annotationSnapshotStarted; },
   };
 }
@@ -96,6 +103,12 @@ test('maps Android-native fit modes without collapsing stretch into custom zoom'
   assert.equal(resolveAndroidNativePdfFitMode('fill'), 'fill');
   assert.equal(resolveAndroidNativePdfFitMode('stretch'), 'stretch');
   assert.equal(resolveAndroidNativePdfFitMode(null), 'custom');
+});
+
+test('routes book mode changes to the Android native viewport', () => {
+  const state = fakeBridge();
+  assert.equal(setAndroidNativePdfBookMode('pane-primary', true, state.bridge), true);
+  assert.deepEqual(state.bookModeChanges, [{ viewportId: 'pane-primary', enabled: true }]);
 });
 
 test('streams PDF in bounded chunks and preserves every source byte', async () => {

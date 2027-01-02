@@ -687,6 +687,14 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun setWorkspaceBookMode(viewportId: String, enabled: Boolean): Boolean {
+    if (viewportId.isBlank() || viewportId.length > 240) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    activity.runOnUiThread { mainActivity.setNativePdfWorkspaceBookMode(viewportId, enabled) }
+    return true
+  }
+
+  @JavascriptInterface
   fun setWorkspacePageRotations(viewportId: String, rotationJson: String): Boolean {
     if (viewportId.isBlank() || viewportId.length > 240 || rotationJson.length > 32_768) return false
     val mainActivity = activity as? MainActivity ?: return false

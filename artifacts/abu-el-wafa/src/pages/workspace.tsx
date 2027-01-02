@@ -94,6 +94,7 @@ import {
   renderAndroidNativePdfTextRegionForOcr,
   scrollAndroidNativePdfViewportToAnchor,
   setAndroidNativePdfViewportFitMode,
+  setAndroidNativePdfBookMode,
   setAndroidNativePdfGeometryGuide,
   setAndroidNativePdfPageSelection,
   setAndroidNativePdfViewportPageRotations,
@@ -12364,6 +12365,7 @@ function Workspace({
           highlightBehindInk,
           shapeStyle: activeNativeShapeStyle,
           fitMode: resolveAndroidNativePdfFitMode(fit),
+          bookMode: isPdfBookMode,
           fitPageNumber: fit === 'width'
             ? fitWidthReferencePage.current
             : fitPageReferencePage.current,
@@ -12401,7 +12403,7 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, layer, overlay,
+    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, isPdfBookMode, layer, overlay,
     miniWhiteboardExtensions, nativeBoardSourceSignature,
     sourceReferences,
     initialLayerView.anchorOffset, initialLayerView.anchorPage, meta, nativeViewportId,
@@ -12443,6 +12445,7 @@ function Workspace({
         allowTouch: active && (teacherSelectionMode === 'crop' || translatorSelectionActive),
       });
       if (active) {
+        setAndroidNativePdfBookMode(nativeViewportId, isPdfBookMode);
         setAndroidNativePdfViewportTool({
           viewportId: nativeViewportId,
           tool: prefs.tool,
@@ -12507,7 +12510,7 @@ function Workspace({
     activeNativePenStyle, activeNativeShapeStyle, androidNativePdfAttached, androidNativePdfLayer, androidNativePdfPreference, box.h, box.w,
     androidAutoInputRouting, androidFingerWritingEnabled, geometryTools, inputMode,
     highlightBehindInk,
-    fit, fitRequest, layer, meta?.kind, nativeViewportId,
+    fit, fitRequest, isPdfBookMode, layer, meta?.kind, nativeViewportId,
     pageSettings.rotation, pageSettings.rotationByPage,
     miniWhiteboardPlacementActive, miniWhiteboardResizeActive, nativeViewportLayoutRevision, nativeViewportZIndex,
     prefs.eraserMode, prefs.eraserSensitivity, teacherSelectionShape,

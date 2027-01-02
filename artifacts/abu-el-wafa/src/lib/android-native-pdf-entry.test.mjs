@@ -40,6 +40,18 @@ test('Android native view suppresses every hidden React PDF page canvas', () => 
   assert.match(workspaceSource, /autoUseNativeTextSelection=\{isAndroidTauriRuntime\(\) && androidNativePdfPreference === 'native' && androidNativePdfAttached\}/);
 });
 
+test('Android book mode pages and turns stay inside the native PDF viewport', () => {
+  assert.match(workspaceSource, /bookMode: isPdfBookMode/);
+  assert.match(workspaceSource, /setAndroidNativePdfBookMode\(nativeViewportId, isPdfBookMode\)/);
+  assert.match(nativeReaderSource, /private var bookMode = penStyle\.optBoolean\("bookMode", false\)/);
+  assert.match(nativeReaderSource, /if \(bookMode\) \{[\s\S]*?drawPage\(canvas, activePage - 1/);
+  assert.match(nativeReaderSource, /private fun beginBookPageTurnGesture\(/);
+  assert.match(nativeReaderSource, /resolveNativePdfBookPageDelta\(/);
+  assert.match(nativeReaderSource, /fun setBookMode\(enabled: Boolean\)/);
+  assert.match(nativeBridgeSource, /fun setWorkspaceBookMode\(viewportId: String, enabled: Boolean\)/);
+  assert.match(nativeOverlaySource, /fun setBookMode\(viewportId: String, enabled: Boolean\)/);
+});
+
 test('native Android page geometry drives the React workspace page sizes', () => {
   assert.match(nativeReaderSource, /setPageGeometryListener/);
   assert.match(nativeReaderSource, /pageGeometryListener\?\.invoke\(pageSizes\.map \{ it\.width to it\.height \}\)/);

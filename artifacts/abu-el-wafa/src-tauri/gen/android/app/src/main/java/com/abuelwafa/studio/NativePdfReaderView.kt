@@ -104,6 +104,18 @@ internal class NativePdfReaderView(
     val start: PagePoint,
     val end: PagePoint,
   )
+  private data class BookPageTurnGesture(
+    val pointerId: Int,
+    val startX: Float,
+    val startY: Float,
+    val startedAt: Long,
+  )
+  private data class BookPageTurnAnimation(
+    val fromPageIndex: Int,
+    val toPageIndex: Int,
+    val pageDelta: Int,
+    val startedAt: Long,
+  )
   private data class CachedPage(val bitmap: Bitmap, val scale: Float)
   private data class MiniMapLayout(
     val pageIndex: Int,
@@ -338,6 +350,10 @@ internal class NativePdfReaderView(
   private var fitMode = penStyle.optString("fitMode", "width")
     .takeIf { it in setOf("width", "page", "fill", "stretch", "custom") } ?: "width"
   private var fitReferencePage = penStyle.optInt("fitPageNumber", initialPageRequested).coerceAtLeast(1)
+  private var bookMode = penStyle.optBoolean("bookMode", false)
+  private var bookPageTurnGesture: BookPageTurnGesture? = null
+  private var bookPageTurnAnimation: BookPageTurnAnimation? = null
+  private var bookModeRestoreAnchor: Pair<Int, Float>? = null
   private var frameWidth = 0
   private var frameHeight = 0
   private var miniMapExpanded = false
@@ -635,6 +651,7 @@ internal class NativePdfReaderView(
 
   fun currentViewportAnchor(): Pair<Int, Float>? {
     if (!documentReady || pageSizes.isEmpty()) return null
+    if (bookMode) return activePage.coerceIn(1, pageSizes.size) to 0f
     val pageIndex = pageAt(scrollYpx).coerceIn(0, pageSizes.lastIndex)
     val pageHeight = displayPageBounds(pageIndex).height * baseScaleY() * zoom
     val offset = if (pageHeight <= 0f) 0f else ((scrollYpx - pageTop(pageIndex)) / pageHeight).coerceIn(0f, 1f)
@@ -666,6 +683,42 @@ internal class NativePdfReaderView(
     val scaleY = baseScaleY() * zoom
     val visibleTop = scrollYpx
     val visibleBottom = visibleTop + frameHeight
+    if (bookMode) {
+      val turn = bookPageTurnAnimation
+      if (turn == null) {
+        drawPage(canvas, activePage - 1, scaleX, scaleY, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY)
+      } else {
+        val progress = ((SystemClock.uptimeMillis() - turn.startedAt).toFloat()
+          / BOOK_PAGE_TURN_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+        val offsets = nativePdfBookTurnOffsets(progress, frameWidth.toFloat(), turn.pageDelta)
+        if (offsets != null) {
+          drawPage(
+            canvas,
+            turn.toPageIndex,
+            scaleX,
+            scaleY,
+            Float.NEGATIVE_INFINITY,
+            Float.POSITIVE_INFINITY,
+            offsets.incomingX,
+          )
+          drawPage(
+            canvas,
+            turn.fromPageIndex,
+            scaleX,
+            scaleY,
+            Float.NEGATIVE_INFINITY,
+            Float.POSITIVE_INFINITY,
+            offsets.outgoingX,
+          )
+        } else {
+          drawPage(canvas, activePage - 1, scaleX, scaleY, Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY)
+        }
+      }
+      drawMiniMap(canvas)
+      drawMiniWhiteboardPlacementPreview(canvas)
+      dispatchMiniWhiteboardLayout()
+      return
+    }
     val firstVisible = pageAt(visibleTop).coerceAtLeast(0)
     var pageIndex = firstVisible
     while (pageIndex < pageSizes.size && pageTop(pageIndex) < visibleBottom) {
@@ -980,6 +1033,39 @@ internal class NativePdfReaderView(
     return true
   }
 
+  fun setBookMode(enabled: Boolean): Boolean {
+    if (bookMode == enabled) return true
+    if (pageSizes.isEmpty()) {
+      bookMode = enabled
+      return true
+    }
+    removeCallbacks(bookPageTurnFrame)
+    if (enabled) {
+      bookModeRestoreAnchor = currentViewportAnchor()
+      bookMode = true
+      bookPageTurnGesture = null
+      bookPageTurnAnimation = null
+      scrollXpx = 0f
+      scrollYpx = 0f
+    } else {
+      bookPageTurnGesture = null
+      bookPageTurnAnimation = null
+      bookMode = false
+      val saved = bookModeRestoreAnchor
+      bookModeRestoreAnchor = null
+      if (saved != null) {
+        activePage = saved.first.coerceIn(1, pageSizes.size)
+        scrollYpx = pageTop(activePage - 1) +
+          saved.second * displayPageBounds(activePage - 1).height * baseScaleY() * zoom
+      } else {
+        scrollYpx = pageTop((activePage - 1).coerceIn(0, pageSizes.lastIndex))
+      }
+    }
+    clampScroll()
+    refreshVisiblePages()
+    return true
+  }
+
   fun setPageRotations(rotationJson: String): Boolean {
     if (rotationJson.length > 32_768 || pageSizes.isEmpty()) return false
     val state = runCatching { JSONObject(rotationJson) }.getOrNull() ?: return false
@@ -1273,6 +1359,16 @@ internal class NativePdfReaderView(
   fun goToPage(pageNumber: Int) {
     if (!documentReady || pageSizes.isEmpty()) return
     val pageIndex = (pageNumber - 1).coerceIn(0, pageSizes.lastIndex)
+    if (bookMode) {
+      activePage = pageIndex + 1
+      bookPageTurnAnimation = null
+      bookPageTurnGesture = null
+      scrollXpx = 0f
+      scrollYpx = 0f
+      refreshVisiblePages()
+      flushViewportState()
+      return
+    }
     scrollYpx = pageTop(pageIndex)
     clampScroll()
     refreshVisiblePages()
@@ -1281,6 +1377,16 @@ internal class NativePdfReaderView(
   fun scrollToAnchor(pageNumber: Int, offset: Float): Boolean {
     if (!offset.isFinite() || offset !in 0f..1f || !documentReady || pageSizes.isEmpty()) return false
     val pageIndex = (pageNumber - 1).coerceIn(0, pageSizes.lastIndex)
+    if (bookMode) {
+      val previousPage = activePage
+      activePage = pageIndex + 1
+      scrollXpx = 0f
+      scrollYpx = 0f
+      bookPageTurnAnimation = null
+      if (previousPage != activePage) onPageChanged(activePage, pageSizes.size)
+      refreshVisiblePages()
+      return true
+    }
     fling.forceFinished(true)
     val oldScrollY = scrollYpx
     scrollYpx = pageTop(pageIndex) + offset * displayPageBounds(pageIndex).height * baseScaleY() * zoom
@@ -1423,10 +1529,11 @@ internal class NativePdfReaderView(
     scaleY: Float,
     visibleTop: Float,
     visibleBottom: Float,
+    horizontalOffset: Float = 0f,
   ) {
     val size = pageSizes[index]
     val transform = pageTransform(index, scaleX, scaleY)
-    val left = (frameWidth - transform.displayBounds.width * scaleX) / 2f - scrollXpx
+    val left = (frameWidth - transform.displayBounds.width * scaleX) / 2f - scrollXpx + horizontalOffset
     val top = pageTop(index)
     val bottom = top + transform.displayBounds.height * scaleY
     if (bottom < visibleTop || top > visibleBottom) return
@@ -2003,6 +2110,75 @@ internal class NativePdfReaderView(
     }
   }
 
+  private fun beginBookPageTurnGesture(event: MotionEvent, pointerIndex: Int): Boolean {
+    if (!bookMode || pointerIndex !in 0 until event.pointerCount || pageSizes.isEmpty()
+      || pageSelectionMode != "none" || geometryGuideGesture != null
+    ) return false
+    val toolType = event.getToolType(pointerIndex)
+    if (toolType != MotionEvent.TOOL_TYPE_FINGER
+      && toolType != MotionEvent.TOOL_TYPE_STYLUS
+    ) return false
+    val x = event.getX(pointerIndex)
+    val pageIndex = (activePage - 1).coerceIn(0, pageSizes.lastIndex)
+    val transform = pageTransform(pageIndex, baseScaleX() * zoom, baseScaleY() * zoom)
+    val pageLeft = (frameWidth - transform.displayBounds.width * transform.scaleX) / 2f - scrollXpx
+    val pageRight = pageLeft + transform.displayBounds.width * transform.scaleX
+    if (x < pageLeft || x > pageRight) return false
+    val edgeDistance = min(x - pageLeft, pageRight - x)
+    val bookWidth = (pageRight - pageLeft).coerceAtLeast(1f)
+    val edgeWidth = when (toolType) {
+      MotionEvent.TOOL_TYPE_FINGER -> min(dp(88).toFloat(), max(dp(44).toFloat(), bookWidth * 0.09f))
+      else -> min(dp(56).toFloat(), max(dp(28).toFloat(), bookWidth * 0.06f))
+    }
+    if (edgeDistance !in 0f..edgeWidth) return false
+    bookPageTurnGesture = BookPageTurnGesture(
+      pointerId = event.getPointerId(pointerIndex),
+      startX = x,
+      startY = event.getY(pointerIndex),
+      startedAt = event.eventTime,
+    )
+    fling.forceFinished(true)
+    parent?.requestDisallowInterceptTouchEvent(true)
+    return true
+  }
+
+  private fun finishBookPageTurnGesture(event: MotionEvent, cancelled: Boolean) {
+    val gesture = bookPageTurnGesture ?: return
+    bookPageTurnGesture = null
+    parent?.requestDisallowInterceptTouchEvent(false)
+    if (cancelled) return
+    val pointerIndex = event.findPointerIndex(gesture.pointerId)
+      .takeIf { it >= 0 } ?: event.actionIndex.coerceIn(0, event.pointerCount - 1)
+    val pageDelta = resolveNativePdfBookPageDelta(
+      deltaX = event.getX(pointerIndex) - gesture.startX,
+      deltaY = event.getY(pointerIndex) - gesture.startY,
+      elapsedMs = (event.eventTime - gesture.startedAt).coerceAtLeast(0L),
+      swipeDistancePx = dp(48).toFloat(),
+      readingDirection = "rtl",
+    ) ?: return
+    turnBookPage(pageDelta)
+  }
+
+  private fun turnBookPage(pageDelta: Int) {
+    if (!bookMode || pageSizes.isEmpty() || pageDelta !in setOf(-1, 1)) return
+    val fromPageIndex = (activePage - 1).coerceIn(0, pageSizes.lastIndex)
+    val toPageIndex = fromPageIndex + pageDelta
+    if (toPageIndex !in pageSizes.indices) return
+    fling.forceFinished(true)
+    activePage = toPageIndex + 1
+    scrollXpx = 0f
+    scrollYpx = 0f
+    bookPageTurnAnimation = BookPageTurnAnimation(
+      fromPageIndex = fromPageIndex,
+      toPageIndex = toPageIndex,
+      pageDelta = pageDelta,
+      startedAt = SystemClock.uptimeMillis(),
+    )
+    refreshVisiblePages()
+    onPageChanged(activePage, pageSizes.size)
+    postOnAnimation(bookPageTurnFrame)
+  }
+
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (miniWhiteboardPlacementActive) {
       when (event.actionMasked) {
@@ -2095,6 +2271,26 @@ internal class NativePdfReaderView(
       if (!stylus || event.getY(pointerIndex) >= height - miniWhiteboardResizeHandleHeightPx) return false
     }
     if (handleMiniMapTouch(event)) return true
+    if (bookPageTurnGesture != null) {
+      when (event.actionMasked) {
+        MotionEvent.ACTION_MOVE -> return true
+        MotionEvent.ACTION_POINTER_DOWN -> {
+          bookPageTurnGesture = null
+          parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        MotionEvent.ACTION_UP -> {
+          finishBookPageTurnGesture(event, cancelled = false)
+          return true
+        }
+        MotionEvent.ACTION_CANCEL -> {
+          finishBookPageTurnGesture(event, cancelled = true)
+          return true
+        }
+      }
+    }
+    if (event.actionMasked == MotionEvent.ACTION_DOWN
+      && beginBookPageTurnGesture(event, event.actionIndex)
+    ) return true
     val stylusEvent = containsStylusPointer(event)
     if (!stylusEvent && activeStroke == null && geometryGuideGesture == null && pageSelectionGesture == null) {
       scaleDetector.onTouchEvent(event)
@@ -4642,6 +4838,22 @@ internal class NativePdfReaderView(
     }
   }
 
+  private val bookPageTurnFrame = object : Runnable {
+    override fun run() {
+      val turn = bookPageTurnAnimation ?: return
+      if (released) return
+      if (SystemClock.uptimeMillis() - turn.startedAt >= BOOK_PAGE_TURN_DURATION_MS) {
+        bookPageTurnAnimation = null
+        invalidate()
+        refreshVisiblePages()
+        flushViewportState()
+        return
+      }
+      invalidate()
+      postOnAnimation(this)
+    }
+  }
+
   /**
    * Recompute only lightweight geometry on the UI thread. The PDF renderer is never touched here.
    * Visible requests outrank neighboring prefetch requests; stale queued pages are removed.
@@ -4705,6 +4917,21 @@ internal class NativePdfReaderView(
   }
 
   private fun buildRenderPlan(): List<RenderRequest> {
+    if (bookMode) {
+      val current = (activePage - 1).coerceIn(0, pageSizes.lastIndex)
+      val indices = listOf(current, current + 1, current - 1)
+        .filter { it in pageSizes.indices }
+      return indices.mapIndexed { order, pageIndex ->
+        val priority = if (order == 0) PRIORITY_VISIBLE else PRIORITY_NEIGHBOR
+        val desiredScale = effectiveBitmapScale(pageSizes[pageIndex], max(baseScaleX(), baseScaleY()) * zoom)
+        RenderRequest(pageIndex, desiredScale, priority, abs(pageIndex - current))
+      }.sortedWith(
+        compareBy<RenderRequest> { it.priority }
+          .thenBy { it.distance }
+          .thenBy { it.pageIndex },
+      )
+    }
+
     val visible = mutableListOf<Int>()
     val visibleTop = scrollYpx
     val visibleBottom = visibleTop + frameHeight
@@ -5357,7 +5584,7 @@ internal class NativePdfReaderView(
   private fun applyInitialPagePosition() {
     if (initialPositionApplied || !documentReady || frameWidth <= 0 || frameHeight <= 0) return
     val anchorIndex = initialAnchorPageRequested.coerceIn(1, pageSizes.size) - 1
-    scrollYpx = pageTop(anchorIndex) +
+    scrollYpx = if (bookMode) 0f else pageTop(anchorIndex) +
       initialAnchorOffset * displayPageBounds(anchorIndex).height * baseScaleY() * zoom
     initialPositionApplied = true
     clampScroll()
@@ -5534,6 +5761,7 @@ internal class NativePdfReaderView(
       clampScroll()
       return
     }
+    if (bookMode) activePage = anchor.pageIndex + 1
     val transform = pageTransform(anchor.pageIndex, baseScaleX() * zoom, baseScaleY() * zoom)
     val display = transform.pdfToDisplay(anchor.point.x, anchor.point.y)
     val pageLeft = (frameWidth - transform.displayBounds.width * transform.scaleX) / 2f
@@ -5543,12 +5771,17 @@ internal class NativePdfReaderView(
   }
 
   private fun pageTop(index: Int): Float {
+    if (bookMode) {
+      val pageHeight = displayPageBounds(index).height * baseScaleY() * zoom
+      return nativePdfBookPageTop(pageHeight, frameHeight.toFloat(), 1f) ?: 0f
+    }
     if (index <= 0) return 0f
     return (prefixPageHeights.getOrNull(index - 1) ?: 0f) * baseScaleY() * zoom +
       dp(PAGE_GAP_DP) * index
   }
 
   private fun pageAt(contentY: Float): Int {
+    if (bookMode) return (activePage - 1).coerceIn(0, pageSizes.lastIndex.coerceAtLeast(0))
     var low = 0
     var high = pageSizes.lastIndex.coerceAtLeast(0)
     while (low < high) {
@@ -5564,15 +5797,31 @@ internal class NativePdfReaderView(
     return points * baseScaleY() * zoom + dp(PAGE_GAP_DP) * gaps
   }
 
-  private fun maxScrollY(): Float = (totalHeight() - frameHeight).coerceAtLeast(0f)
+  private fun maxScrollY(): Float = if (bookMode && pageSizes.isNotEmpty()) {
+    val index = (activePage - 1).coerceIn(0, pageSizes.lastIndex)
+    (pageTop(index) + displayPageBounds(index).height * baseScaleY() * zoom - frameHeight).coerceAtLeast(0f)
+  } else {
+    (totalHeight() - frameHeight).coerceAtLeast(0f)
+  }
+
+  private fun minScrollY(): Float = if (bookMode && pageSizes.isNotEmpty()) {
+    min(0f, pageTop((activePage - 1).coerceIn(0, pageSizes.lastIndex)))
+  } else {
+    0f
+  }
 
   private fun maxHorizontalOffset(): Float {
-    val totalWidth = widestPageWidth * baseScaleX() * zoom
+    val pageWidth = if (bookMode && pageSizes.isNotEmpty()) {
+      displayPageBounds((activePage - 1).coerceIn(0, pageSizes.lastIndex)).width
+    } else {
+      widestPageWidth
+    }
+    val totalWidth = pageWidth * baseScaleX() * zoom
     return ((totalWidth - frameWidth).coerceAtLeast(0f) / 2f)
   }
 
   private fun clampScroll() {
-    scrollYpx = scrollYpx.coerceIn(0f, maxScrollY())
+    scrollYpx = scrollYpx.coerceIn(minScrollY(), maxScrollY())
     val horizontalLimit = maxHorizontalOffset()
     scrollXpx = scrollXpx.coerceIn(-horizontalLimit, horizontalLimit)
   }
@@ -5590,6 +5839,9 @@ internal class NativePdfReaderView(
   fun release() {
     if (released) return
     cancelEraserGesture()
+    removeCallbacks(bookPageTurnFrame)
+    bookPageTurnGesture = null
+    bookPageTurnAnimation = null
     released = true
     clearSmartShapeRestore()
     cancelStroke()
@@ -5643,6 +5895,7 @@ internal class NativePdfReaderView(
 
   companion object {
     private const val TAG = "NativePdfReader"
+    private const val BOOK_PAGE_TURN_DURATION_MS = 320L
     private const val MIN_ZOOM = 0.6f
     private const val MAX_ZOOM = 5f
     private const val MIN_BITMAP_SCALE = 0.05f

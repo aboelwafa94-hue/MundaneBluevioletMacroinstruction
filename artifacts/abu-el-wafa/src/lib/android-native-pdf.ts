@@ -59,6 +59,7 @@ export type NativePdfPenStyle = {
   smartShapeSensitivity?: SmartShapeSensitivity;
   fitMode?: AndroidNativePdfFitMode;
   fitPageNumber?: number;
+  bookMode?: boolean;
   pageRotation?: number;
   rotationByPage?: Record<string, number>;
   highlightBehindInk?: boolean;
@@ -191,6 +192,7 @@ export type AndroidNativePdfBridge = {
   goToWorkspacePage?(viewportId: string, pageNumber: number): boolean;
   zoomWorkspace?(viewportId: string, factor: number): boolean;
   setWorkspaceFitMode?(viewportId: string, mode: AndroidNativePdfFitMode, referencePage: number): boolean;
+  setWorkspaceBookMode?(viewportId: string, enabled: boolean): boolean;
   setWorkspacePageRotations?(viewportId: string, rotationJson: string): boolean;
   scrollWorkspaceToAnchor?(viewportId: string, pageNumber: number, offset: number): boolean;
   undoWorkspace?(viewportId: string): boolean;
@@ -484,6 +486,14 @@ export function setAndroidNativePdfViewportFitMode(
   referencePage: number,
 ): boolean {
   return androidNativePdfBridge()?.setWorkspaceFitMode?.(viewportId, mode, referencePage) ?? false;
+}
+
+export function setAndroidNativePdfBookMode(
+  viewportId: string,
+  enabled: boolean,
+  bridge: AndroidNativePdfBridge | null = androidNativePdfBridge(),
+): boolean {
+  return bridge?.setWorkspaceBookMode?.(viewportId, enabled) ?? false;
 }
 
 export function setAndroidNativePdfViewportPageRotations(

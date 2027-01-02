@@ -491,6 +491,11 @@ internal class NativePdfWorkspaceOverlay(
     return true
   }
 
+  fun setBookMode(viewportId: String, enabled: Boolean): Boolean {
+    val viewport = viewports[viewportId] ?: return false
+    return viewport.view.setBookMode(enabled)
+  }
+
   fun setPageRotations(viewportId: String, rotationJson: String): Boolean {
     if (rotationJson.length > 32_768) return false
     val viewport = viewports[viewportId] ?: return false
