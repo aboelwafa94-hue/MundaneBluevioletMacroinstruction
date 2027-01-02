@@ -55,6 +55,10 @@ internal class NativePdfExportService(private val context: Context) {
     annotationsForPage: (Int) -> List<JSONObject>,
     annotationAssets: Map<String, File>,
     highlightBehindInk: Boolean,
+    pageRotationForPage: (Int) -> Float,
+    pendingAnnotationJournalJson: String,
+    annotationDocId: String,
+    annotationLayer: String,
     onProgress: (Int, Int) -> Unit,
   ): File {
     require(sourceFile.isFile && sourceFile.canRead()) { "ملف PDF الأصلي غير متاح." }
@@ -64,6 +68,8 @@ internal class NativePdfExportService(private val context: Context) {
     require(pageNumbers.all { it > 0 } && pageNumbers.distinct().size == pageNumbers.size) {
       "قائمة صفحات التصدير غير صالحة."
     }
+    require(annotationDocId.isNotBlank()) { "معرّف مستند التعليقات غير متاح." }
+    require(annotationLayer == "page" || annotationLayer == "board") { "طبقة التعليقات غير صالحة." }
 
     val output = File.createTempFile("native-annotated-", ".pdf", context.cacheDir)
     var completed = false
@@ -82,9 +88,19 @@ internal class NativePdfExportService(private val context: Context) {
               && pageWidth <= MAX_PAGE_DIMENSION && pageHeight <= MAX_PAGE_DIMENSION
             ) { "مقاس إحدى الصفحات لا يسمح بالتصدير الآمن." }
 
-            val outputScale = min(1f, MAX_PAGE_DIMENSION.toFloat() / max(pageWidth, pageHeight))
-            val outputWidth = max(1, (pageWidth * outputScale).toInt())
-            val outputHeight = max(1, (pageHeight * outputScale).toInt())
+            val rotation = normalizeNativePdfRotation(pageRotationForPage(pageNumber))
+            val pageTransform = NativePdfPageTransform(
+              pageWidth.toFloat(),
+              pageHeight.toFloat(),
+              rotation,
+              1f,
+              1f,
+            )
+            val displayWidth = pageTransform.displayBounds.width
+            val displayHeight = pageTransform.displayBounds.height
+            val outputScale = min(1f, MAX_PAGE_DIMENSION.toFloat() / max(displayWidth, displayHeight))
+            val outputWidth = max(1, ceil(displayWidth * outputScale).toInt())
+            val outputHeight = max(1, ceil(displayHeight * outputScale).toInt())
             val requestedRasterScale = min(MAX_RENDER_SCALE, MAX_RENDER_EDGE.toFloat() / max(pageWidth, pageHeight))
             val rasterScale = max(MIN_RENDER_SCALE, requestedRasterScale)
             val bitmapWidth = max(1, ceil(pageWidth * rasterScale).toInt())
@@ -108,18 +124,29 @@ internal class NativePdfExportService(private val context: Context) {
               val outputPage = document.startPage(pageInfo)
               try {
                 val canvas = outputPage.canvas
+                canvas.save()
+                canvas.scale(outputWidth / displayWidth, outputHeight / displayHeight)
+                canvas.concat(Matrix().apply { setValues(pageTransform.canvasMatrixValues()) })
                 canvas.drawBitmap(
                   pageBitmap,
                   null,
-                  RectF(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat()),
+                  RectF(0f, 0f, pageWidth.toFloat(), pageHeight.toFloat()),
                   Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
                 )
-                canvas.save()
-                canvas.scale(outputWidth.toFloat() / pageWidth, outputHeight.toFloat() / pageHeight)
                 val imageCache = ExportImageCache(annotationAssets)
                 try {
                   NativePdfAnnotationRenderer(imageCache::bitmapFor)
-                    .draw(canvas, annotationsForPage(pageNumber), highlightBehindInk)
+                    .draw(
+                      canvas,
+                      NativePdfExportJournal.mergePageAnnotations(
+                        annotationsForPage(pageNumber),
+                        pendingAnnotationJournalJson,
+                        annotationDocId,
+                        annotationLayer,
+                        pageNumber,
+                      ),
+                      highlightBehindInk,
+                    )
                 } finally {
                   imageCache.recycle()
                 }

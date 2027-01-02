@@ -149,6 +149,18 @@ jobs:
         if: ${{ inputs.build_android_apk }}
         run: bash artifacts/abu-el-wafa/scripts/build-android.sh
 
+      - name: Run Android native PDF export instrumentation tests
+        if: ${{ inputs.build_android_apk }}
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 37
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_2
+          script: |
+            cd artifacts/abu-el-wafa/src-tauri/gen/android
+            ./gradlew :app:connectedArm64DebugAndroidTest --console=plain
+
       - name: Upload Android APK
         if: ${{ inputs.build_android_apk }}
         uses: actions/upload-artifact@v4

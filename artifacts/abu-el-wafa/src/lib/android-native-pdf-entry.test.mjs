@@ -85,6 +85,11 @@ test('Android annotated PDF export uses native rendering and never silently fall
   assert.match(nativeExportSource, /PdfRenderer/);
   assert.match(nativeExportSource, /PdfDocument/);
   assert.match(nativeExportSource, /NativePdfAnnotationRenderer/);
+  assert.match(nativeExportSource, /NativePdfExportJournal\.mergePageAnnotations/);
+  assert.match(nativeExportSource, /pageRotationForPage/);
+  assert.match(nativeOverlaySource, /journalWorker\.submit \{\}\.get\(30, TimeUnit\.SECONDS\)/);
+  assert.match(nativeReaderSource, /fun pageRotationForExport\(pageNumber: Int\): Float/);
+  assert.match(nativeExportSource, /pendingAnnotationJournalJson/);
   assert.match(nativeActivitySource, /Intent\.ACTION_CREATE_DOCUMENT/);
 });
 

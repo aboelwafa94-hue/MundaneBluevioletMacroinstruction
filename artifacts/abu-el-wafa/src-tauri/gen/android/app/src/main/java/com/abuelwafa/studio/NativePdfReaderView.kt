@@ -616,6 +616,11 @@ internal class NativePdfReaderView(
   fun pageAnnotations(pageNumber: Int): List<JSONObject> =
     annotationsByPage[pageNumber - 1].orEmpty().map { JSONObject(it.toString()) }
 
+  fun pageRotationForExport(pageNumber: Int): Float {
+    require(pageNumber in 1..pageSizes.size) { "Page number is outside the PDF." }
+    return pageRotation(pageNumber - 1)
+  }
+
   fun annotationAssetFilesForExport(): Map<String, File> = annotationAssetFiles.toMap()
 
   fun setMiniWhiteboards(serialized: String): Boolean {

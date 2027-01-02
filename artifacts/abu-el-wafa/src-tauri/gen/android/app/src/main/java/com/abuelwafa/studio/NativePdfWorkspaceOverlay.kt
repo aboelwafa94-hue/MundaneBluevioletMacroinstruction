@@ -753,15 +753,30 @@ internal class NativePdfWorkspaceOverlay(
     }
     pdfExportProgressDialog = progressDialog
     val annotationAssets = viewport.view.annotationAssetFilesForExport()
+    val pageRotations = runCatching {
+      pageNumbers.associateWith(viewport.view::pageRotationForExport)
+    }.getOrElse { error ->
+      pdfExportBusy = false
+      pdfExportProgressDialog = null
+      progressDialog.dismiss()
+      Toast.makeText(activity, error.message ?: "تعذر قراءة تدوير الصفحات.", Toast.LENGTH_LONG).show()
+      return
+    }
     try {
       pdfExportWorker.execute {
         try {
+          journalWorker.submit {}.get(30, TimeUnit.SECONDS)
+          val pendingJournalJson = NativePdfAnnotationJournal.readPendingJson(activity)
           val output = NativePdfExportService(activity).export(
             sourceFile = viewport.pdfFile,
             pageNumbers = pageNumbers,
             annotationsForPage = { pageNumber -> snapshotPageAnnotations(viewport, pageNumber) },
             annotationAssets = annotationAssets,
             highlightBehindInk = highlightBehindInk,
+            pageRotationForPage = { pageNumber -> pageRotations[pageNumber] ?: 0f },
+            pendingAnnotationJournalJson = pendingJournalJson,
+            annotationDocId = viewport.annotationDocId,
+            annotationLayer = viewport.annotationLayer,
           ) { done, total ->
             activity.runOnUiThread {
               if (!disposed && pdfExportProgressDialog === progressDialog) {
