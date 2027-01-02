@@ -74,14 +74,9 @@ internal class NativePdfReaderView(
     val objectId: String,
     val before: JSONObject?,
     val after: JSONObject?,
-    val batchChanges: List<AnnotationValueChange>? = null,
+    val batchChanges: List<NativeAnnotationValueChange>? = null,
     val beforeOrder: List<String>? = null,
     val afterOrder: List<String>? = null,
-  )
-  private data class AnnotationValueChange(
-    val objectId: String,
-    val before: JSONObject?,
-    val after: JSONObject?,
   )
   private data class EraserPageSnapshot(
     val originalOrder: List<String>,
@@ -3390,11 +3385,32 @@ internal class NativePdfReaderView(
     } else {
       val movedId = movingAnnotationId
       if (movedId != null && selectedAnnotationPage in pageSizes.indices) {
-        val movedIds = movingAnnotationIds.ifEmpty { setOf(movedId) }
-        movedIds.forEach { id ->
-          annotationsByPage[selectedAnnotationPage]?.firstOrNull { it.optString("id") == id }?.let {
-            emitUpsert(selectedAnnotationPage, it)
+        val objects = annotationsByPage[selectedAnnotationPage].orEmpty()
+        val originals = movingAnnotationOriginals.toMutableMap()
+        movingAnnotationOriginal?.let { originals.putIfAbsent(it.optString("id"), it) }
+        val before = objects.map { current ->
+          originals[current.optString("id")] ?: current
+        }
+        val changes = nativeAnnotationValueChanges(before, objects)
+        if (changes.isNotEmpty()) {
+          changes.forEach { change ->
+            val after = change.after
+            if (after == null) emitDelete(selectedAnnotationPage, change.objectId, false)
+            else emitUpsert(selectedAnnotationPage, after, false)
           }
+          val order = objects.map { it.optString("id") }
+          addHistory(
+            AnnotationEdit(
+              pageIndex = selectedAnnotationPage,
+              objectId = "",
+              before = null,
+              after = null,
+              batchChanges = changes,
+              beforeOrder = order,
+              afterOrder = order,
+            ),
+          )
+          redoHistory.clear()
         }
       }
     }
@@ -3825,7 +3841,7 @@ internal class NativePdfReaderView(
         val before = snapshot.changed[id]?.let { JSONObject(it.toString()) }
         val after = currentById[id]?.let { JSONObject(it.toString()) }
         if (before?.toString() == after?.toString()) null
-        else AnnotationValueChange(id, before, after)
+        else NativeAnnotationValueChange(id, before, after)
       }
       if (changes.isNotEmpty()) {
         changes.forEach { change ->
