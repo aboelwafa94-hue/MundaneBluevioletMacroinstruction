@@ -90,7 +90,9 @@ test('Android annotated PDF export uses native rendering and never silently fall
 
 test('Android PDF share intents open a persistent native session without routing through React', () => {
   assert.match(nativeManifestSource, /NativePdfShareActivity[\s\S]*?android:exported="true"[\s\S]*?android\.intent\.action\.SEND[\s\S]*?application\/pdf/);
-  assert.match(nativeShareActivitySource, /Intent\.ACTION_SEND/);
+  assert.match(nativeManifestSource, /NativePdfShareActivity[\s\S]*?android\.intent\.action\.VIEW[\s\S]*?application\/pdf/);
+  assert.match(nativeShareActivitySource, /Intent\.ACTION_SEND \|\| action == Intent\.ACTION_VIEW/);
+  assert.match(nativeShareActivitySource, /supportsOpenAction\(intent\.action\)/);
   assert.match(nativeShareActivitySource, /EXTRA_STREAM/);
   assert.match(nativeShareActivitySource, /NativePdfReaderActivity::class\.java/);
   assert.match(nativeShareActivitySource, /NativePdfExternalSessionStore\.compact/);

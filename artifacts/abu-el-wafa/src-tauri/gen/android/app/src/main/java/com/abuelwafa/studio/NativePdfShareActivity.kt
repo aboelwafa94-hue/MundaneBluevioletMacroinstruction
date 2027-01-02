@@ -51,8 +51,8 @@ class NativePdfShareActivity : Activity() {
     setContentView(root)
 
     val uri = sharedPdfUri(intent)
-    if (intent.action != Intent.ACTION_SEND || uri == null) {
-      fail("لم يصل ملف PDF صالح من تطبيق المشاركة.")
+    if (!supportsOpenAction(intent.action) || uri == null) {
+      fail("لم يصل ملف PDF صالح من التطبيق.")
       return
     }
     worker.execute {
@@ -219,6 +219,9 @@ class NativePdfShareActivity : Activity() {
   }
 
   companion object {
+    internal fun supportsOpenAction(action: String?): Boolean =
+      action == Intent.ACTION_SEND || action == Intent.ACTION_VIEW
+
     private const val COPY_BUFFER_BYTES = 64 * 1024
     private const val MAX_SHARED_PDF_BYTES = 2L * 1024L * 1024L * 1024L
     private const val MAX_SHARED_SESSION_STORAGE_BYTES = 4L * 1024L * 1024L * 1024L
