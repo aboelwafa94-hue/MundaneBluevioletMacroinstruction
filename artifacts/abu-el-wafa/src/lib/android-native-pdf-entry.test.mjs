@@ -12,6 +12,7 @@ const nativeExportSource = readFileSync(new URL('../../src-tauri/gen/android/app
 const nativeManifestSource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
 const nativeShareActivitySource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfShareActivity.kt', import.meta.url), 'utf8');
 const nativeExternalSessionStoreSource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfExternalSessionStore.kt', import.meta.url), 'utf8');
+const nativeReaderActivitySource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfReaderActivity.kt', import.meta.url), 'utf8');
 
 test('library PDFs route directly into the workspace and Android auto-attaches native rendering', () => {
   assert.match(librarySource, /navigate\(`\/document\/\$\{encodeURIComponent\(docId\)\}`\)/);
@@ -95,6 +96,7 @@ test('Android PDF share intents open a persistent native session without routing
   assert.match(nativeShareActivitySource, /NativePdfExternalSessionStore\.compact/);
   assert.match(nativeExternalSessionStoreSource, /fun appendOperation\(/);
   assert.match(nativeExternalSessionStoreSource, /fun compact\(/);
+  assert.match(nativeReaderActivitySource, /if \(isSharedSession\(\)\) visibility = View\.GONE/);
 });
 
 test('native page rendering retains cached detail during zoom and retries failed visible rasters', () => {

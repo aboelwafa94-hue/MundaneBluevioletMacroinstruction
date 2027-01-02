@@ -249,9 +249,16 @@ class NativePdfReaderActivity : Activity() {
       restoreSmartShapeButton,
       LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)),
     )
-    historyStrip.addView(nativeButton("القارئ المعتاد") {
+    val legacyReaderButton = nativeButton("القارئ المعتاد") {
       chooseLegacyReader()
-    }.apply { textSize = 11f }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)))
+    }.apply {
+      textSize = 11f
+      if (isSharedSession()) visibility = View.GONE
+    }
+    historyStrip.addView(
+      legacyReaderButton,
+      LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)),
+    )
 
     val surface = NativePdfReaderView(
       this,
