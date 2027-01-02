@@ -118,6 +118,7 @@ open class MainActivity : TauriActivity() {
     widthCssPx: Float,
     heightCssPx: Float,
     devicePixelRatio: Float,
+    sourceReferencePdfPath: String?,
   ): Boolean = nativePdfWorkspaceOverlay?.attachViewport(
     viewportId,
     docId,
@@ -131,6 +132,7 @@ open class MainActivity : TauriActivity() {
     widthCssPx,
     heightCssPx,
     devicePixelRatio,
+    sourceReferencePdfPath,
   ) ?: false
 
   internal fun updateNativePdfWorkspaceBounds(

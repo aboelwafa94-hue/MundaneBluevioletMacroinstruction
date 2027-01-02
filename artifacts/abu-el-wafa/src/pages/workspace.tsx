@@ -6886,11 +6886,15 @@ function Workspace({
     whiteboardDisplay.paperSize, whiteboardDisplay.splitAxis, whiteboardDisplay.splitRatio, whiteboardDisplay.template,
     whiteboardLineColor, whiteboardLineOpacity, whiteboardLineSpacing,
   ]);
-  const nativeBoardSourceSignature = useMemo(() => JSON.stringify(whiteboardPages.map((info) => ({
-    width: info.width,
-    height: info.height,
-    appearance: resolveWhiteboardPageAppearance(defaultBoardAppearance, info),
-  }))), [defaultBoardAppearance, whiteboardPages]);
+  const nativeBoardSourceSignature = useMemo(() => JSON.stringify({
+    overlay,
+    sourceReferences,
+    pages: whiteboardPages.map((info) => ({
+      width: info.width,
+      height: info.height,
+      appearance: resolveWhiteboardPageAppearance(defaultBoardAppearance, info),
+    })),
+  }), [defaultBoardAppearance, overlay, sourceReferences, whiteboardPages]);
   const currentBoardAppearance = resolveWhiteboardPageAppearance(defaultBoardAppearance, currentBoardInfo);
   const boardPageDimensions = whiteboardPageSize(currentBoardAppearance.orientation, {
     width: currentSourceSize.w, height: currentSourceSize.h,
@@ -12295,6 +12299,20 @@ function Workspace({
       const nativeMiniWhiteboards = annotationLayer === 'page'
         ? await resolveNativeMiniWhiteboardBackgrounds(miniWhiteboardExtensions)
         : [];
+      const sourcePageReferences: Record<string, number> = {};
+      if (annotationLayer === 'board' && overlay) {
+        for (const [boardPage, sourcePage] of Object.entries(sourceReferences)) {
+          if (typeof sourcePage === 'number' && Number.isInteger(sourcePage) && sourcePage > 0) {
+            sourcePageReferences[boardPage] = sourcePage;
+          }
+        }
+      }
+      const referencePdfBlob = Object.keys(sourcePageReferences).length
+        ? await getBlob(docId)
+        : undefined;
+      if (Object.keys(sourcePageReferences).length && !referencePdfBlob) {
+        throw new Error('ملف PDF الأصلي غير موجود لعرض مراجع صفحات السبورة.');
+      }
       const blob = annotationLayer === 'board'
         ? await createAndroidNativeWhiteboardPdf(whiteboardPages.map((info) => ({
           ...info,
@@ -12321,6 +12339,7 @@ function Workspace({
         annotationDocId: annotationLayer === 'board' ? sharedWhiteboardIdRef.current ?? docId : docId,
         viewportId: nativeViewportId,
         viewportBounds,
+        referencePdfBlob,
         penStyle: {
           tool: prefs.tool === 'highlight' ? 'highlight' : prefs.tool === 'pencil' ? 'pencil' : 'pen',
           color: activeNativePenStyle.color,
@@ -12353,6 +12372,8 @@ function Workspace({
           anchorPage: initialLayerView.anchorPage ?? page,
           anchorOffset: initialLayerView.anchorOffset ?? 0,
           zoom: fit ? 1 : zoom,
+          sourcePageOverlay: !!referencePdfBlob,
+          sourcePageReferences,
         },
       });
       if (annotationLayer === 'page' && !setAndroidNativePdfMiniWhiteboards(nativeViewportId, nativeMiniWhiteboards)) {
@@ -12380,8 +12401,9 @@ function Workspace({
       setAndroidNativePdfBusy(false);
     }
   }, [
-    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, layer,
+    activeBrushPresetId, activeNativePenStyle, activeNativeShapeStyle, defaultBoardAppearance, docId, fit, layer, overlay,
     miniWhiteboardExtensions, nativeBoardSourceSignature,
+    sourceReferences,
     initialLayerView.anchorOffset, initialLayerView.anchorPage, meta, nativeViewportId,
     nativeViewportZIndex, page, pageSettings.rotation, pageSettings.rotationByPage, pdf, t, toast, whiteboardPages, zoom,
   ]);

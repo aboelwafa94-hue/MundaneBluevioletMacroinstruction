@@ -65,8 +65,8 @@ internal class NativePdfReaderView(
   private val onQuestionRequested: (pageNumber: Int, x: Float, y: Float) -> Unit,
   private val onSelectionChanged: (pageNumber: Int, objectId: String?) -> Unit = { _, _ -> },
   private val onSelectionIdsChanged: (pageNumber: Int, objectIds: List<String>) -> Unit = { _, _ -> },
-  private val onPageChanged: (page: Int, count: Int) -> Unit,
   private val sourceReferencePdfFile: File? = null,
+  private val onPageChanged: (page: Int, count: Int) -> Unit,
 ) : View(context) {
   private data class PagePoint(val x: Float, val y: Float)
   private data class AnnotationEdit(
@@ -295,8 +295,8 @@ internal class NativePdfReaderView(
   private var eraserLastPoint: PagePoint? = null
   private var eraserLastPageIndex = -1
   private val cache = LinkedHashMap<Int, CachedPage>(6, 0.75f, true)
-  private val sourceReferenceCache = LinkedHashMap<Int, CachedPage>(3, 0.75f, true)
-  private val sourceReferencePageSizes = mutableListOf<PageSize>()
+  private val sourceReferenceCache = LinkedHashMap<Int, CachedPage>(8, 0.75f, true)
+  private val sourceReferencePageSizes = mutableMapOf<Int, PageSize>()
   private val sourcePageByBoardPage = mutableMapOf<Int, Int>()
   private val sourceReferenceLock = Any()
   private val desiredSourceReferenceRequests = mutableMapOf<Int, SourceReferenceRequest>()
@@ -324,7 +324,7 @@ internal class NativePdfReaderView(
   private var workerPageSizes: List<PageSize> = emptyList()
   private var workerSourceReferenceRenderer: PdfRenderer? = null
   private var workerSourceReferenceDescriptor: ParcelFileDescriptor? = null
-  private var workerSourceReferencePageSizes: List<PageSize> = emptyList()
+  private var workerSourceReferencePageSizes: Map<Int, PageSize> = emptyMap()
 
   @Volatile private var released = false
   private val initialPageRequested = initialPage.coerceAtLeast(1)
@@ -4752,9 +4752,10 @@ internal class NativePdfReaderView(
       return
     }
 
+    val visibleReferenceCount = visiblePages.count { sourcePageByBoardPage.containsKey(it) }.coerceAtLeast(1)
     val desired = visiblePages.mapNotNull { boardPageIndex ->
       val sourcePageIndex = sourcePageByBoardPage[boardPageIndex] ?: return@mapNotNull null
-      val sourceSize = sourceReferencePageSizes.getOrNull(sourcePageIndex) ?: return@mapNotNull null
+      val sourceSize = sourceReferencePageSizes[sourcePageIndex] ?: return@mapNotNull null
       val boardSize = pageSizes.getOrNull(boardPageIndex) ?: return@mapNotNull null
       val requestedScale = max(
         boardSize.width * baseScaleX() * zoom / sourceSize.width,
@@ -4763,7 +4764,7 @@ internal class NativePdfReaderView(
       SourceReferenceRequest(
         boardPageIndex = boardPageIndex,
         sourcePageIndex = sourcePageIndex,
-        scale = effectiveSourceReferenceScale(sourceSize, requestedScale),
+        scale = effectiveSourceReferenceScale(sourceSize, requestedScale, visibleReferenceCount),
         distance = abs(boardPageIndex - pageAt(scrollYpx + frameHeight / 2f)),
       )
     }.sortedWith(compareBy<SourceReferenceRequest> { it.distance }.thenBy { it.boardPageIndex })
@@ -4774,13 +4775,16 @@ internal class NativePdfReaderView(
       pendingSourceReferenceRequests.keys.removeAll { it !in desiredSourceReferenceRequests }
       for (request in desired) {
         val cached = sourceReferenceCache[request.boardPageIndex]
-        if (cached != null && cached.scale >= request.scale * CACHE_QUALITY_RATIO) {
+        if (cached != null && cached.scale >= request.scale * CACHE_QUALITY_RATIO
+          && cached.scale <= request.scale * SOURCE_REFERENCE_SCALE_OVERSIZE_RATIO
+        ) {
           pendingSourceReferenceRequests.remove(request.boardPageIndex)
           continue
         }
         val inFlight = inFlightSourceReferenceRequests[request.boardPageIndex]
         if (inFlight != null && inFlight.sourcePageIndex == request.sourcePageIndex
           && inFlight.scale >= request.scale * CACHE_QUALITY_RATIO
+          && inFlight.scale <= request.scale * SOURCE_REFERENCE_SCALE_OVERSIZE_RATIO
         ) continue
         pendingSourceReferenceRequests[request.boardPageIndex] = request
       }
@@ -4849,7 +4853,7 @@ internal class NativePdfReaderView(
   private fun renderSourceReference(request: SourceReferenceRequest): Bitmap? {
     if (released) return null
     val renderer = workerSourceReferenceRenderer ?: return null
-    val size = workerSourceReferencePageSizes.getOrNull(request.sourcePageIndex) ?: return null
+    val size = workerSourceReferencePageSizes[request.sourcePageIndex] ?: return null
     var bitmap: Bitmap? = null
     try {
       val scale = effectiveSourceReferenceScale(size, request.scale)
@@ -4893,10 +4897,16 @@ internal class NativePdfReaderView(
       bitmap.recycle()
       return
     }
-    val resultScale = bitmap.width.toFloat() /
-      sourceReferencePageSizes.getOrNull(request.sourcePageIndex)?.width?.toFloat().orZero()
+    val sourceWidth = sourceReferencePageSizes[request.sourcePageIndex]?.width?.toFloat()
+    if (sourceWidth == null || sourceWidth <= 0f) {
+      bitmap.recycle()
+      return
+    }
+    val resultScale = bitmap.width.toFloat() / sourceWidth
     val current = sourceReferenceCache[request.boardPageIndex]
-    if (current != null && current.scale >= resultScale * CACHE_QUALITY_RATIO) {
+    if (current != null && current.scale >= resultScale * CACHE_QUALITY_RATIO
+      && current.scale <= resultScale * SOURCE_REFERENCE_SCALE_OVERSIZE_RATIO
+    ) {
       bitmap.recycle()
       refreshSourceReferenceRequests()
       return
@@ -4910,9 +4920,7 @@ internal class NativePdfReaderView(
   }
 
   private fun trimSourceReferenceCache() {
-    while (sourceReferenceCache.size > MAX_SOURCE_REFERENCE_PAGES
-      || sourceReferenceBitmapBytes > MAX_SOURCE_REFERENCE_BITMAP_BYTES
-    ) {
+    while (sourceReferenceBitmapBytes > MAX_SOURCE_REFERENCE_BITMAP_BYTES) {
       val candidate = sourceReferenceCache.entries.firstOrNull {
         it.key !in visiblePages && synchronized(sourceReferenceLock) {
           it.key !in desiredSourceReferenceRequests
@@ -5268,10 +5276,64 @@ internal class NativePdfReaderView(
       workerDescriptor = descriptor
       workerRenderer = pdf
       workerPageSizes = sizes
+      var sourceReferenceSizes = emptyMap<Int, PageSize>()
+      var sourceReferenceMappings = emptyMap<Int, Int>()
+      if (sourceReferenceOverlayEnabled && sourceReferencePdfFile?.isFile == true) {
+        runCatching {
+          val sourceDescriptor = ParcelFileDescriptor.open(
+            sourceReferencePdfFile,
+            ParcelFileDescriptor.MODE_READ_ONLY,
+          )
+          val sourceRenderer = try {
+            PdfRenderer(sourceDescriptor)
+          } catch (error: Exception) {
+            sourceDescriptor.close()
+            throw error
+          }
+          val mappings = NativePdfSourcePageReferences.parse(
+            penStyle.optJSONObject("sourcePageReferences")?.toString().orEmpty(),
+            sizes.size,
+            sourceRenderer.pageCount,
+          )
+          val measuredSizes = mutableMapOf<Int, PageSize>()
+          try {
+            for (index in mappings.values.toSet()) {
+              if (released) break
+              val page = sourceRenderer.openPage(index)
+              val size = try {
+                PageSize(page.width, page.height)
+              } finally {
+                page.close()
+              }
+              measuredSizes[index] = size
+            }
+          } catch (error: Exception) {
+            sourceRenderer.close()
+            sourceDescriptor.close()
+            throw error
+          }
+          if (released || measuredSizes.isEmpty()) {
+            sourceRenderer.close()
+            sourceDescriptor.close()
+          } else {
+            workerSourceReferenceDescriptor = sourceDescriptor
+            workerSourceReferenceRenderer = sourceRenderer
+            workerSourceReferencePageSizes = measuredSizes
+            sourceReferenceSizes = measuredSizes
+            sourceReferenceMappings = mappings
+          }
+        }.onFailure { error ->
+          Log.w(TAG, "Source-page reference PDF could not be opened", error)
+        }
+      }
       mainHandler.post {
         if (released) return@post
         pageSizes.clear()
         pageSizes.addAll(sizes)
+        sourceReferencePageSizes.clear()
+        sourceReferencePageSizes.putAll(sourceReferenceSizes)
+        sourcePageByBoardPage.clear()
+        sourcePageByBoardPage.putAll(sourceReferenceMappings)
         rebuildDisplayPageGeometry()
         documentReady = true
         activePage = requestedPage.coerceIn(1, pageSizes.size)
@@ -5535,8 +5597,18 @@ internal class NativePdfReaderView(
       pendingRequests.clear()
       desiredScales.clear()
     }
+    synchronized(sourceReferenceLock) {
+      desiredSourceReferenceRequests.clear()
+      pendingSourceReferenceRequests.clear()
+      inFlightSourceReferenceRequests.clear()
+      sourceReferenceDrainQueued = false
+    }
     // Leave cached bitmaps to GC; Android's render thread may still reference the last submitted frame.
     cache.clear()
+    sourceReferenceCache.clear()
+    sourceReferencePageSizes.clear()
+    sourcePageByBoardPage.clear()
+    sourceReferenceBitmapBytes = 0L
     annotationBitmapCache.clear()
     annotationBitmapRequests.clear()
     val assetFiles = annotationAssetFiles.values.toList()
@@ -5552,6 +5624,11 @@ internal class NativePdfReaderView(
   }
 
   private fun closeWorkerDocument() {
+    runCatching { workerSourceReferenceRenderer?.close() }
+    workerSourceReferenceRenderer = null
+    runCatching { workerSourceReferenceDescriptor?.close() }
+    workerSourceReferenceDescriptor = null
+    workerSourceReferencePageSizes = emptyMap()
     runCatching { workerRenderer?.close() }
     workerRenderer = null
     runCatching { workerDescriptor?.close() }
@@ -5582,6 +5659,10 @@ internal class NativePdfReaderView(
     private const val VISIBLE_RENDER_RETRY_DELAY_MS = 350L
     private const val FAILED_SCALE_MATCH_EPSILON = 0.025f
     private const val DEFAULT_PAGE_BITMAP_CACHE_BYTES = 96L * 1024L * 1024L
+    private const val MAX_SOURCE_REFERENCE_BITMAP_BYTES = 24L * 1024L * 1024L
+    private const val MAX_SOURCE_REFERENCE_PIXELS = 2_000_000L
+    private const val MAX_SOURCE_REFERENCE_SIDE = 3_072
+    private const val SOURCE_REFERENCE_ALPHA = 56
     private const val MAX_OCR_IMAGE_EDGE = 2_048
     private const val MAX_OCR_IMAGE_PIXELS = 2_000_000
     private const val MAX_OCR_IMAGE_SCALE = 4f
@@ -5599,6 +5680,7 @@ internal class NativePdfReaderView(
     private const val MAX_BITMAP_PIXELS = 12_000_000
     private const val MAX_BITMAP_SIDE = 8192
     private const val CACHE_QUALITY_RATIO = 0.88f
+    private const val SOURCE_REFERENCE_SCALE_OVERSIZE_RATIO = 1.12f
     private const val PRIORITY_VISIBLE = 0
     private const val PRIORITY_NEIGHBOR = 1
     private const val MIN_FLING_VELOCITY = 90
@@ -5614,5 +5696,26 @@ internal class NativePdfReaderView(
       "pen", "highlight", "line", "arrow", "rect", "ellipse", "triangle", "polyline",
       "angle", "curve", "text", "image", "solution-cover", "exam-question",
     )
+
+    private fun effectiveSourceReferenceScale(
+      size: PageSize,
+      requestedScale: Float,
+      visibleReferenceCount: Int = 1,
+    ): Float {
+      if (size.width <= 0 || size.height <= 0 || !requestedScale.isFinite() || requestedScale <= 0f) {
+        return 0.001f
+      }
+      val byPixels = kotlin.math.sqrt(
+        min(
+          MAX_SOURCE_REFERENCE_PIXELS,
+          (MAX_SOURCE_REFERENCE_BITMAP_BYTES / 4L / visibleReferenceCount.coerceAtLeast(1)).coerceAtLeast(1L),
+        ).toDouble() / (size.width.toDouble() * size.height.toDouble()),
+      ).toFloat()
+      val bySide = min(
+        MAX_SOURCE_REFERENCE_SIDE.toFloat() / size.width,
+        MAX_SOURCE_REFERENCE_SIDE.toFloat() / size.height,
+      )
+      return min(requestedScale, min(byPixels, bySide)).coerceAtLeast(0.001f)
+    }
   }
 }

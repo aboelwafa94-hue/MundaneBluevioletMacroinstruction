@@ -65,6 +65,8 @@ export type NativePdfPenStyle = {
   anchorPage?: number;
   anchorOffset?: number;
   zoom?: number;
+  sourcePageOverlay?: boolean;
+  sourcePageReferences?: Record<string, number>;
   shapeStyle?: {
     opacity: number;
     color: string;
@@ -111,6 +113,7 @@ export type AndroidNativePdfBridge = {
     widthCssPx: number,
     heightCssPx: number,
     devicePixelRatio: number,
+    sourceReferencePdfTransferId: string,
   ): string;
   updateWorkspaceBounds?(
     viewportId: string,
@@ -204,6 +207,11 @@ export type AndroidNativePdfBridge = {
   appendWorkspaceImageChunk?(transferId: string, base64Chunk: string): boolean;
   finishWorkspaceImageTransfer?(transferId: string, viewportId: string, assetId: string): boolean;
   cancelWorkspaceImageTransfer?(transferId: string): void;
+  beginWorkspaceReferencePdfTransfer?(viewportId: string, byteCount: number): string;
+  appendWorkspaceReferencePdfChunk?(transferId: string, base64Chunk: string): boolean;
+  finishWorkspaceReferencePdfTransfer?(transferId: string): string;
+  cancelWorkspaceReferencePdfTransfer?(transferId: string): void;
+  deleteWorkspaceReferencePdf?(transferId: string): void;
   closeWorkspaceViewport?(viewportId: string): void;
 };
 
@@ -261,6 +269,7 @@ export async function openAndroidNativePdfPreview(input: {
   penStyle: NativePdfPenStyle;
   viewportId?: string;
   viewportBounds?: AndroidNativePdfViewportBounds;
+  referencePdfBlob?: Blob;
 }): Promise<void> {
   const bridge = androidNativePdfBridge();
   if (!bridge) throw new Error('عارض PDF الأصلي غير متاح في هذا الإصدار.');
@@ -701,6 +710,7 @@ type StreamInput = {
   penStyle?: NativePdfPenStyle;
   viewportId?: string;
   viewportBounds?: AndroidNativePdfViewportBounds;
+  referencePdfBlob?: Blob;
   annotationPages?: AsyncIterable<AnnotationPageSnapshot>;
 };
 
@@ -730,6 +740,9 @@ export async function streamAndroidNativePdf(
     throw new Error('رقم الصفحة غير صالح.');
   }
   if (!input.blob.size) throw new Error('ملف PDF فارغ.');
+  if (input.referencePdfBlob && !input.viewportId) {
+    throw new Error('مرجع الصفحة الأصلي متاح داخل مساحة العمل فقط.');
+  }
 
   const penStyle = input.penStyle ?? {
     color: '#176d70',
@@ -737,34 +750,70 @@ export async function streamAndroidNativePdf(
     opacity: 1,
     brush: 'pen' as const,
   };
-  const transferId = bridge.beginTransfer(
-    input.fileName,
-    input.pageNumber,
-    input.blob.size,
-    input.docId ?? '',
-    JSON.stringify(penStyle),
-  );
-  if (!transferId || transferId.startsWith('ERROR:')) {
-    throw new Error(transferId?.slice('ERROR:'.length) || 'تعذر بدء نقل PDF إلى العارض الأصلي.');
-  }
-
+  let transferId: string | null = null;
+  let sourceReferenceTransferId: string | null = null;
+  let sourceReferenceTransferFinished = false;
   try {
+    if (input.referencePdfBlob) {
+      const viewportId = input.viewportId!;
+      if (!bridge.beginWorkspaceReferencePdfTransfer
+        || !bridge.appendWorkspaceReferencePdfChunk
+        || !bridge.finishWorkspaceReferencePdfTransfer
+        || !bridge.cancelWorkspaceReferencePdfTransfer
+        || !bridge.deleteWorkspaceReferencePdf
+      ) {
+        throw new Error('نقل مراجع صفحات اللوحة غير متاح في هذا الإصدار.');
+      }
+      const started = bridge.beginWorkspaceReferencePdfTransfer(viewportId, input.referencePdfBlob.size);
+      if (!started || started.startsWith('ERROR:')) {
+        throw new Error(started?.slice('ERROR:'.length) || 'تعذر بدء نقل ملف صفحات المصدر.');
+      }
+      sourceReferenceTransferId = started;
+      for (let offset = 0; offset < input.referencePdfBlob.size; offset += TRANSFER_CHUNK_BYTES) {
+        const buffer = await input.referencePdfBlob.slice(offset, offset + TRANSFER_CHUNK_BYTES).arrayBuffer();
+        if (!bridge.appendWorkspaceReferencePdfChunk(
+          started,
+          encodeBase64(new Uint8Array(buffer)),
+        )) {
+          throw new Error('توقف نقل ملف صفحات المصدر.');
+        }
+        if ((offset / TRANSFER_CHUNK_BYTES) % 4 === 3) await yieldToWebView();
+      }
+      const finished = bridge.finishWorkspaceReferencePdfTransfer(started);
+      if (!finished || finished.startsWith('ERROR:')) {
+        throw new Error(finished?.slice('ERROR:'.length) || 'تعذر إنهاء نقل ملف صفحات المصدر.');
+      }
+      sourceReferenceTransferId = finished;
+      sourceReferenceTransferFinished = true;
+    }
+
+    const started = bridge.beginTransfer(
+      input.fileName,
+      input.pageNumber,
+      input.blob.size,
+      input.docId ?? '',
+      JSON.stringify(penStyle),
+    );
+    if (!started || started.startsWith('ERROR:')) {
+      throw new Error(started?.slice('ERROR:'.length) || 'تعذر بدء نقل PDF إلى العارض الأصلي.');
+    }
+    transferId = started;
     for (let offset = 0; offset < input.blob.size; offset += TRANSFER_CHUNK_BYTES) {
       const buffer = await input.blob.slice(offset, offset + TRANSFER_CHUNK_BYTES).arrayBuffer();
-      if (!bridge.appendTransferChunk(transferId, encodeBase64(new Uint8Array(buffer)))) {
+      if (!bridge.appendTransferChunk(started, encodeBase64(new Uint8Array(buffer)))) {
         throw new Error('توقف نقل PDF إلى العارض الأصلي.');
       }
       if ((offset / TRANSFER_CHUNK_BYTES) % 4 === 3) await yieldToWebView();
     }
 
     if (input.annotationPages) {
-      if (!bridge.beginAnnotationSnapshot(transferId)) {
+      if (!bridge.beginAnnotationSnapshot(started)) {
         throw new Error('تعذر تجهيز نقل التعليقات إلى العارض الأصلي.');
       }
       for await (const page of input.annotationPages) {
-        await appendAnnotationPageSnapshot(page, transferId, bridge.appendAnnotationSnapshotChunk.bind(bridge));
+        await appendAnnotationPageSnapshot(page, started, bridge.appendAnnotationSnapshotChunk.bind(bridge));
       }
-      if (!bridge.finishAnnotationSnapshot(transferId)) {
+      if (!bridge.finishAnnotationSnapshot(started)) {
         throw new Error('لم يكتمل نقل التعليقات إلى العارض الأصلي.');
       }
     }
@@ -776,7 +825,7 @@ export async function streamAndroidNativePdf(
         throw new Error('العارض الأصلي داخل مساحة العمل غير متاح في هذا الإصدار.');
       }
       result = bridge.finishWorkspaceTransfer(
-        transferId,
+        started,
         input.viewportId,
         bounds.zIndex,
         bounds.left,
@@ -784,15 +833,21 @@ export async function streamAndroidNativePdf(
         bounds.width,
         bounds.height,
         bounds.devicePixelRatio,
+        sourceReferenceTransferId ?? '',
       );
     } else {
-      result = bridge.finishTransfer(transferId);
+      result = bridge.finishTransfer(started);
     }
     if (result !== 'OK') {
       throw new Error(result.startsWith('ERROR:') ? result.slice('ERROR:'.length) : 'تعذر فتح PDF في العارض الأصلي.');
     }
+    sourceReferenceTransferId = null;
   } catch (error) {
-    bridge.cancelTransfer(transferId);
+    if (transferId) bridge.cancelTransfer(transferId);
+    if (sourceReferenceTransferId) {
+      if (sourceReferenceTransferFinished) bridge.deleteWorkspaceReferencePdf?.(sourceReferenceTransferId);
+      else bridge.cancelWorkspaceReferencePdfTransfer?.(sourceReferenceTransferId);
+    }
     throw error;
   }
 }

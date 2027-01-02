@@ -3,8 +3,8 @@ package com.abuelwafa.studio
 import org.json.JSONObject
 
 internal object NativePdfSourcePageReferences {
-  const val MAX_JSON_CHARS = 64 * 1024
-  const val MAX_REFERENCES = 2_000
+  const val MAX_JSON_CHARS = 2 * 1024 * 1024
+  const val MAX_REFERENCES = 100_000
 
   /** Returns validated 0-based board-page -> 0-based source-page indices. */
   fun parse(
@@ -21,8 +21,11 @@ internal object NativePdfSourcePageReferences {
     return buildMap {
       val keys = json.keys()
       while (keys.hasNext()) {
-        val boardPage = keys.next().toIntOrNull() ?: continue
-        val sourcePage = json.optInt(boardPage.toString(), -1)
+        val key = keys.next()
+        val boardPage = key.toIntOrNull() ?: continue
+        val sourceValue = json.opt(key) as? Number ?: continue
+        val sourcePage = sourceValue.toInt()
+        if (sourceValue.toDouble() != sourcePage.toDouble()) continue
         if (boardPage !in 1..boardPageCount || sourcePage !in 1..sourcePageCount) continue
         put(boardPage - 1, sourcePage - 1)
       }

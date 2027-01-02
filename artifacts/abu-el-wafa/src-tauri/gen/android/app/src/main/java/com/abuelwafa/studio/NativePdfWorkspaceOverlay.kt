@@ -37,6 +37,7 @@ internal class NativePdfWorkspaceOverlay(
     val docId: String,
     val annotationDocId: String,
     val pdfFile: File,
+    val sourceReferencePdfFile: File?,
     val view: NativePdfReaderView,
     val annotationLayer: String,
     var zIndex: Int,
@@ -97,10 +98,18 @@ internal class NativePdfWorkspaceOverlay(
     widthCssPx: Float,
     heightCssPx: Float,
     devicePixelRatio: Float,
+    sourceReferencePdfPath: String?,
   ): Boolean {
     if (disposed || viewportId.isBlank() || viewportId.length > MAX_VIEWPORT_ID_LENGTH || docId.isBlank()) return false
     val pdfFile = File(pdfPath)
     if (!pdfFile.isFile || !pdfFile.canRead()) return false
+    val sourceReferencePdfFile = sourceReferencePdfPath
+      ?.takeIf { it.isNotBlank() }
+      ?.let(::File)
+    if (sourceReferencePdfFile != null
+      && (!isOwnedSourceReferencePdf(sourceReferencePdfFile) || !sourceReferencePdfFile.canRead()
+        || sourceReferencePdfFile.absolutePath == pdfFile.absolutePath)
+    ) return false
 
     val previous = viewports[viewportId]
     val safeStyle = runCatching { JSONObject(penStyleJson) }.getOrDefault(JSONObject())
@@ -109,6 +118,7 @@ internal class NativePdfWorkspaceOverlay(
     val annotationDocId = safeStyle.optString("annotationDocId", docId)
       .takeIf { it.isNotBlank() && it.length <= MAX_ANNOTATION_DOC_ID_LENGTH } ?: return false
     if (previous?.docId == docId && previous.pdfFile.absolutePath == pdfFile.absolutePath
+      && previous.sourceReferencePdfFile?.absolutePath == sourceReferencePdfFile?.absolutePath
       && previous.annotationLayer == annotationLayer && previous.annotationDocId == annotationDocId) {
       File(annotationsPath.orEmpty()).delete()
       previous.zIndex = zIndex
@@ -168,18 +178,20 @@ internal class NativePdfWorkspaceOverlay(
       onSelectionIdsChanged = { page, objectIds ->
         dispatchAnnotationSelections(viewportId, docId, annotationLayer, page, objectIds)
       },
-    ) { page, count ->
-      val anchor = reader.currentViewportAnchor()
-      dispatchPageChanged(
-        viewportId,
-        docId,
-        page,
-        count,
-        anchor?.first ?: page,
-        anchor?.second ?: 0f,
-        reader.currentZoom(),
-      )
-    }
+      sourceReferencePdfFile = sourceReferencePdfFile,
+      onPageChanged = { page, count ->
+        val anchor = reader.currentViewportAnchor()
+        dispatchPageChanged(
+          viewportId,
+          docId,
+          page,
+          count,
+          anchor?.first ?: page,
+          anchor?.second ?: 0f,
+          reader.currentZoom(),
+        )
+      },
+    )
     reader.setAnnotationStyle(
       safeStyle.optString("color", "#176d70"),
       safeStyle.optDouble("width", 2.0).toFloat(),
@@ -208,7 +220,16 @@ internal class NativePdfWorkspaceOverlay(
       dispatchPageRegionSelection(viewportId, docId, page, mode, points, pageWidth, pageHeight)
     }
 
-    val viewport = Viewport(viewportId, docId, annotationDocId, pdfFile, reader, annotationLayer, zIndex)
+    val viewport = Viewport(
+      viewportId,
+      docId,
+      annotationDocId,
+      pdfFile,
+      sourceReferencePdfFile,
+      reader,
+      annotationLayer,
+      zIndex,
+    )
     viewport.penStyle = JSONObject(safeStyle.toString())
     viewport.miniWhiteboardSpecs = safeStyle.optJSONArray("miniWhiteboards")
       ?.let { JSONArray(it.toString()) } ?: JSONArray()
@@ -642,7 +663,14 @@ internal class NativePdfWorkspaceOverlay(
     removeView(viewport.view)
     viewport.view.release()
     viewport.pdfFile.delete()
+    viewport.sourceReferencePdfFile?.delete()
   }
+
+  private fun isOwnedSourceReferencePdf(file: File): Boolean = runCatching {
+    val expectedParent = File(activity.cacheDir, "native-pdf-experiment").canonicalFile
+    file.canonicalFile.parentFile == expectedParent
+      && file.name.endsWith("-source.pdf")
+  }.getOrDefault(false)
 
   private fun reorderViewports() {
     viewports.values.sortedBy { it.zIndex }.forEach { viewport ->

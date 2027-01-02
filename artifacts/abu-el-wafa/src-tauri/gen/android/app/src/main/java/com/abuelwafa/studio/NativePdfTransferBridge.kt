@@ -192,6 +192,8 @@ class NativePdfTransferBridge(private val activity: Activity) {
   fun close() {
     synchronized(this) {
       handwritingModelTransfers.keys.toList().forEach(::cancelHandwritingModelTransferInternal)
+      workspaceReferencePdfTransfers.keys.toList().forEach(::cancelWorkspaceReferencePdfTransferInternal)
+      completedWorkspaceReferencePdfs.keys.toList().forEach(::deleteCompletedWorkspaceReferencePdfInternal)
     }
     handwritingExecutor.shutdownNow()
   }
@@ -204,6 +206,20 @@ class NativePdfTransferBridge(private val activity: Activity) {
     val widthCssPx: Float,
     val heightCssPx: Float,
     val devicePixelRatio: Float,
+    val sourceReferencePdfFile: File?,
+  )
+
+  private data class WorkspaceReferencePdfTransfer(
+    val viewportId: String,
+    val file: File,
+    val expectedBytes: Long,
+    val output: FileOutputStream,
+    var writtenBytes: Long = 0,
+  )
+
+  private data class CompletedWorkspaceReferencePdf(
+    val viewportId: String,
+    val file: File,
   )
 
   private data class Transfer(
@@ -227,6 +243,92 @@ class NativePdfTransferBridge(private val activity: Activity) {
 
   private val transfers = mutableMapOf<String, Transfer>()
   private val workspaceImageTransfers = mutableMapOf<String, WorkspaceImageTransfer>()
+  private val workspaceReferencePdfTransfers = mutableMapOf<String, WorkspaceReferencePdfTransfer>()
+  private val completedWorkspaceReferencePdfs = mutableMapOf<String, CompletedWorkspaceReferencePdf>()
+
+  @JavascriptInterface
+  @Synchronized
+  fun beginWorkspaceReferencePdfTransfer(viewportId: String, byteCount: Long): String {
+    if (viewportId.isBlank() || viewportId.length > 240) return "ERROR:معرّف مساحة PDF غير صالح."
+    if (byteCount !in 1..MAX_PDF_BYTES) return "ERROR:حجم ملف المصدر أكبر من الحد المسموح."
+    if (workspaceReferencePdfTransfers.size >= MAX_REFERENCE_PDF_TRANSFERS) {
+      return "ERROR:يوجد عدد كبير من عمليات نقل ملفات المصدر."
+    }
+    val directory = File(activity.cacheDir, NATIVE_PDF_CACHE_DIR)
+    if (!directory.exists() && !directory.mkdirs()) return "ERROR:تعذر تجهيز مساحة ملف المصدر."
+    val reservedBytes = workspaceReferencePdfTransfers.values.sumOf { it.expectedBytes }
+    if (directory.usableSpace < byteCount + reservedBytes + MIN_FREE_BYTES) {
+      return "ERROR:المساحة المؤقتة المتاحة لا تكفي لنسخ ملف المصدر."
+    }
+    val transferId = UUID.randomUUID().toString()
+    val file = File(directory, "$transferId-source.pdf")
+    return try {
+      workspaceReferencePdfTransfers[transferId] = WorkspaceReferencePdfTransfer(
+        viewportId,
+        file,
+        byteCount,
+        FileOutputStream(file, false),
+      )
+      transferId
+    } catch (_: Exception) {
+      file.delete()
+      "ERROR:تعذر إنشاء نسخة مؤقتة من ملف المصدر."
+    }
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun appendWorkspaceReferencePdfChunk(transferId: String, base64Chunk: String): Boolean {
+    val transfer = workspaceReferencePdfTransfers[transferId] ?: return false
+    return try {
+      val bytes = Base64.decode(base64Chunk, Base64.DEFAULT)
+      if (bytes.isEmpty() || transfer.writtenBytes + bytes.size > transfer.expectedBytes) {
+        cancelWorkspaceReferencePdfTransferInternal(transferId)
+        return false
+      }
+      transfer.output.write(bytes)
+      transfer.writtenBytes += bytes.size
+      true
+    } catch (_: Exception) {
+      cancelWorkspaceReferencePdfTransferInternal(transferId)
+      false
+    }
+  }
+
+  /** Returns a one-use token consumed when its PDF viewport attaches. */
+  @JavascriptInterface
+  @Synchronized
+  fun finishWorkspaceReferencePdfTransfer(transferId: String): String {
+    val transfer = workspaceReferencePdfTransfers.remove(transferId)
+      ?: return "ERROR:انتهت جلسة نقل ملف المصدر."
+    return try {
+      transfer.output.fd.sync()
+      transfer.output.close()
+      if (transfer.writtenBytes != transfer.expectedBytes || !hasPdfHeader(transfer.file)) {
+        transfer.file.delete()
+        return "ERROR:لم يكتمل نسخ ملف المصدر أو أنه ليس PDF صالحًا."
+      }
+      completedWorkspaceReferencePdfs[transferId] =
+        CompletedWorkspaceReferencePdf(transfer.viewportId, transfer.file)
+      transferId
+    } catch (_: Exception) {
+      runCatching { transfer.output.close() }
+      transfer.file.delete()
+      "ERROR:تعذر تجهيز ملف المصدر."
+    }
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun cancelWorkspaceReferencePdfTransfer(transferId: String) {
+    cancelWorkspaceReferencePdfTransferInternal(transferId)
+  }
+
+  @JavascriptInterface
+  @Synchronized
+  fun deleteWorkspaceReferencePdf(transferId: String) {
+    deleteCompletedWorkspaceReferencePdfInternal(transferId)
+  }
 
   @JavascriptInterface
   @Synchronized
@@ -346,16 +448,37 @@ class NativePdfTransferBridge(private val activity: Activity) {
     widthCssPx: Float,
     heightCssPx: Float,
     devicePixelRatio: Float,
+    sourceReferencePdfTransferId: String,
   ): String {
     if (viewportId.isBlank() || viewportId.length > 240 || zIndex !in -1_000..1_000
       || !leftCssPx.isFinite() || !topCssPx.isFinite()
       || !widthCssPx.isFinite() || !heightCssPx.isFinite()
       || !devicePixelRatio.isFinite()
     ) return "ERROR:موضع عارض PDF غير صالح."
-    return finishTransferInternal(
+    val sourceReference = if (sourceReferencePdfTransferId.isBlank()) {
+      null
+    } else {
+      val transfer = completedWorkspaceReferencePdfs[sourceReferencePdfTransferId]
+        ?: return "ERROR:انتهت جلسة نقل مرجع الصفحة."
+      if (transfer.viewportId != viewportId) return "ERROR:مرجع الصفحة لا يطابق مساحة PDF."
+      completedWorkspaceReferencePdfs.remove(sourceReferencePdfTransferId)
+      transfer
+    }
+    val result = finishTransferInternal(
       transferId,
-      WorkspaceDestination(viewportId, zIndex, leftCssPx, topCssPx, widthCssPx, heightCssPx, devicePixelRatio),
+      WorkspaceDestination(
+        viewportId,
+        zIndex,
+        leftCssPx,
+        topCssPx,
+        widthCssPx,
+        heightCssPx,
+        devicePixelRatio,
+        sourceReference?.file,
+      ),
     )
+    if (result.startsWith("ERROR:")) sourceReference?.file?.delete()
+    return result
   }
 
   private fun finishTransferInternal(transferId: String, destination: WorkspaceDestination?): String {
@@ -418,12 +541,14 @@ class NativePdfTransferBridge(private val activity: Activity) {
             destination.widthCssPx,
             destination.heightCssPx,
             destination.devicePixelRatio,
+            destination.sourceReferencePdfFile?.absolutePath,
           )
           latch.countDown()
         }
         if (!latch.await(WORKSPACE_ATTACH_TIMEOUT_SECONDS, TimeUnit.SECONDS) || !attached) {
           transfer.file.delete()
           transfer.annotationsFile?.delete()
+          destination.sourceReferencePdfFile?.delete()
           return "ERROR:تعذر تجهيز مساحة PDF داخل القارئ."
         }
       }
@@ -431,6 +556,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
     } catch (_: Exception) {
       transfer.file.delete()
       transfer.annotationsFile?.delete()
+      destination?.sourceReferencePdfFile?.delete()
       "ERROR:تعذر فتح الملف في العارض الأصلي."
     }
   }
@@ -934,6 +1060,23 @@ class NativePdfTransferBridge(private val activity: Activity) {
     transfer.file.delete()
   }
 
+  private fun cancelWorkspaceReferencePdfTransferInternal(transferId: String) {
+    val transfer = workspaceReferencePdfTransfers.remove(transferId) ?: return
+    runCatching { transfer.output.close() }
+    transfer.file.delete()
+  }
+
+  private fun deleteCompletedWorkspaceReferencePdfInternal(transferId: String) {
+    val transfer = completedWorkspaceReferencePdfs.remove(transferId) ?: return
+    transfer.file.delete()
+  }
+
+  private fun hasPdfHeader(file: File): Boolean = runCatching {
+    val header = ByteArray(minOf(1024L, file.length()).toInt())
+    file.inputStream().use { it.read(header) }
+    String(header, Charsets.ISO_8859_1).contains("%PDF-")
+  }.getOrDefault(false)
+
   private val transferNames = mutableMapOf<String, String>()
   private val transferPages = mutableMapOf<String, Int>()
   private val transferDocIds = mutableMapOf<String, String>()
@@ -946,6 +1089,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
     const val WORKSPACE_ANNOTATION_UPDATE_TIMEOUT_SECONDS = 3L
     const val WORKSPACE_IMAGE_CACHE_TIMEOUT_SECONDS = 3L
     const val MAX_PDF_BYTES = 1024L * 1024L * 1024L
+    const val MAX_REFERENCE_PDF_TRANSFERS = 2
     const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L
     const val MAX_WORKSPACE_IMAGE_BYTES = 30L * 1024L * 1024L
     const val MAX_PENDING_WORKSPACE_IMAGE_TRANSFERS = 4
@@ -953,7 +1097,7 @@ class NativePdfTransferBridge(private val activity: Activity) {
     const val MIN_FREE_BYTES = 32L * 1024L * 1024L
     const val MAX_FILE_NAME_LENGTH = 160
     const val MAX_DOC_ID_LENGTH = 512
-    const val MAX_PEN_STYLE_LENGTH = 8 * 1024
+    const val MAX_PEN_STYLE_LENGTH = 3 * 1024 * 1024
     const val MAX_PAGE_ANNOTATIONS_CHARS = 8 * 1024 * 1024
     const val MAX_MINI_WHITEBOARD_JSON_CHARS = 8 * 1024 * 1024
     const val MAX_MINI_WHITEBOARD_ID_LENGTH = 120

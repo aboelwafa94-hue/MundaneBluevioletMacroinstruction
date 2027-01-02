@@ -9,8 +9,11 @@ import {
 function fakeBridge(acceptChunks = true) {
   let nextId = 0;
   const chunks: string[] = [];
+  const sourceReferenceChunks: string[] = [];
   const annotationChunks: string[] = [];
   const cancelled: string[] = [];
+  const cancelledSourceReferences: string[] = [];
+  const deletedSourceReferences: string[] = [];
   const workspaceFinishes: Array<{
     transferId: string;
     viewportId: string;
@@ -20,6 +23,7 @@ function fakeBridge(acceptChunks = true) {
     width: number;
     height: number;
     devicePixelRatio: number;
+    sourceReferenceTransferId: string;
   }> = [];
   const calls: Array<{ fileName: string; pageNumber: number; byteCount: number; docId: string; penStyleJson: string }> = [];
   let annotationSnapshotStarted = false;
@@ -45,10 +49,27 @@ function fakeBridge(acceptChunks = true) {
       assert.equal(id, 'transfer-1');
       return 'OK';
     },
-    finishWorkspaceTransfer(id, viewportId, zIndex, left, top, width, height, devicePixelRatio) {
-      workspaceFinishes.push({ transferId: id, viewportId, zIndex, left, top, width, height, devicePixelRatio });
+    finishWorkspaceTransfer(
+      id, viewportId, zIndex, left, top, width, height, devicePixelRatio, sourceReferenceTransferId,
+    ) {
+      workspaceFinishes.push({
+        transferId: id, viewportId, zIndex, left, top, width, height, devicePixelRatio,
+        sourceReferenceTransferId,
+      });
       return 'OK';
     },
+    beginWorkspaceReferencePdfTransfer() { return 'reference-1'; },
+    appendWorkspaceReferencePdfChunk(id, value) {
+      assert.equal(id, 'reference-1');
+      sourceReferenceChunks.push(value);
+      return acceptChunks;
+    },
+    finishWorkspaceReferencePdfTransfer(id) {
+      assert.equal(id, 'reference-1');
+      return id;
+    },
+    cancelWorkspaceReferencePdfTransfer(id) { cancelledSourceReferences.push(id); },
+    deleteWorkspaceReferencePdf(id) { deletedSourceReferences.push(id); },
     cancelTransfer(id) {
       cancelled.push(id);
     },
@@ -58,8 +79,11 @@ function fakeBridge(acceptChunks = true) {
   return {
     bridge,
     chunks,
+    sourceReferenceChunks,
     annotationChunks,
     cancelled,
+    cancelledSourceReferences,
+    deletedSourceReferences,
     calls,
     workspaceFinishes,
     get annotationSnapshotStarted() { return annotationSnapshotStarted; },
@@ -115,6 +139,58 @@ test('cancels the native temporary transfer when a chunk is rejected', async () 
     /توقف نقل PDF/,
   );
   assert.deepEqual(state.cancelled, ['transfer-1']);
+});
+
+test('streams the source PDF through PdfRenderer sidecar transfer for mapped board pages', async () => {
+  const boardPdf = new Blob(['generated-board']);
+  const sourceBytes = Uint8Array.from({ length: 300_111 }, (_, index) => (index * 7) % 251);
+  const state = fakeBridge();
+  await streamAndroidNativePdf({
+    blob: boardPdf,
+    referencePdfBlob: new Blob([sourceBytes], { type: 'application/pdf' }),
+    fileName: 'board.pdf',
+    pageNumber: 1,
+    docId: 'board-document',
+    viewportId: 'board-viewport',
+    viewportBounds: { zIndex: 2, left: 10, top: 20, width: 300, height: 400, devicePixelRatio: 2 },
+    penStyle: {
+      color: '#123456',
+      width: 2,
+      opacity: 1,
+      brush: 'pen',
+      sourcePageOverlay: true,
+      sourcePageReferences: { '1': 7, '3': 2 },
+    },
+  }, state.bridge);
+
+  const decoded = state.sourceReferenceChunks.map((chunk) =>
+    Uint8Array.from(atob(chunk), (character) => character.charCodeAt(0)));
+  const recovered = new Uint8Array(decoded.reduce((total, chunk) => total + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of decoded) {
+    recovered.set(chunk, offset);
+    offset += chunk.length;
+  }
+  assert.deepEqual(recovered, sourceBytes);
+  assert.equal(state.workspaceFinishes[0]?.sourceReferenceTransferId, 'reference-1');
+  assert.equal(state.cancelledSourceReferences.length, 0);
+  assert.equal(state.deletedSourceReferences.length, 0);
+});
+
+test('cancels an incomplete source-PDF sidecar transfer before starting the board transfer', async () => {
+  const state = fakeBridge(false);
+  await assert.rejects(
+    streamAndroidNativePdf({
+      blob: new Blob(['generated-board']),
+      referencePdfBlob: new Blob([new Uint8Array(100)], { type: 'application/pdf' }),
+      fileName: 'board.pdf',
+      pageNumber: 1,
+      viewportId: 'board-viewport',
+    }, state.bridge),
+    /توقف نقل ملف صفحات المصدر/,
+  );
+  assert.deepEqual(state.cancelledSourceReferences, ['reference-1']);
+  assert.equal(state.calls.length, 0);
 });
 
 test('streams annotation snapshots separately in bounded UTF-8 chunks', async () => {
@@ -197,6 +273,7 @@ test('finishes an Android PDF transfer as an in-workspace viewport when bounds a
     width: 612,
     height: 740,
     devicePixelRatio: 2,
+    sourceReferenceTransferId: '',
   }]);
   assert.equal(state.cancelled.length, 0);
 });
