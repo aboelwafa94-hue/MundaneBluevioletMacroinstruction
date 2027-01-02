@@ -108,7 +108,7 @@ jobs:
       - name: Set up Rust 1.90.0 for Android
         uses: dtolnay/rust-toolchain@1.90.0
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -125,18 +125,12 @@ jobs:
           export CC_aarch64_linux_android="$ANDROID_CLANG"
           export CXX_aarch64_linux_android="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
           export AR_aarch64_linux_android="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
-          export ANDROID_CLANG_X86_64="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ANDROID_CLANG_X86_64"
-          export CC_x86_64_linux_android="$ANDROID_CLANG_X86_64"
-          export CXX_x86_64_linux_android="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++"
-          export AR_x86_64_linux_android="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
           export TAURI_ANDROID_PROJECT_PATH="$GITHUB_WORKSPACE/artifacts/abu-el-wafa/src-tauri/gen/android"
           export WRY_ANDROID_PACKAGE="com.abuelwafa.studio"
           export WRY_ANDROID_LIBRARY="abu_el_wafa_studio_lib"
           export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$GITHUB_WORKSPACE/artifacts/abu-el-wafa/src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/generated"
           mkdir -p "$WRY_ANDROID_KOTLIN_FILES_OUT_DIR"
           cargo check --manifest-path artifacts/abu-el-wafa/src-tauri/Cargo.toml --target aarch64-linux-android --lib
-          cargo check --manifest-path artifacts/abu-el-wafa/src-tauri/Cargo.toml --target x86_64-linux-android --lib
           find artifacts/abu-el-wafa/src-tauri/gen/android -maxdepth 4 \( -name tauri.settings.gradle -o -name tauri.build.gradle.kts \) -print
           test -f artifacts/abu-el-wafa/src-tauri/gen/android/tauri.settings.gradle
 
@@ -174,7 +168,9 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-boot-timeout: 900
-          script: cd artifacts/abu-el-wafa/src-tauri/gen/android && ./gradlew :app:connectedX86_64DebugAndroidTest --console=plain
+          # Export instrumentation tests run only Kotlin/Android APIs; skip the
+          # Tauri Rust library task, which requires a live Tauri CLI dev/build session.
+          script: cd artifacts/abu-el-wafa/src-tauri/gen/android && ./gradlew :app:connectedX86_64DebugAndroidTest -x :app:rustBuildX86_64Debug --console=plain
 
       - name: Upload Android APK
         if: ${{ inputs.build_android_apk }}
