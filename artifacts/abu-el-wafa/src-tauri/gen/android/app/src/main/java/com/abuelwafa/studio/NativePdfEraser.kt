@@ -359,13 +359,20 @@ internal object NativePdfEraser {
 
   fun canPartiallyEraseClosedOutline(annotation: JSONObject): Boolean {
     if (annotation.optString("type") !in setOf("rect", "ellipse", "triangle", "polyline")) return false
-    if (!annotation.optString("fillColor").isBlank() && annotation.optString("fillColor") != "null") return false
+    val fillColor = annotation.optString("fillColor")
+    val hasVisibleFill = !fillColor.isBlank() && fillColor != "null" &&
+      annotation.optDouble("fillOpacity", 1.0) > 0.0
+    if (hasVisibleFill || annotation.optBoolean("solutionCover", false) ||
+      annotation.optString("diagramLayer") == "locked"
+    ) return false
     return when (annotation.optString("type")) {
       "rect", "ellipse", "triangle" -> true
       "polyline" -> annotation.optBoolean("closed", false) &&
         !annotation.optBoolean("arrowHead", false) &&
         !annotation.optBoolean("chevronHead", false) &&
-        annotation.optString("shapeKind").isBlank() &&
+        !annotation.optBoolean("cloud", false) &&
+        !annotation.optBoolean("heart", false) &&
+        annotation.optJSONObject("crystal") == null &&
         (annotation.optJSONArray("breaks")?.length() ?: 0) == 0
       else -> false
     }

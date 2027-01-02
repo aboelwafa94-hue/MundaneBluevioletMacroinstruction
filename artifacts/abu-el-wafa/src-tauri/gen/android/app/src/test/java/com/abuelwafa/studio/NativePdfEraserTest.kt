@@ -198,6 +198,25 @@ class NativePdfEraserTest {
     )
   }
 
+  @Test
+  fun crystalAndTemplatePolylinesAreNotFlattenedByTheAreaEraser() {
+    val crystal = JSONObject()
+      .put("id", "crystal-id")
+      .put("type", "polyline")
+      .put("closed", true)
+      .put("points", JSONArray().put(0).put(0).put(10).put(0).put(10).put(10))
+      .put("crystal", JSONObject().put("model", "cubic-cell"))
+    val cloud = JSONObject()
+      .put("id", "cloud-id")
+      .put("type", "polyline")
+      .put("closed", true)
+      .put("cloud", true)
+      .put("points", JSONArray().put(0).put(0).put(10).put(0).put(10).put(10))
+
+    assertTrue(!NativePdfEraser.canPartiallyEraseClosedOutline(crystal))
+    assertTrue(!NativePdfEraser.canPartiallyEraseClosedOutline(cloud))
+  }
+
   private fun curveAnnotation() = JSONObject()
     .put("id", "curve-id")
     .put("type", "curve")

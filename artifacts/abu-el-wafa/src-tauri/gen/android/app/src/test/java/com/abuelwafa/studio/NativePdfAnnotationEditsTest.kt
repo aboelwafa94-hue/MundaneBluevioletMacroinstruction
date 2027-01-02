@@ -19,10 +19,10 @@ class NativePdfAnnotationEditsTest {
     val changes = nativeAnnotationValueChanges(listOf(first, second, untouched), after)
 
     assertEquals(listOf("first", "second"), changes.map { it.objectId })
-    assertEquals(10.0, changes[0].before?.getDouble("x"), 0.0)
-    assertEquals(15.0, changes[0].after?.getDouble("x"), 0.0)
-    assertEquals(20.0, changes[1].before?.getDouble("x"), 0.0)
-    assertEquals(25.0, changes[1].after?.getDouble("x"), 0.0)
+    assertEquals(10.0, changes[0].before?.getDouble("x") ?: Double.NaN, 0.0)
+    assertEquals(15.0, changes[0].after?.getDouble("x") ?: Double.NaN, 0.0)
+    assertEquals(20.0, changes[1].before?.getDouble("x") ?: Double.NaN, 0.0)
+    assertEquals(25.0, changes[1].after?.getDouble("x") ?: Double.NaN, 0.0)
   }
 
   @Test
