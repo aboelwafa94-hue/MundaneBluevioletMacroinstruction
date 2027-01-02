@@ -616,6 +616,8 @@ internal class NativePdfReaderView(
   fun pageAnnotations(pageNumber: Int): List<JSONObject> =
     annotationsByPage[pageNumber - 1].orEmpty().map { JSONObject(it.toString()) }
 
+  fun annotationAssetFilesForExport(): Map<String, File> = annotationAssetFiles.toMap()
+
   fun setMiniWhiteboards(serialized: String): Boolean {
     if (serialized.length > MAX_MINI_WHITEBOARD_JSON_CHARS) return false
     val parsed = runCatching { JSONArray(serialized) }.getOrNull() ?: return false

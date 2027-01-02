@@ -8,6 +8,7 @@ const nativeReaderSource = readFileSync(new URL('../../src-tauri/gen/android/app
 const nativeOverlaySource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfWorkspaceOverlay.kt', import.meta.url), 'utf8');
 const nativeBridgeSource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfTransferBridge.kt', import.meta.url), 'utf8');
 const nativeActivitySource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/MainActivity.kt', import.meta.url), 'utf8');
+const nativeExportSource = readFileSync(new URL('../../src-tauri/gen/android/app/src/main/java/com/abuelwafa/studio/NativePdfExport.kt', import.meta.url), 'utf8');
 
 test('library PDFs route directly into the workspace and Android auto-attaches native rendering', () => {
   assert.match(librarySource, /navigate\(`\/document\/\$\{encodeURIComponent\(docId\)\}`\)/);
@@ -68,6 +69,19 @@ test('Android workspace exposes only the native reader and keeps the legacy impl
   assert.match(workspaceSource, /const androidNativePdfPreference = 'native' as const/);
   assert.match(workspaceSource, /const viewportKey = `\$\{nativeViewportId\}:\$\{docId\}:\$\{layer\}`;[\s\S]*?void launchAndroidNativePdf\(\)/);
   assert.match(workspaceSource, /closeAndroidNativePdfViewport\(nativeViewportId\)/);
+});
+
+test('Android annotated PDF export uses native rendering and never silently falls back to PDF.js', () => {
+  const actionStart = workspaceSource.indexOf('onExportAnnotatedPdf: () => {');
+  const actionEnd = workspaceSource.indexOf('onShape:', actionStart);
+  const exportAction = workspaceSource.slice(actionStart, actionEnd);
+  assert.match(exportAction, /if \(isAndroidTauriRuntime\(\)\) \{[\s\S]*?showAndroidNativePdfExportDialog/);
+  assert.match(exportAction, /تصدير PDF الأصلي غير جاهز/);
+  assert.match(nativeOverlaySource, /NativePdfExportService\(activity\)\.export/);
+  assert.match(nativeExportSource, /PdfRenderer/);
+  assert.match(nativeExportSource, /PdfDocument/);
+  assert.match(nativeExportSource, /NativePdfAnnotationRenderer/);
+  assert.match(nativeActivitySource, /Intent\.ACTION_CREATE_DOCUMENT/);
 });
 
 test('native page rendering retains cached detail during zoom and retries failed visible rasters', () => {

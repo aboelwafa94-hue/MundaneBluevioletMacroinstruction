@@ -27,9 +27,16 @@ import android.webkit.JavascriptInterface
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import java.io.File
 import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+private const val NATIVE_PDF_EXPORT_REQUEST_CODE = 4_827
 
 open class MainActivity : TauriActivity() {
+  private data class PendingNativePdfExport(val file: File)
+
   private var eventSequence = 0L
   private val lastSampleUptimeByStream = mutableMapOf<String, Long>()
   private val loggedCapabilityKeys = mutableSetOf<String>()
@@ -46,6 +53,10 @@ open class MainActivity : TauriActivity() {
   private var nativePdfWorkspaceOverlay: NativePdfWorkspaceOverlay? = null
   private var nativePdfTransferBridge: NativePdfTransferBridge? = null
   private var nativeWorkspaceFullscreen = false
+  private var pendingNativePdfExport: PendingNativePdfExport? = null
+  private val nativePdfExportCopyWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "NativePdfExportCopy").apply { isDaemon = true }
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -69,6 +80,35 @@ open class MainActivity : TauriActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     if (intent.action == Intent.ACTION_VIEW) bringTaskToFront()
+  }
+
+  @Deprecated("Use the system document picker result for this Android export flow.")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != NATIVE_PDF_EXPORT_REQUEST_CODE) return
+    val pending = pendingNativePdfExport ?: return
+    pendingNativePdfExport = null
+    val destination = if (resultCode == RESULT_OK) data?.data else null
+    if (destination == null) {
+      pending.file.delete()
+      return
+    }
+    nativePdfExportCopyWorker.execute {
+      val result = runCatching {
+        contentResolver.openOutputStream(destination, "wt")
+          ?.buffered()
+          ?.use { output -> pending.file.inputStream().buffered().use { input -> input.copyTo(output) } }
+          ?: error("تعذر فتح الملف الذي اخترته للحفظ.")
+      }
+      pending.file.delete()
+      runOnUiThread {
+        val message = result.fold(
+          onSuccess = { "تم حفظ نسخة PDF بالتعليقات." },
+          onFailure = { error -> error.message ?: "تعذر حفظ نسخة PDF." },
+        )
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+      }
+    }
   }
 
   private fun bringTaskToFront() {
@@ -325,6 +365,44 @@ open class MainActivity : TauriActivity() {
 
   internal fun closeNativePdfWorkspaceViewport(viewportId: String) {
     nativePdfWorkspaceOverlay?.closeViewport(viewportId)
+  }
+
+  internal fun showNativePdfWorkspaceExportDialog(
+    viewportId: String,
+    currentPage: Int,
+    pageCount: Int,
+    title: String,
+    highlightBehindInk: Boolean,
+  ): Boolean = nativePdfWorkspaceOverlay?.showPdfExportDialog(
+    viewportId,
+    currentPage,
+    pageCount,
+    title,
+    highlightBehindInk,
+  ) ?: false
+
+  internal fun requestNativePdfExportSave(file: File, title: String): Boolean {
+    if (isFinishing || isDestroyed || pendingNativePdfExport != null) return false
+    val safeTitle = title
+      .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]"), "_")
+      .trim()
+      .take(120)
+      .ifEmpty { "annotated.pdf" }
+      .let { if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf" }
+    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+      addCategory(Intent.CATEGORY_OPENABLE)
+      type = "application/pdf"
+      putExtra(Intent.EXTRA_TITLE, safeTitle)
+    }
+    pendingNativePdfExport = PendingNativePdfExport(file)
+    return try {
+      startActivityForResult(intent, NATIVE_PDF_EXPORT_REQUEST_CODE)
+      true
+    } catch (_: Exception) {
+      pendingNativePdfExport = null
+      file.delete()
+      false
+    }
   }
 
   override fun onStart() {

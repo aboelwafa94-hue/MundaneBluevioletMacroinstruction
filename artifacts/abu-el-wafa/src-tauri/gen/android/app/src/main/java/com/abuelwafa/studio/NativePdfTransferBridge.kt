@@ -1032,6 +1032,39 @@ class NativePdfTransferBridge(private val activity: Activity) {
   }
 
   @JavascriptInterface
+  fun showWorkspacePdfExportDialog(
+    viewportId: String,
+    currentPage: Int,
+    pageCount: Int,
+    title: String,
+    highlightBehindInk: Boolean,
+  ): Boolean {
+    if (viewportId.isBlank() || viewportId.length > MAX_VIEWPORT_ID_LENGTH
+      || currentPage <= 0 || pageCount !in 1..MAX_DOCUMENT_PAGES || currentPage > pageCount
+      || title.length > MAX_EXPORT_TITLE_LENGTH
+    ) return false
+    val mainActivity = activity as? MainActivity ?: return false
+    val latch = CountDownLatch(1)
+    var shown = false
+    activity.runOnUiThread {
+      shown = mainActivity.showNativePdfWorkspaceExportDialog(
+        viewportId,
+        currentPage,
+        pageCount,
+        title,
+        highlightBehindInk,
+      )
+      latch.countDown()
+    }
+    return try {
+      latch.await(3, TimeUnit.SECONDS) && shown
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
+  }
+
+  @JavascriptInterface
   fun getNativeReaderPreference(): String = activity
     .getSharedPreferences(NativePdfReaderActivity.READER_PREFERENCES, Activity.MODE_PRIVATE)
     .getString(NativePdfReaderActivity.READER_PREFERENCE_KEY, "native")
@@ -1093,6 +1126,9 @@ class NativePdfTransferBridge(private val activity: Activity) {
   private val transferPenStyles = mutableMapOf<String, String>()
 
   private companion object {
+    const val MAX_EXPORT_TITLE_LENGTH = 160
+    const val MAX_DOCUMENT_PAGES = 100_000
+    const val MAX_VIEWPORT_ID_LENGTH = 240
     const val NATIVE_PDF_CACHE_DIR = "native-pdf-experiment"
     const val NATIVE_HANDWRITING_MODEL_CACHE_DIR = "native-handwriting-models"
     const val WORKSPACE_ATTACH_TIMEOUT_SECONDS = 5L

@@ -214,6 +214,13 @@ export type AndroidNativePdfBridge = {
   finishWorkspaceReferencePdfTransfer?(transferId: string): string;
   cancelWorkspaceReferencePdfTransfer?(transferId: string): void;
   deleteWorkspaceReferencePdf?(transferId: string): void;
+  showWorkspacePdfExportDialog?(
+    viewportId: string,
+    currentPage: number,
+    pageCount: number,
+    title: string,
+    highlightBehindInk: boolean,
+  ): boolean;
   closeWorkspaceViewport?(viewportId: string): void;
 };
 
@@ -258,6 +265,23 @@ export function androidNativePdfBridge(): AndroidNativePdfBridge | null {
     && typeof bridge.acknowledgeAnnotationJournal === 'function'
     ? bridge
     : null;
+}
+
+export function showAndroidNativePdfExportDialog(input: {
+  viewportId: string;
+  currentPage: number;
+  pageCount: number;
+  title: string;
+  highlightBehindInk: boolean;
+}): boolean {
+  if (!isAndroidTauriRuntime() || !input.viewportId) return false;
+  return androidNativePdfBridge()?.showWorkspacePdfExportDialog?.(
+    input.viewportId,
+    input.currentPage,
+    input.pageCount,
+    input.title,
+    input.highlightBehindInk,
+  ) ?? false;
 }
 
 /** Copy a local IndexedDB PDF to Android's private cache without one large IPC/base64 allocation. */

@@ -1,10 +1,13 @@
 package com.abuelwafa.studio
 
 import android.app.AlertDialog
+import android.app.ProgressDialog
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Looper
+import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -17,8 +20,10 @@ import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 /**
@@ -75,6 +80,11 @@ internal class NativePdfWorkspaceOverlay(
   private val miniWhiteboardWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "NativeMiniWhiteboardPaper").apply { isDaemon = true }
   }
+  private val pdfExportWorker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "NativePdfExport").apply { isDaemon = true }
+  }
+  private var pdfExportBusy = false
+  private var pdfExportProgressDialog: ProgressDialog? = null
   private var disposed = false
 
   init {
@@ -653,14 +663,171 @@ internal class NativePdfWorkspaceOverlay(
     }
   }
 
+  fun showPdfExportDialog(
+    viewportId: String,
+    currentPage: Int,
+    pageCount: Int,
+    title: String,
+    highlightBehindInk: Boolean,
+  ): Boolean {
+    if (disposed || pdfExportBusy || pageCount !in 1..MAX_DOCUMENT_PAGES
+      || currentPage !in 1..pageCount
+    ) return false
+    val viewport = viewports[viewportId] ?: return false
+    val options = arrayOf(
+      "تصدير الصفحة الحالية ($currentPage)",
+      "تصدير كل الصفحات ($pageCount)",
+      "تحديد أرقام الصفحات",
+    )
+    AlertDialog.Builder(activity)
+      .setTitle("تصدير نسخة PDF بالتعليقات")
+      .setItems(options) { _, selected ->
+        when (selected) {
+          0 -> startPdfExport(viewport, listOf(currentPage), title, highlightBehindInk)
+          1 -> startPdfExport(viewport, (1..pageCount).toList(), title, highlightBehindInk)
+          2 -> showPdfExportPageRangeDialog(viewport, pageCount, title, highlightBehindInk)
+        }
+      }
+      .setNegativeButton("إلغاء", null)
+      .show()
+    return true
+  }
+
+  private fun showPdfExportPageRangeDialog(
+    viewport: Viewport,
+    pageCount: Int,
+    title: String,
+    highlightBehindInk: Boolean,
+  ) {
+    val input = EditText(activity).apply {
+      inputType = InputType.TYPE_CLASS_TEXT
+      isSingleLine = true
+      hint = "مثال: 1-3، 5"
+      textDirection = View.TEXT_DIRECTION_LTR
+      setPadding(dp(20), dp(12), dp(20), dp(12))
+    }
+    val dialog = AlertDialog.Builder(activity)
+      .setTitle("حدد الصفحات")
+      .setMessage("اكتب أرقام الصفحات أو نطاقات بينها فاصلة. عدد الصفحات: $pageCount")
+      .setView(input)
+      .setNegativeButton("إلغاء", null)
+      .setPositiveButton("تصدير", null)
+      .create()
+    dialog.setOnShowListener {
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val pages = runCatching {
+          NativePdfExportOptions.parsePageRange(input.text.toString(), pageCount)
+        }.getOrElse { error ->
+          Toast.makeText(activity, error.message ?: "نطاق الصفحات غير صالح.", Toast.LENGTH_LONG).show()
+          return@setOnClickListener
+        }
+        dialog.dismiss()
+        startPdfExport(viewport, pages, title, highlightBehindInk)
+      }
+    }
+    dialog.show()
+  }
+
+  private fun startPdfExport(
+    viewport: Viewport,
+    pageNumbers: List<Int>,
+    title: String,
+    highlightBehindInk: Boolean,
+  ) {
+    if (disposed || pdfExportBusy || viewports[viewport.id] !== viewport) return
+    if (pageNumbers.isEmpty() || pageNumbers.any { it !in 1..MAX_DOCUMENT_PAGES }) {
+      Toast.makeText(activity, "قائمة صفحات التصدير غير صالحة.", Toast.LENGTH_LONG).show()
+      return
+    }
+
+    pdfExportBusy = true
+    val progressDialog = ProgressDialog(activity).apply {
+      setTitle("تصدير PDF بالتعليقات")
+      setMessage("جارٍ تجهيز الصفحات...")
+      setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+      max = pageNumbers.size
+      progress = 0
+      setCancelable(false)
+      setCanceledOnTouchOutside(false)
+      show()
+    }
+    pdfExportProgressDialog = progressDialog
+    val annotationAssets = viewport.view.annotationAssetFilesForExport()
+    try {
+      pdfExportWorker.execute {
+        try {
+          val output = NativePdfExportService(activity).export(
+            sourceFile = viewport.pdfFile,
+            pageNumbers = pageNumbers,
+            annotationsForPage = { pageNumber -> snapshotPageAnnotations(viewport, pageNumber) },
+            annotationAssets = annotationAssets,
+            highlightBehindInk = highlightBehindInk,
+          ) { done, total ->
+            activity.runOnUiThread {
+              if (!disposed && pdfExportProgressDialog === progressDialog) {
+                progressDialog.progress = done
+                progressDialog.setMessage("تم تجهيز $done من $total صفحة")
+              }
+            }
+          }
+          activity.runOnUiThread {
+            if (disposed) {
+              output.delete()
+              return@runOnUiThread
+            }
+            pdfExportBusy = false
+            pdfExportProgressDialog = null
+            progressDialog.dismiss()
+            val safeTitle = title.trim().ifEmpty { "annotated.pdf" }
+            if (!activity.requestNativePdfExportSave(output, safeTitle)) {
+              output.delete()
+              Toast.makeText(activity, "تعذر فتح نافذة حفظ PDF.", Toast.LENGTH_LONG).show()
+            }
+          }
+        } catch (error: Exception) {
+          activity.runOnUiThread {
+            pdfExportBusy = false
+            if (pdfExportProgressDialog === progressDialog) pdfExportProgressDialog = null
+            progressDialog.dismiss()
+            Toast.makeText(
+              activity,
+              error.message ?: "تعذر تصدير PDF بالتعليقات.",
+              Toast.LENGTH_LONG,
+            ).show()
+          }
+        }
+      }
+    } catch (error: Exception) {
+      pdfExportBusy = false
+      pdfExportProgressDialog = null
+      progressDialog.dismiss()
+      Toast.makeText(activity, error.message ?: "تعذر بدء تصدير PDF.", Toast.LENGTH_LONG).show()
+    }
+  }
+
+  private fun snapshotPageAnnotations(viewport: Viewport, pageNumber: Int): List<JSONObject> {
+    if (Looper.myLooper() == Looper.getMainLooper()) return viewport.view.pageAnnotations(pageNumber)
+    var snapshot: List<JSONObject>? = null
+    val latch = CountDownLatch(1)
+    activity.runOnUiThread {
+      snapshot = viewport.view.pageAnnotations(pageNumber)
+      latch.countDown()
+    }
+    check(latch.await(30, TimeUnit.SECONDS)) { "انتهت مهلة قراءة تعليقات الصفحة." }
+    return snapshot ?: emptyList()
+  }
+
   fun dispose() {
     if (disposed) return
     disposed = true
+    pdfExportProgressDialog?.dismiss()
+    pdfExportProgressDialog = null
     viewports.values.toList().forEach(::removeViewport)
     viewports.clear()
     journalWorker.shutdown()
     textExtractionWorker.shutdownNow()
     miniWhiteboardWorker.shutdownNow()
+    pdfExportWorker.shutdownNow()
   }
 
   private fun removeViewport(viewport: Viewport) {
@@ -1521,6 +1688,7 @@ internal class NativePdfWorkspaceOverlay(
 
   private companion object {
     const val MAX_VIEWPORT_ID_LENGTH = 240
+    const val MAX_DOCUMENT_PAGES = 100_000
     const val MAX_ANNOTATION_DOC_ID_LENGTH = 240
     const val MAX_VIEWPORT_CSS_SIZE = 12_000f
     const val MAX_PAGE_COUNT = 100_000

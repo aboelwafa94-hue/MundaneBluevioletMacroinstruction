@@ -101,6 +101,7 @@ import {
   setAndroidNativePdfViewportTool,
   setAndroidNativePdfMiniWhiteboards,
   setAndroidNativePdfMiniWhiteboardPlacementMode,
+  showAndroidNativePdfExportDialog,
   syncAndroidNativePdfAnnotationJournal,
   undoAndroidNativePdfViewport,
   updateAndroidNativePdfViewport,
@@ -12197,7 +12198,35 @@ function Workspace({
       if (meta?.kind === 'pdf') void restoreClearedPdfAnnotations();
       else void restoreDocumentAnnotations();
     },
-    onExportAnnotatedPdf: () => setPdfAnnotationExportOpen(true),
+    onExportAnnotatedPdf: () => {
+      if (isAndroidTauriRuntime()) {
+        if (meta?.kind !== 'pdf' || layer !== 'page' || !androidNativePdfAttached
+          || androidNativePdfPreference !== 'native' || !nativeViewportId
+        ) {
+          toast({
+            title: t('تصدير PDF الأصلي غير جاهز', 'Native PDF export is not ready'),
+            description: t('لم يبدأ التصدير حتى لا يتحول إلى PDF.js على Android.', 'Export did not start, so Android will not fall back to PDF.js.'),
+            variant: 'destructive',
+          });
+          return;
+        }
+        if (!showAndroidNativePdfExportDialog({
+          viewportId: nativeViewportId,
+          currentPage: page,
+          pageCount,
+          title: meta.title,
+          highlightBehindInk,
+        })) {
+          toast({
+            title: t('تعذر فتح تصدير PDF الأصلي', 'Could not open native PDF export'),
+            description: t('أغلق أي عملية جارية ثم حاول مرة أخرى.', 'Close any running operation and try again.'),
+            variant: 'destructive',
+          });
+        }
+        return;
+      }
+      setPdfAnnotationExportOpen(true);
+    },
     onShape: (shape: ShapeTool) => setTool(shape),
     onPresenterStyle: (style: PointerStyle) => remote.setPresenter({ style }),
     onPresenterSize: (size: number) => remote.setPresenter({ size }),
