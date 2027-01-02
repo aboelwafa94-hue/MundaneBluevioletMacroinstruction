@@ -61,3 +61,4 @@
 - [Floating Bar tool customization](floating-bar-tool-customization.md) — keep tool shortcuts configurable and show the collapsed active tip, color, and width at a glance.
 - [Active PDF page outline](active-pdf-page-outline.md) — keep the active page’s colored frame transparent while preserving its subtle depth shadow.
 - [Android native PDF migration](android-native-pdf-migration.md) — permanently replace the Android WebView PDF reader after native parity; keep the old reader only as a migration fallback until then.
+- [Android JSON unit tests](android-json-unit-tests.md) — JVM tests that mutate canonical annotations need a real `org.json` implementation; Android's mock methods throw.

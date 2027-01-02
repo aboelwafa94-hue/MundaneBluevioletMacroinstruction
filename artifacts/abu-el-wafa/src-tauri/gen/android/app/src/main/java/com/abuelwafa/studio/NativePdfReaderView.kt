@@ -439,6 +439,11 @@ internal class NativePdfReaderView(
     strokeWidth = 2f
     pathEffect = android.graphics.DashPathEffect(floatArrayOf(7f, 4f), 0f)
   }
+  private val geometryRotationLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    color = Color.rgb(15, 110, 115)
+    textAlign = Paint.Align.CENTER
+    typeface = android.graphics.Typeface.DEFAULT_BOLD
+  }
   private val coverHandleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(244, 15, 24, 38) }
   private val coverHandleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     color = Color.rgb(232, 195, 91)
@@ -1912,7 +1917,7 @@ internal class NativePdfReaderView(
     if (activeTool != "select" || !showHandles || scale <= 0f) return
     if (isImage) drawImageRotationHandle(canvas, bounds, rotation, scale)
     else if (isRotatableGeometry(annotation)) geometryRotationBounds(annotation)?.let {
-      drawGeometryRotationHandle(canvas, it, scale)
+      drawGeometryRotationHandle(canvas, it, scale, annotation.optJSONObject("crystal") != null)
     }
     if (!isResizableAnnotation(annotation)) return
     val half = dp(SELECTION_HANDLE_SIZE_DP) / scale / 2f
@@ -1956,13 +1961,17 @@ internal class NativePdfReaderView(
     return hypot(point.x - handle.first, point.y - handle.second) <= dp(ROTATION_HANDLE_HIT_DP) / scale
   }
 
-  private fun drawGeometryRotationHandle(canvas: Canvas, bounds: RectF, scale: Float) {
+  private fun drawGeometryRotationHandle(canvas: Canvas, bounds: RectF, scale: Float, isCrystal: Boolean) {
     val handle = geometryRotationHandlePosition(bounds, scale)
     selectionPaint.strokeWidth = dp(2) / scale
     canvas.drawLine(bounds.centerX(), bounds.top, handle.first, handle.second, selectionPaint)
     val radius = dp(ROTATION_HANDLE_SIZE_DP) / scale / 2f
     canvas.drawCircle(handle.first, handle.second, radius, selectionHandleFillPaint)
     canvas.drawCircle(handle.first, handle.second, radius, coverHandleBorderPaint)
+    if (isCrystal) {
+      geometryRotationLabelPaint.textSize = dp(7) / scale
+      canvas.drawText("3D", handle.first, handle.second + dp(3) / scale, geometryRotationLabelPaint)
+    }
   }
 
   private fun geometryRotationBounds(annotation: JSONObject): RectF? {
@@ -2012,9 +2021,11 @@ internal class NativePdfReaderView(
     return hypot(point.x - handle.first, point.y - handle.second) <= dp(ROTATION_HANDLE_HIT_DP) / scale
   }
 
-  private fun isRotatableGeometry(annotation: JSONObject): Boolean =
-    annotation.optJSONObject("crystal") == null &&
-      annotation.optString("type") in setOf("line", "arrow", "rect", "ellipse", "triangle", "polyline", "angle", "curve", "solution-cover")
+  private fun isRotatableGeometry(annotation: JSONObject): Boolean {
+    val type = annotation.optString("type")
+    return type in setOf("line", "arrow", "rect", "ellipse", "triangle", "polyline", "angle", "curve", "solution-cover") &&
+      (annotation.optJSONObject("crystal") == null || type == "polyline")
+  }
 
   private fun isResizableAnnotation(annotation: JSONObject): Boolean = when (annotation.optString("type")) {
     "line", "arrow", "rect", "ellipse", "triangle", "polyline", "angle", "curve", "solution-cover",
@@ -3488,12 +3499,20 @@ internal class NativePdfReaderView(
       return
     }
     if (handle == "rotate-geometry" && isRotatableGeometry(original)) {
-      val center = geometryRotationCenter(original) ?: return
       val startPoint = movingAnnotationStart ?: return
-      val startAngle = atan2(startPoint.y - center.y, startPoint.x - center.x)
-      val currentAngle = atan2(current.y - center.y, current.x - center.x)
-      val delta = atan2(sin(currentAngle - startAngle), cos(currentAngle - startAngle))
-      val rotated = rotateGeometryAnnotation(original, Math.toDegrees(delta.toDouble())) ?: return
+      val rotated = if (original.optJSONObject("crystal") != null) {
+        rotateNativeCrystalAnnotation(
+          original,
+          deltaX = (current.x - startPoint.x) * 0.7,
+          deltaY = (current.y - startPoint.y) * 0.7,
+        )
+      } else {
+        val center = geometryRotationCenter(original) ?: return
+        val startAngle = atan2(startPoint.y - center.y, startPoint.x - center.x)
+        val currentAngle = atan2(current.y - center.y, current.x - center.x)
+        val delta = atan2(sin(currentAngle - startAngle), cos(currentAngle - startAngle))
+        rotateGeometryAnnotation(original, Math.toDegrees(delta.toDouble()))
+      } ?: return
       val objects = annotationsByPage[pageIndex] ?: return
       val index = objects.indexOfFirst { it.optString("id") == movingAnnotationId }
       if (index < 0) return
