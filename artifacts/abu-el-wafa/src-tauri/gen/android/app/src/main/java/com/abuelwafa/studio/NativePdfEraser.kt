@@ -357,6 +357,105 @@ internal object NativePdfEraser {
     }
   }
 
+  fun canPartiallyEraseClosedOutline(annotation: JSONObject): Boolean {
+    if (annotation.optString("type") !in setOf("rect", "ellipse", "triangle", "polyline")) return false
+    if (!annotation.optString("fillColor").isBlank() && annotation.optString("fillColor") != "null") return false
+    return when (annotation.optString("type")) {
+      "rect", "ellipse", "triangle" -> true
+      "polyline" -> annotation.optBoolean("closed", false) &&
+        !annotation.optBoolean("arrowHead", false) &&
+        !annotation.optBoolean("chevronHead", false) &&
+        annotation.optString("shapeKind").isBlank() &&
+        (annotation.optJSONArray("breaks")?.length() ?: 0) == 0
+      else -> false
+    }
+  }
+
+  /**
+   * Turns an outline-only closed shape into its surviving canonical open-path
+   * fragments after area erasure. Filled shapes are intentionally excluded:
+   * the shared annotation schema has no cross-reader vector-mask format.
+   */
+  fun eraseClosedOutlinePartially(
+    annotation: JSONObject,
+    samples: List<NativeEraserSample>,
+    createId: () -> String = { UUID.randomUUID().toString() },
+  ): List<JSONObject>? {
+    if (!canPartiallyEraseClosedOutline(annotation) || samples.isEmpty()) return null
+    val points = closedOutlinePoints(annotation) ?: return null
+    val erased = erasePolylinePoints(
+      points,
+      annotation.optDouble("width", 1.5),
+      samples,
+    ) ?: return null
+    return erased.mapIndexed { index, run ->
+      val result = JSONObject(annotation.toString())
+        .put("id", if (index == 0) annotation.optString("id") else createId())
+        .put("type", "polyline")
+        .put("points", JSONArray().apply { run.forEach(::put) })
+        .put("closed", false)
+      listOf("fillColor", "rotation", "shapeKind", "crystal", "breaks").forEach(result::remove)
+      result
+    }
+  }
+
+  private fun closedOutlinePoints(annotation: JSONObject): List<Double>? {
+    val type = annotation.optString("type")
+    val points = when (type) {
+      "rect" -> {
+        val x1 = annotation.optDouble("x1", Double.NaN)
+        val y1 = annotation.optDouble("y1", Double.NaN)
+        val x2 = annotation.optDouble("x2", Double.NaN)
+        val y2 = annotation.optDouble("y2", Double.NaN)
+        if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return null
+        listOf(
+          min(x1, x2) to min(y1, y2),
+          max(x1, x2) to min(y1, y2),
+          max(x1, x2) to max(y1, y2),
+          min(x1, x2) to max(y1, y2),
+        ).map { it.first to it.second }
+      }
+      "ellipse" -> {
+        val x1 = annotation.optDouble("x1", Double.NaN)
+        val y1 = annotation.optDouble("y1", Double.NaN)
+        val x2 = annotation.optDouble("x2", Double.NaN)
+        val y2 = annotation.optDouble("y2", Double.NaN)
+        if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return null
+        val centerX = (x1 + x2) / 2.0
+        val centerY = (y1 + y2) / 2.0
+        val radiusX = kotlin.math.abs(x2 - x1) / 2.0
+        val radiusY = kotlin.math.abs(y2 - y1) / 2.0
+        val rotation = Math.toRadians(annotation.optDouble("rotation", 0.0))
+        val cosine = kotlin.math.cos(rotation)
+        val sine = kotlin.math.sin(rotation)
+        (0..128).map { step ->
+          val angle = 2.0 * Math.PI * step / 128.0
+          val localX = radiusX * kotlin.math.cos(angle)
+          val localY = radiusY * kotlin.math.sin(angle)
+          (centerX + localX * cosine - localY * sine) to
+            (centerY + localX * sine + localY * cosine)
+        }
+      }
+      "triangle", "polyline" -> {
+        val source = annotation.optJSONArray("points") ?: return null
+        if (source.length() < 6 || source.length() % 2 != 0) return null
+        (0 until source.length() / 2).map { index ->
+          val x = source.optDouble(index * 2, Double.NaN)
+          val y = source.optDouble(index * 2 + 1, Double.NaN)
+          if (!x.isFinite() || !y.isFinite()) return null
+          x to y
+        }
+      }
+      else -> return null
+    }
+    val flattened = points.flatMap { listOf(it.first, it.second) }.toMutableList()
+    if (points.firstOrNull() != points.lastOrNull()) {
+      flattened.add(points.first().first)
+      flattened.add(points.first().second)
+    }
+    return flattened
+  }
+
   internal fun erasePolylinePoints(
     sourcePoints: List<Double>,
     width: Double,

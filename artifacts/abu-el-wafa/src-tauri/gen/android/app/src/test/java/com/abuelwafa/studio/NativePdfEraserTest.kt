@@ -154,6 +154,50 @@ class NativePdfEraserTest {
     )
   }
 
+  @Test
+  fun areaEraseSplitsOutlineOnlyRectangleIntoOpenCanonicalRuns() {
+    val rectangle = JSONObject()
+      .put("id", "rect-id")
+      .put("type", "rect")
+      .put("x1", 0.0).put("y1", 0.0)
+      .put("x2", 100.0).put("y2", 100.0)
+      .put("color", "#176d70")
+      .put("width", 2.0)
+    val fragments = NativePdfEraser.eraseClosedOutlinePartially(
+      rectangle,
+      listOf(NativeEraserSample(50f, 0f, 8f)),
+      createId = { "rect-fragment" },
+    )
+
+    assertEquals(2, fragments?.size)
+    assertEquals("rect-id", fragments?.get(0)?.optString("id"))
+    assertEquals("rect-fragment", fragments?.get(1)?.optString("id"))
+    fragments!!.forEach { fragment ->
+      assertEquals("polyline", fragment.optString("type"))
+      assertEquals(false, fragment.optBoolean("closed", true))
+      assertTrue(fragment.getJSONArray("points").length() >= 4)
+      assertTrue(fragment.optString("fillColor").isBlank())
+    }
+  }
+
+  @Test
+  fun filledClosedShapeIsNotPartiallyErasedAsAnOutline() {
+    val filled = JSONObject()
+      .put("id", "filled-id")
+      .put("type", "ellipse")
+      .put("x1", 0.0).put("y1", 0.0)
+      .put("x2", 100.0).put("y2", 100.0)
+      .put("fillColor", "#ffff00")
+
+    assertTrue(!NativePdfEraser.canPartiallyEraseClosedOutline(filled))
+    assertNull(
+      NativePdfEraser.eraseClosedOutlinePartially(
+        filled,
+        listOf(NativeEraserSample(50f, 0f, 8f)),
+      ),
+    )
+  }
+
   private fun curveAnnotation() = JSONObject()
     .put("id", "curve-id")
     .put("type", "curve")
