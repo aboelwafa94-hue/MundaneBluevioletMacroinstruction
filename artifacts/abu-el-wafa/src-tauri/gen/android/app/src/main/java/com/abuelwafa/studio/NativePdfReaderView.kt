@@ -325,6 +325,7 @@ internal class NativePdfReaderView(
   private var workerSourceReferenceRenderer: PdfRenderer? = null
   private var workerSourceReferenceDescriptor: ParcelFileDescriptor? = null
   private var workerSourceReferencePageSizes: Map<Int, PageSize> = emptyMap()
+  @Volatile private var sourceReferenceDocumentLoadAttempted = false
 
   @Volatile private var released = false
   private val initialPageRequested = initialPage.coerceAtLeast(1)
@@ -5195,6 +5196,7 @@ internal class NativePdfReaderView(
     trimCache()
     invalidate()
     refreshVisiblePages()
+    queueSourceReferenceDocumentLoad()
   }
 
   private fun postRenderError(request: RenderRequest, error: Throwable) {
@@ -5276,64 +5278,10 @@ internal class NativePdfReaderView(
       workerDescriptor = descriptor
       workerRenderer = pdf
       workerPageSizes = sizes
-      var sourceReferenceSizes = emptyMap<Int, PageSize>()
-      var sourceReferenceMappings = emptyMap<Int, Int>()
-      if (sourceReferenceOverlayEnabled && sourceReferencePdfFile?.isFile == true) {
-        runCatching {
-          val sourceDescriptor = ParcelFileDescriptor.open(
-            sourceReferencePdfFile,
-            ParcelFileDescriptor.MODE_READ_ONLY,
-          )
-          val sourceRenderer = try {
-            PdfRenderer(sourceDescriptor)
-          } catch (error: Exception) {
-            sourceDescriptor.close()
-            throw error
-          }
-          val mappings = NativePdfSourcePageReferences.parse(
-            penStyle.optJSONObject("sourcePageReferences")?.toString().orEmpty(),
-            sizes.size,
-            sourceRenderer.pageCount,
-          )
-          val measuredSizes = mutableMapOf<Int, PageSize>()
-          try {
-            for (index in mappings.values.toSet()) {
-              if (released) break
-              val page = sourceRenderer.openPage(index)
-              val size = try {
-                PageSize(page.width, page.height)
-              } finally {
-                page.close()
-              }
-              measuredSizes[index] = size
-            }
-          } catch (error: Exception) {
-            sourceRenderer.close()
-            sourceDescriptor.close()
-            throw error
-          }
-          if (released || measuredSizes.isEmpty()) {
-            sourceRenderer.close()
-            sourceDescriptor.close()
-          } else {
-            workerSourceReferenceDescriptor = sourceDescriptor
-            workerSourceReferenceRenderer = sourceRenderer
-            workerSourceReferencePageSizes = measuredSizes
-            sourceReferenceSizes = measuredSizes
-            sourceReferenceMappings = mappings
-          }
-        }.onFailure { error ->
-          Log.w(TAG, "Source-page reference PDF could not be opened", error)
-        }
-      }
       mainHandler.post {
         if (released) return@post
         pageSizes.clear()
         pageSizes.addAll(sizes)
-        sourceReferencePageSizes.clear()
-        sourceReferencePageSizes.putAll(sourceReferenceSizes)
-        sourcePageByBoardPage.clear()
-        sourcePageByBoardPage.putAll(sourceReferenceMappings)
         rebuildDisplayPageGeometry()
         documentReady = true
         activePage = requestedPage.coerceIn(1, pageSizes.size)
@@ -5346,6 +5294,63 @@ internal class NativePdfReaderView(
       mainHandler.post {
         if (!released) errorListener?.invoke("تعذر قراءة PDF في العارض الأصلي. قد يكون محميًا أو غير مدعوم.")
       }
+    }
+  }
+
+  private fun queueSourceReferenceDocumentLoad() {
+    val sourceFile = sourceReferencePdfFile
+    if (released || !sourceReferenceOverlayEnabled || sourceFile?.isFile != true
+      || sourceReferenceDocumentLoadAttempted
+    ) return
+    sourceReferenceDocumentLoadAttempted = true
+    try {
+      renderWorker.execute { loadSourceReferenceDocument(sourceFile) }
+    } catch (_: Exception) {}
+  }
+
+  /** Load mapped reference-page metadata after the first board raster is already queued. */
+  private fun loadSourceReferenceDocument(sourceFile: File) {
+    var descriptor: ParcelFileDescriptor? = null
+    var renderer: PdfRenderer? = null
+    try {
+      if (released) return
+      descriptor = ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
+      renderer = PdfRenderer(descriptor)
+      val mappings = NativePdfSourcePageReferences.parse(
+        penStyle.optJSONObject("sourcePageReferences")?.toString().orEmpty(),
+        workerPageSizes.size,
+        renderer.pageCount,
+      )
+      val measuredSizes = mutableMapOf<Int, PageSize>()
+      for (index in mappings.values.toSet()) {
+        if (released) return
+        val page = renderer.openPage(index)
+        val size = try {
+          PageSize(page.width, page.height)
+        } finally {
+          page.close()
+        }
+        measuredSizes[index] = size
+      }
+      if (released || measuredSizes.isEmpty()) return
+      workerSourceReferenceRenderer = renderer
+      workerSourceReferenceDescriptor = descriptor
+      workerSourceReferencePageSizes = measuredSizes
+      renderer = null
+      descriptor = null
+      mainHandler.post {
+        if (released) return@post
+        sourceReferencePageSizes.clear()
+        sourceReferencePageSizes.putAll(measuredSizes)
+        sourcePageByBoardPage.clear()
+        sourcePageByBoardPage.putAll(mappings)
+        refreshVisiblePages()
+      }
+    } catch (error: Exception) {
+      Log.w(TAG, "Source-page reference PDF could not be opened", error)
+    } finally {
+      runCatching { renderer?.close() }
+      runCatching { descriptor?.close() }
     }
   }
 

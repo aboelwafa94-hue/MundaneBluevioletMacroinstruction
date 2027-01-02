@@ -6,7 +6,7 @@ import {
   type AndroidNativePdfBridge,
 } from './android-native-pdf';
 
-function fakeBridge(acceptChunks = true) {
+function fakeBridge(acceptChunks = true, workspaceFinishResult = 'OK') {
   let nextId = 0;
   const chunks: string[] = [];
   const sourceReferenceChunks: string[] = [];
@@ -56,7 +56,7 @@ function fakeBridge(acceptChunks = true) {
         transferId: id, viewportId, zIndex, left, top, width, height, devicePixelRatio,
         sourceReferenceTransferId,
       });
-      return 'OK';
+      return workspaceFinishResult;
     },
     beginWorkspaceReferencePdfTransfer() { return 'reference-1'; },
     appendWorkspaceReferencePdfChunk(id, value) {
@@ -191,6 +191,23 @@ test('cancels an incomplete source-PDF sidecar transfer before starting the boar
   );
   assert.deepEqual(state.cancelledSourceReferences, ['reference-1']);
   assert.equal(state.calls.length, 0);
+});
+
+test('deletes a completed source-PDF sidecar if the native viewport cannot attach', async () => {
+  const state = fakeBridge(true, 'ERROR:تعذر تجهيز مساحة PDF داخل القارئ.');
+  await assert.rejects(
+    streamAndroidNativePdf({
+      blob: new Blob(['generated-board']),
+      referencePdfBlob: new Blob([new Uint8Array(100)], { type: 'application/pdf' }),
+      fileName: 'board.pdf',
+      pageNumber: 1,
+      viewportId: 'board-viewport',
+      viewportBounds: { zIndex: 0, left: 0, top: 0, width: 200, height: 300, devicePixelRatio: 2 },
+    }, state.bridge),
+    /تعذر تجهيز مساحة PDF/,
+  );
+  assert.deepEqual(state.deletedSourceReferences, ['reference-1']);
+  assert.deepEqual(state.cancelledSourceReferences, []);
 });
 
 test('streams annotation snapshots separately in bounded UTF-8 chunks', async () => {

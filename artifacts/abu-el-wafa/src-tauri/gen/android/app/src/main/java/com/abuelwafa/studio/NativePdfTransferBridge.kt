@@ -249,9 +249,11 @@ class NativePdfTransferBridge(private val activity: Activity) {
   @JavascriptInterface
   @Synchronized
   fun beginWorkspaceReferencePdfTransfer(viewportId: String, byteCount: Long): String {
-    if (viewportId.isBlank() || viewportId.length > 240) return "ERROR:معرّف مساحة PDF غير صالح."
+    if (viewportId.isBlank() || viewportId.length > 240 || viewportId.any(Char::isISOControl)) {
+      return "ERROR:معرّف مساحة PDF غير صالح."
+    }
     if (byteCount !in 1..MAX_PDF_BYTES) return "ERROR:حجم ملف المصدر أكبر من الحد المسموح."
-    if (workspaceReferencePdfTransfers.size >= MAX_REFERENCE_PDF_TRANSFERS) {
+    if (workspaceReferencePdfTransfers.size + completedWorkspaceReferencePdfs.size >= MAX_REFERENCE_PDF_TRANSFERS) {
       return "ERROR:يوجد عدد كبير من عمليات نقل ملفات المصدر."
     }
     val directory = File(activity.cacheDir, NATIVE_PDF_CACHE_DIR)
