@@ -478,15 +478,28 @@ class NativePdfReaderActivity : Activity() {
   private fun persistPendingOperation(docId: String, operationId: String) {
     val entry = synchronized(pendingJournalLock) { pendingJournalOperations[operationId] } ?: return
     try {
-      NativePdfAnnotationJournal.appendOperation(
-        this,
-        docId,
-        entry.pageNumber,
-        operationId,
-        entry.kind,
-        entry.objectId,
-        entry.annotation?.let { JSONObject(it.toString()) },
-      )
+      if (isSharedSession()) {
+        val journalPath = intent.getStringExtra(EXTRA_SHARED_JOURNAL_PATH).orEmpty()
+        require(journalPath.isNotBlank()) { "Shared PDF annotation journal is missing." }
+        NativePdfExternalSessionStore.appendOperation(
+          File(journalPath),
+          entry.pageNumber,
+          operationId,
+          entry.kind,
+          entry.objectId,
+          entry.annotation?.let { JSONObject(it.toString()) },
+        )
+      } else {
+        NativePdfAnnotationJournal.appendOperation(
+          this,
+          docId,
+          entry.pageNumber,
+          operationId,
+          entry.kind,
+          entry.objectId,
+          entry.annotation?.let { JSONObject(it.toString()) },
+        )
+      }
       synchronized(pendingJournalLock) { pendingJournalOperations.remove(operationId) }
     } catch (error: Exception) {
       runOnUiThread {
@@ -502,14 +515,35 @@ class NativePdfReaderActivity : Activity() {
   private fun finishAfterJournalWrites() {
     val docId = intent.getStringExtra(EXTRA_DOC_ID).orEmpty()
     val pendingIds = synchronized(pendingJournalLock) { pendingJournalOperations.keys.toList() }
-    runCatching {
+    val pendingWrites = runCatching {
       journalWorker.submit {
         pendingIds.forEach { operationId -> persistPendingOperation(docId, operationId) }
       }.get()
     }
+    if (pendingWrites.isFailure) {
+      Toast.makeText(this, "تعذر حفظ تعديلات التعليقات؛ حاول الرجوع مرة أخرى.", Toast.LENGTH_LONG).show()
+      return
+    }
     if (synchronized(pendingJournalLock) { pendingJournalOperations.isNotEmpty() }) {
       Toast.makeText(this, "لم يكتمل حفظ التعديلات؛ حرّر مساحة التخزين ثم جرّب الرجوع.", Toast.LENGTH_LONG).show()
       return
+    }
+    if (isSharedSession()) {
+      val snapshotPath = intent.getStringExtra(EXTRA_ANNOTATIONS_PATH).orEmpty()
+      val journalPath = intent.getStringExtra(EXTRA_SHARED_JOURNAL_PATH).orEmpty()
+      val compacted = runCatching {
+        journalWorker.submit {
+          NativePdfExternalSessionStore.compact(File(snapshotPath), File(journalPath))
+        }.get()
+      }
+      if (compacted.isFailure) {
+        Toast.makeText(
+          this,
+          "تعذر تثبيت تعديلات ملف المشاركة: ${compacted.exceptionOrNull()?.message ?: "خطأ في التخزين"}",
+          Toast.LENGTH_LONG,
+        ).show()
+        return
+      }
     }
     if (chooseLegacyOnClose) {
       getSharedPreferences(READER_PREFERENCES, MODE_PRIVATE).edit()
@@ -534,12 +568,17 @@ class NativePdfReaderActivity : Activity() {
     runCatching { journalWorker.awaitTermination(5, TimeUnit.SECONDS) }
     reader?.release()
     reader = null
-    val path = intent.getStringExtra(EXTRA_PDF_PATH)
-    if (!path.isNullOrBlank()) File(path).delete()
-    val annotationsPath = intent.getStringExtra(EXTRA_ANNOTATIONS_PATH)
-    if (!annotationsPath.isNullOrBlank()) File(annotationsPath).delete()
+    if (!isSharedSession()) {
+      val path = intent.getStringExtra(EXTRA_PDF_PATH)
+      if (!path.isNullOrBlank()) File(path).delete()
+      val annotationsPath = intent.getStringExtra(EXTRA_ANNOTATIONS_PATH)
+      if (!annotationsPath.isNullOrBlank()) File(annotationsPath).delete()
+    }
     super.onDestroy()
   }
+
+  private fun isSharedSession(): Boolean =
+    intent.getBooleanExtra(EXTRA_SHARED_SESSION, false)
 
   companion object {
     const val EXTRA_PDF_PATH = "native_pdf_path"
@@ -548,6 +587,8 @@ class NativePdfReaderActivity : Activity() {
     const val EXTRA_DOC_ID = "native_pdf_doc_id"
     const val EXTRA_PEN_STYLE_JSON = "native_pdf_pen_style_json"
     const val EXTRA_ANNOTATIONS_PATH = "native_pdf_annotations_path"
+    const val EXTRA_SHARED_SESSION = "native_pdf_shared_session"
+    const val EXTRA_SHARED_JOURNAL_PATH = "native_pdf_shared_journal_path"
     const val READER_PREFERENCES = "aew_native_pdf_reader"
     const val READER_PREFERENCE_KEY = "default_reader"
     private const val MAX_ANNOTATION_SNAPSHOT_BYTES = 128L * 1024L * 1024L

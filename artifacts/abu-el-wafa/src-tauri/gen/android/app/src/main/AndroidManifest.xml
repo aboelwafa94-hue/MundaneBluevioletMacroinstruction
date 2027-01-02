@@ -53,6 +53,20 @@
             android:label="عارض PDF الأصلي"
             android:theme="@style/Theme.abu_el_wafa_studio" />
 
+        <!-- Open PDFs shared by other apps directly in the native reader. -->
+        <activity
+            android:name=".NativePdfShareActivity"
+            android:exported="true"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:label="فتح في أبو الوفا"
+            android:theme="@style/Theme.abu_el_wafa_studio">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+        </activity>
+
         <!-- Scientific Browser: separate screen, not exported. -->
         <activity
             android:name=".SciBrowserActivity"
